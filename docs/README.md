@@ -71,6 +71,9 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [usd_scene_system_status.md](usd_scene_system_status.md) — what is actually built; phase completion table
 - [plan_usd_lights.md](plan_usd_lights.md) — multiple USD lights in the deferred pass (in progress)
 - [usd_payloads_and_variants.md](usd_payloads_and_variants.md) — reference notes on payloads and variants
+- [plan_terrain.md](plan_terrain.md) — terrain: Caldera's ground looking good near and far at full map scale, the stress test the same work; measured first, then what the look needs (UVs fixed in the fork, the baked map, a layered material from MaterialX's standard nodes, PBR, clutter at scale); leans to terrain as meshes, no heightfield system (draft)
+- [plan_preview_surface.md](plan_preview_surface.md) — every `UsdPreviewSurface` input packed (texture transforms, scale and bias, the primvar read, wrap modes, the PBR inputs), the ones that change today's look applied; PBR shading its own plan after it (draft)
+- [plan_pbr_shading.md](plan_pbr_shading.md) — PBR shading and tone mapping: UsdPreviewSurface's metallic workflow (GGX, Lambert), normal maps on a derived tangent frame, a material G-buffer target, raw textures packed as their own form, specular from the sun and a prefiltered sky, Khronos PBR Neutral tone mapping with manual exposure, sRGB output on any backbuffer (draft)
 - [usd_driven_scene_system_architecture_modern_c_engine.md](usd_driven_scene_system_architecture_modern_c_engine.md) — Model A vs Model B discussion behind the chosen design
 - [architecture_preview_vs_authoring.md](architecture_preview_vs_authoring.md) — preview vs authoring edit flow (no layer writes during preview)
 - [plan_prim_creation.md](plan_prim_creation.md) — prim creation UI + procedural shape meshes (landed)
@@ -92,6 +95,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_imgui_godot_style.md](plan_imgui_godot_style.md) — the tools' ImGui style after the Godot 4 editor, with embedded DroidSans and Cousine fonts rasterized by FreeType, in `src/uistyle/` (landed)
 - [plan_imgui_property_grid.md](plan_imgui_property_grid.md) — labels on the left: a property grid in `uistyle` for the settings windows (Render Debug's View tab, Culling, Camera, LOD), as Godot's inspector (landed)
 - [plan_imgui_number_fields.md](plan_imgui_number_fields.md) — number fields as Godot's spin sliders: drag to change, click to type, a thin bar for a ranged value, in `uistyle` (landed)
+- [plan_hierarchy_window.md](plan_hierarchy_window.md) — the Hierarchy window: the World's prims browsed and inspected, variant selections and payload load rules (after `UsdStageLoadRules`) as session opinions, checked against OpenUSD; generic, for any USD scene (draft)
 
 ## Infrastructure
 
