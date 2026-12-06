@@ -130,37 +130,59 @@ It picks one of three layouts from the window's size:
 |---|---|---|
 | narrow | taller than wide (a phone upright) | the video on top, the panels under it; Panels puts them over the video |
 | landscape | wider than tall, and smaller than wide needs (a phone on its side) | the video fills the screen, the strip lies on it, the panels are a drawer |
-| wide | at least 900 × 500 (a desktop, a tablet) | the video left, the panels right, their width dragged; two panels side by side from 760 px |
+| wide | at least 900 × 500 (a desktop, a tablet) | the video in the middle and a dock around it: panels left, right and under the video, or floating over it |
+
+**The dock** (wide only). Each panel is in one of three areas, left, right and under the video, or is a window floating over the page.
+An area has its own tabs, so several panels show at once; an area with no panel takes no room. A panel is moved by dragging its tab, or
+its window's title: the places it can go light up, and it docks in the area it is dropped on, at the edge it is dropped near, or
+becomes a window where it is let go. The bars between the areas and the video resize them, a window resizes from its corner. The
+layout is remembered in the browser (`localStorage`), per browser, and **Reset layout** in the strip puts it back: the console under
+the video, the rest on the right. On a phone the panels are a sheet or a drawer, as before, and the dock's layout is left alone.
 
 The strip on top shows the connection, frames a second, the view's frame and GPU time (wide), the video's size, and has the video's
-height, a screenshot to download and full screen. The panels, with remote control on:
+height, a screenshot to download, Reset layout (wide) and full screen. The panels, with remote control on:
 
 | Panel | From | Does |
 |---|---|---|
-| Scene | the `status` record, `view.assetsOf`, `view.camera.list` | the selection and its assets, frame it or the scene, the camera's pose, the scene's cameras |
+| Scene | the `status` record, `view.assetsOf`, `view.camera.list`, `view.camera.fly` | the selection and its assets, frame it or the scene, the camera's pose, the scene's cameras, and a flight through them: prefix, speed, Fly and Stop, its progress |
 | Render | `cvar.get`, a short list of names | view mode, shadows, culling, overlays, the video's settings |
 | Cvars | `cvar.get` | every cvar by group with an editor for its type, searched, changed ones marked with a reset |
 | Console | `console.run`, `log.subscribe` | a line that runs a console command, with its history, and the live log under it |
 | Methods | `rpc.describe` | every method with a form made from its parameters, and its answer as a tree |
 | Records | `introspect.list`, `introspect.get` | every record as a tree, refreshed while open |
 
-On the video:
+On the video, **the mouse and the keys are the view's own controls** (`pollInput` in `src/apps/view.cpp`), so what is learned at the
+machine works in the browser. Touch has no buttons or keys and has gestures of its own:
 
-| | Touch | Mouse and keys |
+| | Mouse and keys, as in the view | Touch |
 |---|---|---|
-| Look | one finger drags | the left button drags |
-| Move sideways and up | two fingers drag | the middle or right button drags |
-| Forward and back | pinch | the wheel; W and S |
-| Fly | | W A S D, Q and E, Shift for five times the speed, while the video has the focus |
-| Pick | tap | click |
-| Frame the selection | double tap | double click, F |
-| Console | | a backtick |
+| Look | the right button held | one finger drags |
+| Fly | W A S D, Q and E, Shift for five times the speed | two fingers drag (sideways and up), pinch (forward and back) |
+| Fly speed | the wheel, 1.25 times a notch | |
+| Pick | the left button, as it goes down | tap |
+| Orbit | Left Alt held: around what is under the pointer; the wheel then moves toward it | |
+| Frame the selection | F | double tap |
+| Deselect, select the parent | Z, R | |
+| Follow the ground | G | |
+| Console | a backtick (the page's own) | |
 
-All of it becomes `view.camera.move` (what the gesture or the held keys added up to, once an animation frame, one call in flight at a
-time), `view.pick` at the frame's pixel under the pointer, and `view.camera.frame`.
+The keys go to the camera only while the video has the focus, and not with Ctrl held. All of it becomes calls: `view.camera.move` (what
+the pointer, the wheel and the held keys added up to, once an animation frame, one call in flight at a time, on the camera the view's
+own controls move), `view.pick` at the frame's pixel under the pointer, `view.camera.orbit.start` and `.stop` for Left Alt (the page
+asks again twice a second while it is held, so an orbit ends by itself if the page goes away), `view.select`, `view.camera.frame` and
+the `view.camera.follow` cvar.
+
+**The engine's own UI in the picture is used through the page**: its menu bar, the windows the menus open, their buttons, sliders and
+text fields. The page can't see where those are, so every pointer position goes to the engine (`ui.input`, in framebuffer pixels), and
+the engine answers, once the frame that took it is drawn, whether the UI wants the mouse there. While it does, presses and the wheel
+go to the UI and not to the camera or the pick, and while a window has the keys, the keys and typed text do, as in the view itself. A
+finger says where it is only by touching, so a touch waits for that answer (a frame and the round trip) before it is the UI's or the
+camera's; what it did meanwhile is kept. The mouse's buttons go to the UI always, so a press on the scene takes the focus from a
+window, as it does at the machine.
 
 **The page tests itself** when opened at `<address>/#test`: it runs calls, a cvar set and read back, a failing call, the
-log, synthesized touch and mouse input against the camera, picking by both, a screenshot and a result over the message limit, and puts
+log, synthesized touch, mouse and key input against the camera (look, fly, the wheel's speed, orbiting, R and Z), picking by both, a screenshot, a result over the message limit and, in the
+wide layout, the engine's menu opened and closed by mouse and by touch with no pick through it, and panels docked in each area, floated, dragged by tab and by title and remembered, and puts
 each check's result in its report. The `remoteview` record shows it as `page.test`, so an agent verifies the page with a headless
 browser and no way to touch it.
 
@@ -195,7 +217,10 @@ the bars' colours back, which shows whether the browser honoured the stream's co
 - **Methods and console commands**: `remoteview.keyframe` / `remoteview-keyframe`, `remoteview.disconnect` / `remoteview-disconnect`,
   `remoteview.grab {path}` / `remoteview-grab <path>` (what the watcher sees, after decoding, as a PNG), `remoteview.screenshot` /
   `remoteview-screenshot` (a screenshot the watch page downloads). Made for the page and useful to anyone: `console.run {line}`,
-  `view.camera.move` / `camera-move`.
+  `view.camera.move` / `camera-move`,
+  `view.camera.orbit.start` / `orbit-start`, `view.camera.orbit.stop` / `orbit-stop`, and `ui.input` (the UI's input as a call; no
+  console command: it is a stream of pointer positions, not something typed).
+- **Record** `ui`: whether the UI wants the mouse, the keys or text now, whether a menu or popup is open, and the `ui.input` calls taken.
 - **Window**: Remote View, under Windows > Introspection, or `window remoteview on`; its Control section has the switch, the channel,
   the calls and the last method.
 - **Log**, category `RemoteView`: `RemoteViewListening`, `RemoteViewStopped`, `RemoteViewEncoderStarted`, `RemoteViewWatcherConnected`,
@@ -222,4 +247,7 @@ the system's OpenSSL.
 - **Remote control has no authentication**, and the page and the offer travel as plain HTTP, so someone on the path could put
   themselves in the middle. A Tailscale network encrypts the path; a shared LAN does not.
 - **Records are polled** by the page, twice a second for the open panel; nothing is subscribed to but the log.
-- **The engine's own windows can't be used from the page**: they show in the video, and a tap picks through them.
+- **The engine's own windows are used at the video's size.** At 720 lines a 1440-line frame's text is small; the strip's height choice
+  (`view`) sends it whole.
+- **With a real window that has the focus, its own mouse and the page's both move the UI's pointer**, as two mice would.
+- **The gizmos are not reached from the page**: they take the window's events, not the UI's.
