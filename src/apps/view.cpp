@@ -180,6 +180,16 @@ auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInp
     SDL_GetMouseState(&frame.mouse.x, &frame.mouse.y);
 }
 
+// A cvar set by a start-up flag, before the first frame. An unknown name is an error: a misspelt flag must not start a run that
+// silently lacks what it asked for.
+auto setCvarAtStart(std::string_view name, std::string_view value) -> std::expected<void, std::string> {
+    auto* found = cvar::find(name);
+    if (found == nullptr) {
+        return std::unexpected(std::format("no cvar '{}' in this program", name));
+    }
+    return found->setText(value);
+}
+
 } // namespace
 
 auto main(int argc, char* argv[]) -> int {
@@ -224,6 +234,18 @@ auto main(int argc, char* argv[]) -> int {
             enableValidation = true;
         } else if (arg.starts_with("--geometry-limit=")) {
             (void) rendercvars::geometryLimitMiB.set((int64_t) std::stoull(flagValue(arg, "--geometry-limit=")));
+        } else if (arg.starts_with("--cvar=") || arg == "--cvar") {
+            // --cvar=<name>=<value>, or --cvar <name>=<value>: a cvar's value from the start, as `cvar <name> <value>` sets it later.
+            std::string setting = arg == "--cvar" ? (i + 1 < argc ? std::string(argv[++i]) : std::string()) : flagValue(arg, "--cvar=");
+            auto equals = setting.find('=');
+            if (equals == std::string::npos || equals == 0) {
+                std::println(stderr, "--cvar: expected <name>=<value>, got '{}'", setting);
+                return 1;
+            }
+            if (auto set = setCvarAtStart(setting.substr(0, equals), setting.substr(equals + 1)); !set) {
+                std::println(stderr, "--cvar: {}", set.error());
+                return 1;
+            }
         } else if (arg.starts_with("--frames=")) {
             maxFrames = std::stoull(flagValue(arg, "--frames="));
         } else if (arg.starts_with("--camera=")) {
@@ -498,6 +520,12 @@ auto main(int argc, char* argv[]) -> int {
         .autoFrame = frame.autoFrame,
         .sceneLabel = positional.size() >= 2 ? std::string(positional[1]) : std::string("(new scene)"),
     };
+    viewContext.controlledCamera = [&frame] {
+        return frame.cameras.controlled;
+    };
+    viewContext.startOrbit = [&frame](glm::uvec2 pixel) {
+        frame.startOrbit(pixel);
+    };
     // Each layer adds its methods, console commands and records: the engine's, the tools', the UI's.
     ConsoleCommands console;
     RpcRecords records;
@@ -525,6 +553,18 @@ auto main(int argc, char* argv[]) -> int {
     }
     if (startFrameTarget != "scene") {
         frame.frameTarget = startFrameTarget;
+    }
+
+    // A headless view with no last frame goes on until it is stopped, and nothing paces it: it limits itself (view.frameLimit).
+    {
+        const char* driver = SDL_GetCurrentVideoDriver();
+        bool headless = driver != nullptr && (std::string_view(driver) == "offscreen" || std::string_view(driver) == "dummy");
+        frame.selfPaced = headless && maxFrames == 0;
+        if (frame.selfPaced) {
+            LOG_EVENT("Engine", "FrameRateLimited", "view")
+                .text(std::format("headless with no --frames: limited to {} frames a second (view.frameLimit)", viewcvars::frameLimit.get()))
+                .field("limit", viewcvars::frameLimit.get());
+        }
     }
 
     // Main loop: the engine's steps in order, the commands after the scene update, the hooks between the steps.
@@ -605,6 +645,7 @@ auto main(int argc, char* argv[]) -> int {
             renderThread.submitSnapshot(std::move(snapshot));
         }
         frame.plotFrame();
+        frame.limitFrameRate();
     }
 
     auto validationErrors = rhiDevice.validationErrorCount();
