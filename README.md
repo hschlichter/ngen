@@ -103,6 +103,8 @@ Each library documents its design and rules in a README next to the code:
   instance and per meshlet, occlusion culling, descriptor sets, frame graph rules, shadows, log events.
 - [`src/rendertools/README.md`](src/rendertools/README.md) — the renderer's instrumentation, a render extension: debug snapshots, the frame
   debugger, GPU counters, the texture inspector and dumps, screenshots.
+- [`src/remoteview/README.md`](src/remoteview/README.md) — the remote view: ngen-view's image as live H.264 video in a browser on another
+  device over WebRTC, for watching a session that runs elsewhere; capture as a render extension, the encode thread, the watch page.
 - [`src/log/README.md`](src/log/README.md) — the log: `LOG_EVENT`, the always-on ring per process, streaming events over RPC, conventions.
 - [`src/profile/README.md`](src/profile/README.md) — profiling: the markers, the built-in collector and GPU track behind the Performance window, and
   Tracy as a second sink.
@@ -148,7 +150,7 @@ is in [`docs/adr/`](docs/adr/README.md).
 | [Dear ImGui](https://github.com/ocornut/imgui) | The windows |
 | [OpenUSD](https://github.com/PixarAnimationStudios/OpenUSD) | Reading USD when packing (`ngen-packer-usd`) and in `ngen-worldcheck` / `ngen-usdcheck`; `ngen-view` doesn't link it |
 | [nlohmann/json](https://github.com/nlohmann/json) | JSON for RPC, records and packs |
-| [libdatachannel](https://github.com/paullouisageneau/libdatachannel) | WebRTC for the remote view; uses the system's OpenSSL |
+| [libdatachannel](https://github.com/paullouisageneau/libdatachannel) | WebRTC for the remote view (`src/remoteview`); uses the system's OpenSSL |
 | [OpenH264](https://github.com/cisco/openh264) | The remote view's H.264 encoder |
 | [tinyexr](https://github.com/syoyo/tinyexr) | Reading OpenEXR in `ngen-packer-exr` (a dome light's HDR sky) |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | Welding and meshlets for the USD packer's meshes |
@@ -179,7 +181,7 @@ python3 external/openusd/build_scripts/build_usd.py \
 
 ## Building the remote view's libraries
 
-libdatachannel and OpenH264 (the remote view) are also built separately, once. Requires
+libdatachannel and OpenH264 (the remote view, [`src/remoteview/README.md`](src/remoteview/README.md)) are also built separately, once. Requires
 CMake, `make`, `nasm` and OpenSSL's headers.
 
 ```bash
@@ -299,6 +301,7 @@ Forwarded tools replace the cli process, so their output, signals and exit code 
 | `--validation`, `--fail-on-validation` | Vulkan validation; with the second, exit nonzero on any validation error |
 | `--show-ui` | Keep the UI in screenshots |
 | `--no-wait-ready` | Count script frames from start-up instead of from the scene being ready |
+| `--remote-view[=<address>[:<port>]]` | The view's image as live video in a browser on another device ([`src/remoteview/README.md`](src/remoteview/README.md)); the log says where to open it |
 | `--cvar <name>=<value>` | Set a cvar from the start; repeatable |
 | `--renderdoc`, `--no-rpc`, `--render-debug`, `--geometry-limit=<MiB>`, `--select=<path>`, `--camera-frame=<path>` | RenderDoc capture, no endpoint, the render debug snapshot always on, the geometry pool's limit, a selection, framing a prim |
 

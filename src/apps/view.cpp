@@ -7,6 +7,9 @@
 #include "jobsystem.h"
 #include "log.h"
 #include "profile.h"
+#include "remoteview.h"
+#include "remoteviewcapture.h"
+#include "remoteviewcommands.h"
 #include "rendercvars.h"
 #include "renderdoccapture.h"
 #include "renderer.h"
@@ -181,7 +184,7 @@ auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInp
 }
 
 // A cvar set by a start-up flag, before the first frame. An unknown name is an error: a misspelt flag must not start a run that
-// silently lacks what it asked for.
+// silently lacks what it asked for (and a configuration without the remote view has no remoteview.* values).
 auto setCvarAtStart(std::string_view name, std::string_view value) -> std::expected<void, std::string> {
     auto* found = cvar::find(name);
     if (found == nullptr) {
@@ -244,6 +247,23 @@ auto main(int argc, char* argv[]) -> int {
             }
             if (auto set = setCvarAtStart(setting.substr(0, equals), setting.substr(equals + 1)); !set) {
                 std::println(stderr, "--cvar: {}", set.error());
+                return 1;
+            }
+        } else if (arg == "--remote-view" || arg.starts_with("--remote-view=")) {
+            // --remote-view[=<address>[:<port>]]: the remote view on from the start (src/remoteview/README.md), on every interface
+            // unless an address is given.
+            std::string where = arg == "--remote-view" ? std::string() : flagValue(arg, "--remote-view=");
+            auto colon = where.find(':');
+            std::string address = where.substr(0, colon);
+            std::expected<void, std::string> set = setCvarAtStart("remoteview.address", address.empty() ? "0.0.0.0" : address);
+            if (set && colon != std::string::npos) {
+                set = setCvarAtStart("remoteview.port", where.substr(colon + 1));
+            }
+            if (set) {
+                set = setCvarAtStart("remoteview.enabled", "on");
+            }
+            if (!set) {
+                std::println(stderr, "--remote-view: {}", set.error());
                 return 1;
             }
         } else if (arg.starts_with("--frames=")) {
@@ -415,6 +435,11 @@ auto main(int argc, char* argv[]) -> int {
         initialExtent = {.width = (uint32_t) w, .height = (uint32_t) h};
     }
     ImGuiBackendVulkan imguiBackend(window);
+#ifdef NGEN_INTROSPECTION
+    // The remote view (src/remoteview/README.md): tooling, as the RPC endpoint is. Off until remoteview.enabled is set.
+    RemoteView remoteView;
+    RemoteViewCapture remoteViewCapture(remoteView);
+#endif
     Renderer renderer;
     // What joins the renderer's frame from outside its core, in order: the instrumentation, the tools' gizmos, the UI (last on the
     // backbuffer). The UI shows the renderer's previews.
@@ -424,6 +449,10 @@ auto main(int argc, char* argv[]) -> int {
     renderer.addExtension(renderTools, "RenderTools");
     renderer.addExtension(gizmoRender, "Gizmos");
     renderer.addExtension(uiRender, "Ui");
+#ifdef NGEN_INTROSPECTION
+    // After the UI, so the image it captures is the one presented.
+    renderer.addExtension(remoteViewCapture, "RemoteViewCapture");
+#endif
     renderer.setPreviewTextures(&imguiBackend);
     renderTools.setValidationEnabled(enableValidation);
     renderTools.setScreenshotsShowUi(screenshotsShowUi);
@@ -465,6 +494,9 @@ auto main(int argc, char* argv[]) -> int {
     }
     viewUI.setAssetPrimCount([&scene](const std::string& assetId) { return scene.primCountUsing(assetId); });
     viewUI.bindTools(tools, frame.cameraModes);
+#ifdef NGEN_INTROSPECTION
+    viewUI.setRemoteViewStatus(&remoteView.status());
+#endif
     ToolsHooks toolsHooks(tools, gizmoRender);
     UiHooks uiHooks({
         .ui = viewUI,
@@ -532,6 +564,9 @@ auto main(int argc, char* argv[]) -> int {
     registerViewCommands(registry, console, records, viewContext);
     registerToolCommands(registry, console, records, viewContext, tools);
     registerUiCommands(registry, console, records, viewUI);
+#ifdef NGEN_INTROSPECTION
+    registerRemoteViewCommands(registry, console, records, remoteView);
+#endif
     registerRpcRecords(registry, records);
     // The endpoint is tooling: debug and release only (NGEN_INTROSPECTION), off with --no-rpc.
     RpcEndpoint endpoint;
@@ -634,10 +669,20 @@ auto main(int argc, char* argv[]) -> int {
 
         hooks.drawUi(frame);
 
+#ifdef NGEN_INTROSPECTION
+        {
+            PROFILE_ZONE_DETAIL("RemoteView.update", Frame);
+            remoteView.update();
+        }
+#endif
+
         auto snapshot = frame.buildSnapshot();
         {
             PROFILE_ZONE_DETAIL("Hooks.fillSnapshot", Frame);
             renderTools.fillSnapshot(snapshot);
+#ifdef NGEN_INTROSPECTION
+            remoteViewCapture.fillSnapshot(snapshot);
+#endif
             hooks.fillSnapshot(frame, snapshot);
         }
         {
@@ -651,6 +696,9 @@ auto main(int argc, char* argv[]) -> int {
     auto validationErrors = rhiDevice.validationErrorCount();
 
     renderThread.stop();
+#ifdef NGEN_INTROSPECTION
+    remoteView.shutdown();
+#endif
     profile::stopStallWatch();
     JobSystem::shutdown();
     bool pipelinesFailed = renderer.pipelinesFailed();
