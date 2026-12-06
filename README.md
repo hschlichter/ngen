@@ -148,10 +148,13 @@ is in [`docs/adr/`](docs/adr/README.md).
 | [Dear ImGui](https://github.com/ocornut/imgui) | The windows |
 | [OpenUSD](https://github.com/PixarAnimationStudios/OpenUSD) | Reading USD when packing (`ngen-packer-usd`) and in `ngen-worldcheck` / `ngen-usdcheck`; `ngen-view` doesn't link it |
 | [nlohmann/json](https://github.com/nlohmann/json) | JSON for RPC, records and packs |
+| [libdatachannel](https://github.com/paullouisageneau/libdatachannel) | WebRTC for the remote view; uses the system's OpenSSL |
+| [OpenH264](https://github.com/cisco/openh264) | The remote view's H.264 encoder |
 | [tinyexr](https://github.com/syoyo/tinyexr) | Reading OpenEXR in `ngen-packer-exr` (a dome light's HDR sky) |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | Welding and meshlets for the USD packer's meshes |
 
-GLM, stb, Dear ImGui, OpenUSD, nlohmann/json, tinyexr and meshoptimizer are git submodules in `external/`. SDL3 and the Vulkan SDK must be installed on the system.
+GLM, stb, Dear ImGui, OpenUSD, nlohmann/json, tinyexr, meshoptimizer, Tracy, libdatachannel and OpenH264 are git submodules in `external/`. SDL3, the
+Vulkan SDK and OpenSSL must be installed on the system.
 
 After cloning, initialize the submodules:
 
@@ -174,10 +177,31 @@ python3 external/openusd/build_scripts/build_usd.py \
   external/openusd_build
 ```
 
+## Building the remote view's libraries
+
+libdatachannel and OpenH264 (the remote view) are also built separately, once. Requires
+CMake, `make`, `nasm` and OpenSSL's headers.
+
+```bash
+git -C external/libdatachannel submodule update --init --depth 1 deps/libjuice deps/usrsctp deps/libsrtp deps/plog
+
+cmake -S external/libdatachannel -B external/libdatachannel_build/build \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+  -DNO_WEBSOCKET=ON -DNO_EXAMPLES=ON -DNO_TESTS=ON \
+  -DCMAKE_INSTALL_PREFIX="$PWD/external/libdatachannel_build"
+cmake --build external/libdatachannel_build/build -j$(nproc)
+cmake --install external/libdatachannel_build/build
+
+make -C external/openh264 -j$(nproc) BUILDTYPE=Release libopenh264.a
+make -C external/openh264 PREFIX="$PWD/external/openh264_build" SHARED= install-static
+```
+
+`git submodule update --init --recursive` has already fetched libdatachannel's own submodules; the first line is for a clone that left them out.
+
 ## Building
 
 The engine is built by its own self-hosted build system (`ngen-build`). Requires `clang++` with C++23 support, the Vulkan SDK and `glslc`. OpenUSD
-must be built first (see above).
+and the remote view's libraries must be built first (see above).
 
 Bootstrap `ngen-build` once (and again whenever `src/build/bootstrap.cpp` or the IR format in `src/build/ir/schema.hpp` changes), then build:
 
