@@ -96,6 +96,7 @@ public:
     auto inputWants() const -> InputWants;
     auto countRemoteInput() -> void { remoteInputEvents++; }
     auto remoteInputCount() const -> uint64_t { return remoteInputEvents; }
+    auto setRemoteControlStatus(const RemoteControlStatus* status) -> void { remoteControlStatus = status; }
 
     // The windows view.window opens and closes, by name.
     static constexpr std::array windowNames = {"memory", "capture", "framedebugger", "gpuscene", "counters", "shaders", "remoteview", "culling", "assets", "lod", "streaming", "camera", "renderdebug", "framegraph", "performance", "cvars"};
@@ -208,6 +209,7 @@ private:
     const RemoteViewStatus* remoteViewStatus = nullptr;
     std::vector<std::function<void(const InputWants&)>> inputWaiters;
     uint64_t remoteInputEvents = 0;
+    const RemoteControlStatus* remoteControlStatus = nullptr;
     DebugViewWindowState debugViewState;
     RenderDebugDrawState renderDebugDraws;
 };

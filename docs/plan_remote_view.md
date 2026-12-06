@@ -525,6 +525,7 @@ What Henrik checks (locked: the phone is his to verify), and what makes it reada
   "Built". It was triggered by 92 ms from capture to send at 60 frames a second, about 75 ms of it the wait for the frame context.
 - **Input from the watch page** over a data channel, carrying the console commands and RPC methods that exist. Trigger: wanting to move the
   camera from the phone. Brings the token of decision 8 with it.
+  **Planned**: [plan_remote_control.md](plan_remote_control.md).
 - **Conversion on the GPU.** Trigger: the conversion or the hand-off copy is the largest part of the video thread's time, and Vulkan Video is
   not near.
 - **More than one watcher.** Trigger: two people watching one session.
