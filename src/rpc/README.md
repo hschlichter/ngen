@@ -104,7 +104,8 @@ Failing to listen or to write the discovery file are errors (`RpcListenFailed`, 
 
 ## Known gaps
 
-- Loopback only, no authentication: any local process can drive an endpoint.
+- Loopback only, no authentication: any local process can drive an endpoint. The one way in from another device is the remote view's
+  control channel (`src/remoteview/README.md`), off unless `remoteview.control` is set, which runs the same registry with no authentication either.
 - The log is the only subscription; records are polled.
 - Bulk results (screenshots, captures) travel as base64 or as files, not yet as attachments.
 - `--no-rpc` turns ngen-view's endpoint off. It's compiled out of `gamerelease` (`NGEN_INTROSPECTION`).
