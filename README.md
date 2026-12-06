@@ -275,6 +275,7 @@ Forwarded tools replace the cli process, so their output, signals and exit code 
 | `--validation`, `--fail-on-validation` | Vulkan validation; with the second, exit nonzero on any validation error |
 | `--show-ui` | Keep the UI in screenshots |
 | `--no-wait-ready` | Count script frames from start-up instead of from the scene being ready |
+| `--cvar <name>=<value>` | Set a cvar from the start; repeatable |
 | `--renderdoc`, `--no-rpc`, `--render-debug`, `--geometry-limit=<MiB>`, `--select=<path>`, `--camera-frame=<path>` | RenderDoc capture, no endpoint, the render debug snapshot always on, the geometry pool's limit, a selection, framing a prim |
 
 `SDL_VIDEODRIVER=offscreen` runs it without a window. The console commands, records and methods are listed by `./ngen-cli introspect describe` against a
@@ -306,5 +307,6 @@ Every window is under **Windows**; the overlays, purposes and camera modes under
 | Scene | Where |
 |---|---|
 | `assets/three_cubes.usda` | In the repository: three cubes on a fourth flattened into the ground; it authors no light, so the engine adds its default sun |
+| `assets/three_cubes_flight.usda` | In the repository: the three cubes with three cameras, `/cameras/flight_00` to `_02`, to fly through (`fly /cameras/flight_ 20`) |
 | Intel's New Sponza | Not in the repository: `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda` |
 | Eldermark | Not in the repository: a generated 10 km × 10 km world (about 24 GB), every cell a UsdLod root with payloaded levels, eleven authored cameras and a flight path, made by [world-generator](https://github.com/hschlichter/world-generator); `assets/streamtest-world/world/root.usda` |
