@@ -5,6 +5,9 @@
 // Meshlet culling, for every mesh pass. One draw is one draw list (view * 4 + bucket); each task workgroup takes 32 of its work items
 // (meshlets with their instance, in instance order: instancecull.comp), tests them, and launches a mesh workgroup per meshlet that
 // survives, in order:
+//   - an instance whose mesh has a cluster DAG (flagClusterLod): cluster LOD selection first, from the main camera in every view
+//     (meshlet.glsl's clusterSelected); a cluster it does not select is LOD-rejected, counted apart and never culled, and its meshlet
+//     isn't read;
 //   - every view: the meshlet's bounding sphere against the view's frustum planes;
 //   - the camera, single-sided buckets: the normal cone, when every triangle faces away from the camera (skipped for an instance whose
 //     model scales unevenly, which bends the cone);
@@ -82,43 +85,57 @@ void main() {
         instanceIndex = workItem.x;
         meshletIndex = workItem.y;
         Instance inst = instances.data[instanceIndex];
-        Meshlet meshlet = meshlets.data[meshletIndex];
         // The model's scale: the sphere grows by its largest axis; the cone holds only under an even scale.
         mat3 model = mat3(inst.model);
         vec3 axisLengths = vec3(length(model[0]), length(model[1]), length(model[2]));
         float scale = max(axisLengths.x, max(axisLengths.y, axisLengths.z));
-        bool evenScale = (scale - min(axisLengths.x, min(axisLengths.y, axisLengths.z))) <= scale * 1e-3;
-        bool testCone = cameraView(view) && (bucket & 1u) == 0u && evenScale && params.cullEnabled != 0u;
-        bool testOcclusion = (push.flags & meshletFlagOcclusion) != 0u && params.cullEnabled != 0u;
-        vec3 center = (inst.model * vec4(meshlet.center, 1.0)).xyz;
-        float radius = meshlet.radius * scale;
-        visible = 1u;
-        if (params.cullEnabled != 0u && !sphereInView(center, radius, view)) {
-            visible = 0u;
-            reason = meshletCulledFrustum;
-            atomicAdd(counts[meshletCounterFrustum], 1u);
-        } else if (testCone && backFacing(meshlet, center, radius, model, scale)) {
-            visible = 0u;
-            reason = meshletCulledCone;
-            atomicAdd(counts[meshletCounterCone], 1u);
-        } else if (testOcclusion && boxOccluded(center - vec3(radius), center + vec3(radius))) {
-            visible = 0u;
-            reason = meshletCulledOccluded;
-            atomicAdd(counts[meshletCounterOccluded], 1u);
-        }
-        if ((push.flags & meshletFlagClassify) != 0u) {
-            visible = (push.flags & meshletFlagHiddenOnly) != 0u ? (reason == meshletCulledOccluded ? 1u : 0u) : 1u;
+        uint depth = 0u;
+        bool selected = true;
+        if ((inst.flags & flagClusterLod) != 0u) {
+            MeshletLod lod = meshletLods.data[meshletIndex];
+            depth = lod.depth;
+            selected = clusterSelected(lod, inst.model, scale);
         }
         atomicAdd(counts[meshletCounterTested], 1u);
-        if (visible != 0u) {
-            atomicAdd(counts[meshletCounterDrawn], 1u);
-            atomicAdd(counts[meshletCounterTriangles], meshletTriangleCount(meshlet));
+        if (!selected) {
+            atomicAdd(counts[meshletCounterLodRejected], 1u);
+        } else {
+            Meshlet meshlet = meshlets.data[meshletIndex];
+            bool evenScale = (scale - min(axisLengths.x, min(axisLengths.y, axisLengths.z))) <= scale * 1e-3;
+            bool testCone = cameraView(view) && (bucket & 1u) == 0u && evenScale && params.cullEnabled != 0u;
+            bool testOcclusion = (push.flags & meshletFlagOcclusion) != 0u && params.cullEnabled != 0u;
+            vec3 center = (inst.model * vec4(meshlet.center, 1.0)).xyz;
+            float radius = meshlet.radius * scale;
+            visible = 1u;
+            if (params.cullEnabled != 0u && !sphereInView(center, radius, view)) {
+                visible = 0u;
+                reason = meshletCulledFrustum;
+                atomicAdd(counts[meshletCounterFrustum], 1u);
+            } else if (testCone && backFacing(meshlet, center, radius, model, scale)) {
+                visible = 0u;
+                reason = meshletCulledCone;
+                atomicAdd(counts[meshletCounterCone], 1u);
+            } else if (testOcclusion && boxOccluded(center - vec3(radius), center + vec3(radius))) {
+                visible = 0u;
+                reason = meshletCulledOccluded;
+                atomicAdd(counts[meshletCounterOccluded], 1u);
+            }
+            if ((push.flags & meshletFlagClassify) != 0u) {
+                visible = (push.flags & meshletFlagHiddenOnly) != 0u ? (reason == meshletCulledOccluded ? 1u : 0u) : 1u;
+            }
+            if (visible != 0u) {
+                atomicAdd(counts[meshletCounterDrawn], 1u);
+                atomicAdd(counts[meshletCounterTriangles], meshletTriangleCount(meshlet));
+                if (cameraView(view)) {
+                    atomicAdd(counts[meshletCounterDrawnByDepth + min(depth, maxClusterLodDepths - 1u)], 1u);
+                }
+            }
+            survivorVertices = meshletVertexCount(meshlet);
+            survivorVertexBase = meshlet.vertexOffset;
+            survivorTriangleBase = meshlet.triangleOffset;
+            survivorPoolOffset = meshes.data[inst.mesh].vertexOffset;
+            survivorTriangles = meshletTriangleCount(meshlet);
         }
-        survivorVertices = meshletVertexCount(meshlet);
-        survivorVertexBase = meshlet.vertexOffset;
-        survivorTriangleBase = meshlet.triangleOffset;
-        survivorPoolOffset = meshes.data[inst.mesh].vertexOffset;
-        survivorTriangles = meshletTriangleCount(meshlet);
     }
     survives[lid] = visible;
     barrier();

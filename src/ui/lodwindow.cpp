@@ -542,17 +542,68 @@ auto drawInspector(LodToolState& state, LodWindowState& window) -> void {
 
 } // namespace
 
+// Cluster LOD: its two cvars, and what the camera drew of each DAG depth at the last readback (where in the frame: the task shader, after
+// LOD groups and instance culling, before the meshlet tests).
+auto drawClusterLod(const LodToolState& state) -> void {
+    uistyle::beginPanel("##clusterlod", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
+    ImGui::SeparatorText("Cluster LOD");
+    if (uistyle::beginProperties("##clusterlodsettings")) {
+        cvarProperty("Pick clusters by error", "render.clusterLod.enabled");
+        if (auto* threshold = cvarFloat("render.clusterLod.threshold")) {
+            uistyle::property("Threshold (px)", "Pixels of simplification error a cluster may show before a finer depth is drawn (render.clusterLod.threshold).");
+            auto value = (float) threshold->get();
+            if (uistyle::sliderFloat("##threshold", &value, 0.0f, 64.0f, "%.2f", ImGuiSliderFlags_Logarithmic)) {
+                (void) threshold->set(value);
+            }
+        }
+        cvarProperty("Leave out depths it can't pick", "render.clusterLod.depthRange");
+        uistyle::endProperties();
+    }
+    const auto& counts = state.clusterLod;
+    ImGui::TextDisabled("Camera: %u meshlets drawn, %llu triangles; %u left out by depth, %u LOD-rejected. Scene: %llu clusters, %llu of them depth 0",
+                        counts.drawn,
+                        (unsigned long long) counts.triangles,
+                        counts.depthSkipped,
+                        counts.lodRejected,
+                        (unsigned long long) counts.sceneMeshlets,
+                        (unsigned long long) counts.sceneOriginalMeshlets);
+    size_t depths = 0;
+    uint32_t most = 1;
+    for (size_t d = 0; d < counts.drawnByDepth.size(); d++) {
+        if (counts.drawnByDepth[d] != 0) {
+            depths = d + 1;
+        }
+        most = std::max(most, counts.drawnByDepth[d]);
+    }
+    ImGui::PushID("clusterlod");
+    for (size_t d = 0; d < depths; d++) {
+        levelSwatch((uint32_t) d, 1, false);
+        ImGui::SameLine(0.0f, 4.0f);
+        ImGui::Text("%s%zu", d + 1 == counts.drawnByDepth.size() ? ">=" : "", d);
+        ImGui::SameLine(60.0f);
+        ImGui::ProgressBar((float) counts.drawnByDepth[d] / (float) most, ImVec2(240.0f, 0.0f), std::format("{}", counts.drawnByDepth[d]).c_str());
+    }
+    ImGui::PopID();
+    if (depths == 0) {
+        ImGui::TextDisabled("Nothing drawn at the last readback.");
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Meshlets the camera drew per DAG depth, in the colours of the clusterlod debug view.");
+    }
+    uistyle::endPanel();
+}
+
 auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> void {
     if (!show) {
         return;
     }
-    ImGui::SetNextWindowSize(ImVec2(900, 640), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(1100, 640), ImGuiCond_FirstUseEver);
     if (!uistyle::beginWindow("LOD", &show)) {
         ImGui::End();
         return;
     }
 
-    // Three panels: the settings, the list of roots, the inspector of the selected one.
+    // Four panels: the settings, cluster LOD, the list of roots, the inspector of the selected one.
     uistyle::beginPanel("##settings", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
     // The controls and the layers side by side, so the settings take half the height they would one under the other.
     if (ImGui::BeginTable("##settingsgrids", 2, ImGuiTableFlags_SizingStretchSame)) {
@@ -581,6 +632,7 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
                             (unsigned long long) lod.pops);
     }
     uistyle::endPanel();
+    drawClusterLod(state);
 
     std::vector<const LodRow*> rows;
     rows.reserve(state.rows.size());

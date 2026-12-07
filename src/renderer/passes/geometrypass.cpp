@@ -55,7 +55,7 @@ auto GeometryPass::init(RhiDevice* device, PipelineRegistry& pipelineRegistry, R
     return true;
 }
 
-auto GeometryPass::descriptorBindings() -> std::array<RhiDescriptorBinding, 16> {
+auto GeometryPass::descriptorBindings() -> std::array<RhiDescriptorBinding, 17> {
     using enum RhiDescriptorType;
     auto shaders = RhiShaderStage::Task | RhiShaderStage::Mesh | RhiShaderStage::Fragment;
     return {{
@@ -82,6 +82,8 @@ auto GeometryPass::descriptorBindings() -> std::array<RhiDescriptorBinding, 16> 
         // The LOD-group state (lodselect.comp's): the cutout buckets' mesh shaders read a fading instance's share of the pattern, the geometry
         // pass's its LOD tag (lodfade.glsl).
         {.binding = 15, .type = StorageBuffer, .stage = shaders},
+        // The meshlet LOD records, beside the meshlets in the pool: the task shader's cluster LOD selection, the cluster LOD debug view.
+        {.binding = 16, .type = StorageBuffer, .stage = shaders},
     }};
 }
 

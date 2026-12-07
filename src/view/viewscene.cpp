@@ -1672,7 +1672,13 @@ auto ViewScene::mesh(const std::string& meshAsset) -> MeshHandle {
     desc->indices = meshPack.indices;
     desc->doubleSided = meshPack.doubleSided;
     for (const auto& submesh : meshPack.submeshes) {
-        desc->submeshes.push_back({.indexOffset = submesh.indexOffset, .indexCount = submesh.indexCount, .meshletOffset = submesh.meshletOffset, .meshletCount = submesh.meshletCount});
+        desc->submeshes.push_back({
+            .indexOffset = submesh.indexOffset,
+            .indexCount = submesh.indexCount,
+            .meshletOffset = submesh.meshletOffset,
+            .meshletCount = submesh.meshletCount,
+            .originalMeshletCount = submesh.originalMeshletCount,
+        });
     }
     for (auto& submesh : desc->submeshes) {
         submesh.bounds = subsetBounds(*desc, submesh);
@@ -1691,6 +1697,19 @@ auto ViewScene::mesh(const std::string& meshAsset) -> MeshHandle {
     }
     desc->meshletVertices = meshPack.meshletVertices;
     desc->meshletTriangles = meshPack.meshletTriangles;
+    desc->meshletLods.reserve(meshPack.meshletLods.size());
+    for (const auto& lod : meshPack.meshletLods) {
+        desc->meshletLods.push_back({
+            .selfCenter = lod.selfCenter,
+            .selfRadius = lod.selfRadius,
+            .selfError = lod.selfError,
+            .parentCenter = lod.parentCenter,
+            .parentRadius = lod.parentRadius,
+            .parentError = lod.parentError,
+            .depth = lod.depth,
+        });
+    }
+    desc->clusterLodDepths = meshPack.clusterLodDepths;
     return meshLibrary.add(meshAsset, std::move(desc));
 }
 
@@ -1883,3 +1902,20 @@ cvar::Bool purposeGuide{"scene.purposes.guide", false, "Load and draw prims of p
 cvar::Bool purposeProxy{"scene.purposes.proxy", false, "Load and draw prims of purpose proxy (stand-ins for heavy geometry) beside the default ones."};
 
 } // namespace viewcvars
+
+auto ViewScene::clusterLodSummary() const -> ClusterLodSummary {
+    ClusterLodSummary summary;
+    meshLibrary.each([&summary](MeshHandle, const MeshDesc& mesh) {
+        if (summary.meshesByDepths.size() <= mesh.clusterLodDepths) {
+            summary.meshesByDepths.resize(mesh.clusterLodDepths + 1, 0);
+        }
+        summary.meshesByDepths[mesh.clusterLodDepths]++;
+        for (const auto& lod : mesh.meshletLods) {
+            if (summary.clustersByDepth.size() <= lod.depth) {
+                summary.clustersByDepth.resize(lod.depth + 1, 0);
+            }
+            summary.clustersByDepth[lod.depth]++;
+        }
+    });
+    return summary;
+}

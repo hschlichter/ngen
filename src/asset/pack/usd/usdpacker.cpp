@@ -1,6 +1,7 @@
 #include "usdpacker.h"
 
 #include "assetid.h"
+#include "clusterlodbuild.h"
 #include "meshletbuild.h"
 #include "primshapemesh.h"
 #include "profile.h"
@@ -770,13 +771,17 @@ auto polygonMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
     return true;
 }
 
-auto packMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
+auto packMesh(const UsdPrim& prim, const UsdPackOptions& options, MeshPack& mesh, ClusterLodStats& clusterLod) -> bool {
     PROFILE_ZONE_DETAIL("PackMesh", Assets);
     if (!shapeMesh(prim, mesh) && !polygonMesh(prim, mesh)) {
         return false;
     }
     weldMesh(mesh);
-    buildMeshlets(mesh);
+    if (options.clusterLod) {
+        clusterLod = buildClusterLod(mesh);
+    } else {
+        buildMeshlets(mesh);
+    }
     VtArray<GfVec3f> displayColors;
     if (UsdGeomGprim(prim).GetDisplayColorAttr().Get(&displayColors) && !displayColors.empty()) {
         mesh.hasDisplayColor = true;
@@ -930,7 +935,7 @@ auto packMaterial(const UsdPrim& prim, const std::string& fileId, MaterialPack& 
 
 } // namespace
 
-auto packUsdFile(const std::string& assetId, const std::string& sourcePath) -> UsdPackResult {
+auto packUsdFile(const std::string& assetId, const std::string& sourcePath, const UsdPackOptions& options) -> UsdPackResult {
     PROFILE_ZONE("PackUsdFile", Assets);
     UsdPackResult result;
     auto layer = SdfLayer::FindOrOpen(sourcePath);
@@ -981,9 +986,13 @@ auto packUsdFile(const std::string& assetId, const std::string& sourcePath) -> U
         auto composedPath = specPath.StripAllVariantSelections();
         if (!prim.meshAsset.empty()) {
             MeshPack mesh;
+            ClusterLodStats clusterLod;
             auto usdPrim = stage ? stage->GetPrimAtPath(composedPath) : UsdPrim();
-            if (usdPrim && packMesh(usdPrim, mesh)) {
+            if (usdPrim && packMesh(usdPrim, options, mesh, clusterLod)) {
                 result.meshes.emplace_back(prim.path, std::move(mesh));
+                if (options.clusterLod) {
+                    result.clusterLod.emplace_back(prim.path, std::move(clusterLod));
+                }
             } else {
                 warn(pack, prim.path, "defines no geometry the engine can draw");
             }

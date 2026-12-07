@@ -13,13 +13,19 @@
 
 // A view's meshlets, from the task shaders of the pass that counts them (the camera's geometry pass, the shadow pass): those the drawn
 // instances hold, those culled by the frustum, by the normal cone and by occlusion, those drawn and their triangles.
+// Cluster LOD: the work items its selection rejected (never culled: the cluster isn't the one the cut draws), and, for the camera, the drawn
+// meshlets per DAG depth (the last holds the deeper ones).
+inline constexpr uint32_t maxClusterLodDepths = 16;
 struct MeshletCounts {
-    uint32_t tested = 0;
+    uint32_t depthSkipped = 0; // never work items: the DAG depths a cluster-LOD instance's selection can't pick (instance culling)
+    uint32_t tested = 0;       // the work items the task shaders took
+    uint32_t lodRejected = 0;
     uint32_t frustumCulled = 0;
     uint32_t coneCulled = 0;
     uint32_t occluded = 0;
     uint32_t drawn = 0;
     uint64_t triangles = 0;
+    std::array<uint32_t, maxClusterLodDepths> drawnByDepth = {};
 };
 
 // GPU culling result for the editor (Culling window, AABB overlay), from DrawLists' readback.
@@ -33,7 +39,8 @@ struct CullResult {
     uint64_t cameraTriangles = 0;         // drawn by the camera: what its meshlet culling kept
     uint64_t cameraInstanceTriangles = 0; // the drawn instances' triangles, before meshlet culling
     uint64_t sceneTriangles = 0;          // every live instance's submesh, culled or not
-    uint64_t sceneMeshlets = 0;           // every live instance's submesh's meshlets
+    uint64_t sceneMeshlets = 0;           // every live instance's submesh's meshlets: with cluster DAGs, every cluster of every depth (the work items)
+    uint64_t sceneOriginalMeshlets = 0;   // every live instance's submesh's depth-0 meshlets, its original geometry
     uint32_t cascadeCount = 0;
     std::array<uint32_t, maxShadowCascades> cascadeCulled = {};
     std::array<uint32_t, maxShadowCascades> cascadeDrawn = {};
@@ -177,7 +184,10 @@ public:
     // CPU's bucket rule and the shader's disagree.
     static constexpr uint32_t counterDrawListOverflow = counterWorkOverflow + 1;
     static constexpr uint32_t counterFading = counterDrawListOverflow + 1; // instances drawn in a fading LOD group
-    static constexpr uint32_t counterCount = counterFading + 1;
+    // viewCount: per view, the work items cluster LOD's depth range left out (meshlets of a cluster-LOD instance's DAG depths its selection
+    // can't pick from the main camera, in every draw list of the view that draws the instance).
+    static constexpr uint32_t counterDepthSkipped = counterFading + 1;
+    static constexpr uint32_t counterCount = counterDepthSkipped + viewCount;
     static constexpr uint32_t groupSize = 256;
     static constexpr uint32_t noBucket = UINT32_MAX;
     // Meshlet counts per view, summed by the task shaders of the passes that count (meshlet.glsl), zeroed by the culling scan.
@@ -187,7 +197,9 @@ public:
     static constexpr uint32_t meshletCounterOccluded = 3;
     static constexpr uint32_t meshletCounterDrawn = 4;
     static constexpr uint32_t meshletCounterTriangles = 5;
-    static constexpr uint32_t meshletCountersPerView = 6;
+    static constexpr uint32_t meshletCounterLodRejected = 6;
+    static constexpr uint32_t meshletCounterDrawnByDepth = 7; // maxClusterLodDepths of them, counted for the camera's views only
+    static constexpr uint32_t meshletCountersPerView = meshletCounterDrawnByDepth + maxClusterLodDepths;
     static constexpr uint32_t meshletCounterCount = viewCount * meshletCountersPerView;
 
     static constexpr auto bucket(bool doubleSided, bool cutout) -> uint32_t { return (cutout ? 2 : 0) + (doubleSided ? 1 : 0); }
@@ -210,7 +222,12 @@ public:
         uint32_t commandsUsed = 0; // the end of the last draw list
         uint32_t pad[2] = {};
         glm::vec4 cameraPosition = glm::vec4(0.0f);
-        glm::mat4 cameraViewProj = glm::mat4(1.0f);                  // the culling camera's, for the occlusion tests
+        glm::mat4 cameraViewProj = glm::mat4(1.0f); // the culling camera's, for the occlusion tests
+        // Cluster LOD selection (meshlet.glsl's clusterSelected), from the main camera in every view: its eye (xyz) and the threshold as a
+        // fraction of the view height (w); the projection's |[1][1]| * 0.5 (x), the near plane (y), 1 when selection is on (z), and 1 when the
+        // instance cull keeps only the depths selection could pick (w).
+        glm::vec4 clusterLodEye = glm::vec4(0.0f);
+        glm::vec4 clusterLodProjection = glm::vec4(0.0f);
         std::array<glm::vec4, DrawLists::viewCount * 6> planes = {}; // the late view repeats the camera's
         std::array<uint32_t, drawListCount> drawListOffsets = {};    // each draw list's first draw record; last, so meshlet.glsl reads a prefix
     };
@@ -224,6 +241,7 @@ public:
     struct Counts {
         std::array<int64_t, bucketCount> buckets = {};
         int64_t meshlets = 0;
+        int64_t originalMeshlets = 0;
     };
     static auto countInto(const GpuInstance& instance, int delta, Counts& counts) -> void;
     auto addCounts(const Counts& counts) -> void;
@@ -234,6 +252,8 @@ public:
     auto commandsNeeded() const -> uint64_t;
     // Every live instance's meshlets, as counted.
     auto liveMeshlets() const -> uint64_t { return liveMeshletCount; }
+    // Every live instance's depth-0 meshlets: its original geometry, without the coarser clusters of a cluster DAG.
+    auto liveOriginalMeshlets() const -> uint64_t { return liveOriginalMeshletCount; }
 
     auto init(RhiDevice* device, uint32_t frameContexts, DeletionQueue* deletionQueue) -> void;
     auto destroy() -> void;
@@ -259,7 +279,23 @@ public:
         uint32_t hzbWidth = 1;
         uint32_t hzbHeight = 1;
     };
-    auto writeParams(uint32_t frameContext, uint32_t instanceCount, const glm::mat4& cameraViewProj, std::span<const ShadowCascade> cascades, bool cullEnabled, Occlusion occlusion) -> uint32_t;
+    // Cluster LOD selection: from the main camera's eye, at its projection, a cluster draws where its parent group's projected error is over
+    // the threshold and its own is not. Off, every mesh draws its DAG depth 0.
+    struct ClusterLod {
+        bool enabled = true;
+        bool depthRange = true; // the instance cull gives the draw lists only the DAG depths selection could pick (instancecull.comp)
+        glm::vec3 eye = glm::vec3(0.0f);
+        float projectionScale = 1.0f; // |proj[1][1]| * 0.5: a length at distance 1 as a fraction of the view height
+        float zNear = 0.1f;
+        float threshold = 0.0f; // the error allowed, as a fraction of the view height
+    };
+    auto writeParams(uint32_t frameContext,
+                     uint32_t instanceCount,
+                     const glm::mat4& cameraViewProj,
+                     std::span<const ShadowCascade> cascades,
+                     bool cullEnabled,
+                     Occlusion occlusion,
+                     const ClusterLod& clusterLod) -> uint32_t;
     static auto groupCountFor(uint32_t instanceCount) -> uint32_t;
 
     struct Handles {
@@ -342,6 +378,7 @@ public:
     auto workOverflow() const -> uint32_t { return latest.totals[counterWorkOverflow]; }
     auto drawListOverflow() const -> uint32_t { return latest.totals[counterDrawListOverflow]; }
     auto fadingInstances() const -> uint32_t { return latest.totals[counterFading]; }
+    auto depthSkipped(uint32_t view) const -> uint32_t { return latest.totals[counterDepthSkipped + view]; }
     // A view's meshlet count (meshletCounter*), latest readback.
     auto meshletCount(uint32_t view, uint32_t counter) const -> uint32_t { return latest.meshletStats[(view * meshletCountersPerView) + counter]; }
     auto cascadeCount() const -> uint32_t { return latest.viewCount > 0 ? latest.viewCount - 1 : 0; }
@@ -421,6 +458,7 @@ private:
     // Live instances per bucket and their meshlets; and this frame's draw list layout (writeParams).
     std::array<uint64_t, bucketCount> buckets = {};
     uint64_t liveMeshletCount = 0;
+    uint64_t liveOriginalMeshletCount = 0;
     std::vector<GroupBox> groupBoxes; // per culling workgroup, as the slots are now
     size_t groupSlotCount = 0;        // the slot count groupBoxes were last computed for
     std::array<uint32_t, drawListCount> frameOffsets = {};

@@ -36,7 +36,10 @@ extern cvar::Float shadowDistance;
 // culling.cpp
 extern cvar::Bool cullingEnabled;
 extern cvar::Bool cullingFrozen;
-extern cvar::Bool cullingOcclusion; // render.culling.occlusion: two-phase occlusion culling against the depth pyramid
+extern cvar::Bool cullingOcclusion;     // render.culling.occlusion: two-phase occlusion culling against the depth pyramid
+extern cvar::Bool clusterLodEnabled;    // render.clusterLod.enabled: pick each mesh's clusters by their projected error
+extern cvar::Float clusterLodThreshold; // render.clusterLod.threshold: in pixels
+extern cvar::Bool clusterLodDepthRange; // render.clusterLod.depthRange: the instance cull leaves out the depths selection can't pick
 // gpuscene.cpp
 extern cvar::Int uploadBudgetMiB;
 extern cvar::Int geometryLimitMiB;

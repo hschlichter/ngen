@@ -162,6 +162,21 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 A *level* in this section, and wherever the engine says level without another word before it, is a LOD level. The engine has no level in the
 sense of a map; that is a scene.
 
+- **Cluster DAG** — a mesh as the USD packer packs it with `clusterLod=on`: its meshlets (DAG depth 0), then groups of them simplified with their
+  borders locked and split into new meshlets, depth after depth, until the mesh stops reducing. Built with meshoptimizer's clusterlod.
+- **Cluster LOD** — picking, per frame and per region of a drawn mesh, the clusters of its DAG whose error on screen is under the *error
+  threshold*: computed at pack time for every mesh, selected in the task shader from the main camera. Not a UsdLod level: a level picks which
+  meshes draw, cluster LOD how much of a drawn mesh's detail draws. *CLOD* for short (clusterlod's prefix).
+- **DAG depth** — how many simplifications a cluster is from the mesh's own triangles: 0 is the original geometry, each depth about half the
+  triangles of the one before. Not a LOD *level* (an authored UsdLod child) and not a LOD root's *depth* (how many roots a prim is under).
+- **Error threshold** — the pixels of simplification error a cluster may show at the render target's height before a finer depth is drawn
+  (`render.clusterLod.threshold`, 1 by default).
+- **Depth range** — the DAG depths of a drawn cluster-LOD instance whose clusters selection could pick from the main camera, which instance
+  culling finds from the cluster depth records (`GpuClusterDepth`) and gives its draw lists as one range of meshlets.
+- **Depth-skipped** — a cluster outside its instance's depth range: never a work item, counted per view (`depthSkipped`).
+- **LOD-rejected** — a meshlet work item cluster LOD did not select: counted apart (`lodRejected`), never as culled.
+- **Terminal group** — a group of clusters the DAG could not reduce further; its clusters' parent error is `FLT_MAX`, so they draw at any
+  distance their own error allows.
 - **Authoring contract** — what a streaming world's thresholds must satisfy (a threshold per level boundary, imaging threshold ≤ load radius ≤
   unload radius, a child inside its parent). Checked by `checkLodAuthoring`; a violation is a *finding*, reported, never corrected.
 - **Blend band / blend thresholds** — UsdLod's `blendThresholds`: a range past a threshold where a LOD group cross-fades to the next
@@ -307,7 +322,7 @@ sense of a map; that is a scene.
 - **Instance** (GPU) — one instance slot's record in the instance buffer (`GpuInstanceRecord`, 128 bytes, with a 48-byte culling record after the
   draw records). Not a USD instance.
 - **Meshlet** — at most 64 vertices and 124 triangles of one submesh, with a bounding sphere and a normal cone; the unit the renderer draws
-  and culls.
+  and culls. With `clusterLod=on`, every meshlet is a *cluster*: a meshlet with LOD bounds (`PackMeshletLod`, `GpuMeshletLod`), at some DAG depth.
 - **Meshlet pack** — survivors of the task shader packed into one mesh workgroup (up to 64 vertices and 124 triangles). Not an asset pack.
 - **Mesh shader / task shader** — the mesh shading stages: the task shader culls 32 meshlets and packs the survivors; the mesh shader emits a
   pack's triangles. Every mesh pass draws this way; there is no vertex-shader path.
@@ -412,12 +427,13 @@ sense of a map; that is a scene.
 | cell, region, tile | test-world streaming areas; *region* is also a copy region of the RHI (a range of a buffer or a texture), *tile* a shadow-atlas cascade tile |
 | component | a future gameplay component; a UI or software component in prose. The World's data beside its prims is its *tables* |
 | content | a World content (stage, prototype, level); "content developers" means the people authoring worlds |
+| depth | the depth buffer; a LOD root's depth (how many roots a prim is under); a cluster's DAG depth (simplifications from the mesh) |
 | frame | the main thread's `ViewFrame`; a render frame on a frame context; an RPC frame (length-prefixed message); a script's frame number |
-| group | a LOD group (a LOD root placed, its level picked on the GPU); a profile group (zone colour); a cvar group (name prefix); a workgroup of 256 culling slots (group box) |
+| group | a LOD group (a LOD root placed, its level picked on the GPU); a cluster DAG's group (clusters simplified together); a profile group (zone colour); a cvar group (name prefix); a workgroup of 256 culling slots (group box) |
 | history | occlusion culling's per-instance visibility from last frame; the profiler's seconds of zones (`profile.history.seconds`) |
 | hooks | `ViewHooks` (main-thread frame steps); `RenderExtension` hooks (render-thread frame points) |
 | instance | a USD instance (shares a prototype); an instance the renderer draws (one prim's submesh, `RenderMeshInstance`) and its GPU record; a point of a PointInstancer is neither |
-| level | a LOD level; a mip level; a profile level (guide/detail); a depth pyramid level |
+| level | a LOD level; a mip level; a profile level (guide/detail); a depth pyramid level. A cluster DAG has *depths*, not levels |
 | log | the log (a process's events, `LOG_EVENT`); the build log (`.ngen-buildlog`); the draw log (per-draw records); `AssetClient::log` (what a client asked for and received) |
 | pack | to pack (the process); a pack (a packed scene file: layer, mesh, material pack); a meshlet pack (task shader output) |
 | pass | a frame-graph pass (GPU work); a placement pass (scene thread) |

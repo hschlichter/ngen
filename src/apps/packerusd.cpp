@@ -23,6 +23,55 @@ namespace {
     std::_Exit(code);
 }
 
+// A JSON string literal: the asset id and prim path need their quotes and backslashes escaped.
+auto jsonString(const std::string& text) -> std::string {
+    std::string out = "\"";
+    for (char c : text) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if ((unsigned char) c < 0x20) {
+            out += std::format("\\u{:04x}", (unsigned) (unsigned char) c);
+        } else {
+            out += c;
+        }
+    }
+    out += '"';
+    return out;
+}
+
+// One mesh's cluster DAG as a log event line, which the asset server logs as the event ClusterLodBuilt (src/asset/README.md, "Packers").
+auto printClusterLodBuilt(const std::string& meshId, const ClusterLodStats& stats) -> void {
+    uint32_t clusters = 0;
+    std::string perDepth;
+    for (auto count : stats.clustersPerDepth) {
+        clusters += count;
+        perDepth += perDepth.empty() ? std::format("{}", count) : std::format(" {}", count);
+    }
+    uint64_t trianglesFinest = stats.trianglesPerDepth.empty() ? 0 : stats.trianglesPerDepth.front();
+    uint64_t trianglesCoarsest = stats.trianglesPerDepth.empty() ? 0 : stats.trianglesPerDepth.back();
+    auto text = std::format("{}: {} depths, {} clusters ({} per depth), {} triangles at depth 0, {} at the coarsest, {:.1f} ms",
+                            meshId,
+                            stats.depths,
+                            clusters,
+                            perDepth,
+                            trianglesFinest,
+                            trianglesCoarsest,
+                            stats.milliseconds);
+    std::println(R"({{"event":"ClusterLodBuilt","text":{},"fields":{{"mesh":{},"submeshes":{},"depths":{},"clusters":{},"clustersPerDepth":{},"trianglesDepth0":{},"trianglesCoarsest":{},"groups":{},"terminalGroups":{},"ms":{:.3f}}}}})",
+                 jsonString(text),
+                 jsonString(meshId),
+                 stats.submeshes,
+                 stats.depths,
+                 clusters,
+                 jsonString(perDepth),
+                 trianglesFinest,
+                 trianglesCoarsest,
+                 stats.groups,
+                 stats.terminalGroups,
+                 stats.milliseconds);
+}
+
 } // namespace
 
 auto main(int argc, char** argv) -> int {
@@ -36,7 +85,16 @@ auto main(int argc, char** argv) -> int {
         return 2;
     }
 
-    auto result = packUsdFile(args->asset, args->source);
+    // clusterLod=on|off (pack.cpp): a cluster DAG per mesh, or flat meshlets.
+    UsdPackOptions options;
+    auto clusterLod = args->param("clusterLod", "on");
+    if (clusterLod != "on" && clusterLod != "off") {
+        std::println(stderr, "ngen-packer-usd: clusterLod is {}; it takes on or off", clusterLod);
+        return 2;
+    }
+    options.clusterLod = clusterLod == "on";
+
+    auto result = packUsdFile(args->asset, args->source, options);
     if (!result.error.empty()) {
         std::println(stderr, "{}", result.error);
         finish(1);
@@ -82,7 +140,11 @@ auto main(int argc, char** argv) -> int {
         finish(1);
     }
 
-    // Warnings on stdout: the asset server shows them in its log; the pack keeps them too.
+    // Events and warnings on stdout: the asset server logs an event line as its event and shows the rest as warnings; the pack keeps the
+    // warnings too.
+    for (const auto& [primPath, stats] : result.clusterLod) {
+        printClusterLodBuilt(args->asset + "#" + primPath, stats);
+    }
     for (const auto& warning : result.layer.warnings) {
         if (warning.path.empty()) {
             std::println("{}", warning.text);

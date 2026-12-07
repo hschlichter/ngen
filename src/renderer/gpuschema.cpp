@@ -96,6 +96,42 @@ auto makeWorkItemSchema() -> GpuSchema {
     };
 }
 
+// The meshlet LOD records, beside the meshlets at the same pool positions (gpuscene.pool.meshletlods).
+auto makeMeshletLodSchema() -> GpuSchema {
+    using L = GpuMeshletLod;
+    return {
+        .name = "GpuMeshletLod",
+        .stride = sizeof(L),
+        .fields = {
+            {"selfCenter", offsetof(L, selfCenter), GpuFieldType::Vec3},
+            {"selfRadius", offsetof(L, selfRadius), GpuFieldType::F32},
+            {"parentCenter", offsetof(L, parentCenter), GpuFieldType::Vec3},
+            {"parentRadius", offsetof(L, parentRadius), GpuFieldType::F32},
+            {"selfError", offsetof(L, selfError), GpuFieldType::F32},
+            {"parentError", offsetof(L, parentError), GpuFieldType::F32},
+            {"depth", offsetof(L, depth), GpuFieldType::U32},
+        },
+    };
+}
+
+// The cluster depth records, beside the meshlets at the same pool positions (gpuscene.pool.clusterdepths): a submesh's DAG depth d at its first
+// meshlet's position plus d, the rest zero.
+auto makeClusterDepthSchema() -> GpuSchema {
+    using D = GpuClusterDepth;
+    return {
+        .name = "GpuClusterDepth",
+        .stride = sizeof(D),
+        .fields = {
+            {"center", offsetof(D, center), GpuFieldType::Vec3},
+            {"radius", offsetof(D, radius), GpuFieldType::F32},
+            {"minSelfError", offsetof(D, minSelfError), GpuFieldType::F32},
+            {"maxParentError", offsetof(D, maxParentError), GpuFieldType::F32},
+            {"meshletEnd", offsetof(D, meshletEnd), GpuFieldType::U32},
+            {"depthCount", offsetof(D, depthCount), GpuFieldType::U32},
+        },
+    };
+}
+
 auto makeMeshletSchema() -> GpuSchema {
     using M = GpuMeshlet;
     return {
@@ -129,6 +165,9 @@ auto makeCounterSchema(const char* name) -> GpuSchema {
     for (uint32_t c = 0; c < maxShadowCascades; c++) {
         schema.fields.push_back({std::format("cascadeDrawn{}", c), (DrawLists::counterCascadeDrawn + c) * 4, GpuFieldType::U32});
     }
+    for (uint32_t v = 0; v < DrawLists::viewCount; v++) {
+        schema.fields.push_back({std::format("depthSkipped.view{}", v), (DrawLists::counterDepthSkipped + v) * 4, GpuFieldType::U32});
+    }
     return schema;
 }
 
@@ -157,6 +196,8 @@ auto makeParamsSchema() -> GpuSchema {
             {"workCapacity", offsetof(P, workCapacity), GpuFieldType::U32},
             {"commandsUsed", offsetof(P, commandsUsed), GpuFieldType::U32},
             {"cameraPosition", offsetof(P, cameraPosition), GpuFieldType::Vec4},
+            {"clusterLodEye", offsetof(P, clusterLodEye), GpuFieldType::Vec4},
+            {"clusterLodProjection", offsetof(P, clusterLodProjection), GpuFieldType::Vec4},
         },
     };
     for (uint32_t r = 0; r < DrawLists::drawListCount; r++) {
@@ -214,6 +255,8 @@ auto schemaForResource(std::string_view resource) -> const GpuSchema& {
     static const GpuSchema material = makeMaterialSchema();
     static const GpuSchema command = makeCommandSchema();
     static const GpuSchema meshlet = makeMeshletSchema();
+    static const GpuSchema meshletLod = makeMeshletLodSchema();
+    static const GpuSchema clusterDepth = makeClusterDepthSchema();
     static const GpuSchema drawListWork = makeDrawListWorkSchema();
     static const GpuSchema workItem = makeWorkItemSchema();
     static const GpuSchema totals = makeCounterSchema("CullTotals");
@@ -238,6 +281,12 @@ auto schemaForResource(std::string_view resource) -> const GpuSchema& {
     }
     if (resource == "gpuscene.meshlets") {
         return meshlet;
+    }
+    if (resource == "gpuscene.meshletlods") {
+        return meshletLod;
+    }
+    if (resource == "gpuscene.clusterdepths") {
+        return clusterDepth;
     }
     if (resource == "cullDrawListWork") {
         return drawListWork;

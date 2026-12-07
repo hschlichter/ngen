@@ -136,6 +136,28 @@ auto drawDebugViewWindow(DebugView view, DebugViewWindowState& state, const std:
             ImGui::SameLine();
             ImGui::TextUnformatted("depth");
             break;
+        case DebugView::ClusterLod: {
+            ImGui::TextWrapped("Every drawn meshlet by the cluster DAG depth it was made at, on the LOD level view's ramp: depth 0 is the mesh's own "
+                               "triangles, each depth after about half as many. Each meshlet a shade of its own, so its edges show. Cluster LOD picks "
+                               "depths by their error on screen from the main camera (the LOD window's Cluster LOD section).");
+            static constexpr std::array<ImVec4, 8> depthColors = {ImVec4(1.0f, 0.0f, 0.0f, 1.0f),
+                                                                  ImVec4(1.0f, 0.5f, 0.0f, 1.0f),
+                                                                  ImVec4(1.0f, 1.0f, 0.0f, 1.0f),
+                                                                  ImVec4(0.0f, 1.0f, 0.0f, 1.0f),
+                                                                  ImVec4(0.0f, 1.0f, 1.0f, 1.0f),
+                                                                  ImVec4(0.0f, 0.0f, 1.0f, 1.0f),
+                                                                  ImVec4(1.0f, 0.0f, 1.0f, 1.0f),
+                                                                  ImVec4(1.0f, 1.0f, 1.0f, 1.0f)};
+            for (uint32_t d = 0; d < depthColors.size(); d++) {
+                if (d > 0) {
+                    ImGui::SameLine();
+                }
+                ImGui::ColorButton(std::format("##depth{}", d).c_str(), depthColors[d], ImGuiColorEditFlags_NoTooltip, ImVec2(14, 14));
+                ImGui::SameLine();
+                ImGui::Text(d == depthColors.size() - 1 ? "%u+" : "%u", d);
+            }
+            break;
+        }
         default:
             ImGui::TextWrapped("One hashed colour per ID; neighbouring IDs get unrelated colours.");
             break;
@@ -172,6 +194,12 @@ auto drawDebugViewWindow(DebugView view, DebugViewWindowState& state, const std:
                         ImGui::Text("streaming root slot %u", id - 1);
                     }
                     break;
+                case DebugView::ClusterLod: {
+                    auto instance = (uint32_t) v.y;
+                    ImGui::Text("meshlet %u of its mesh, cluster DAG depth %u", (uint32_t) v.z, id);
+                    ImGui::Text("instance %u  %s", instance, instancePath(instance).c_str());
+                    break;
+                }
                 case DebugView::MeshletCull: {
                     static constexpr std::array<const char*, 4> reasons = {"kept", "culled by the frustum", "culled by the normal cone", "hidden by depth"};
                     auto instance = (uint32_t) v.y;

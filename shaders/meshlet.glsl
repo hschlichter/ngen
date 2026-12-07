@@ -113,6 +113,8 @@ layout(std430, set = 0, binding = 11) readonly buffer Params {
     uint pad2;
     vec4 cameraPosition;
     mat4 cameraViewProj;
+    vec4 clusterLodEye;        // cluster LOD: the main camera's eye (xyz), the threshold as a fraction of the view height (w)
+    vec4 clusterLodProjection; // |proj[1][1]| * 0.5 (x), the near plane (y), 1 while selection is on (z)
     vec4 planes[maxViews * 6];
 } params;
 
@@ -123,7 +125,10 @@ const uint meshletCounterCone = 2;
 const uint meshletCounterOccluded = 3;
 const uint meshletCounterDrawn = 4;
 const uint meshletCounterTriangles = 5;
-const uint meshletCountersPerView = 6;
+const uint meshletCounterLodRejected = 6; // work items cluster LOD did not select: counted apart, never as culled
+const uint meshletCounterDrawnByDepth = 7; // the camera's drawn meshlets per DAG depth, maxClusterLodDepths of them (the last holds deeper)
+const uint maxClusterLodDepths = 16;
+const uint meshletCountersPerView = meshletCounterDrawnByDepth + maxClusterLodDepths;
 layout(std430, set = 0, binding = 12) buffer MeshletStats {
     uint data[];
 } meshletStats;
@@ -153,10 +158,49 @@ layout(std430, set = 0, binding = 15) readonly buffer LodStates {
 } lodStates;
 
 #include "lodfade.glsl"
+#include "clusterlod.glsl"
+
+// GpuMeshletLod: a meshlet's cluster LOD bounds, at its meshlet pool position. self is the group it was simplified from (error 0 for
+// original geometry), parent the group that replaces it (error FLT_MAX for a terminal group); both in the mesh's space.
+struct MeshletLod {
+    vec3 selfCenter;
+    float selfRadius;
+    vec3 parentCenter;
+    float parentRadius;
+    float selfError;
+    float parentError;
+    uint depth;
+    uint pad;
+};
+layout(std430, set = 0, binding = 16) readonly buffer MeshletLods {
+    MeshletLod data[];
+} meshletLods;
+
+// A group's simplification error projected from the main camera, as a fraction of the view height, at the sphere's nearest distance. The
+// bounds are in the mesh's space: placed by the model, scaled by its largest axis.
+float projectedError(vec3 center, float radius, float error, mat4 model, float scale) {
+    vec3 worldCenter = (model * vec4(center, 1.0)).xyz;
+    float distance = length(worldCenter - params.clusterLodEye.xyz) - radius * scale;
+    return clusterLodScreenError(error * scale, distance, params.clusterLodProjection);
+}
+
+// Whether a cluster draws: its parent group's error shows (it is too coarse here) and its own does not. Two clusters on either side of a
+// border decide by the same group bounds, so the cut never opens a crack. A terminal group's parent error is FLT_MAX: its clusters draw at
+// any distance their own error allows. With selection off, only DAG depth 0, the original geometry, draws.
+bool clusterSelected(MeshletLod lod, mat4 model, float scale) {
+    if (params.clusterLodProjection.z == 0.0) {
+        return lod.depth == 0u;
+    }
+    float threshold = params.clusterLodEye.w;
+    bool parentTooCoarse = clusterLodTerminal(lod.parentError) || projectedError(lod.parentCenter, lod.parentRadius, lod.parentError, model, scale) > threshold;
+    bool selfFineEnough = projectedError(lod.selfCenter, lod.selfRadius, lod.selfError, model, scale) <= threshold;
+    return parentTooCoarse && selfFineEnough;
+}
 
 const uint bucketCount = 4;
 const uint meshletsPerTask = 32;
 
+const uint flagClusterLod = 1u << 0;
 const uint flagDoubleSided = 1u << 1;
 const uint flagBoundsValid = 1u << 2;
 const uint flagCutout = 1u << 3;

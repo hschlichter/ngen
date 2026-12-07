@@ -3,8 +3,10 @@
 //   ngen-packdump [--vertices] <file>...       packs read from files
 //   ngen-packdump [--vertices] --id <id>...    packed assets fetched from this variant's asset server (which packs them when needed)
 //
-// A layer pack prints whole; a mesh prints its counts, submeshes and bounds, and every vertex and index with --vertices; a material
-// prints whole. Exit codes: 0 every pack printed, 1 one couldn't be read or fetched, 3 usage.
+// A layer pack prints whole; a mesh prints its counts, submeshes and bounds, its cluster DAG's meshlets and triangles per depth and memory
+// factor over depth 0, and every vertex, index and meshlet with --vertices; a material prints whole. With more than one mesh, a summary
+// follows: the meshes by number of DAG depths, and their memory factor together. Exit codes: 0 every pack printed, 1 one couldn't be read
+// or fetched, 3 usage.
 
 #include "assetclient.h"
 #include "profile.h"
@@ -12,8 +14,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cfloat>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <print>
 #include <string>
 #include <vector>
@@ -133,6 +138,50 @@ auto layerJson(const LayerPack& pack) -> Json {
     return out;
 }
 
+// The bytes a mesh's geometry takes, as packed: its vertices, and its meshlets with their vertex references and triangles, and LOD bounds.
+// With only depth 0, it is what the mesh would take packed flat.
+auto meshBytes(const MeshPack& pack, bool depth0Only) -> uint64_t {
+    uint64_t bytes = pack.vertices.size() * sizeof(PackVertex);
+    for (size_t i = 0; i < pack.meshlets.size(); i++) {
+        if (depth0Only && !pack.meshletLods.empty() && pack.meshletLods[i].depth != 0) {
+            continue;
+        }
+        const auto& meshlet = pack.meshlets[i];
+        bytes += sizeof(PackMeshlet) + ((uint64_t) meshlet.vertexCount * sizeof(uint32_t)) + ((uint64_t) meshlet.triangleCount * sizeof(uint32_t));
+        if (!depth0Only && !pack.meshletLods.empty()) {
+            bytes += sizeof(PackMeshletLod);
+        }
+    }
+    return bytes;
+}
+
+// A mesh's cluster DAG: per depth its meshlets and triangles, and how much more the whole DAG takes than depth 0 alone.
+auto clusterLodJson(const MeshPack& pack) -> Json {
+    std::vector<uint64_t> meshlets(pack.clusterLodDepths, 0);
+    std::vector<uint64_t> triangles(pack.clusterLodDepths, 0);
+    uint64_t terminal = 0;
+    for (size_t i = 0; i < pack.meshlets.size(); i++) {
+        auto depth = pack.meshletLods[i].depth;
+        meshlets[depth]++;
+        triangles[depth] += pack.meshlets[i].triangleCount;
+        if (pack.meshletLods[i].parentError == FLT_MAX) {
+            terminal++;
+        }
+    }
+    auto depths = Json::array();
+    for (uint32_t d = 0; d < pack.clusterLodDepths; d++) {
+        depths.push_back({{"depth", d}, {"meshlets", meshlets[d]}, {"triangles", triangles[d]}});
+    }
+    Json out;
+    out["depths"] = pack.clusterLodDepths;
+    out["perDepth"] = depths;
+    out["terminalMeshlets"] = terminal;
+    out["bytes"] = meshBytes(pack, false);
+    out["depth0Bytes"] = meshBytes(pack, true);
+    out["memoryFactor"] = (double) meshBytes(pack, false) / (double) std::max<uint64_t>(1, meshBytes(pack, true));
+    return out;
+}
+
 auto meshJson(const MeshPack& pack, bool vertices) -> Json {
     Json out;
     out["kind"] = "mesh";
@@ -152,6 +201,7 @@ auto meshJson(const MeshPack& pack, bool vertices) -> Json {
             {"subset", submesh.subsetPath},
             {"meshletOffset", submesh.meshletOffset},
             {"meshletCount", submesh.meshletCount},
+            {"originalMeshletCount", submesh.originalMeshletCount},
         });
     }
     out["submeshes"] = submeshes;
@@ -166,6 +216,9 @@ auto meshJson(const MeshPack& pack, bool vertices) -> Json {
     out["meshletTriangles"] = meshletTriangles;
     out["meshletVertexRefs"] = meshletVertices;
     out["trianglesPerMeshlet"] = pack.meshlets.empty() ? 0.0 : (double) meshletTriangles / (double) pack.meshlets.size();
+    if (!pack.meshletLods.empty()) {
+        out["clusterLod"] = clusterLodJson(pack);
+    }
     if (vertices) {
         auto meshlets = Json::array();
         for (const auto& meshlet : pack.meshlets) {
@@ -178,6 +231,18 @@ auto meshJson(const MeshPack& pack, bool vertices) -> Json {
                 {"radius", meshlet.radius},
                 {"cone", {meshlet.cone[0], meshlet.cone[1], meshlet.cone[2], meshlet.cone[3]}},
             });
+        }
+        for (size_t i = 0; i < pack.meshletLods.size(); i++) {
+            const auto& lod = pack.meshletLods[i];
+            meshlets[i]["lod"] = {
+                {"depth", lod.depth},
+                {"selfCenter", lod.selfCenter},
+                {"selfRadius", lod.selfRadius},
+                {"selfError", lod.selfError},
+                {"parentCenter", lod.parentCenter},
+                {"parentRadius", lod.parentRadius},
+                {"parentError", lod.parentError == FLT_MAX ? Json("terminal") : Json(lod.parentError)},
+            };
         }
         out["meshletData"] = meshlets;
         auto list = Json::array();
@@ -214,7 +279,37 @@ auto materialJson(const MaterialPack& pack) -> Json {
 }
 
 // One pack's JSON, or an error.
-auto packJson(std::span<const std::byte> bytes, bool vertices) -> std::expected<Json, std::string> {
+// Over every mesh printed: the meshes by their number of DAG depths, and the memory factor of all of them together.
+struct ClusterLodSummary {
+    std::map<uint32_t, uint64_t> meshesByDepths;
+    uint64_t bytes = 0;
+    uint64_t depth0Bytes = 0;
+    uint64_t meshes = 0;
+
+    auto add(const MeshPack& pack) -> void {
+        meshes++;
+        meshesByDepths[pack.clusterLodDepths]++;
+        bytes += meshBytes(pack, false);
+        depth0Bytes += meshBytes(pack, true);
+    }
+
+    auto json() const -> Json {
+        auto byDepths = Json::array();
+        for (const auto& [depths, count] : meshesByDepths) {
+            byDepths.push_back({{"depths", depths}, {"meshes", count}});
+        }
+        return {
+            {"summary", "meshes"},
+            {"meshes", meshes},
+            {"meshesByDepths", byDepths},
+            {"bytes", bytes},
+            {"depth0Bytes", depth0Bytes},
+            {"memoryFactor", (double) bytes / (double) std::max<uint64_t>(1, depth0Bytes)},
+        };
+    }
+};
+
+auto packJson(std::span<const std::byte> bytes, bool vertices, ClusterLodSummary& summary) -> std::expected<Json, std::string> {
     auto kind = scenePackKind(bytes);
     if (!kind) {
         return std::unexpected(kind.error());
@@ -231,6 +326,7 @@ auto packJson(std::span<const std::byte> bytes, bool vertices) -> std::expected<
         if (!pack) {
             return std::unexpected(pack.error());
         }
+        summary.add(*pack);
         return meshJson(*pack, vertices);
     }
     auto pack = readMaterialPack(bytes);
@@ -297,6 +393,7 @@ auto main(int argc, char** argv) -> int {
     }
 
     int exitCode = 0;
+    ClusterLodSummary summary;
     for (const auto& name : names) {
         std::optional<std::vector<std::byte>> bytes;
         if (fromServer) {
@@ -318,7 +415,7 @@ auto main(int argc, char** argv) -> int {
                 continue;
             }
         }
-        auto json = packJson(*bytes, vertices);
+        auto json = packJson(*bytes, vertices, summary);
         if (!json) {
             std::println(stderr, "ngen-packdump: {}: {}", name, json.error());
             exitCode = 1;
@@ -328,6 +425,9 @@ auto main(int argc, char** argv) -> int {
         out["name"] = name;
         out.update(*json);
         std::println("{}", out.dump(2));
+    }
+    if (summary.meshes > 1) {
+        std::println("{}", summary.json().dump(2));
     }
     return exitCode;
 }
