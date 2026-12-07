@@ -29,5 +29,7 @@ cvar::Bool cullingOcclusion{"render.culling.occlusion",
                             "Two-phase occlusion culling: the camera's instances and meshlets tested against a depth pyramid of what was visible last frame; runs the "
                             "depth prepass. While the culling camera isn't the rendered one (a debug camera, a frozen frustum), from the culling camera into a "
                             "depth of its own. Skipped while culling is off."};
+cvar::Bool clusterLodEnabled{"render.clusterLod.enabled", true, "Pick each mesh's clusters by their projected error; off draws every mesh at full detail (DAG depth 0)."};
+cvar::Float clusterLodThreshold{"render.clusterLod.threshold", 1.0, "Pixels of simplification error a cluster may show before a finer one is drawn.", {.min = 0.0, .max = 1000.0}};
 
 } // namespace rendercvars

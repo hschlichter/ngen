@@ -10,6 +10,9 @@ Decided in the roadmap's vertical slice (step 2). Implemented by [plan_meshlets.
 [plan_meshlet_culling_visibility.md](../plan_meshlet_culling_visibility.md), [plan_occlusion_culling.md](../plan_occlusion_culling.md) and
 [plan_meshlet_performance.md](../plan_meshlet_performance.md), all landed. Where the code goes beyond this decision is under Verification.
 
+Amended by [ADR 89](0089_cluster_lod_for_every_mesh.md): a mesh's meshlets are its cluster DAG's clusters, every depth, and the task shader
+selects among them by their projected error before it culls.
+
 ## Context
 
 GPU culling is per instance against frusta only ([ADR 29](0029_gpu_culling_ordered_compaction.md)). Building-sized meshes cull poorly: the airfield

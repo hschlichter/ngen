@@ -131,6 +131,14 @@ hysteresis at a boundary without a band, against the level desired before; the v
 findings over the roots it reaches, and `ngen-usdcheck --lod-picks` gives UsdLod's fractional level for given cameras. A level's own authored visibility is for readers that don't select LOD (UsdLod's recommendation is the default level visible, the others
 invisible): the level the engine draws is shown whatever it authors, and visibility below it applies as usual (`Prim::lodItem`).
 
+**UsdLod levels and cluster LOD.** Every mesh is packed as a cluster DAG (`src/asset/README.md`, "Scene packs"), and the renderer draws per
+region of a drawn mesh the coarsest depth whose error stays under a pixel (`src/renderer/README.md`, "Cluster LOD"). So levels that are only
+simplified copies of one mesh (an asset's `lod0`, `lod1`, `lod2` decimating the same geometry) are no longer needed: each still works, with a
+DAG of its own and a level switch that pops or fades, but content made for the engine needs only `lod0`. A UsdLod level is for what a DAG
+can't do: payload levels keep far content out of memory (streaming); a merged proxy or an impostor replaces many meshes with one; an empty
+level drops content; a level can remove prims or use cheaper materials; and physics and audio are UsdLod domains. UsdLod stays the only LOD
+convention authored; cluster LOD is computed, at pack time, and authors nothing.
+
 A LOD root inside a prototype loads, in the prototype, every level any of its instances wants; which level each instance wants and draws
 is state of the instance (`World::lodLevels`, by the root's full path), outside the prototype. USD instead gives instances with different
 loaded levels different prototypes.

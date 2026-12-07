@@ -107,6 +107,7 @@ auto GpuScene::init(RhiDevice* rhiDevice, uint32_t frameContexts, DeletionQueue*
     vertices = {.usage = RhiBufferUsage::Storage, .readState = RhiBufferState::StorageRead, .name = "gpuscene.pool.vertices"};
     positions = {.usage = RhiBufferUsage::Storage, .readState = RhiBufferState::StorageRead, .name = "gpuscene.pool.positions"};
     meshlets = {.usage = RhiBufferUsage::Storage, .readState = RhiBufferState::StorageRead, .name = "gpuscene.pool.meshlets"};
+    meshletLods = {.usage = RhiBufferUsage::Storage, .readState = RhiBufferState::StorageRead, .name = "gpuscene.pool.meshletlods"};
     meshletVertices = {.usage = RhiBufferUsage::Storage, .readState = RhiBufferState::StorageRead, .name = "gpuscene.pool.meshletvertices"};
     meshletTriangles = {.usage = RhiBufferUsage::Storage, .readState = RhiBufferState::StorageRead, .name = "gpuscene.pool.meshlettriangles"};
     meshTable = {.usage = RhiBufferUsage::Storage, .readState = RhiBufferState::StorageRead, .name = "gpuscene.meshtable", .zeroed = true};
@@ -231,12 +232,13 @@ auto GpuScene::poolLimitBytes() const -> uint64_t {
     return limit / granule * granule;
 }
 
-auto GpuScene::poolBuffers() -> std::array<GrowableBuffer*, 7> {
-    return {&vertices, &positions, &meshlets, &meshletVertices, &meshletTriangles, &meshTable, &materialTable};
+auto GpuScene::poolBuffers() -> std::array<GrowableBuffer*, 8> {
+    return {&vertices, &positions, &meshlets, &meshletLods, &meshletVertices, &meshletTriangles, &meshTable, &materialTable};
 }
 
 auto GpuScene::poolReady() const -> bool {
-    return vertices.buffer != nullptr && positions.buffer != nullptr && meshlets.buffer != nullptr && meshletVertices.buffer != nullptr && meshletTriangles.buffer != nullptr;
+    return vertices.buffer != nullptr && positions.buffer != nullptr && meshlets.buffer != nullptr && meshletLods.buffer != nullptr && meshletVertices.buffer != nullptr &&
+           meshletTriangles.buffer != nullptr;
 }
 
 auto GpuScene::rangesOf(Pool pool) -> PoolAllocator& {
@@ -272,15 +274,15 @@ auto GpuScene::updatePool(Pool pool, uint64_t needed) -> bool {
     if (rangesOf(pool).capacity() > 0 && growthOf(pool).quiet(needed, rangesOf(pool).capacity())) {
         return false;
     }
-    // The pool's buffers and their element sizes. The vertex stream reaches the limit first (a Vertex is larger than a position): it sets the
-    // vertex capacity of both.
+    // The pool's buffers and their element sizes, the largest first: it reaches the limit first and sets the capacity of all (a Vertex is
+    // larger than a position, a meshlet LOD record than a meshlet).
     std::vector<std::pair<GrowableBuffer*, uint64_t>> targets;
     switch (pool) {
         case Pool::Vertices:
             targets = {{&vertices, sizeof(Vertex)}, {&positions, sizeof(std::array<float, 3>)}};
             break;
         case Pool::Meshlets:
-            targets = {{&meshlets, sizeof(GpuMeshlet)}};
+            targets = {{&meshletLods, sizeof(GpuMeshletLod)}, {&meshlets, sizeof(GpuMeshlet)}};
             break;
         case Pool::MeshletVertices:
             targets = {{&meshletVertices, sizeof(uint32_t)}};
@@ -419,13 +421,21 @@ auto GpuScene::placeMesh(MeshHandle handle, const std::shared_ptr<const MeshDesc
         .meshletTriangleOffset = (uint32_t) first[3],
         .meshletTriangleCount = (uint32_t) mesh->meshletTriangles.size(),
         .vertexBytes = vertexCount * (sizeof(Vertex) + sizeof(std::array<float, 3>)),
-        .meshletBytes = (mesh->meshlets.size() * sizeof(GpuMeshlet)) + ((mesh->meshletVertices.size() + mesh->meshletTriangles.size()) * sizeof(uint32_t)),
+        .meshletBytes = (mesh->meshlets.size() * sizeof(GpuMeshlet)) + (mesh->meshletLods.size() * sizeof(GpuMeshletLod)) +
+                        ((mesh->meshletVertices.size() + mesh->meshletTriangles.size()) * sizeof(uint32_t)),
+        .clusterLodDepths = mesh->meshletLods.size() == mesh->meshlets.size() ? mesh->clusterLodDepths : 0,
     };
+    if (meshes[handle.index].clusterLodDepths > 0) {
+        meshletLodsUsed += mesh->meshlets.size();
+    }
     meshData[handle.index] = mesh;
     // The data before the entry: a mesh is drawn once its entry says so.
     queue.push_back({.kind = Upload::Kind::MeshVertices, .handle = handle.index, .bytes = vertexCount * sizeof(Vertex)});
     queue.push_back({.kind = Upload::Kind::MeshPositions, .handle = handle.index, .bytes = vertexCount * sizeof(std::array<float, 3>)});
     queue.push_back({.kind = Upload::Kind::MeshMeshlets, .handle = handle.index, .bytes = mesh->meshlets.size() * sizeof(GpuMeshlet)});
+    if (meshes[handle.index].clusterLodDepths > 0) {
+        queue.push_back({.kind = Upload::Kind::MeshMeshletLods, .handle = handle.index, .bytes = mesh->meshletLods.size() * sizeof(GpuMeshletLod)});
+    }
     queue.push_back({.kind = Upload::Kind::MeshMeshletVertices, .handle = handle.index, .bytes = mesh->meshletVertices.size() * sizeof(uint32_t)});
     queue.push_back({.kind = Upload::Kind::MeshMeshletTriangles, .handle = handle.index, .bytes = mesh->meshletTriangles.size() * sizeof(uint32_t)});
     queue.push_back({.kind = Upload::Kind::MeshEntry, .handle = handle.index, .bytes = sizeof(GpuMeshEntry)});
@@ -484,14 +494,16 @@ auto GpuScene::geometryPoolStats() const -> GeometryPoolStats {
     GeometryPoolStats stats = {
         .limitBytes = limit,
         .vertices = {.limit = limit / sizeof(Vertex), .capacity = vertexRanges.capacity(), .used = vertexRanges.used()},
-        .meshlets = {.limit = limit / sizeof(GpuMeshlet), .capacity = meshletRanges.capacity(), .used = meshletRanges.used()},
+        .meshlets = {.limit = limit / sizeof(GpuMeshletLod), .capacity = meshletRanges.capacity(), .used = meshletRanges.used()},
         .meshletVertices = {.limit = limit / sizeof(uint32_t), .capacity = meshletVertexRanges.capacity(), .used = meshletVertexRanges.used()},
         .meshletTriangles = {.limit = limit / sizeof(uint32_t), .capacity = meshletTriangleRanges.capacity(), .used = meshletTriangleRanges.used()},
+        .meshletLods = {.limit = limit / sizeof(GpuMeshletLod), .capacity = meshletRanges.capacity(), .used = meshletLodsUsed},
         .waitingMeshes = (uint32_t) waitingMeshes.size(),
     };
     for (const auto& waiting : waitingMeshes) {
         const auto& mesh = *waiting.mesh;
         stats.waitingBytes += (mesh.vertices.size() * (sizeof(Vertex) + sizeof(std::array<float, 3>))) + (mesh.meshlets.size() * sizeof(GpuMeshlet)) +
+                              (mesh.meshletLods.size() * sizeof(GpuMeshletLod)) +
                               ((mesh.meshletVertices.size() + mesh.meshletTriangles.size()) * sizeof(uint32_t));
     }
     return stats;
@@ -511,6 +523,9 @@ auto GpuScene::removeMesh(MeshHandle handle) -> void {
     // Its ranges can be written at once: the next copy's barrier orders it after every earlier frame's reads (one queue).
     vertexRanges.free((uint64_t) it->second.vertexOffset, it->second.vertexCount);
     meshletRanges.free(it->second.meshletOffset, it->second.meshletCount);
+    if (it->second.clusterLodDepths > 0) {
+        meshletLodsUsed -= it->second.meshletCount;
+    }
     meshletVertexRanges.free(it->second.meshletVertexOffset, it->second.meshletVertexCount);
     meshletTriangleRanges.free(it->second.meshletTriangleOffset, it->second.meshletTriangleCount);
     poolRoomFreed = true;
@@ -738,7 +753,7 @@ auto GpuScene::beginFrame(uint64_t frame) -> bool {
 }
 
 auto GpuScene::idle() const -> bool {
-    auto buffers = std::array{&vertices, &positions, &meshlets, &meshletVertices, &meshletTriangles, &meshTable, &materialTable};
+    auto buffers = std::array{&vertices, &positions, &meshlets, &meshletLods, &meshletVertices, &meshletTriangles, &meshTable, &materialTable};
     bool fresh = std::ranges::any_of(buffers, [](const GrowableBuffer* target) { return target->fresh; });
     return queue.empty() && texturesCopied.empty() && !fresh;
 }
@@ -896,6 +911,26 @@ auto GpuScene::record(RhiCommandBuffer* cmd, uint64_t budget, uint64_t stagingCa
                         };
                     }
                     cmd->copyBuffer(batch, meshlets.buffer, {.srcOffset = offset, .dstOffset = (uint64_t) range.meshletOffset * sizeof(GpuMeshlet), .size = upload.bytes});
+                    break;
+                }
+                case Upload::Kind::MeshMeshletLods: {
+                    // At the meshlets' own pool positions: the task shader reads a work item's LOD record by its meshlet index.
+                    const auto& mesh = *meshData.at(upload.handle);
+                    const auto& range = meshes.at(upload.handle);
+                    auto* out = reinterpret_cast<GpuMeshletLod*>(dst);
+                    for (size_t i = 0; i < mesh.meshletLods.size(); i++) {
+                        const auto& lod = mesh.meshletLods[i];
+                        out[i] = {
+                            .selfCenter = glm::vec3(lod.selfCenter[0], lod.selfCenter[1], lod.selfCenter[2]),
+                            .selfRadius = lod.selfRadius,
+                            .parentCenter = glm::vec3(lod.parentCenter[0], lod.parentCenter[1], lod.parentCenter[2]),
+                            .parentRadius = lod.parentRadius,
+                            .selfError = lod.selfError,
+                            .parentError = lod.parentError,
+                            .depth = lod.depth,
+                        };
+                    }
+                    cmd->copyBuffer(batch, meshletLods.buffer, {.srcOffset = offset, .dstOffset = (uint64_t) range.meshletOffset * sizeof(GpuMeshletLod), .size = upload.bytes});
                     break;
                 }
                 case Upload::Kind::MeshMeshletVertices: {
@@ -1322,6 +1357,9 @@ auto GpuScene::addInstanceUploadPasses(FrameGraph& fg, const ChunkedList<GpuInst
                     }
                     if (inst.cutout) {
                         flags |= gpuInstanceCutout;
+                    }
+                    if (inst.clusterLod) {
+                        flags |= gpuInstanceClusterLod;
                     }
                     // Built here and written once: the staging buffer is CpuToGpu memory, not CPU-cached, so reading it back is slow.
                     GpuInstanceRecord record;

@@ -8,6 +8,9 @@ Accepted
 
 Amended by [ADR 68](0068_render_lod_on_gpu.md): not every level is a payload — a root whose levels aren't payloads is render LOD, picked on the GPU.
 
+Amended by [ADR 89](0089_cluster_lod_for_every_mesh.md): UsdLod stays the only authored LOD convention, but LOD is now also generated: every
+mesh is packed as a cluster DAG, its detail picked per frame inside the meshes a level draws.
+
 ## Context
 
 OpenUSD 26.08 ships the UsdLod schema: `LODRootAPI` on a root whose children are its levels, heuristics by domain (distance, screen size), and

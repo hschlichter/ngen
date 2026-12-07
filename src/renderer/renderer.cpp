@@ -272,6 +272,7 @@ static auto toRenderDebug(const GpuScene::GeometryPoolStats& pool) -> RenderDebu
         .meshlets = use(pool.meshlets),
         .meshletVertices = use(pool.meshletVertices),
         .meshletTriangles = use(pool.meshletTriangles),
+        .meshletLods = use(pool.meshletLods),
         .waitingMeshes = pool.waitingMeshes,
         .waitingBytes = pool.waitingBytes,
     };
@@ -493,6 +494,8 @@ auto Renderer::applySceneChanges(const SceneChanges& changes) -> void {
                             .indexCount = inst.indexCount,
                             .meshletOffset = inst.meshletOffset,
                             .meshletCount = inst.meshletCount,
+                            .originalMeshletCount = inst.originalMeshletCount,
+                            .clusterLod = inst.clusterLod,
                             .doubleSided = inst.doubleSided,
                             .cutout = inst.cutout,
                             .lodLevel = inst.lodLevel,
@@ -793,6 +796,7 @@ auto Renderer::rebuildGeometryDescriptorSets() -> void {
         writes.push_back({.binding = 13, .type = CombinedImageSampler, .texture = depthPyramid.texture(), .sampler = depthPyramid.sampler()});
         writes.push_back({.binding = 14, .type = StorageBuffer, .buffer = cull.drawListWork});
         writes.push_back({.binding = 15, .type = StorageBuffer, .buffer = lodGroups.stateBuffer()});
+        writes.push_back({.binding = 16, .type = StorageBuffer, .buffer = gpuScene.meshletLodBuffer()});
         device->updateDescriptorSet(geometryDescriptorSets[i], writes);
     }
 }
@@ -807,14 +811,19 @@ static auto trianglesIn(const DrawLists& drawLists, uint32_t view) -> uint64_t {
 }
 
 static auto meshletCountsIn(const DrawLists& drawLists, uint32_t view) -> MeshletCounts {
-    return {
+    MeshletCounts counts = {
         .tested = drawLists.meshletCount(view, DrawLists::meshletCounterTested),
+        .lodRejected = drawLists.meshletCount(view, DrawLists::meshletCounterLodRejected),
         .frustumCulled = drawLists.meshletCount(view, DrawLists::meshletCounterFrustum),
         .coneCulled = drawLists.meshletCount(view, DrawLists::meshletCounterCone),
         .occluded = drawLists.meshletCount(view, DrawLists::meshletCounterOccluded),
         .drawn = drawLists.meshletCount(view, DrawLists::meshletCounterDrawn),
         .triangles = drawLists.meshletCount(view, DrawLists::meshletCounterTriangles),
     };
+    for (uint32_t d = 0; d < maxClusterLodDepths; d++) {
+        counts.drawnByDepth[d] = drawLists.meshletCount(view, DrawLists::meshletCounterDrawnByDepth + d);
+    }
+    return counts;
 }
 
 auto Renderer::cullResult() const -> CullResult {
@@ -834,12 +843,16 @@ auto Renderer::cullResult() const -> CullResult {
     auto late = meshletCountsIn(drawLists, DrawLists::lateView);
     result.cameraMeshlets = {
         .tested = early.tested + late.tested,
+        .lodRejected = early.lodRejected + late.lodRejected,
         .frustumCulled = early.frustumCulled + late.frustumCulled,
         .coneCulled = early.coneCulled + late.coneCulled,
         .occluded = early.occluded + late.occluded,
         .drawn = early.drawn + late.drawn,
         .triangles = early.triangles + late.triangles,
     };
+    for (uint32_t d = 0; d < maxClusterLodDepths; d++) {
+        result.cameraMeshlets.drawnByDepth[d] = early.drawnByDepth[d] + late.drawnByDepth[d];
+    }
     result.cameraTriangles = result.cameraMeshlets.triangles;
     result.occlusion = drawLists.occlusionEnabled();
     result.occlusionCullCamera = drawLists.occlusionCullCamera();
@@ -880,6 +893,7 @@ auto Renderer::cullResult() const -> CullResult {
     }
     result.sceneTriangles = sceneTriangles;
     result.sceneMeshlets = drawLists.liveMeshlets();
+    result.sceneOriginalMeshlets = drawLists.liveOriginalMeshlets();
     return result;
 }
 
@@ -1121,7 +1135,15 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         // GPU culling writes the indirect commands for every view; the passes below read them. Every pass binding the geometry set reads
         // the depth pyramid.
         DrawLists::Occlusion occlusionParams = {.enabled = occlusion, .cullCamera = occlusionApart, .hzbWidth = depthPyramid.width(), .hzbHeight = depthPyramid.height()};
-        auto cullGroups = drawLists.writeParams(currentFrame, instanceCount, snapshot.cullViewProj, cascades, snapshot.cullEnabled, occlusionParams);
+        // Cluster LOD selects from the main camera, as LOD groups do, in every view: the threshold in pixels of the render target's height.
+        DrawLists::ClusterLod clusterLodParams = {
+            .enabled = snapshot.clusterLod,
+            .eye = snapshot.lodEye,
+            .projectionScale = std::abs(snapshot.projMatrix[1][1]) * 0.5f,
+            .zNear = projectionNear,
+            .threshold = snapshot.clusterLodThreshold / (float) std::max<uint32_t>(1, ext.height),
+        };
+        auto cullGroups = drawLists.writeParams(currentFrame, instanceCount, snapshot.cullViewProj, cascades, snapshot.cullEnabled, occlusionParams, clusterLodParams);
         auto drawHandles = drawLists.import(frameGraph, currentFrame);
         drawHandles.lodStates = lodHandles.states;
         auto hzbHandle = depthPyramid.import(frameGraph);
@@ -1248,6 +1270,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
     captureService.setStaticBuffer("gpuscene.materials", gpuScene.materialBuffer(), gpuScene.materialTableBytes());
     if (gpuScene.meshletBuffer() != nullptr) {
         captureService.setStaticBuffer("gpuscene.meshlets", gpuScene.meshletBuffer(), gpuScene.meshletBytes());
+        captureService.setStaticBuffer("gpuscene.meshletlods", gpuScene.meshletLodBuffer(), gpuScene.meshletLodBytes());
     }
     frameGraph.setCaptureRequests(captureService.requestsForFrame(currentFrame, frame));
     {

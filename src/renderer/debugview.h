@@ -19,9 +19,10 @@ enum class DebugView : uint32_t {
     Streaming = 9,    // value: the streaming root slot + 1 (RenderMeshInstance::streamRoot), coloured by that root's state (StreamingRootState)
     Meshlet = 10,     // value: meshlet index in its mesh, instance index
     MeshletCull = 11, // value: why the task shader culls it (0 kept, 1 frustum, 2 cone, 3 depth), instance index, meshlet index in its mesh
+    ClusterLod = 12,  // value: the meshlet's cluster DAG depth (0 without a DAG), instance index, meshlet index in its mesh
 };
 
-inline constexpr uint32_t debugViewCount = 12;
+inline constexpr uint32_t debugViewCount = 13;
 
 // A streaming root's state as the streaming view colours it (shaders/debugview.comp) and the Streaming tool names it, worst first when
 // several hold: drawing nothing, drawing coarser than desired, a budget granting a coarser level, a resident level still on its way, a
@@ -51,6 +52,7 @@ inline constexpr std::array<std::string_view, debugViewCount> debugViewNames = {
     "streaming",
     "meshlet",
     "meshletcull",
+    "clusterlod",
 };
 
 inline constexpr std::array<const char*, debugViewCount> debugViewLabels = {
@@ -66,4 +68,5 @@ inline constexpr std::array<const char*, debugViewCount> debugViewLabels = {
     "Streaming State",
     "Meshlet",
     "Meshlet Culling",
+    "Cluster LOD Depth",
 };

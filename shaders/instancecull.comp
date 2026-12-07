@@ -86,6 +86,8 @@ layout(std430, set = 0, binding = 0) readonly buffer Params {
     uint pad2;
     vec4 cameraPosition;       // for the meshlets' cone test (meshlet.task)
     mat4 cameraViewProj;       // the culling camera's, for the occlusion test
+    vec4 clusterLodEye;        // cluster LOD selection's, read by the task shader (meshlet.glsl)
+    vec4 clusterLodProjection;
     vec4 planes[maxViews * 6]; // normalized, from Frustum::fromViewProj on the CPU; view 5 repeats the camera's
     // Each draw list's first draw record: the draw lists are packed one after another, each as large as the instances the CPU counted in its
     // bucket (DrawLists::countInstance), so a draw list's end is the next one's start. Last, so meshlet.glsl's Params is a prefix of this.
@@ -206,7 +208,7 @@ layout(std430, set = 0, binding = 10) buffer LodResidency {
 } lodResidency;
 
 // The meshlet counts the mesh passes' task shaders add to (meshlet.glsl); the first phase's scan zeroes them for this frame.
-const uint meshletCounterCount = maxViews * 6;
+const uint meshletCounterCount = maxViews * 23; // DrawLists::meshletCountersPerView per view
 layout(std430, set = 0, binding = 11) writeonly buffer MeshletStats {
     uint data[];
 } meshletStats;
@@ -571,8 +573,10 @@ void scan() {
 
 void layOutDrawLists() {
     uint t = gl_LocalInvocationID.x;
-    if (push.phase == 0u && t < meshletCounterCount) {
-        meshletStats.data[t] = 0u;
+    if (push.phase == 0u) {
+        for (uint c = t; c < meshletCounterCount; c += gl_WorkGroupSize.x) {
+            meshletStats.data[c] = 0u;
+        }
     }
     // The phase's draw lists laid out one after another in the work items, after the first phase's; what doesn't fit is counted, not drawn.
     if (t == 0u) {

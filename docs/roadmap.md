@@ -134,13 +134,12 @@ Load [Activision's Caldera](https://github.com/Activision/caldera) (Warzone's ma
   in its plan: per-meshlet history so the first phase's meshlets are tested too, occlusion for the shadow cascades, a single-pass pyramid
   build ([plan_occlusion_culling.md](plan_occlusion_culling.md), Deferred); work items sized to the meshlets drawn rather than twice the live
   ones, culling by authored streaming chunk ([plan_meshlet_performance.md](plan_meshlet_performance.md)); a path without mesh shaders, if a
-  target device needs one ([ADR 64](adr/0064_meshlets_on_mesh_shaders.md)); a measurement on an NVIDIA GPU. Cluster LOD: the next item.
-- **Cluster LOD** (Nanite-style): a pack-time hierarchy of simplified meshlet groups, chosen per cluster on the GPU, streamed by cluster.
-  Deferred on purpose (2026-10-15). It would revisit [plan_streaming_lod.md](plan_streaming_lod.md) decisions 2 (UsdLod is the only LOD)
-  and 3 (the streaming structure is authored, not computed). Trigger: much more of the engine in place, with games and other use cases built
-  on it that show what LOD they need. Drafted ahead of the trigger in [plan_cluster_lod.md](plan_cluster_lod.md): a DAG for every mesh,
-  inside the UsdLod level, whole DAG resident. Decision 3 is unchanged; decision 2 is amended (UsdLod stays the only authored LOD, but LOD is
-  now also generated).
+  target device needs one ([ADR 64](adr/0064_meshlets_on_mesh_shaders.md)); a measurement on an NVIDIA GPU. Cluster LOD landed (under
+  Landed); its follow-ups are the next item.
+- **Cluster LOD follow-ups**, each with its trigger in [plan_cluster_lod.md](plan_cluster_lod.md) (Deferred): bounded work items (the test
+  world's flight grew the buffer to 73.3 million), streaming clusters or pages (would replace [plan_streaming_lod.md](plan_streaming_lod.md)
+  decision 3 for clusters), BVH traversal, per-view selection for the cascades, a compute rasterizer for small triangles, foliage, skinned
+  meshes, per-mesh control, and `clusterlod.h` out of meshoptimizer's `demo/`.
 - **Frame graph**: transient buffers; cross-frame history resources (TAA); multi-queue/async compute; parallel recording.
 - **Cutout follow-ups** (from [plan_cutout_materials.md](plan_cutout_materials.md)): translucency (blended surfaces, sorting; trigger: glass or
   smoke — Sponza's `glass` and `lamp_glass_01_usd` draw opaque, with a packer warning); coverage-preserving opacity mips (trigger: foliage vanishing
@@ -209,6 +208,12 @@ Known gaps, all trigger-gated ([src/rhi/README.md](../src/rhi/README.md)):
 ## Landed
 
 Moved here from the sections above when they landed, newest first; the plan holds what was built.
+
+- **Cluster LOD** — [plan_cluster_lod.md](plan_cluster_lod.md); [ADR 89](adr/0089_cluster_lod_for_every_mesh.md). A prototype run ahead of
+  its trigger. Every mesh is packed as a cluster DAG (meshoptimizer's `clusterlod.h`, the `usd` rule's `clusterLod=on|off`), and the task
+  shader selects clusters by projected error from the main camera (`render.clusterLod.threshold`, 1 pixel), inside the UsdLod level, with the
+  whole DAG resident. Sponza draws 178,507 triangles at the default camera against 1,755,422, with 0.29% of pixels off by more than 8 levels;
+  memory is about 1.27 times the flat meshlets and a cold pack 1.5 to 1.8 times as long. UsdLod stays the only authored LOD (ADR 50 amended).
 
 - **Frame budget overlay** — [plan_pass_budget_overlay.md](plan_pass_budget_overlay.md); [ADR 85](adr/0085_frame_budget_overlay.md). A
   draggable viewport overlay for content developers (View menu, Ctrl+B, `ui.overlay.budget`): the GPU's frame graph passes summed by group in
