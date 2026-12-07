@@ -114,6 +114,24 @@ auto makeMeshletLodSchema() -> GpuSchema {
     };
 }
 
+// The cluster depth records, beside the meshlets at the same pool positions (gpuscene.pool.clusterdepths): a submesh's DAG depth d at its first
+// meshlet's position plus d, the rest zero.
+auto makeClusterDepthSchema() -> GpuSchema {
+    using D = GpuClusterDepth;
+    return {
+        .name = "GpuClusterDepth",
+        .stride = sizeof(D),
+        .fields = {
+            {"center", offsetof(D, center), GpuFieldType::Vec3},
+            {"radius", offsetof(D, radius), GpuFieldType::F32},
+            {"minSelfError", offsetof(D, minSelfError), GpuFieldType::F32},
+            {"maxParentError", offsetof(D, maxParentError), GpuFieldType::F32},
+            {"meshletEnd", offsetof(D, meshletEnd), GpuFieldType::U32},
+            {"depthCount", offsetof(D, depthCount), GpuFieldType::U32},
+        },
+    };
+}
+
 auto makeMeshletSchema() -> GpuSchema {
     using M = GpuMeshlet;
     return {
@@ -146,6 +164,9 @@ auto makeCounterSchema(const char* name) -> GpuSchema {
     }
     for (uint32_t c = 0; c < maxShadowCascades; c++) {
         schema.fields.push_back({std::format("cascadeDrawn{}", c), (DrawLists::counterCascadeDrawn + c) * 4, GpuFieldType::U32});
+    }
+    for (uint32_t v = 0; v < DrawLists::viewCount; v++) {
+        schema.fields.push_back({std::format("depthSkipped.view{}", v), (DrawLists::counterDepthSkipped + v) * 4, GpuFieldType::U32});
     }
     return schema;
 }
@@ -235,6 +256,7 @@ auto schemaForResource(std::string_view resource) -> const GpuSchema& {
     static const GpuSchema command = makeCommandSchema();
     static const GpuSchema meshlet = makeMeshletSchema();
     static const GpuSchema meshletLod = makeMeshletLodSchema();
+    static const GpuSchema clusterDepth = makeClusterDepthSchema();
     static const GpuSchema drawListWork = makeDrawListWorkSchema();
     static const GpuSchema workItem = makeWorkItemSchema();
     static const GpuSchema totals = makeCounterSchema("CullTotals");
@@ -262,6 +284,9 @@ auto schemaForResource(std::string_view resource) -> const GpuSchema& {
     }
     if (resource == "gpuscene.meshletlods") {
         return meshletLod;
+    }
+    if (resource == "gpuscene.clusterdepths") {
+        return clusterDepth;
     }
     if (resource == "cullDrawListWork") {
         return drawListWork;

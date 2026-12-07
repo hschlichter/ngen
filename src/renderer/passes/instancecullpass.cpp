@@ -26,7 +26,7 @@ struct CullPush {
     uint32_t phase = 0; // scan and scatter: 0 the first phase, 1 the second
 };
 
-constexpr std::array<RhiDescriptorBinding, 17> cullBindings = {{
+constexpr std::array<RhiDescriptorBinding, 19> cullBindings = {{
     {.binding = 0, .type = RhiDescriptorType::StorageBuffer, .stage = RhiShaderStage::Compute},         // params
     {.binding = 1, .type = RhiDescriptorType::StorageBuffer, .stage = RhiShaderStage::Compute},         // instances
     {.binding = 2, .type = RhiDescriptorType::StorageBuffer, .stage = RhiShaderStage::Compute},         // mesh table
@@ -44,6 +44,8 @@ constexpr std::array<RhiDescriptorBinding, 17> cullBindings = {{
     {.binding = 14, .type = RhiDescriptorType::StorageBuffer, .stage = RhiShaderStage::Compute},        // the draw lists' draws
     {.binding = 15, .type = RhiDescriptorType::StorageBuffer, .stage = RhiShaderStage::Compute},        // meshlet work items
     {.binding = 16, .type = RhiDescriptorType::StorageBuffer, .stage = RhiShaderStage::Compute},        // the workgroups' boxes
+    {.binding = 17, .type = RhiDescriptorType::StorageBuffer, .stage = RhiShaderStage::Compute},        // the draw records (the models)
+    {.binding = 18, .type = RhiDescriptorType::StorageBuffer, .stage = RhiShaderStage::Compute},        // cluster depth records
 }};
 
 struct CullPassData {
@@ -123,7 +125,10 @@ auto InstanceCullPass::rebuildDescriptors(RhiDevice* device, const DrawLists& li
     }
     for (uint32_t i = 0; i < slotCount; i++) {
         auto buffers = lists.slotBuffers(i);
-        std::array<RhiDescriptorWrite, 17> writes = {{
+        // Before the first mesh is placed there are no cluster depth records, and no instance's mesh is in the pool to read them: the mesh
+        // table stands in.
+        auto* clusterDepths = scene.clusterDepthBuffer() != nullptr ? scene.clusterDepthBuffer() : scene.meshTableBuffer();
+        std::array<RhiDescriptorWrite, 19> writes = {{
             {.binding = 0, .type = RhiDescriptorType::StorageBuffer, .buffer = buffers.params},
             // The culling records, after the draw records.
             {.binding = 1, .type = RhiDescriptorType::StorageBuffer, .buffer = scene.instanceBuffer(), .bufferOffset = scene.cullRecordsOffset(), .bufferRange = scene.cullRecordsBytes()},
@@ -142,6 +147,9 @@ auto InstanceCullPass::rebuildDescriptors(RhiDevice* device, const DrawLists& li
             {.binding = 14, .type = RhiDescriptorType::StorageBuffer, .buffer = buffers.drawListWork},
             {.binding = 15, .type = RhiDescriptorType::StorageBuffer, .buffer = buffers.workItems},
             {.binding = 16, .type = RhiDescriptorType::StorageBuffer, .buffer = buffers.groupBounds},
+            // The draw records, before the culling records: a cluster-LOD instance's depth range reads its model.
+            {.binding = 17, .type = RhiDescriptorType::StorageBuffer, .buffer = scene.instanceBuffer(), .bufferOffset = 0, .bufferRange = scene.cullRecordsOffset()},
+            {.binding = 18, .type = RhiDescriptorType::StorageBuffer, .buffer = clusterDepths},
         }};
         device->updateDescriptorSet(sets[i], writes);
     }

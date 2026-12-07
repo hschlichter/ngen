@@ -83,8 +83,9 @@ auto parseCapture(const std::string& args) -> std::expected<Json, std::string> {
     return params;
 }
 
-// Meshlet counts of a view. drawnByDepth: the drawn meshlets per cluster DAG depth, to the deepest drawn (the camera's only; the last of
-// maxClusterLodDepths holds deeper ones); they add up to drawn.
+// Meshlet counts of a view. depthSkipped: the meshlets cluster LOD's depth range never made work items; tested: the work items. drawnByDepth:
+// the drawn meshlets per cluster DAG depth, to the deepest drawn (the camera's only; the last of maxClusterLodDepths holds deeper ones); they
+// add up to drawn.
 auto meshletCountsJson(const MeshletCounts& counts) -> Json {
     size_t depths = 1;
     for (size_t d = 0; d < counts.drawnByDepth.size(); d++) {
@@ -93,6 +94,7 @@ auto meshletCountsJson(const MeshletCounts& counts) -> Json {
         }
     }
     return {
+        {"depthSkipped", counts.depthSkipped},
         {"tested", counts.tested},
         {"lodRejected", counts.lodRejected},
         {"frustumCulled", counts.frustumCulled},

@@ -29,6 +29,10 @@
 // is double-sided, bit 1 cutout. Every draw list holds the instances whose mesh is in the pool and that its view sees, each drawing its
 // submesh's meshlets: a prim draws one instance per submesh, in the camera and in the cascades alike, each culled by its submesh's box.
 //
+// Cluster LOD: a drawn instance whose mesh has a cluster DAG gives its draw lists only the DAG depths the task shader's selection could pick
+// from the main camera (meshletRangeIn), one range of its submesh's meshlets, the same in every view; the depths left out are counted per
+// view (counterDepthSkipped).
+//
 // LOD groups: an instance of a LOD group is drawn only when the group draws its level, or fades its level in (lodselect.comp ran
 // before); one whose mesh isn't in the pool marks its level in the group's residency mask, which the next frame's selection reads. While a
 // group fades, both its levels' instances draw in the cutout buckets, whose pipelines dither them (lodfade.glsl); the CPU counts every
@@ -53,12 +57,14 @@ const uint counterMeshlets = counterCameraOccluded + 1;      // drawListCount: w
 const uint counterWorkOverflow = counterMeshlets + drawListCount; // 1: work items past the buffer's capacity, not drawn
 const uint counterDrawListOverflow = counterWorkOverflow + 1;     // 1: draw records dropped past their draw list's end (the scatters add them)
 const uint counterFading = counterDrawListOverflow + 1;           // 1: instances drawn in a fading group (both levels)
-const uint counterCount = counterFading + 1;
+const uint counterDepthSkipped = counterFading + 1;               // maxViews: work items cluster LOD's depth range left out, per view
+const uint counterCount = counterDepthSkipped + maxViews;
 
 // Visibility bits per instance: bit v visible in view v (the camera's cleared when occluded), and the camera's phase.
 const uint bitLate = 1u << lateView; // drawn in the second phase (shows now, wasn't drawn first)
 const uint bitEarly = 1u << 6;       // drawn in the first phase (visible last frame)
 
+const uint flagClusterLod = 1u << 0;
 const uint flagDoubleSided = 1u << 1;
 const uint flagBoundsValid = 1u << 2;
 const uint flagCutout = 1u << 3;
@@ -249,7 +255,32 @@ layout(std430, set = 0, binding = 16) readonly buffer GroupBounds {
 const float groupBoxTested = 0.0;
 const float groupBoxEmpty = 2.0;
 
+// GpuInstanceRecord, the instance buffer's first part: only the model is read, for a cluster-LOD instance's depth range.
+struct InstanceRecord {
+    mat4 model;
+    uvec4 rest[4];
+};
+layout(std430, set = 0, binding = 17) readonly buffer InstanceRecords {
+    InstanceRecord data[];
+} instanceRecords;
+
+// GpuClusterDepth: a cluster-LOD submesh's DAG depth d at its first meshlet's pool position plus d. A sphere around the error spheres of the
+// depth's clusters (mesh space), the smallest own and the largest parent error there, where its meshlets end (from the submesh's first),
+// and the submesh's depths.
+struct ClusterDepth {
+    vec3 center;
+    float radius;
+    float minSelfError;
+    float maxParentError;
+    uint meshletEnd;
+    uint depthCount;
+};
+layout(std430, set = 0, binding = 18) readonly buffer ClusterDepths {
+    ClusterDepth data[];
+} clusterDepths;
+
 #include "hzb.glsl"
+#include "clusterlod.glsl"
 
 shared uint sharedCounters[counterCount];
 shared uint groupSkip;   // the whole workgroup is outside every view (or holds no live slot): its slots aren't read
@@ -356,21 +387,70 @@ bool drawnIn(Instance inst, MeshEntry mesh, uint bits, uint drawList, bool fadin
     return (bits & (1u << view)) != 0;
 }
 
-// Whether a counter belongs to the second phase: the late draw lists' draws, primitives and work items, and the occlusion count.
+// Whether a counter belongs to the second phase: the late draw lists' draws, primitives and work items, the late view's depth-range skips,
+// and the occlusion count.
 bool lateCounter(uint counter) {
     bool lateDraws = counter >= counterDraws + lateDrawList && counter < counterDraws + drawListCount;
     bool latePrimitives = counter >= counterPrimitives + lateDrawList && counter < counterPrimitives + drawListCount;
     bool lateMeshlets = counter >= counterMeshlets + lateDrawList && counter < counterMeshlets + drawListCount;
-    return lateDraws || latePrimitives || lateMeshlets || counter == counterCameraOccluded;
+    return lateDraws || latePrimitives || lateMeshlets || counter == counterDepthSkipped + lateView || counter == counterCameraOccluded;
 }
 
-// The instance's meshlets (its submesh's), and the first one's place in the meshlet pool.
-uint meshletsIn(Instance inst) {
-    return inst.meshletCount;
-}
-
+// The first of the instance's meshlets (its submesh's) in the meshlet pool.
 uint firstMeshletIn(Instance inst, MeshEntry mesh) {
     return mesh.meshletOffset + inst.meshletOffset;
+}
+
+// How much a depth's bound must clear the threshold before the depth is left out: the bound and the task shader's test round differently.
+const float depthRangeMargin = 0.01;
+
+// The meshlets of the instance its draw lists get: x the first, from the submesh's first, y how many. The whole submesh, but for a cluster-LOD
+// instance: the DAG depths whose clusters the task shader's selection (meshlet.glsl's clusterSelected) could pick, from the main camera. A
+// depth is too fine when even its largest parent error, at the nearest its clusters' spheres come, shows no more than the threshold (none of
+// its clusters' parents is too coarse), and too coarse when even its smallest own error, at the farthest, shows more (none of its clusters is
+// fine enough). The range runs from the first depth that isn't too fine to the last that isn't too coarse, so it holds every cluster the
+// selection picks. With selection off, depth 0 alone. With render.clusterLod.depthRange off, every depth (the work items selection rejects).
+uvec2 meshletRangeIn(Instance inst, MeshEntry mesh, uint m) {
+    if ((inst.flags & flagClusterLod) == 0u || params.clusterLodProjection.w == 0.0) {
+        return uvec2(0u, inst.meshletCount);
+    }
+    uint base = firstMeshletIn(inst, mesh);
+    ClusterDepth first = clusterDepths.data[base];
+    if (params.clusterLodProjection.z == 0.0) {
+        return uvec2(0u, first.meshletEnd);
+    }
+    mat4 model = instanceRecords.data[m].model;
+    float scale = max(length(model[0].xyz), max(length(model[1].xyz), length(model[2].xyz)));
+    float threshold = params.clusterLodEye.w;
+    // Each depth has a cluster: never more depths than meshlets.
+    uint depthCount = min(first.depthCount, inst.meshletCount);
+    uint low = depthCount;
+    uint high = 0u;
+    uint begin = 0u;
+    uint end = 0u;
+    uint previousEnd = 0u;
+    for (uint d = 0u; d < depthCount; d++) {
+        ClusterDepth depth = clusterDepths.data[base + d];
+        vec3 worldCenter = (model * vec4(depth.center, 1.0)).xyz;
+        float distance = length(worldCenter - params.clusterLodEye.xyz);
+        float radius = depth.radius * scale;
+        bool tooFine = !clusterLodTerminal(depth.maxParentError) &&
+                       clusterLodScreenError(depth.maxParentError * scale, distance - radius, params.clusterLodProjection) <= threshold * (1.0 - depthRangeMargin);
+        bool tooCoarse = clusterLodScreenError(depth.minSelfError * scale, distance + radius, params.clusterLodProjection) > threshold * (1.0 + depthRangeMargin);
+        if (!tooFine && low == depthCount) {
+            low = d;
+            begin = previousEnd;
+        }
+        if (!tooCoarse) {
+            high = d;
+            end = depth.meshletEnd;
+        }
+        previousEnd = depth.meshletEnd;
+    }
+    if (low > high || low == depthCount) {
+        return uvec2(0u, 0u);
+    }
+    return uvec2(begin, end - begin);
 }
 
 void cull() {
@@ -440,11 +520,20 @@ void cull() {
         cullPlanes.codes[m] = planes;
 
         MeshEntry mesh = meshOf(inst);
+        // The depth range only for an instance some view draws: most slots are culled.
+        uvec2 range = uvec2(0u, inst.meshletCount);
+        if ((bits & ~bitLate) != 0u && mesh.meshletCount != 0u) {
+            range = meshletRangeIn(inst, mesh, m);
+        }
+        uint skipped = inst.meshletCount - range.y;
         for (uint r = 0; r < lateDrawList; r++) {
             if (drawnIn(inst, mesh, bits, r, fading)) {
                 atomicAdd(sharedCounters[counterDraws + r], 1u);
                 atomicAdd(sharedCounters[counterPrimitives + r], inst.triangleCount);
-                atomicAdd(sharedCounters[counterMeshlets + r], meshletsIn(inst));
+                atomicAdd(sharedCounters[counterMeshlets + r], range.y);
+                if (skipped != 0u) {
+                    atomicAdd(sharedCounters[counterDepthSkipped + r / bucketCount], skipped);
+                }
             }
         }
         // Statistics: culling per view over every live instance; a level not drawn counts as neither, and a dead slot (no draw) in no view.
@@ -501,11 +590,16 @@ void occlusion() {
             if ((bits & bitLate) != 0u) {
                 MeshEntry mesh = meshOf(inst);
                 bool fading = fadingOf(inst);
+                uvec2 range = mesh.meshletCount != 0u ? meshletRangeIn(inst, mesh, m) : uvec2(0u, inst.meshletCount);
+                uint skipped = inst.meshletCount - range.y;
                 for (uint r = lateDrawList; r < drawListCount; r++) {
                     if (drawnIn(inst, mesh, bits, r, fading)) {
                         atomicAdd(sharedCounters[counterDraws + r], 1u);
                         atomicAdd(sharedCounters[counterPrimitives + r], inst.triangleCount);
-                        atomicAdd(sharedCounters[counterMeshlets + r], meshletsIn(inst));
+                        atomicAdd(sharedCounters[counterMeshlets + r], range.y);
+                        if (skipped != 0u) {
+                            atomicAdd(sharedCounters[counterDepthSkipped + lateView], skipped);
+                        }
                     }
                 }
             }
@@ -633,11 +727,14 @@ void scatter() {
     Instance inst;
     MeshEntry mesh = MeshEntry(0, 0u, 0u, 0u);
     bool fading = false;
+    uvec2 range = uvec2(0u, 0u);
     bool reads = live && phaseBits != 0u;
     if (reads) {
         inst = instanceAt(m);
         mesh = meshOf(inst);
         fading = fadingOf(inst);
+        // The cull's (or occlusion's) range: the same instance, mesh and parameters.
+        range = mesh.meshletCount != 0u ? meshletRangeIn(inst, mesh, m) : uvec2(0u, inst.meshletCount);
     }
 
     for (uint r = first; r < end; r++) {
@@ -645,7 +742,7 @@ void scatter() {
             continue;
         }
         uint member = (reads && drawnIn(inst, mesh, bits, r, fading)) ? 1u : 0u;
-        uint meshlets = member != 0u ? meshletsIn(inst) : 0u;
+        uint meshlets = member != 0u ? range.y : 0u;
         // Inclusive Hillis-Steele scans across the workgroup: draw records and work items.
         scanData[lid] = member;
         scanItems[lid] = meshlets;
@@ -664,7 +761,7 @@ void scatter() {
             DrawListWork work = drawListWork.data[r];
             // Within the draw list's work items: its workgroup's start, then the meshlets of the instances before it in the workgroup.
             uint local = groupOffsets.data[groupBase + drawListCount + r] + scanItems[lid] - meshlets;
-            uint meshletBase = firstMeshletIn(inst, mesh);
+            uint meshletBase = firstMeshletIn(inst, mesh) + range.x;
             for (uint k = 0; k < meshlets; k++) {
                 if (local + k < work.itemCount) {
                     workItems.data[work.firstItem + local + k] = uvec2(m, meshletBase + k);

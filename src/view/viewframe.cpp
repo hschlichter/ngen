@@ -468,6 +468,7 @@ auto ViewFrame::buildSnapshot() -> RenderSnapshot {
         .cullViewProj = cullViewProj,
         .clusterLod = rendercvars::clusterLodEnabled.get(),
         .clusterLodThreshold = (float) rendercvars::clusterLodThreshold.get(),
+        .clusterLodDepthRange = rendercvars::clusterLodDepthRange.get(),
         .readLodStates = readLodStates,
         .lodHysteresis = scene.lodTuning().hysteresis,
         .lodFlashFrames = (uint32_t) std::clamp(std::lround(0.5f / std::max(dt, 1e-4f)), 1L, 127L),

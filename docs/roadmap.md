@@ -136,9 +136,8 @@ Load [Activision's Caldera](https://github.com/Activision/caldera) (Warzone's ma
   ones, culling by authored streaming chunk ([plan_meshlet_performance.md](plan_meshlet_performance.md)); a path without mesh shaders, if a
   target device needs one ([ADR 64](adr/0064_meshlets_on_mesh_shaders.md)); a measurement on an NVIDIA GPU. Cluster LOD landed (under
   Landed); its follow-ups are the next item.
-- **Cluster LOD follow-ups**, each with its trigger in [plan_cluster_lod.md](plan_cluster_lod.md) (Deferred): bounded work items (the test
-  world's flight grew the buffer to 73.3 million), streaming clusters or pages (would replace [plan_streaming_lod.md](plan_streaming_lod.md)
-  decision 3 for clusters), BVH traversal, per-view selection for the cascades, a compute rasterizer for small triangles, foliage, skinned
+- **Cluster LOD follow-ups**, each with its trigger in [plan_cluster_lod.md](plan_cluster_lod.md) (Deferred): streaming clusters or pages
+  (would replace [plan_streaming_lod.md](plan_streaming_lod.md) decision 3 for clusters), BVH traversal, per-view selection for the cascades, a compute rasterizer for small triangles, foliage, skinned
   meshes, per-mesh control, and `clusterlod.h` out of meshoptimizer's `demo/`.
 - **Frame graph**: transient buffers; cross-frame history resources (TAA); multi-queue/async compute; parallel recording.
 - **Cutout follow-ups** (from [plan_cutout_materials.md](plan_cutout_materials.md)): translucency (blended surfaces, sorting; trigger: glass or
@@ -208,6 +207,11 @@ Known gaps, all trigger-gated ([src/rhi/README.md](../src/rhi/README.md)):
 ## Landed
 
 Moved here from the sections above when they landed, newest first; the plan holds what was built.
+
+- **Cluster LOD work items** — [plan_cluster_lod_work_items.md](plan_cluster_lod_work_items.md); [ADR 90](adr/0090_cluster_lod_depth_range.md).
+  Instance culling gives each drawn cluster-LOD instance's draw lists only the DAG depths its selection could pick (per-depth records beside
+  the meshlets), and the work-item buffer is reserved for the depth-0 meshlets twice, as without cluster LOD. The test world's flight reserved
+  31.7 million work items against 73.3 million; Sponza's task shaders test 5,053 work items against 44,598; the image is byte-identical.
 
 - **Cluster LOD** — [plan_cluster_lod.md](plan_cluster_lod.md); [ADR 89](adr/0089_cluster_lod_for_every_mesh.md). A prototype run ahead of
   its trigger. Every mesh is packed as a cluster DAG (meshoptimizer's `clusterlod.h`, the `usd` rule's `clusterLod=on|off`), and the task

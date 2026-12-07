@@ -411,10 +411,8 @@ Measured 2026-11-19, release build, on the APU this machine has (GPU memory is s
   replace [plan_streaming_lod.md](plan_streaming_lod.md) decision 3 for clusters, and needs GPU-side requests in place of position-based residency.
 - **BVH traversal** (decision 4, B). Trigger: the cost of LOD-rejected work items in the task shader exceeds 0.5 ms on a test scene, or one mesh has
   more than about 10,000 clusters.
-- **Bounded work items.** Every cluster of every instance in a draw list is a work item, so the buffer is about twice the depth-0 meshlets and
-  grows in large steps (73.3 million on the test world). Candidates: the instance cull emits only the depths an instance's distance can select,
-  or groups are traversed (BVH traversal, above). Trigger: a work-item growth that the device cannot fit, as on this machine when other
-  processes hold its memory; or the memory measured as a budget item.
+- ~~**Bounded work items.**~~ Landed 2026-12-07 in [plan_cluster_lod_work_items.md](plan_cluster_lod_work_items.md): the instance cull emits
+  only the depths an instance's selection could pick, and the buffer is reserved for the depth-0 meshlets twice.
 - **Per-view selection** for the cascades (decision 5). Trigger: shadow triangles dominate a frame with cluster LOD on.
 - **Small triangles.** A compute rasterizer for clusters whose triangles are smaller than a pixel. Trigger: such clusters measurably cost the
   hardware rasterizer.

@@ -207,6 +207,7 @@ auto ToolsHooks::syncLodTool(ViewFrame& frame) -> void {
     lod.groupCounts.slotsNotDrawn = cull.lodDropped;
     lod.clusterLod.drawnByDepth = cull.cameraMeshlets.drawnByDepth;
     lod.clusterLod.drawn = cull.cameraMeshlets.drawn;
+    lod.clusterLod.depthSkipped = cull.cameraMeshlets.depthSkipped;
     lod.clusterLod.lodRejected = cull.cameraMeshlets.lodRejected;
     lod.clusterLod.triangles = cull.cameraMeshlets.triangles;
     lod.clusterLod.sceneMeshlets = cull.sceneMeshlets;

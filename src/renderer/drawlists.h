@@ -17,7 +17,8 @@
 // meshlets per DAG depth (the last holds the deeper ones).
 inline constexpr uint32_t maxClusterLodDepths = 16;
 struct MeshletCounts {
-    uint32_t tested = 0;
+    uint32_t depthSkipped = 0; // never work items: the DAG depths a cluster-LOD instance's selection can't pick (instance culling)
+    uint32_t tested = 0;       // the work items the task shaders took
     uint32_t lodRejected = 0;
     uint32_t frustumCulled = 0;
     uint32_t coneCulled = 0;
@@ -183,7 +184,10 @@ public:
     // CPU's bucket rule and the shader's disagree.
     static constexpr uint32_t counterDrawListOverflow = counterWorkOverflow + 1;
     static constexpr uint32_t counterFading = counterDrawListOverflow + 1; // instances drawn in a fading LOD group
-    static constexpr uint32_t counterCount = counterFading + 1;
+    // viewCount: per view, the work items cluster LOD's depth range left out (meshlets of a cluster-LOD instance's DAG depths its selection
+    // can't pick from the main camera, in every draw list of the view that draws the instance).
+    static constexpr uint32_t counterDepthSkipped = counterFading + 1;
+    static constexpr uint32_t counterCount = counterDepthSkipped + viewCount;
     static constexpr uint32_t groupSize = 256;
     static constexpr uint32_t noBucket = UINT32_MAX;
     // Meshlet counts per view, summed by the task shaders of the passes that count (meshlet.glsl), zeroed by the culling scan.
@@ -220,7 +224,8 @@ public:
         glm::vec4 cameraPosition = glm::vec4(0.0f);
         glm::mat4 cameraViewProj = glm::mat4(1.0f); // the culling camera's, for the occlusion tests
         // Cluster LOD selection (meshlet.glsl's clusterSelected), from the main camera in every view: its eye (xyz) and the threshold as a
-        // fraction of the view height (w); the projection's |[1][1]| * 0.5 (x), the near plane (y), and 1 when selection is on (z).
+        // fraction of the view height (w); the projection's |[1][1]| * 0.5 (x), the near plane (y), 1 when selection is on (z), and 1 when the
+        // instance cull keeps only the depths selection could pick (w).
         glm::vec4 clusterLodEye = glm::vec4(0.0f);
         glm::vec4 clusterLodProjection = glm::vec4(0.0f);
         std::array<glm::vec4, DrawLists::viewCount * 6> planes = {}; // the late view repeats the camera's
@@ -278,6 +283,7 @@ public:
     // the threshold and its own is not. Off, every mesh draws its DAG depth 0.
     struct ClusterLod {
         bool enabled = true;
+        bool depthRange = true; // the instance cull gives the draw lists only the DAG depths selection could pick (instancecull.comp)
         glm::vec3 eye = glm::vec3(0.0f);
         float projectionScale = 1.0f; // |proj[1][1]| * 0.5: a length at distance 1 as a fraction of the view height
         float zNear = 0.1f;
@@ -372,6 +378,7 @@ public:
     auto workOverflow() const -> uint32_t { return latest.totals[counterWorkOverflow]; }
     auto drawListOverflow() const -> uint32_t { return latest.totals[counterDrawListOverflow]; }
     auto fadingInstances() const -> uint32_t { return latest.totals[counterFading]; }
+    auto depthSkipped(uint32_t view) const -> uint32_t { return latest.totals[counterDepthSkipped + view]; }
     // A view's meshlet count (meshletCounter*), latest readback.
     auto meshletCount(uint32_t view, uint32_t counter) const -> uint32_t { return latest.meshletStats[(view * meshletCountersPerView) + counter]; }
     auto cascadeCount() const -> uint32_t { return latest.viewCount > 0 ? latest.viewCount - 1 : 0; }

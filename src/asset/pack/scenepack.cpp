@@ -637,6 +637,21 @@ auto readMeshPack(std::span<const std::byte> bytes) -> std::expected<MeshPack, s
             return std::unexpected("a meshlet's DAG depth is past the mesh's depths");
         }
     }
+    // A submesh's clusters in DAG depth order, from depth 0, each depth up to its last holding one or more: the renderer reads a depth's
+    // clusters as one range.
+    if (!pack.meshletLods.empty()) {
+        for (const auto& submesh : pack.submeshes) {
+            uint32_t previous = 0;
+            for (uint32_t i = 0; i < submesh.meshletCount; i++) {
+                uint32_t depth = pack.meshletLods[submesh.meshletOffset + i].depth;
+                bool first = i == 0;
+                if ((first && depth != 0) || (!first && depth != previous && depth != previous + 1)) {
+                    return std::unexpected("a submesh's clusters aren't in DAG depth order");
+                }
+                previous = depth;
+            }
+        }
+    }
     for (uint32_t index : pack.indices) {
         if (index >= pack.vertices.size()) {
             return std::unexpected("an index points past the vertices");
