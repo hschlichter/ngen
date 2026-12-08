@@ -121,6 +121,7 @@ Out:
   checked boxes and radios filled with the accent.
 - Toggles are the size of the text, and a hovered unchecked one shows its accent outline: seen in a screenshot with hover forced on, and
   checked by Henrik in the window.
+- Hover colours of fields, buttons, tabs and rows: not reachable headless; checked by Henrik in the window. Press colours: not checked.
 - Tables show no lines between cells; headers and alternate rows still set them apart (the GPU Scene, Render Debug, Memory, Assets and
   Counters tables in the screenshots).
 - Text is rasterized by FreeType: at 3x, the baseline and x-height of the tab labels fall on whole pixels where stb_truetype blurred them.

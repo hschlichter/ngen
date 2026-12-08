@@ -91,7 +91,7 @@ Out:
 - `ngen-view assets/three_cubes.usda --frames=80 --screenshot=…` without `--show-ui` is byte-identical to before: only the UI changed.
 - The log of a run has no warnings or errors.
 - The build has no warnings; `format` applied.
-- Not checked headless: the tooltips, which need a hovering mouse.
+- The tooltips: not reachable headless; checked by Henrik in the window.
 
 ## Deferred / follow-ups
 
