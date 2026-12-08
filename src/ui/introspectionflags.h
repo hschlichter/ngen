@@ -1,6 +1,6 @@
 #pragma once
 
-// Which introspection windows are open (in the Windows menu, beside the others). Owned by EditorUI; the
+// Which introspection windows are open (each in its domain's menu, beside the others). Owned by EditorUI; the
 // menu and console commands edit the same flags.
 struct IntrospectionFlags {
     bool memory = false;

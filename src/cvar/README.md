@@ -62,7 +62,7 @@ There are no callbacks, so nothing runs inside a `set`.
 - **Console commands**: `cvar <name> <value>`, `cvar-reset [<name or prefix>]`. Older console commands that set settings (`view`, `debugview`, `shadow`,
   `sampler`, `ambient`, `prepass`, `aa`, `gpuscene`, `cull`, `overlay`, `purposes`, `lod-show`, `streaming-show`, `camera-follow`,
   `debug-camera`) are kept as short forms that set the matching values.
-- **Window**: Windows > Cvars (`window cvars`): every value by group with an editor for its type, its description and default on
+- **Window**: Settings > Cvars (`window cvars`): every value by group with an editor for its type, its description and default on
   hover, values changed from their default marked, reset per value and per group. The View menu and the Render Debug window's controls edit
   the same values.
 

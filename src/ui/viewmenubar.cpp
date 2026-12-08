@@ -99,29 +99,22 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
         }
         ImGui::EndMenu();
     }
-    // Every window, grouped by what it shows: the frame's cost, the renderer, the scene and its loading, the settings.
-    if (ImGui::BeginMenu("Windows")) {
-        ImGui::SeparatorText("Performance");
-        ImGui::MenuItem("Performance", "Ctrl+P", &state.showPerformance);
-        ImGui::MenuItem("Counters", nullptr, &state.introspection.counters);
-        ImGui::MenuItem("Memory", nullptr, &state.introspection.memory);
-        ImGui::SeparatorText("Rendering");
+    // Every window, in the menu of what it shows: the scene and its loading, the renderer, the frame's cost, the settings.
+    if (ImGui::BeginMenu("Scene")) {
+        ImGui::MenuItem("Hierarchy", "Ctrl+H", &state.showHierarchy);
+        ImGui::MenuItem("Camera", "Ctrl+C", &state.showCamera);
+        ImGui::MenuItem("LOD", "Ctrl+L", &state.showLod);
+        ImGui::MenuItem("Streaming", "Ctrl+S", &state.showStreaming);
+        ImGui::MenuItem("Assets", "Ctrl+A", &state.showAssets);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Render")) {
         ImGui::MenuItem("Render Debug", nullptr, &state.showRenderDebug);
         ImGui::MenuItem("Culling", nullptr, &state.showCulling);
         ImGui::MenuItem("GPU Scene", nullptr, &state.introspection.gpuScene);
         ImGui::MenuItem("Frame Graph", nullptr, &state.showFrameGraph);
         ImGui::MenuItem("Frame Debugger", nullptr, &state.introspection.frameDebugger);
         ImGui::MenuItem("Capture", nullptr, &state.introspection.capture);
-        ImGui::SeparatorText("Scene");
-        ImGui::MenuItem("Hierarchy", "Ctrl+H", &state.showHierarchy);
-        ImGui::MenuItem("Camera", "Ctrl+C", &state.showCamera);
-        ImGui::MenuItem("LOD", "Ctrl+L", &state.showLod);
-        ImGui::MenuItem("Streaming", "Ctrl+S", &state.showStreaming);
-        ImGui::MenuItem("Assets", "Ctrl+A", &state.showAssets);
-        ImGui::SeparatorText("Settings");
-        ImGui::MenuItem("Cvars", nullptr, &state.showCvars);
-        ImGui::Separator();
-        ImGui::MenuItem("Status Bar", nullptr, &state.showStatusBar);
         ImGui::SeparatorText("RenderDoc");
         if (ImGui::MenuItem("Capture Frame", nullptr, false, state.introspection.renderDocAvailable)) {
             state.introspection.renderDocCaptureRequested = true;
@@ -132,6 +125,18 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
         if (!state.introspection.renderDocAvailable) {
             ImGui::TextDisabled("RenderDoc not loaded (start with --renderdoc)");
         }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Perf")) {
+        ImGui::MenuItem("Performance", "Ctrl+P", &state.showPerformance);
+        ImGui::MenuItem("Counters", nullptr, &state.introspection.counters);
+        ImGui::MenuItem("Memory", nullptr, &state.introspection.memory);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Settings")) {
+        ImGui::MenuItem("Cvars", nullptr, &state.showCvars);
+        ImGui::Separator();
+        ImGui::MenuItem("Status Bar", nullptr, &state.showStatusBar);
         ImGui::EndMenu();
     }
     ImGui::EndMainMenuBar();
