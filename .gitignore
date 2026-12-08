@@ -61,8 +61,8 @@ imgui.ini
 notes.md
 
 # Large downloaded test assets (NewSponza, 6.3 GB; Caldera, 10 GB, a git checkout of its own)
-assets/main_sponza/
-assets/caldera/
+assets/main_sponza
+assets/caldera
 
 # The streaming test world: a link to its own project (~/Code/streamtest-world), which generates it
 assets/streamtest-world
