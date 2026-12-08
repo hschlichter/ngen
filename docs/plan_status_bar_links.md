@@ -66,4 +66,4 @@ Out:
 - A screenshot with `--show-ui` shows the bar as before: the same text in the same places.
 - `ngen-view assets/three_cubes.usda --frames=80 --screenshot=…` without `--show-ui` is byte-identical to before.
 - The log of a run has no warnings or errors; the build has no warnings; `format` applied.
-- Not checked headless: hovering and clicking. Handed to Henrik.
+- Hovering and clicking: not reachable headless; checked by Henrik in the window.
