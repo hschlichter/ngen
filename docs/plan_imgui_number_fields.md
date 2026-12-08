@@ -80,7 +80,7 @@ Out:
   grab over the value.
 - `ngen-view assets/three_cubes.usda --frames=80 --screenshot=…` without `--show-ui` is byte-identical to before: only the UI changed.
 - The log of a run has no warnings or errors; the build has no warnings; `format` applied.
-- Not checked headless: dragging, and a click opening a field for typing. Handed to Henrik.
+- Dragging, and a click opening a field for typing: not reachable headless; checked by Henrik in the window.
 
 ## Deferred / follow-ups
 
