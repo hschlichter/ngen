@@ -1,0 +1,167 @@
+#include "uistyle.h"
+
+#include <imgui.h>
+
+namespace {
+
+// The fonts, compiled into the binary so a tool needs no file beside it. Both come with Dear ImGui (external/imgui/misc/fonts): DroidSans
+// under the Apache License 2.0, Cousine under the SIL Open Font License 1.1.
+constexpr unsigned char droidSans[] = {
+#embed "DroidSans.ttf"
+};
+constexpr unsigned char cousine[] = {
+#embed "Cousine-Regular.ttf"
+};
+
+constexpr float fontSize = 15.0f;
+
+ImFont* mono = nullptr;
+
+// An sRGB colour from 0-255 channels, as ImGui's style holds them.
+auto rgb(int r, int g, int b, float alpha = 1.0f) -> ImVec4 {
+    return ImVec4((float) r / 255.0f, (float) g / 255.0f, (float) b / 255.0f, alpha);
+}
+
+auto withAlpha(ImVec4 color, float alpha) -> ImVec4 {
+    color.w = alpha;
+    return color;
+}
+
+auto applyColors(ImGuiStyle& style) -> void {
+    // The palette of the Godot 4 editor's default theme: a blue-grey base colour, three shades of it toward black for what sits behind
+    // or below the panels, white at low alpha for hover and lines, and one blue accent for what is checked, selected or active.
+    auto base = rgb(54, 61, 74);
+    auto baseLight = rgb(64, 71, 85);
+    auto dark1 = rgb(38, 43, 52);
+    auto dark2 = rgb(30, 34, 41);
+    auto dark3 = rgb(22, 24, 30);
+    auto accent = rgb(112, 186, 250);
+    auto accentLight = rgb(158, 207, 252);
+    auto text = rgb(205, 207, 210);
+    auto white = rgb(255, 255, 255);
+    auto clear = rgb(0, 0, 0, 0.0f);
+
+    auto* colors = style.Colors;
+    colors[ImGuiCol_Text] = text;
+    colors[ImGuiCol_TextDisabled] = withAlpha(text, 0.45f);
+    colors[ImGuiCol_WindowBg] = base;
+    colors[ImGuiCol_ChildBg] = clear;
+    colors[ImGuiCol_PopupBg] = dark1;
+    colors[ImGuiCol_Border] = dark3;
+    colors[ImGuiCol_BorderShadow] = clear;
+    colors[ImGuiCol_FrameBg] = dark1;
+    colors[ImGuiCol_FrameBgHovered] = rgb(45, 51, 62);
+    colors[ImGuiCol_FrameBgActive] = rgb(50, 57, 69);
+    colors[ImGuiCol_TitleBg] = dark2;
+    colors[ImGuiCol_TitleBgActive] = dark1;
+    colors[ImGuiCol_TitleBgCollapsed] = dark2;
+    colors[ImGuiCol_MenuBarBg] = dark2;
+    colors[ImGuiCol_ScrollbarBg] = clear;
+    colors[ImGuiCol_ScrollbarGrab] = withAlpha(white, 0.16f);
+    colors[ImGuiCol_ScrollbarGrabHovered] = withAlpha(white, 0.26f);
+    colors[ImGuiCol_ScrollbarGrabActive] = withAlpha(accent, 0.8f);
+    colors[ImGuiCol_CheckMark] = accent;
+    colors[ImGuiCol_SliderGrab] = withAlpha(accent, 0.75f);
+    colors[ImGuiCol_SliderGrabActive] = accentLight;
+    colors[ImGuiCol_Button] = dark1;
+    colors[ImGuiCol_ButtonHovered] = withAlpha(white, 0.11f);
+    colors[ImGuiCol_ButtonActive] = withAlpha(accent, 0.35f);
+    colors[ImGuiCol_Header] = withAlpha(accent, 0.22f);
+    colors[ImGuiCol_HeaderHovered] = withAlpha(white, 0.08f);
+    colors[ImGuiCol_HeaderActive] = withAlpha(accent, 0.32f);
+    colors[ImGuiCol_Separator] = withAlpha(white, 0.10f);
+    colors[ImGuiCol_SeparatorHovered] = withAlpha(accent, 0.6f);
+    colors[ImGuiCol_SeparatorActive] = accent;
+    colors[ImGuiCol_ResizeGrip] = withAlpha(white, 0.06f);
+    colors[ImGuiCol_ResizeGripHovered] = withAlpha(accent, 0.5f);
+    colors[ImGuiCol_ResizeGripActive] = accent;
+    colors[ImGuiCol_InputTextCursor] = text;
+    // Tabs as in Godot's docks: the tabs behind are dark, the selected one is the panel's own colour with the accent above it.
+    colors[ImGuiCol_Tab] = dark2;
+    colors[ImGuiCol_TabHovered] = baseLight;
+    colors[ImGuiCol_TabSelected] = base;
+    colors[ImGuiCol_TabSelectedOverline] = accent;
+    colors[ImGuiCol_TabDimmed] = dark2;
+    colors[ImGuiCol_TabDimmedSelected] = base;
+    colors[ImGuiCol_TabDimmedSelectedOverline] = withAlpha(accent, 0.5f);
+    colors[ImGuiCol_PlotLines] = accent;
+    colors[ImGuiCol_PlotLinesHovered] = white;
+    colors[ImGuiCol_PlotHistogram] = accent;
+    colors[ImGuiCol_PlotHistogramHovered] = accentLight;
+    colors[ImGuiCol_TableHeaderBg] = dark1;
+    colors[ImGuiCol_TableBorderStrong] = dark3;
+    colors[ImGuiCol_TableBorderLight] = withAlpha(white, 0.07f);
+    colors[ImGuiCol_TableRowBg] = clear;
+    colors[ImGuiCol_TableRowBgAlt] = withAlpha(white, 0.025f);
+    colors[ImGuiCol_TextLink] = accent;
+    colors[ImGuiCol_TextSelectedBg] = withAlpha(accent, 0.35f);
+    colors[ImGuiCol_TreeLines] = withAlpha(white, 0.15f);
+    colors[ImGuiCol_DragDropTarget] = accent;
+    colors[ImGuiCol_DragDropTargetBg] = withAlpha(accent, 0.15f);
+    colors[ImGuiCol_UnsavedMarker] = text;
+    colors[ImGuiCol_NavCursor] = accent;
+    colors[ImGuiCol_NavWindowingHighlight] = withAlpha(white, 0.7f);
+    colors[ImGuiCol_NavWindowingDimBg] = withAlpha(dark3, 0.5f);
+    colors[ImGuiCol_ModalWindowDimBg] = withAlpha(dark3, 0.6f);
+}
+
+auto applySizes(ImGuiStyle& style) -> void {
+    // Roomier than ImGui's defaults, with slightly rounded corners and flat widgets: borders only around windows, popups and tables.
+    style.WindowPadding = ImVec2(8.0f, 8.0f);
+    style.FramePadding = ImVec2(8.0f, 4.0f);
+    style.CellPadding = ImVec2(6.0f, 3.0f);
+    style.ItemSpacing = ImVec2(8.0f, 5.0f);
+    style.ItemInnerSpacing = ImVec2(5.0f, 4.0f);
+    style.IndentSpacing = 18.0f;
+    style.ScrollbarSize = 12.0f;
+    style.GrabMinSize = 10.0f;
+
+    style.WindowBorderSize = 1.0f;
+    style.ChildBorderSize = 1.0f;
+    style.PopupBorderSize = 1.0f;
+    style.FrameBorderSize = 0.0f;
+    style.TabBorderSize = 0.0f;
+    style.TabBarBorderSize = 1.0f;
+    style.TabBarOverlineSize = 2.0f;
+    style.SeparatorTextBorderSize = 1.0f;
+
+    style.WindowRounding = 4.0f;
+    style.ChildRounding = 3.0f;
+    style.FrameRounding = 3.0f;
+    style.PopupRounding = 3.0f;
+    style.ScrollbarRounding = 6.0f;
+    style.GrabRounding = 2.0f;
+    style.TabRounding = 3.0f;
+
+    // Godot's panels have no collapse arrow; a double-click on the title still collapses a window.
+    style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
+    style.WindowMenuButtonPosition = ImGuiDir_None;
+}
+
+auto loadFonts(ImGuiIO& io, ImGuiStyle& style) -> void {
+    // The fonts' bytes stay in the binary for the atlas's lifetime; ImGui reads them, never frees or changes them.
+    ImFontConfig config;
+    config.FontDataOwnedByAtlas = false;
+
+    io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(droidSans), (int) sizeof(droidSans), fontSize, &config);
+    mono = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(cousine), (int) sizeof(cousine), fontSize, &config);
+    style.FontSizeBase = fontSize;
+}
+
+} // namespace
+
+namespace uistyle {
+
+auto apply() -> void {
+    auto& style = ImGui::GetStyle();
+    style = ImGuiStyle();
+    applyColors(style);
+    applySizes(style);
+    loadFonts(ImGui::GetIO(), style);
+}
+
+auto monoFont() -> ImFont* {
+    return mono;
+}
+
+} // namespace uistyle

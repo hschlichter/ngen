@@ -4,6 +4,7 @@
 #include "gpuscene.h"
 #include "gpuscenecapture.h"
 #include "gpuschema.h"
+#include "uistyle.h"
 
 #include <algorithm>
 #include <array>
@@ -56,7 +57,7 @@ auto drawGpuSceneWindow(bool& show,
         ImGui::TextDisabled("captured on frame %llu", (unsigned long long) any->frame);
     }
     auto rows = buildGpuSceneRows(state.results, primOfInstance, primPath);
-    if (ImGui::BeginTabBar("##gpuscene")) {
+    if (ImGui::BeginTabBar("##gpuscene", ImGuiTabBarFlags_DrawSelectedOverline)) {
         if (ImGui::BeginTabItem(std::format("Instances ({})###instances", rows.size()).c_str())) {
             ImGui::SetNextItemWidth(240.0f);
             ImGui::InputText("Filter prim", state.filter, sizeof(state.filter));
@@ -178,6 +179,8 @@ auto drawGpuSceneWindow(bool& show,
             ImGui::BulletText("a LOD level its group doesn't draw: %u", byReason[0xD]);
             ImGui::SeparatorText("Culled instances");
             ImGui::BeginChild("##culled");
+            // Monospace, so the padded instance indices line up.
+            ImGui::PushFont(uistyle::monoFont(), 0.0f);
             for (const auto& r : rows) {
                 auto code = (r.cullPlanes >> (4 * v)) & 0xFu;
                 // A plane, or occluded (0xC): every reason an instance isn't drawn in the view.
@@ -185,6 +188,7 @@ auto drawGpuSceneWindow(bool& show,
                     selectPrim(r.prim);
                 }
             }
+            ImGui::PopFont();
             ImGui::EndChild();
             ImGui::EndTabItem();
         }
@@ -225,11 +229,14 @@ auto drawGpuSceneWindow(bool& show,
                 auto capacity = std::min(end, inBuffer) > first ? std::min(end, inBuffer) - first : 0u;
                 ImGui::SeparatorText(std::format("Final order: {} commands, from record {}, room for {}", total, first, capacity).c_str());
                 ImGui::BeginChild("##order");
+                // Monospace, so the padded record and instance numbers line up.
+                ImGui::PushFont(uistyle::monoFont(), 0.0f);
                 for (uint32_t i = 0; i < total && i < capacity; i++) {
                     auto command = capturedValue<DrawRecord>(*commands, (first + i) * sizeof(DrawRecord));
                     auto path = command.instance < primOfInstance.size() ? primPath(primOfInstance[command.instance]) : std::string("(instance out of range)");
                     ImGui::Text("%4u  instance %4u  %s  (%u meshlets from work item %u)", i, command.instance, path.c_str(), command.meshletCount, command.firstItem);
                 }
+                ImGui::PopFont();
                 ImGui::EndChild();
             }
             ImGui::EndTabItem();

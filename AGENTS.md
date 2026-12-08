@@ -130,6 +130,8 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
   instancing, LOD loading and the `ngen-worldcheck` / `ngen-usdcheck` comparison in `src/world/README.md`.
 - `src/rpc/` — how processes and agents talk: the RPC core (`core/`, no engine code, shared with the build server) and the engine layer (method
   registry, endpoint). Protocol and how to add a method in `src/rpc/README.md`.
+- `src/uistyle/` — the look of every Dear ImGui window in the tools (colours, sizes, the embedded fonts), after the Godot 4 editor; `ngen-view`
+  and `ngen-introspect` call `uistyle::apply()` at start-up. Depends only on ImGui; `src/uistyle/README.md`.
 - `src/introspect/` — `ngen-introspect`, the tool that shows every running process's records and log, and calls their methods: a window
   (SDL renderer and Dear ImGui) and a command line. Records and the tool in `src/introspect/README.md`.
 - `src/jobs/` — the job system: workers running frame jobs (waited for, `parallelFor`) and background jobs (polled, never waited for on the

@@ -373,6 +373,17 @@ auto main(int argc, char** argv) -> int {
             // Vendored: the Vulkan backend sets a flag it reads only when it loads Vulkan's functions itself.
             .for_source("external/imgui/backends/imgui_impl_vulkan.cpp", [](cxx::ObjectFile& file) { file.warning_off("unused-but-set-global"); });
 
+    // The tools' ImGui style and fonts (src/uistyle/README.md). The fonts are compiled in with #embed, a clang extension in C++.
+    auto uistyle =
+        cxx::static_library("uistyle")
+            .sources({"src/uistyle/uistyle.cpp"})
+            .public_include({"src/uistyle"})
+            .link(imgui)
+            .for_source("src/uistyle/uistyle.cpp", [](cxx::ObjectFile& file) {
+                file.warning_off("c23-extensions");
+                file.compile_flag("--embed-dir=external/imgui/misc/fonts");
+            });
+
     auto ui =
         cxx::static_library("ui")
             .sources(glob({.include = "src/ui/**/*.cpp"}))
@@ -393,6 +404,7 @@ auto main(int argc, char** argv) -> int {
                 "external/json/single_include",
             })
             .link(toolsLib)
+            .link(uistyle)
             .link(rendertools)
             .link(renderer)
             .link(profile)
@@ -565,6 +577,7 @@ auto main(int argc, char** argv) -> int {
             .link(viewLib)
             .link(rendertools)
             .link(ui)
+            .link(uistyle)
             .link(imgui)
             .link(rpc)
             .link(rpccore)
@@ -592,6 +605,7 @@ auto main(int argc, char** argv) -> int {
             .link(profile)
             .link(tracy)
             .link(cvar)
+            .link(uistyle)
             .link(imgui)
             .link_flags(sdl3_libs);
 

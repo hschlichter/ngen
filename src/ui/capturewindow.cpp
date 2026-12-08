@@ -3,6 +3,7 @@
 #include "capturefiles.h"
 #include "gpuschema.h"
 #include "uiformat.h"
+#include "uistyle.h"
 
 #include <algorithm>
 #include <format>
@@ -190,6 +191,8 @@ auto drawBuffer(CaptureWindowState& state) -> void {
     auto last = std::min(rows, first + rowsPerPage);
     if (state.hex) {
         ImGui::BeginChild("##hex", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+        // Monospace, so the bytes of every row line up.
+        ImGui::PushFont(uistyle::monoFont(), 0.0f);
         for (int row = first; row < last; row++) {
             std::string line = std::format("{:6} ", row);
             for (uint32_t b = 0; b < schema.stride; b++) {
@@ -200,6 +203,7 @@ auto drawBuffer(CaptureWindowState& state) -> void {
             }
             ImGui::TextUnformatted(line.c_str());
         }
+        ImGui::PopFont();
         ImGui::EndChild();
         return;
     }

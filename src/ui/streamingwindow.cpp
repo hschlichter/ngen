@@ -577,7 +577,7 @@ auto drawStreamingWindow(bool& show, StreamingToolState& state, StreamingWindowS
     drawOverview(state);
     drawControls(state);
     ImGui::Separator();
-    if (ImGui::BeginTabBar("##streamingtabs")) {
+    if (ImGui::BeginTabBar("##streamingtabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
         if (ImGui::BeginTabItem("Roots")) {
             drawRoots(state, window);
             ImGui::EndTabItem();

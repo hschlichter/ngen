@@ -213,7 +213,7 @@ auto IntrospectWindow::draw() -> void {
     ImGui::SetNextWindowSize(viewport->WorkSize);
     auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
     ImGui::Begin("ngen-introspect", nullptr, flags);
-    if (ImGui::BeginTabBar("views")) {
+    if (ImGui::BeginTabBar("views", ImGuiTabBarFlags_DrawSelectedOverline)) {
         // Records: the processes and their records on the left, the selected record on the right.
         if (ImGui::BeginTabItem("Records")) {
             if (ImGui::BeginTable("records", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {

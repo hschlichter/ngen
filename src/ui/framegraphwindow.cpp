@@ -282,7 +282,7 @@ void drawFrameGraphWindow(bool& show,
         ImGui::EndChild();
     };
 
-    if (ImGui::BeginTabBar("##fg_tabs")) {
+    if (ImGui::BeginTabBar("##fg_tabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
         if (ImGui::BeginTabItem("List")) {
             if (ImGui::BeginTable("##fg_split", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
                 ImGui::TableSetupColumn("Passes", ImGuiTableColumnFlags_WidthStretch, 0.45f);

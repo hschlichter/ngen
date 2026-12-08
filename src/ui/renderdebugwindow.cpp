@@ -497,7 +497,7 @@ auto drawRenderDebugWindow(bool& show, const std::optional<RenderDebugSnapshot>&
         ImGui::End();
         return false;
     }
-    if (ImGui::BeginTabBar("##rd_tabs")) {
+    if (ImGui::BeginTabBar("##rd_tabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
         if (ImGui::BeginTabItem("Scene")) {
             if (snap.has_value()) {
                 drawSceneTab(*snap, primPath, drawState);

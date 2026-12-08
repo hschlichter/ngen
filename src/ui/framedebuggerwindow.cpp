@@ -304,7 +304,7 @@ auto drawFrameDebuggerWindow(bool& show, FrameDebuggerState& state, const std::f
     bool drawsVisible = false;
     if (state.selectedPass >= 0 && state.selectedPass < (int) c.passes.size()) {
         const auto& pass = c.passes[state.selectedPass];
-        if (ImGui::BeginTabBar("##tabs")) {
+        if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
             if (ImGui::BeginTabItem("Overview")) {
                 drawOverview(pass);
                 ImGui::EndTabItem();

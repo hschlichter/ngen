@@ -4,6 +4,7 @@
 #include "rhicommandbuffervulkan.h"
 #include "rhidevicevulkan.h"
 #include "rhiresourcesvulkan.h"
+#include "uistyle.h"
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -29,7 +30,7 @@ auto ImGuiBackendVulkan::init(const ImGuiBackendInitInfo& info) -> void {
     vkCreateDescriptorPool(vkDevice, &poolInfo, nullptr, &imguiPool);
 
     ImGui::CreateContext();
-    ImGui::StyleColorsDark();
+    uistyle::apply();
 
     ImGui_ImplSDL3_InitForVulkan(window);
 

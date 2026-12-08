@@ -10,6 +10,7 @@
 #include "introspectsession.h"
 #include "introspectwindow.h"
 #include "profile.h"
+#include "uistyle.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -107,7 +108,7 @@ auto runWindow(const WindowOptions& options) -> int {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     // The layout is fixed; nothing to remember between runs, and no imgui.ini in the working directory.
     io.IniFilename = nullptr;
-    ImGui::StyleColorsDark();
+    uistyle::apply();
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer3_Init(renderer);
 
