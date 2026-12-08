@@ -2,6 +2,7 @@
 
 #include <imgui.h>
 #include <imgui_freetype.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cfloat>
@@ -199,6 +200,65 @@ auto rangeRatio(double value, double min, double max, bool logarithmic) -> float
     return (float) std::clamp(ratio, 0.0, 1.0);
 }
 
+// A checkbox (square) or a radio button (round), the size of the text rather than ImGui's (the widgets' full height): off, inset like a
+// field; on, filled with the accent, with a dark tick or dot. The item is the widgets' full height and its text sits on their baseline, so a
+// row keeps its height and lines up with what is beside it. Returns whether it was pressed this frame.
+auto toggle(const char* label, bool on, bool round) -> bool {
+    const auto& style = ImGui::GetStyle();
+    float height = ImGui::GetFrameHeight();
+    float size = ImGui::GetFontSize();
+    const char* labelEnd = ImGui::FindRenderedTextEnd(label);
+    float textWidth = ImGui::CalcTextSize(label, labelEnd).x;
+    float width = size + (textWidth > 0.0f ? style.ItemInnerSpacing.x + textWidth : 0.0f);
+
+    ImGui::AlignTextToFramePadding();
+    auto pos = ImGui::GetCursorScreenPos();
+    bool pressed = ImGui::InvisibleButton(label, ImVec2(width, height));
+    bool hovered = ImGui::IsItemHovered();
+    bool held = ImGui::IsItemActive();
+
+    ImVec4 fill;
+    if (on) {
+        fill = hovered || held ? accentLight : accent;
+    } else if (held) {
+        fill = ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive);
+    } else if (hovered) {
+        fill = ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered);
+    } else {
+        fill = ImGui::GetStyleColorVec4(ImGuiCol_FrameBg);
+    }
+    // An unchecked toggle's fill barely lightens on hover, so hovering also outlines it in the accent; the label turns white either way.
+    bool outlined = hovered && !on;
+    auto outline = ImGui::GetColorU32(ImVec4(accent.x, accent.y, accent.z, 0.8f));
+    auto boxMin = ImVec2(pos.x, pos.y + (height - size) * 0.5f);
+    auto boxMax = ImVec2(boxMin.x + size, boxMin.y + size);
+    auto* drawList = ImGui::GetWindowDrawList();
+    if (round) {
+        auto centre = ImVec2(boxMin.x + size * 0.5f, boxMin.y + size * 0.5f);
+        drawList->AddCircleFilled(centre, size * 0.5f, ImGui::GetColorU32(fill));
+        if (outlined) {
+            drawList->AddCircle(centre, size * 0.5f - 0.5f, outline, 0, 1.0f);
+        }
+        if (on) {
+            drawList->AddCircleFilled(centre, size * 0.2f, ImGui::GetColorU32(dark3));
+        }
+    } else {
+        drawList->AddRectFilled(boxMin, boxMax, ImGui::GetColorU32(fill), style.FrameRounding);
+        if (outlined) {
+            drawList->AddRect(ImVec2(boxMin.x + 0.5f, boxMin.y + 0.5f), ImVec2(boxMax.x - 0.5f, boxMax.y - 0.5f), outline, style.FrameRounding, 0, 1.0f);
+        }
+        if (on) {
+            float pad = std::max(1.0f, std::floor(size / 5.0f));
+            ImGui::RenderCheckMark(drawList, ImVec2(boxMin.x + pad, boxMin.y + pad), ImGui::GetColorU32(dark3), size - pad * 2.0f);
+        }
+    }
+    if (textWidth > 0.0f) {
+        auto labelColor = hovered || held ? IM_COL32_WHITE : ImGui::GetColorU32(ImGuiCol_Text);
+        drawList->AddText(ImVec2(boxMax.x + style.ItemInnerSpacing.x, pos.y + style.FramePadding.y), labelColor, label, labelEnd);
+    }
+    return pressed;
+}
+
 // Shows the current row's tooltip if the row's last item (its widget) is hovered, and forgets it.
 auto finishRow() -> void {
     if (!rowTooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
@@ -275,34 +335,20 @@ auto beginSplit(const char* id, int columns) -> bool {
 }
 
 auto checkbox(const char* label, bool* value) -> bool {
-    // The colours are read while the box is drawn, so they follow the value from before this frame's click; the next frame shows the click.
-    bool on = *value;
-    if (on) {
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, accent);
-        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, accentLight);
-        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, accentLight);
-        ImGui::PushStyleColor(ImGuiCol_CheckMark, dark3);
+    bool pressed = toggle(label, *value, false);
+    if (pressed) {
+        *value = !*value;
+        ImGui::MarkItemEdited(ImGui::GetItemID());
     }
-    bool clicked = ImGui::Checkbox(label, value);
-    if (on) {
-        ImGui::PopStyleColor(4);
-    }
-    return clicked;
+    return pressed;
 }
 
 auto radioButton(const char* label, bool active) -> bool {
-    // ImGui's dot nearly fills the circle, so a dark dot would leave only an accent rim; a light one shows the accent around it.
-    if (active) {
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, accent);
-        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, accentLight);
-        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, accentLight);
-        ImGui::PushStyleColor(ImGuiCol_CheckMark, white);
+    bool pressed = toggle(label, active, true);
+    if (pressed) {
+        ImGui::MarkItemEdited(ImGui::GetItemID());
     }
-    bool clicked = ImGui::RadioButton(label, active);
-    if (active) {
-        ImGui::PopStyleColor(4);
-    }
-    return clicked;
+    return pressed;
 }
 
 auto radioButton(const char* label, int* value, int buttonValue) -> bool {

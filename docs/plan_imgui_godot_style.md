@@ -90,8 +90,13 @@ Out:
 9. `AGENTS.md` folder structure, root `README.md` (library list and screenshots), `GLOSSARY.md` if a term is added.
 10. Fields, buttons and toggles apart, after review: all three were `dark1`, so they blended. `FrameBg` is `dark3` (inset, darker than the
     window's background), `Button` a raised shade lighter than the panel (`70,78,95`, hovered `84,93,112`). `uistyle::checkbox()` and
-    `uistyle::radioButton()` (the same arguments as ImGui's) fill a checked box or radio with the accent, with a dark tick or a light dot;
+    `uistyle::radioButton()` (the same arguments as ImGui's) fill a checked box or radio with the accent, with a dark tick or dot;
     every `ImGui::Checkbox` and `ImGui::RadioButton` in `src/ui` and `src/introspect` calls them instead.
+11. Smaller toggles, after review: ImGui sizes a checkbox or radio to the widgets' full height (23 px), which felt too big. The wrappers
+    draw their own, the box or circle the size of the text (15 px) as in Godot, inside an invisible button of the widgets' height so a row
+    keeps its height and baseline.
+12. Toggle hover, after review: an unchecked toggle's hovered fill (`28,31,38` over `22,24,30`) was too faint to see. Hovered, an unchecked
+    box or circle gets a 1 px accent outline and the label turns white; a checked one already lightens to `accentLight`.
 
 ## Visibility
 

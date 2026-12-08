@@ -19,9 +19,12 @@ sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothin
   accent `#70bafa` for checks, sliders, selection, plots and the line over the selected tab. Text is `#cdcfd2`.
 - **Fields, buttons and toggles look different**, as in Godot. Fields (text, numbers, sliders, a combo's value, an unchecked box) are inset:
   darker than the window's background, so they show on it and on a panel. Buttons are raised: lighter than the panel. A checked box or radio
-  button is filled with the accent. ImGui has no colour for a checked box, so `uistyle::checkbox()` and `uistyle::radioButton()` set the
-  colours from the value and call ImGui's; every checkbox and radio button in the tools uses them in place of `ImGui::Checkbox` and
-  `ImGui::RadioButton`. A combo is an inset value with a raised arrow.
+  button is filled with the accent. `uistyle::checkbox()` and `uistyle::radioButton()` draw them, as ImGui has no colour for a checked box
+  and sizes its own to the widgets' full height (23 px): the box or circle is the size of the text, as in Godot, with a dark tick or dot when
+  on, inside an item of the widgets' height so a row keeps its height and baseline. Hovered, an unchecked one gets an accent outline (its
+  fill barely lightens on the dark field colour) and a checked one the lighter accent; the label turns white. Every checkbox and radio
+  button in the tools uses them in place of `ImGui::Checkbox` and `ImGui::RadioButton`, with the same arguments. A combo is an inset value
+  with a raised arrow.
 - **Tabs.** The selected tab has the panel's colour, so it joins the panel below it, and the accent line above it. ImGui draws that line only
   for a tab bar that asks for it: pass `ImGuiTabBarFlags_DrawSelectedOverline` to `ImGui::BeginTabBar`, as every tab bar in the tools does.
 - **Shapes.** Windows round their corners by 4 px, widgets by 3 px. Widgets are flat: only windows, popups, child frames and tables have
