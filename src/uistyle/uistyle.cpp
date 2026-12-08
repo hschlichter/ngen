@@ -18,29 +18,30 @@ constexpr float fontSize = 15.0f;
 ImFont* mono = nullptr;
 
 // An sRGB colour from 0-255 channels, as ImGui's style holds them.
-auto rgb(int r, int g, int b, float alpha = 1.0f) -> ImVec4 {
+constexpr auto rgb(int r, int g, int b, float alpha = 1.0f) -> ImVec4 {
     return ImVec4((float) r / 255.0f, (float) g / 255.0f, (float) b / 255.0f, alpha);
 }
 
-auto withAlpha(ImVec4 color, float alpha) -> ImVec4 {
+constexpr auto withAlpha(ImVec4 color, float alpha) -> ImVec4 {
     color.w = alpha;
     return color;
 }
 
-auto applyColors(ImGuiStyle& style) -> void {
-    // The palette of the Godot 4 editor's default theme: a blue-grey base colour, three shades of it toward black for what sits behind
-    // or below the panels, white at low alpha for hover and lines, and one blue accent for what is checked, selected or active.
-    auto base = rgb(54, 61, 74);
-    auto baseLight = rgb(64, 71, 85);
-    auto dark1 = rgb(38, 43, 52);
-    auto dark2 = rgb(30, 34, 41);
-    auto dark3 = rgb(22, 24, 30);
-    auto accent = rgb(112, 186, 250);
-    auto accentLight = rgb(158, 207, 252);
-    auto text = rgb(205, 207, 210);
-    auto white = rgb(255, 255, 255);
-    auto clear = rgb(0, 0, 0, 0.0f);
+// The palette of the Godot 4 editor's default theme: a blue-grey base colour for the panels, three shades of it toward black for what sits
+// behind or below them (dark2 is the background the panels stand on), white at low alpha for hover and lines, and one blue accent for what
+// is checked, selected or active.
+constexpr ImVec4 base = rgb(54, 61, 74);
+constexpr ImVec4 baseLight = rgb(64, 71, 85);
+constexpr ImVec4 dark1 = rgb(38, 43, 52);
+constexpr ImVec4 dark2 = rgb(30, 34, 41);
+constexpr ImVec4 dark3 = rgb(22, 24, 30);
+constexpr ImVec4 accent = rgb(112, 186, 250);
+constexpr ImVec4 accentLight = rgb(158, 207, 252);
+constexpr ImVec4 text = rgb(205, 207, 210);
+constexpr ImVec4 white = rgb(255, 255, 255);
+constexpr ImVec4 clear = rgb(0, 0, 0, 0.0f);
 
+auto applyColors(ImGuiStyle& style) -> void {
     auto* colors = style.Colors;
     colors[ImGuiCol_Text] = text;
     colors[ImGuiCol_TextDisabled] = withAlpha(text, 0.45f);
@@ -76,8 +77,9 @@ auto applyColors(ImGuiStyle& style) -> void {
     colors[ImGuiCol_ResizeGripHovered] = withAlpha(accent, 0.5f);
     colors[ImGuiCol_ResizeGripActive] = accent;
     colors[ImGuiCol_InputTextCursor] = text;
-    // Tabs as in Godot's docks: the tabs behind are dark, the selected one is the panel's own colour with the accent above it.
-    colors[ImGuiCol_Tab] = dark2;
+    // Tabs as in Godot's docks: the tabs behind are dark, the selected one is the panel's own colour with the accent above it. The tabs behind
+    // are a shade lighter than the background, so they still show on it.
+    colors[ImGuiCol_Tab] = dark1;
     colors[ImGuiCol_TabHovered] = baseLight;
     colors[ImGuiCol_TabSelected] = base;
     colors[ImGuiCol_TabSelectedOverline] = accent;
@@ -162,6 +164,22 @@ auto apply() -> void {
 
 auto monoFont() -> ImFont* {
     return mono;
+}
+
+auto backgroundColor() -> ImVec4 {
+    return dark2;
+}
+
+auto beginPanel(const char* id, ImVec2 size, ImGuiWindowFlags flags) -> bool {
+    // ChildBg is read when the child begins, so the colour can be popped at once.
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, base);
+    bool visible = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding, flags);
+    ImGui::PopStyleColor();
+    return visible;
+}
+
+auto endPanel() -> void {
+    ImGui::EndChild();
 }
 
 } // namespace uistyle

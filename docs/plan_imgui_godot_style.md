@@ -63,7 +63,11 @@ Out:
 4. `src/imguibackendvulkan.cpp`, `src/apps/introspect.cpp`: `uistyle::apply()` in place of `ImGui::StyleColorsDark()`.
 5. `src/ui/capturewindow.cpp`, `src/ui/gpuscenewindow.cpp`: push `uistyle::monoFont()` around the hex dump and the padded index lists. The
    `ui` library links `uistyle`.
-6. `AGENTS.md` folder structure, root `README.md` (library list and screenshots), `GLOSSARY.md` if a term is added.
+6. `ngen-introspect`'s window fills the screen, so its parts ran into one grey. It takes `uistyle::backgroundColor()` as its background
+   and puts the processes list, the record and the log in panels (`uistyle::beginPanel()` / `endPanel()`, child windows in the panel colour).
+   A splitter the width of the gap between the processes and record panels resizes them, in place of the resizable table, whose column
+   border drew a line through the gap. The tabs behind take the darker field colour so they show on the background.
+7. `AGENTS.md` folder structure, root `README.md` (library list and screenshots), `GLOSSARY.md` if a term is added.
 
 ## Visibility
 
@@ -77,7 +81,8 @@ Out:
 
 - `ngen-view` on Sponza at `/root/PhysCamera001` with the Cvars, Camera, LOD and Performance windows open (`--show-ui`, the same `imgui.ini`
   layout) shows the new style; the screenshot is compared with the one taken before the change.
-- `ngen-introspect --select=asset/status` shows the new style.
+- `ngen-introspect --select=asset/status` shows the new style: the tabs on the dark background, the processes and record panels apart, the
+  background between them. `--log` shows the log in a panel.
 - `ngen-view assets/three_cubes.usda --frames=80 --screenshot=…` without `--show-ui` is byte-identical before and after: only the UI changed.
 - The log of a run has no new warnings or errors; `ImGuiInitialized` is logged as before.
 - The capture window's hex dump and the GPU Scene window's lists line up in columns (monospace font).

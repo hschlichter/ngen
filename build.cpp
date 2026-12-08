@@ -595,6 +595,7 @@ auto main(int argc, char** argv) -> int {
             .sources(glob({.include = "src/introspect/*.cpp"}))
             .public_include({"src/introspect"})
             .link(rpccore)
+            .link(uistyle)
             .link(imgui);
     auto introspectTool =
         cxx::program("ngen-introspect")

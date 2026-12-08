@@ -14,7 +14,7 @@ adds the fonts to the atlas. Nothing changes it afterwards. No record shows the 
 ## The style
 
 - **Palette.** The Godot 4 editor's default theme: the base colour `#363d4a` for panels, three shades of it toward black for what sits
-  behind or below them (`#262b34` input fields, buttons, popups and table headers; `#1e2229` title bars, the menu bar and tabs behind;
+  behind or below them (`#262b34` input fields, buttons, popups, table headers and the tabs behind; `#1e2229` title bars, the menu bar and the background behind panels;
   `#16181e` borders), white at low alpha for hover, separators and scrollbars, and the accent `#70bafa` for checks, sliders, selection, plots
   and the line over the selected tab. Text is `#cdcfd2`.
 - **Tabs.** The selected tab has the panel's colour, so it joins the panel below it, and the accent line above it. ImGui draws that line only
@@ -22,6 +22,10 @@ adds the fonts to the atlas. Nothing changes it afterwards. No record shows the 
 - **Shapes.** Windows round their corners by 4 px, widgets by 3 px. Widgets are flat: only windows, popups, child frames and tables have
   borders. The padding is roomier than ImGui's default. Windows have no collapse arrow; a double-click on the title still collapses one.
 - **Panels are opaque.** ImGui's default windows are slightly translucent; these are not.
+- **Panels on a background.** A window that fills the screen and lays out its own parts, as `ngen-introspect` does, takes
+  `uistyle::backgroundColor()` (`#1e2229`) as its background and puts each part in a panel: `uistyle::beginPanel()` / `endPanel()`, a child
+  window in the panel colour with rounded corners and padding. The background shows as a gap between panels and behind the tabs, as in
+  Godot's editor, so the parts do not run into one grey. Floating windows over the viewport need neither.
 
 `Header` is one colour for both selected rows and collapsing headers, so collapsing headers are tinted with the accent too.
 
