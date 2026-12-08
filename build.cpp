@@ -471,6 +471,9 @@ auto main(int argc, char** argv) -> int {
     auto scenePack = cxx::program("ngen-pack").sources({"src/apps/pack.cpp"}).include({"src/asset", "src/asset/pack"}).link(packer).link(assetClient).link(rpccore).link(profile).link(tracy).link(cvar);
     // meshoptimizer: welding and meshlets for the USD packer's meshes.
     auto meshoptimizer = cxx::static_library("meshoptimizer").sources(glob({.include = "external/meshoptimizer/src/*.cpp"})).public_include({"external/meshoptimizer/src"});
+    // clusterlod.h: meshoptimizer's single-header cluster LOD builder (a cluster DAG per mesh, Nanite style). Upstream ships it beside its
+    // demo program, in external/meshoptimizer/demo/, not in src/; only ngen-packer-usd includes it, and only clusterlodbuild.cpp compiles it.
+    const auto clusterLodInclude = "external/meshoptimizer/demo";
     // The USD packer (src/asset/README.md): one USD file to a layer pack plus its meshes and materials. It links OpenUSD; the USD half
     // builds as C++20, as OpenUSD's headers require.
     auto packerUsd =
@@ -480,6 +483,7 @@ auto main(int argc, char** argv) -> int {
                 "src/asset/pack/usd/usdpacker.cpp",
                 "src/asset/pack/usd/primshapemesh.cpp",
                 "src/asset/pack/meshletbuild.cpp",
+                "src/asset/pack/clusterlodbuild.cpp",
             })
             .include({
                 "src",
@@ -489,6 +493,7 @@ auto main(int argc, char** argv) -> int {
                 "src/scene",
                 "external/openusd_build/include",
                 "external/glm",
+                clusterLodInclude,
             })
             .link(meshoptimizer)
             .warning_off("deprecated-declarations")
