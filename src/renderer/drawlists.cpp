@@ -323,7 +323,7 @@ auto DrawLists::growthStatus() const -> std::array<GrowthStatus, 3> {
     return {
         instanceGrowth.statusOf(capacity, groupSlotCount),
         commandGrowth.statusOf(commandCapacity, commandsNeeded()),
-        workGrowth.statusOf(workItemCapacity, liveMeshletCount * 2),
+        workGrowth.statusOf(workItemCapacity, liveOriginalMeshletCount * 2),
     };
 }
 
@@ -336,7 +336,7 @@ auto DrawLists::writeParams(uint32_t frameContext,
                             const ClusterLod& clusterLod) -> uint32_t {
     CullParams params;
     params.clusterLodEye = glm::vec4(clusterLod.eye, clusterLod.threshold);
-    params.clusterLodProjection = glm::vec4(clusterLod.projectionScale, clusterLod.zNear, clusterLod.enabled ? 1.0f : 0.0f, 0.0f);
+    params.clusterLodProjection = glm::vec4(clusterLod.projectionScale, clusterLod.zNear, clusterLod.enabled ? 1.0f : 0.0f, clusterLod.depthRange ? 1.0f : 0.0f);
     params.instanceCount = instanceCount;
     params.viewCount = 1 + (uint32_t) std::min(cascades.size(), (size_t) maxShadowCascades);
     params.cullEnabled = cullEnabled ? 1 : 0;

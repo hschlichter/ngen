@@ -158,6 +158,7 @@ layout(std430, set = 0, binding = 15) readonly buffer LodStates {
 } lodStates;
 
 #include "lodfade.glsl"
+#include "clusterlod.glsl"
 
 // GpuMeshletLod: a meshlet's cluster LOD bounds, at its meshlet pool position. self is the group it was simplified from (error 0 for
 // original geometry), parent the group that replaces it (error FLT_MAX for a terminal group); both in the mesh's space.
@@ -175,12 +176,12 @@ layout(std430, set = 0, binding = 16) readonly buffer MeshletLods {
     MeshletLod data[];
 } meshletLods;
 
-// A group's simplification error projected from the main camera, as a fraction of the view height (clusterlod.h's estimate: no
-// perspective distortion, the sphere's nearest distance). The bounds are in the mesh's space: placed by the model, scaled by its largest axis.
+// A group's simplification error projected from the main camera, as a fraction of the view height, at the sphere's nearest distance. The
+// bounds are in the mesh's space: placed by the model, scaled by its largest axis.
 float projectedError(vec3 center, float radius, float error, mat4 model, float scale) {
     vec3 worldCenter = (model * vec4(center, 1.0)).xyz;
-    float distance = max(length(worldCenter - params.clusterLodEye.xyz) - radius * scale, params.clusterLodProjection.y);
-    return error * scale / distance * params.clusterLodProjection.x;
+    float distance = length(worldCenter - params.clusterLodEye.xyz) - radius * scale;
+    return clusterLodScreenError(error * scale, distance, params.clusterLodProjection);
 }
 
 // Whether a cluster draws: its parent group's error shows (it is too coarse here) and its own does not. Two clusters on either side of a
@@ -191,7 +192,7 @@ bool clusterSelected(MeshletLod lod, mat4 model, float scale) {
         return lod.depth == 0u;
     }
     float threshold = params.clusterLodEye.w;
-    bool parentTooCoarse = lod.parentError >= 3.0e38 || projectedError(lod.parentCenter, lod.parentRadius, lod.parentError, model, scale) > threshold;
+    bool parentTooCoarse = clusterLodTerminal(lod.parentError) || projectedError(lod.parentCenter, lod.parentRadius, lod.parentError, model, scale) > threshold;
     bool selfFineEnough = projectedError(lod.selfCenter, lod.selfRadius, lod.selfError, model, scale) <= threshold;
     return parentTooCoarse && selfFineEnough;
 }

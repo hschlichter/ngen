@@ -205,8 +205,9 @@ file alone, so editing one file of a scene repacks that file only. A file's outp
   texture coordinate and never collapses across a discontinuity in them (UV seams, hard edges stay); vertices two submeshes share are locked,
   so the border between materials stays closed at every depth. Every cluster is a meshlet (at most 64 vertices and 124 triangles, its sphere
   and cone as before) with its LOD bounds (`PackMeshletLod`): the sphere and error of the group it was simplified from and of the group that
-  replaces it. A submesh's meshlet range holds every depth, finest first, its first `originalMeshletCount` depth 0; the coarser depths index
-  the same vertices, so only meshlets are added. The mesh records its number of depths (`clusterLodDepths`; 1 for a mesh that did not reduce).
+  replaces it. A submesh's meshlet range holds every depth, finest first, its first `originalMeshletCount` depth 0, each depth from 0 to its
+  last holding one or more (`readMeshPack` rejects a pack that breaks the order: the renderer reads a depth's clusters as one range); the
+  coarser depths index the same vertices, so only meshlets are added. The mesh records its number of depths (`clusterLodDepths`; 1 for a mesh that did not reduce).
   - **The cost.** Memory about 1.2 to 1.3 times the flat meshlets with the LOD records (Sponza, 115 meshes: 1.27); even a mesh of a few meshlets
     builds a few depths, at that factor. Pack time about 1.8 times on a cold cache (Sponza: 10.0 s against 5.6 s).
   - **The switch.** `clusterLod=off` in `pack.cpp` packs flat meshlets through `buildMeshlets`, as before: the baseline, and the way to tell a DAG

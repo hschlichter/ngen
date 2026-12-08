@@ -171,6 +171,9 @@ sense of a map; that is a scene.
   triangles of the one before. Not a LOD *level* (an authored UsdLod child) and not a LOD root's *depth* (how many roots a prim is under).
 - **Error threshold** — the pixels of simplification error a cluster may show at the render target's height before a finer depth is drawn
   (`render.clusterLod.threshold`, 1 by default).
+- **Depth range** — the DAG depths of a drawn cluster-LOD instance whose clusters selection could pick from the main camera, which instance
+  culling finds from the cluster depth records (`GpuClusterDepth`) and gives its draw lists as one range of meshlets.
+- **Depth-skipped** — a cluster outside its instance's depth range: never a work item, counted per view (`depthSkipped`).
 - **LOD-rejected** — a meshlet work item cluster LOD did not select: counted apart (`lodRejected`), never as culled.
 - **Terminal group** — a group of clusters the DAG could not reduce further; its clusters' parent error is `FLT_MAX`, so they draw at any
   distance their own error allows.

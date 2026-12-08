@@ -6,6 +6,8 @@ Date: 2026-11-19
 
 Accepted
 
+Amended by [ADR 90](0090_cluster_lod_depth_range.md): a cluster is a work item only inside its instance's depth range.
+
 Amends [ADR 50](0050_usdlod_only_lod_convention.md) and [ADR 64](0064_meshlets_on_mesh_shaders.md). Implemented by
 [plan_cluster_lod.md](../plan_cluster_lod.md), a prototype run built ahead of the roadmap's trigger for cluster LOD.
 

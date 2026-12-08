@@ -273,6 +273,7 @@ static auto toRenderDebug(const GpuScene::GeometryPoolStats& pool) -> RenderDebu
         .meshletVertices = use(pool.meshletVertices),
         .meshletTriangles = use(pool.meshletTriangles),
         .meshletLods = use(pool.meshletLods),
+        .clusterDepths = use(pool.clusterDepths),
         .waitingMeshes = pool.waitingMeshes,
         .waitingBytes = pool.waitingBytes,
     };
@@ -372,10 +373,11 @@ auto Renderer::growTables() -> void {
             descriptorSetsDirty = true;
         }
     }
-    // The meshlet work items: room for every live instance's meshlets twice (the camera and the cascades see a part each), grown further
-    // if a frame overflows.
+    // The meshlet work items: room for every live instance's depth-0 meshlets twice (the camera and the cascades see a part each; a
+    // cluster-LOD instance gives its draw lists the DAG depths it can draw, about its depth-0 meshlets or fewer), grown further if a frame
+    // overflows.
     PROFILE_ZONE_DETAIL("GrowMeshletWork", Render);
-    if (drawLists.ensureWorkCapacity(drawLists.liveMeshlets() * 2, m_frameIndex)) {
+    if (drawLists.ensureWorkCapacity(drawLists.liveOriginalMeshlets() * 2, m_frameIndex)) {
         descriptorSetsDirty = true;
     }
 }
@@ -812,6 +814,7 @@ static auto trianglesIn(const DrawLists& drawLists, uint32_t view) -> uint64_t {
 
 static auto meshletCountsIn(const DrawLists& drawLists, uint32_t view) -> MeshletCounts {
     MeshletCounts counts = {
+        .depthSkipped = drawLists.depthSkipped(view),
         .tested = drawLists.meshletCount(view, DrawLists::meshletCounterTested),
         .lodRejected = drawLists.meshletCount(view, DrawLists::meshletCounterLodRejected),
         .frustumCulled = drawLists.meshletCount(view, DrawLists::meshletCounterFrustum),
@@ -842,6 +845,7 @@ auto Renderer::cullResult() const -> CullResult {
     auto early = meshletCountsIn(drawLists, 0);
     auto late = meshletCountsIn(drawLists, DrawLists::lateView);
     result.cameraMeshlets = {
+        .depthSkipped = early.depthSkipped + late.depthSkipped,
         .tested = early.tested + late.tested,
         .lodRejected = early.lodRejected + late.lodRejected,
         .frustumCulled = early.frustumCulled + late.frustumCulled,
@@ -1138,6 +1142,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         // Cluster LOD selects from the main camera, as LOD groups do, in every view: the threshold in pixels of the render target's height.
         DrawLists::ClusterLod clusterLodParams = {
             .enabled = snapshot.clusterLod,
+            .depthRange = snapshot.clusterLodDepthRange,
             .eye = snapshot.lodEye,
             .projectionScale = std::abs(snapshot.projMatrix[1][1]) * 0.5f,
             .zNear = projectionNear,
@@ -1271,6 +1276,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
     if (gpuScene.meshletBuffer() != nullptr) {
         captureService.setStaticBuffer("gpuscene.meshlets", gpuScene.meshletBuffer(), gpuScene.meshletBytes());
         captureService.setStaticBuffer("gpuscene.meshletlods", gpuScene.meshletLodBuffer(), gpuScene.meshletLodBytes());
+        captureService.setStaticBuffer("gpuscene.clusterdepths", gpuScene.clusterDepthBuffer(), gpuScene.clusterDepthBytes());
     }
     frameGraph.setCaptureRequests(captureService.requestsForFrame(currentFrame, frame));
     {

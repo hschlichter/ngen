@@ -55,6 +55,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_meshlet_culling_visibility.md](plan_meshlet_culling_visibility.md) — meshlet culling counted and shown: drawn means after meshlet culling everywhere, meshlets tested against the frame's final depth in the geometry pass, a `meshletcull` debug view, the work-item growth bug (landed)
 - [plan_subset_bounds.md](plan_subset_bounds.md) — each subset instance culled by its own subset's box, cascades drawn per subset, the meshlet capture decoded (landed)
 - [plan_cluster_lod.md](plan_cluster_lod.md) — cluster LOD (CLOD, Nanite-style): every mesh packed as a cluster DAG (meshoptimizer's `clusterlod.h`), clusters selected per meshlet in the task shader by projected error from the main camera, inside a UsdLod level, whole DAG resident (landed; a prototype run, apart from the roadmap's order)
+- [plan_cluster_lod_work_items.md](plan_cluster_lod_work_items.md) — cluster LOD's work items bounded: the instance cull emits only the DAG depths an instance can select, from a per-depth summary at the meshlet pool's positions, and the work-item buffer is reserved for the depth-0 meshlets (landed)
 - [basic_lighting_pass_plan.md](basic_lighting_pass_plan.md) — (superseded by v2)
 - [basic_lighting_pass_plan_v2.md](basic_lighting_pass_plan_v2.md) — deferred G-buffer + lighting pass (landed)
 - [plan_threaded_rendering.md](plan_threaded_rendering.md) — dedicated render thread with snapshots (landed)

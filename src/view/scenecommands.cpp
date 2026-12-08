@@ -211,6 +211,7 @@ auto gpuSceneRecord(const ViewContext& view) -> Json {
           {"meshletVertices", poolUseJson(p.meshletVertices)},
           {"meshletTriangles", poolUseJson(p.meshletTriangles)},
           {"meshletLods", poolUseJson(p.meshletLods)},
+          {"clusterDepths", poolUseJson(p.clusterDepths)},
           {"waitingMeshes", p.waitingMeshes},
           {"waitingBytes", p.waitingBytes}}},
         {"frameCommands",

@@ -556,12 +556,14 @@ auto drawClusterLod(const LodToolState& state) -> void {
                 (void) threshold->set(value);
             }
         }
+        cvarProperty("Leave out depths it can't pick", "render.clusterLod.depthRange");
         uistyle::endProperties();
     }
     const auto& counts = state.clusterLod;
-    ImGui::TextDisabled("Camera: %u meshlets drawn, %llu triangles; %u LOD-rejected. Scene: %llu clusters, %llu of them depth 0",
+    ImGui::TextDisabled("Camera: %u meshlets drawn, %llu triangles; %u left out by depth, %u LOD-rejected. Scene: %llu clusters, %llu of them depth 0",
                         counts.drawn,
                         (unsigned long long) counts.triangles,
+                        counts.depthSkipped,
                         counts.lodRejected,
                         (unsigned long long) counts.sceneMeshlets,
                         (unsigned long long) counts.sceneOriginalMeshlets);
@@ -595,7 +597,7 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
     if (!show) {
         return;
     }
-    ImGui::SetNextWindowSize(ImVec2(900, 640), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(1100, 640), ImGuiCond_FirstUseEver);
     if (!uistyle::beginWindow("LOD", &show)) {
         ImGui::End();
         return;
