@@ -1,6 +1,6 @@
 # Hierarchy window: inspect the World, switch variants, load and unload payloads
 
-**Status. In progress.** Decisions 1–4 locked 2026-11-22, each as recommended. Steps 1–7 implemented 2026-11-22; see "Where the code differs".
+**Status. Landed.** Decisions 1–4 locked 2026-11-22, each as recommended; landed 2026-12-08 ([ADR 88](adr/0088_session_opinions_on_composition.md)). See "Where the code differs".
 
 **Generic by rule.** The window and its controls work on any USD scene the engine composes. They name no dataset, read no dataset's
 conventions, and treat every prim, variant set and payload the same way. Caldera started this plan and is one of its test scenes, not its

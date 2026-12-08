@@ -102,13 +102,14 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [85](0085_frame_budget_overlay.md) | 2026-11-11 | A frame budget overlay from the profiler's numbers; ImGui textures uploaded under a lock | Accepted |
 | [86](0086_allocations_off_the_render_thread.md) | 2026-11-12 | Large allocations off the render thread: tables grow ahead on background jobs, and what doesn't fit waits | Accepted |
 | [87](0087_industry_terms_for_engine_concepts.md) | 2026-11-15 | The engine takes the game engine industry's word where one exists | Accepted |
+| [88](0088_session_opinions_on_composition.md) | 2026-12-08 | Variant selections and payload load rules are session opinions the composer applies; the main thread reads the World through queries | Accepted |
 
 ## By area
 
 - **Build:** 11, 12, 13, 14, 15, 16, 17, 18, 32, 33, 40
 - **RHI:** 2, 19, 20, 21, 25, 64
 - **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79
-- **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66
+- **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88
 - **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73
 - **Observability, configuration and layering:** 10, 23, 24, 31, 46, 47, 48, 62, 63, 74, 75, 76, 78, 81, 82, 83, 84, 85
