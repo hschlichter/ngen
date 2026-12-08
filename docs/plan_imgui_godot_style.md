@@ -119,6 +119,8 @@ Out:
 - The capture window's hex dump and the GPU Scene window's lists line up in columns (monospace font).
 - Fields, buttons and checked toggles are told apart in every screenshot: fields darker than the background, buttons lighter than the panel,
   checked boxes and radios filled with the accent.
+- Toggles are the size of the text, and a hovered unchecked one shows its accent outline: seen in a screenshot with hover forced on, and
+  checked by Henrik in the window.
 - Tables show no lines between cells; headers and alternate rows still set them apart (the GPU Scene, Render Debug, Memory, Assets and
   Counters tables in the screenshots).
 - Text is rasterized by FreeType: at 3x, the baseline and x-height of the tab labels fall on whole pixels where stb_truetype blurred them.
