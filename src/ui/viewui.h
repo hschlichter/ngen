@@ -11,6 +11,7 @@
 #include "framedebuggerwindow.h"
 #include "framegraphdebug.h"
 #include "gpuscenewindow.h"
+#include "hierarchywindow.h"
 #include "introspectionflags.h"
 #include "lodwindow.h"
 #include "memorywindow.h"
@@ -80,7 +81,7 @@ public:
     auto setCullResult(const CullResult& cull) -> void { cullResult = &cull; }
 
     // The windows view.window opens and closes, by name.
-    static constexpr std::array windowNames = {"memory", "capture", "framedebugger", "gpuscene", "counters", "shaders", "culling", "assets", "lod", "streaming", "camera", "renderdebug", "framegraph", "performance", "cvars"};
+    static constexpr std::array windowNames = {"memory", "capture", "framedebugger", "gpuscene", "counters", "shaders", "culling", "assets", "lod", "streaming", "camera", "renderdebug", "framegraph", "performance", "cvars", "hierarchy"};
     // Whether a window is open, by its name in windowNames; null for an unknown name.
     auto windowFlag(std::string_view name) -> bool*;
     // Opens or closes a window by its name in windowNames; false for an unknown name.
@@ -125,6 +126,10 @@ public:
     // Whether the LOD and Camera windows are open: their lists are built from the scene only then.
     auto wantsLodWindow() const -> bool { return showLodWindow; }
     auto wantsCameraWindow() const -> bool { return showCameraWindow; }
+    // The Hierarchy window: drawn by the caller, which holds the scene and the selection (UiHooks::drawUi); its show flag and state are here.
+    auto hierarchyWindow() -> std::pair<bool&, HierarchyWindowState&> { return {showHierarchyWindow, hierarchyState}; }
+    auto openAssetsWindow() -> void { showAssetsWindow = true; }
+    auto openLodWindow() -> void { showLodWindow = true; }
     auto setBookmarkPath(std::string path) -> void {
         cameraState.bookmarkPath = std::move(path);
         cameraState.loaded = false;
@@ -162,6 +167,8 @@ private:
     bool showCameraWindow = false;
     bool showCullingWindow = false;
     bool showAssetsWindow = false;
+    bool showHierarchyWindow = false;
+    HierarchyWindowState hierarchyState;
     bool showLodWindow = false;
     LodWindowState lodWindowState;
     bool showStreamingWindow = false;

@@ -1,6 +1,6 @@
 # Hierarchy window: inspect the World, switch variants, load and unload payloads
 
-**Status. Draft.** Decisions 1–4 locked 2026-11-22, each as recommended.
+**Status. In progress.** Decisions 1–4 locked 2026-11-22, each as recommended. Steps 1–7 implemented 2026-11-22; see "Where the code differs".
 
 **Generic by rule.** The window and its controls work on any USD scene the engine composes. They name no dataset, read no dataset's
 conventions, and treat every prim, variant set and payload the same way. Caldera started this plan and is one of its test scenes, not its
@@ -236,6 +236,57 @@ instance prim itself works and gives the instance a prototype of its own, as in 
    Across all four, the RPC methods and console commands give the same answers the window shows.
 
 Memory note: GPU buffers on this machine are system RAM (31 GB), so the Caldera checks switch one district to full detail at a time.
+
+## Verified (2026-11-22)
+
+- Parity, `cmp` of the two fingerprints with `--transforms`: `assets/layered/root.usda` in eight cases (none, `--unloaded`,
+  `--unload /World/Building`, `--unloaded --load-only /World/Building`, three `--variant` cases including a nested set and an instance, a
+  variant with `--unload /World`) identical apart from `/World/Inherited`, the inherit the engine doesn't compose; `caldera.usda` (branch
+  `textures`) identical at 81,680 prims, and with `map_capital` at `districtLod=full` identical at 3,920,371 prims.
+- Headless on the layered scene: `variant`, `unload` and their resets change and restore the `variants`, `payloads`, `scene` and
+  `sessionopinions` records; the composer reports ignored opinions (a path not composed, an unauthored variant, below an instance, inside a LOD
+  level). The window, screenshotted with `--show-ui`, reveals the selection and inspects `/World/Variants/Default` (`hierarchy-inspect`).
+- three_cubes and Sponza screenshots (`--frames=80`) byte-identical to a build without the change.
+- Not yet: the window in a live session, by hand.
+
+## Where the code differs
+
+- **Multi-selection, framing and a resizable inspector** (asked for after the first version): the tree selects several (Ctrl and Shift click,
+  box select, `view.hierarchy.select`), the inspector's payload controls apply to every selected prim with a payload, and `view.payload.*` take
+  `paths`. A prim clicked in the tree becomes the view's selection whether or not it draws (as R gives), and `view.select` accepts any prim with
+  something drawn under it; F (in the viewport, or with the window focused) and Frame Selected frame the multi-selection together
+  (`ViewFrame::selectionGroup`, `framePaths`). A splitter between the tree and the inspector resizes them.
+- **Payload states and multi-selection variants** (asked for next): a prim with a payload is named in its state's colour, loaded, loading,
+  unloading, unloaded or failed (`payloadState`, from `PayloadPlacement::pending` and `failed`, which the composer now sets, against the rules in
+  force), with a legend in the header, per-state counts for a multi-selection and `payloadState` in `view.prims.*`. Every row carries its
+  variant sets (not only the inspected prim's details), so a multi-selection shows each set its prims have, "(mixed)" where they differ, and a
+  choice applies to every one offering the variant; `view.variant.set/reset` take `paths`. The rule-driven loading and unloading last only
+  until the next compose; "loaded" means composed, not that its meshes have arrived.
+- **In the tools' style** (after the Godot-style UI landed): a toolbar panel, the tree panel and the inspector panel on the window's dark
+  background (`uistyle::beginWindow`, `beginPanel`); the gap between the tree and the inspector is the splitter. The inspector gives what a
+  prim is in a line under its path, and its variant sets, payload (state, load rule, assets), assets and LOD role as a property grid (names
+  on the left); the load rule is one combo (no rule, load, load only, unload) in place of four buttons, "(mixed)" for a multi-selection. The
+  open policy uses `uistyle::radioButton`, and Ctrl+W closes the window. The root prims open when first listed, and the inspector starts at
+  a third of the window's height.
+- **The inspector shows more** (asked for after the restyle): the World's data the query had left out (local and world transforms, the
+  visibility and purpose in force, the binding's source and a material's inputs, a light's inputs, a LOD root's levels and heuristics, a
+  PointInstancer's prototypes, an instance's prototype, a payload's extents hint), in collapsible sections, and what the view draws under the
+  prim (bounds, drawn prims and instances, assets, with a button to the Assets window), also in `view.prims.get` as `drawn`. The header
+  gives the scene's prims, prototypes, up axis, units and layer stack. Still out: the prim index, attributes the engine doesn't pack and
+  metadata (deferred, below); how many instances share a prototype (a scan of every content).
+- **Keyboard** (asked for after the inspector grew): while the window has the focus, ImGui's keyboard navigation runs (turned on for that
+  window alone, so the viewport's keys and the other windows are unchanged). Up and Down move the tree's cursor (Shift extends, as
+  multi-select does), and the row under it is inspected and is the view's selection; Right opens a row, then steps into its first child;
+  Left closes it, then steps to its parent; the arrows move through the inspector's combos, buttons, sections and values; Tab switches
+  between the tree and the inspector. Every value in the inspector is an item: a click or Space selects it, Ctrl+C copies the one under the
+  keyboard cursor (else the one selected; the focused inspector's Ctrl+C wins over the Camera window's), and its context menu copies it. The `hierarchywindow` record gives the pane with the keyboard (`keyboardPane`).
+- **More resets.** `WorldComposer` also has `resetLoadRule(path)` and `resetVariantSelections()`; `view.payload.reset` takes an optional path.
+- **The window is reachable too.** `view.hierarchy.inspect` (`hierarchy-inspect`) opens the window at a prim, drawn or not, and the
+  `hierarchywindow` record gives its state, so an agent can drive and read it.
+- **`prim` and `prims` log their answer** (`PrimQueried`), as `pick` logs what it picked: a console command's answer otherwise goes nowhere.
+- **Session opinions survive reopening the same scene**; opening another scene drops them. The open policy holds across opens.
+- **A load rule below an instance is ignored and reported**, as one inside a LOD level is: an instance's interior loads as the rules give the
+  instance's descendants (`LoadRules::descendantsLoad`).
 
 ## Open questions
 

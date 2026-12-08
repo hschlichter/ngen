@@ -131,6 +131,37 @@ auto UiHooks::drawUi(ViewFrame& frame) -> void {
         scene.refresh(repack.ids, true);
     }
     {
+        // The Hierarchy window, and what it asked for: a drawn prim selected (one that isn't drawn is only inspected), framed, its asset
+        // shown in the Assets window, the LOD window opened.
+        PROFILE_ZONE("HierarchyWindow", Ui);
+        auto [showHierarchy, hierarchy] = ui.hierarchyWindow();
+        drawHierarchyWindow(showHierarchy, hierarchy, scene, frame.selectedPath);
+        // Any prim may be selected from the tree, as selecting a parent can: framing frames what is drawn under it.
+        if (auto select = std::exchange(hierarchy.selectRequest, std::nullopt)) {
+            frame.selectedPath = *select;
+            hierarchy.followedSelection = *select;
+        }
+        // Several prims selected in the tree go with the view's selection, so F and Frame Selected frame them together.
+        frame.selectionGroup.clear();
+        if (showHierarchy && hierarchy.selected.size() > 1 && hierarchy.selected.contains(frame.selectedPath)) {
+            frame.selectionGroup.assign(hierarchy.selected.begin(), hierarchy.selected.end());
+        }
+        if (std::exchange(hierarchy.frameRequest, false)) {
+            frame.frameSelected();
+        }
+        if (auto asset = std::exchange(hierarchy.assetRequest, std::nullopt)) {
+            ui.selectAssets({*asset});
+            ui.openAssetsWindow();
+        }
+        if (auto under = std::exchange(hierarchy.assetsUnderRequest, std::nullopt)) {
+            ui.selectAssets(scene.assetsUnder(*under));
+            ui.openAssetsWindow();
+        }
+        if (std::exchange(hierarchy.lodWindowRequest, false)) {
+            ui.openLodWindow();
+        }
+    }
+    {
         PROFILE_ZONE("ViewUIDraw", Ui);
         auto primPathOf = [&scene](uint32_t prim) -> std::string {
             return scene.primPath(prim);

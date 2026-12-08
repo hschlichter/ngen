@@ -93,6 +93,8 @@ public:
     auto deselect() -> void;
     auto selectParent() -> void;
     auto frameSelected() -> void;
+    // Frames what is drawn at and under these prims together (the Hierarchy window's selection); nothing when none draws anything.
+    auto framePaths(const std::vector<std::string>& paths) -> void;
     // Frames every instance of the scene.
     auto frameScene() -> void;
     // What the following frames: the frame target once something of it is drawn, else the whole scene.
@@ -144,6 +146,8 @@ public:
 
     // The selected prim, by full path (instances expanded); empty for none. A click picks it on the GPU.
     std::string selectedPath;
+    // Prims selected together with it (the Hierarchy window's multi-selection, which holds selectedPath); frameSelected frames them all.
+    std::vector<std::string> selectionGroup;
     ViewPicking picking;
 
     SceneReadiness readiness;

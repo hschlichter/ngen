@@ -5,6 +5,7 @@
 #include "material.h"
 #include "mesh.h"
 #include "placement.h"
+#include "primquery.h"
 #include "renderworld.h"
 #include "scenepacktypes.h"
 #include "world.h"
@@ -273,6 +274,9 @@ struct SceneSnapshot {
     size_t prims = 0;
     size_t prototypes = 0;
     std::shared_ptr<const std::unordered_map<std::string, uint32_t>> lodLevels = std::make_shared<std::unordered_map<std::string, uint32_t>>();
+    // The session opinions the World was composed with: variant selections by prim path, then set; the payload load rules.
+    std::map<std::string, std::map<std::string, std::string>> sessionVariants;
+    LoadRules loadRules;
     // Nothing queued, requested or waiting to be placed when it was published.
     bool idle = true;
     SceneThreadStats thread;
@@ -346,8 +350,22 @@ public:
     // Replaces a prim's local transform, as a gizmo drag does: a session opinion of the view, kept until it closes, never saved. Moves
     // what is drawn under the prim; false for a prim that isn't there or takes no transform (as the current snapshot has it).
     auto setLocalTransform(const std::string& path, const glm::mat4& local) -> bool;
+    // Session opinions on the composition (WorldComposer's), kept until the view closes or opens another scene, never saved; each composes the
+    // scene again. A variant selection for a prim's set, by its full path; reset with an empty path drops every selection.
+    auto setVariantSelection(const std::string& path, const std::string& set, const std::string& variant) -> void;
+    auto resetVariantSelection(const std::string& path, const std::string& set) -> void;
+    // Payload load rules, as UsdStageLoadRules (loadrules.h); reset with an empty path drops every rule. The open policy holds across opens.
+    auto setLoadRule(const std::string& path, LoadRule rule) -> void;
+    auto resetLoadRule(const std::string& path) -> void;
+    auto setLoadPolicy(LoadPolicy policy) -> void;
+    auto sessionVariants() const -> const std::map<std::string, std::map<std::string, std::string>>& { return current->sessionVariants; }
+    auto loadRules() const -> const LoadRules& { return current->loadRules; }
+    // Asks the scene thread for a prim and a page of its children (primquery.h), from the World as its next update composes it. `answer` runs
+    // on the main thread, in a later update().
+    auto queryPrim(PrimQuery query, std::function<void(const PrimQueryAnswer&)> answer) -> void;
 
-    // Once a frame, on the main thread: takes the latest snapshot. True when it is a new one.
+    // Once a frame, on the main thread: takes the latest snapshot, and runs the answers to queryPrim that arrived. True when the snapshot is
+    // a new one.
     auto update() -> bool;
     // True when the scene thread has nothing queued, requested or unplaced, as of the snapshot update() took and the requests since.
     auto idle() const -> bool;
@@ -389,6 +407,12 @@ public:
     auto primBounds(uint32_t prim) const -> AABB;
     // The assets used by what is drawn at or under a path: meshes, the USD files defining them, materials and their textures; sorted.
     auto assetsUnder(const std::string& path) const -> std::vector<std::string>;
+    // How much is drawn at or under a path: the drawn prims and their mesh instances (slots of RenderWorld::meshInstances).
+    struct DrawnCount {
+        size_t prims = 0;
+        size_t instances = 0;
+    };
+    auto drawnUnder(const std::string& path) const -> DrawnCount;
 
     // A prim's transforms as the view draws it: local, and world in metres. `xformable` is false for a prim whose type takes no
     // transform (its world is its parent's).
@@ -425,6 +449,20 @@ private:
         std::optional<LodPreference> prefer;
     };
     struct StreamingResetRequest {};
+    struct VariantRequest {
+        std::string path; // empty with no variant: every selection reset
+        std::string set;
+        std::optional<std::string> variant; // none: reset
+    };
+    struct LoadRuleRequest {
+        std::string path; // empty with no rule and no policy: every rule reset
+        std::optional<LoadRule> rule;
+        std::optional<LoadPolicy> policy;
+    };
+    struct PrimQueryRequest {
+        uint64_t ticket = 0;
+        PrimQuery query;
+    };
     struct TuningRequest {
         std::optional<float> bias;
         std::optional<float> hysteresis;
@@ -435,7 +473,7 @@ private:
         std::optional<LodOverride> thresholds;
         bool reset = false;
     };
-    using Request = std::variant<OpenRequest, LodRequest, PurposeRequest, RefreshRequest, TransformRequest, HeuristicRequest, TuningRequest, StreamingResetRequest>;
+    using Request = std::variant<OpenRequest, LodRequest, PurposeRequest, RefreshRequest, TransformRequest, HeuristicRequest, TuningRequest, StreamingResetRequest, VariantRequest, LoadRuleRequest, PrimQueryRequest>;
     struct CameraInput {
         glm::vec3 position = glm::vec3(0.0f);
         float fovY = 0.785f;
@@ -464,6 +502,10 @@ private:
     auto applyOpen(const std::string& sceneId) -> void;
     auto applyRefresh(const std::vector<std::string>& ids, bool force) -> void;
     auto applyTransform(const std::string& path, const glm::mat4& local) -> void;
+    auto applyVariant(const VariantRequest& request) -> void;
+    auto applyLoadRule(const LoadRuleRequest& request) -> void;
+    // Answers the queries taken this update from the World as composed, for update() to hand out.
+    auto answerQueries() -> void;
     auto receive(const std::string& assetId) -> void;
     auto requestAssets(const std::vector<std::pair<std::string, AssetKind>>& wanted, bool force) -> void;
     // Composes with the layer packs held and requests the ones it names and lacks.
@@ -509,16 +551,23 @@ private:
     SceneChanges pending; // what changed since takeChanges() last ran
     std::atomic<uint64_t> requestsPosted{0};
     std::atomic<uint64_t> requestsApplied{0};
+    std::vector<std::pair<uint64_t, PrimQueryAnswer>> answeredQueries; // by ticket, for update()
 
     // The main thread's.
     std::shared_ptr<const SceneSnapshot> current = std::make_shared<SceneSnapshot>();
     std::set<Purpose> shownPurposes = {Purpose::Default, Purpose::Render};
+    std::unordered_map<uint64_t, std::function<void(const PrimQueryAnswer&)>> queryCallbacks;
+    uint64_t nextQueryTicket = 1;
     mutable PlacementBounds placementBounds; // bounds(): each placement's, kept from one snapshot to the next
 
     // The scene thread's, from here on.
     std::string id;
     std::unique_ptr<WorldComposer> composer;
     std::set<Purpose> drawnPurposes = {Purpose::Default, Purpose::Render};
+    // The session opinions given to the composer, given again to the next one when the same scene opens again.
+    std::map<std::string, std::map<std::string, std::string>> sessionVariantsNow;
+    LoadRules loadRulesNow;
+    std::vector<PrimQueryRequest> pendingQueries;
     std::set<std::string> requestedPacks;
     std::unordered_map<std::string, AssetKind> inFlight; // requested and not answered yet
     std::set<std::string> refreshing;                    // asked to be fetched again: their arrival replaces what the scene holds

@@ -197,6 +197,8 @@ auto main(int argc, char* argv[]) -> int {
     bool rpcEnabled = true; // --no-rpc: no endpoint, no discovery file
     // --no-wait-ready: script frames (and --frames, --screenshot) count from start-up instead of from the scene first being ready.
     bool waitForReady = true;
+    // --unloaded: the scene opens with no payload loaded (the open policy LoadNone), as usdview --unloaded; view.payload.policy changes it.
+    bool unloaded = false;
     SessionScript session;
     std::string sessionError;
     std::string startCamera;
@@ -219,6 +221,8 @@ auto main(int argc, char* argv[]) -> int {
             screenshotsShowUi = true;
         } else if (arg == "--no-wait-ready") {
             waitForReady = false;
+        } else if (arg == "--unloaded") {
+            unloaded = true;
         } else if (arg == "--fail-on-validation") {
             failOnValidation = true;
             enableValidation = true;
@@ -426,6 +430,9 @@ auto main(int argc, char* argv[]) -> int {
 
     // The scene, composed from its packs as they arrive; no scene argument is an empty scene.
     ViewScene scene(assetClient);
+    if (unloaded) {
+        scene.setLoadPolicy(LoadPolicy::LoadNone);
+    }
     scene.open(sceneId);
 
     // Render thread

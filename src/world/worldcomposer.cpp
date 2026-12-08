@@ -178,6 +178,8 @@ struct LayerData {
     LayerPack pack;
     std::unordered_map<std::string, uint32_t> primByPath;
     std::unordered_map<std::string, std::vector<std::string>> childNames; // by parent path, in the file's order; "/" holds the root prims
+    // The variants authored per variant set: by "<site path>\n<set>", in the file's order ("/asset{shape=a}" is variant a of shape at /asset).
+    std::unordered_map<std::string, std::vector<std::string>> variantNames;
 
     auto prim(const std::string& path) const -> const PackPrim* {
         auto it = primByPath.find(path);
@@ -233,6 +235,8 @@ struct PrimIndex {
     Node root;
     std::vector<std::string> payloadIds; // the payloads authored on the prim
     bool payloadsLoaded = false;
+    bool payloadsPending = false; // loaded, and a payload's layer pack is not held yet
+    bool payloadsFailed = false;  // loaded, and a payload's pack failed
 };
 
 // A node that contributes opinions, and the nodes from it up to the root's child, to map its paths to the composed namespace.
@@ -442,6 +446,11 @@ auto layerData(const std::string& assetId, LayerPack pack) -> LayerData {
         // A variant's own prim spec ("/asset{shape=a}") is a site, not a child; what is under it is its children ("/asset{shape=a}Geom").
         if (!path.ends_with('}')) {
             data.childNames[parentPath(path)].push_back(lastElement(path));
+        } else if (auto open = path.rfind('{'); open != std::string::npos) {
+            auto selection = path.substr(open + 1, path.size() - open - 2);
+            if (auto equals = selection.find('='); equals != std::string::npos) {
+                data.variantNames[path.substr(0, open) + "\n" + selection.substr(0, equals)].push_back(selection.substr(equals + 1));
+            }
         }
     }
     return data;
@@ -455,6 +464,9 @@ struct WorldComposer::Impl {
     std::unordered_set<std::string> failed;
     std::unordered_map<std::string, uint32_t> lodLevels;
     std::unordered_map<std::string, std::set<uint32_t>> residentLevels; // setResidentLevels', by root path
+    // Session opinions: variant selections by prim path, then set (the strongest, as a session layer's), and the payload load rules.
+    std::map<std::string, std::map<std::string, std::string>> sessionVariants;
+    LoadRules loadRules;
     // Levels set by hand on LOD roots inside prototypes: by prototype key, then the root's path in the prototype. A prototype loads
     // every level any of its instances wants.
     std::map<std::string, std::map<std::string, std::set<uint32_t>>> prototypeLevels;
@@ -657,6 +669,13 @@ struct WorldComposer::Impl {
                 index.payloadsLoaded = true;
             }
             const LayerStack* target = internal ? node->stack : stack(placement.assetId);
+            if (kind == ArcKind::Payload) {
+                if (target == nullptr && failed.contains(placement.assetId)) {
+                    index.payloadsFailed = true;
+                } else if (target == nullptr) {
+                    index.payloadsPending = true;
+                }
+            }
             if (target == nullptr || target->layers.empty()) {
                 continue;
             }
@@ -698,14 +717,57 @@ struct WorldComposer::Impl {
         return std::format("{}\n{}\n{}", stack.id, path, loadPayloads ? 1 : 0);
     }
 
-    auto childIndex(const Node& parent, const std::string& name, const std::string& composedPath, bool loadPayloads, bool resolveVariants = true) -> PrimIndex {
+    // `session`: the prim is the stage's own or a level's outside any prototype, so the session's variant selections apply to it. USD
+    // ignores session opinions below an instance.
+    auto childIndex(const Node& parent, const std::string& name, const std::string& composedPath, bool loadPayloads, bool session, bool resolveVariants = true) -> PrimIndex {
         PrimIndex index;
         index.root = *extend(parent, name);
         addDirectArcs(index, composedPath, loadPayloads);
         if (resolveVariants) {
-            addVariantArcs(index, composedPath, loadPayloads);
+            addVariantArcs(index, composedPath, loadPayloads, session);
         }
         return index;
+    }
+
+    // A variant set's selection for the prim composed at `composedPath`: the session's when it applies and sets one, else the index's.
+    auto selectionFor(const Node& root, const std::string& set, const std::string& composedPath, bool session) const -> std::string {
+        if (session) {
+            if (auto sets = sessionVariants.find(composedPath); sets != sessionVariants.end()) {
+                if (auto variant = sets->second.find(set); variant != sets->second.end()) {
+                    return variant->second;
+                }
+            }
+        }
+        return variantSelection(root, set);
+    }
+
+    // The variants a node's layer stack authors for a set at its path, strongest layer first, each once.
+    static auto authoredVariants(const LayerStack& stack, const std::string& path, const std::string& set, std::vector<std::string>& out) -> void {
+        for (const LayerData* layer : stack.layers) {
+            auto it = layer->variantNames.find(path + "\n" + set);
+            if (it == layer->variantNames.end()) {
+                continue;
+            }
+            for (const auto& name : it->second) {
+                if (std::ranges::find(out, name) == out.end()) {
+                    out.push_back(name);
+                }
+            }
+        }
+    }
+
+    // Whether the prim composed at `path` loads its payloads: in the stage's own content by the load rules (one prim's rule doesn't decide
+    // its descendants'), elsewhere as its parent does (a prototype loads what its instance's rules give its descendants; a LOD level is
+    // residency's).
+    auto payloadsLoad(const ContentContext& context, const std::string& path, bool parentLoads) const -> bool {
+        if (context.key.empty()) {
+            return loadRules.loads(path);
+        }
+        return parentLoads;
+    }
+
+    static auto sessionApplies(const ContentContext& context) -> bool {
+        return context.info == nullptr || context.info->sharedKey.empty();
     }
 
     // The variant sets a node's layer stack authors at its path (variantSetNames), strongest layer first, each once.
@@ -751,7 +813,7 @@ struct WorldComposer::Impl {
     // Every variant set authored at the prim, on any node of its index: its selected variant as a child of the node that authors the set,
     // before its references and payloads. A variant's own arcs come with it and may author more sets (nested, or in what a variant
     // references), so the index is scanned again until no variant is added.
-    auto addVariantArcs(PrimIndex& index, const std::string& composedPath, bool loadPayloads) -> void {
+    auto addVariantArcs(PrimIndex& index, const std::string& composedPath, bool loadPayloads, bool session) -> void {
         std::set<std::string> reported;
         bool added = true;
         while (added) {
@@ -768,7 +830,7 @@ struct WorldComposer::Impl {
                     if (hasVariantArc(*node, set)) {
                         continue;
                     }
-                    auto selection = variantSelection(index.root, set);
+                    auto selection = selectionFor(index.root, set, composedPath, session);
                     if (selection.empty()) {
                         continue;
                     }
@@ -825,7 +887,7 @@ struct WorldComposer::Impl {
             result.hasSpecs = true;
         } else {
             Node parent = indexAt(stack, parentPath(path), loadPayloads, true);
-            result = std::move(childIndex(parent, lastElement(path), std::format("@{}@<{}>", stack.id, path), loadPayloads, resolveVariants).root);
+            result = std::move(childIndex(parent, lastElement(path), std::format("@{}@<{}>", stack.id, path), loadPayloads, false, resolveVariants).root);
         }
         computing.erase(computingKey);
         indexMemo[key] = Memo{.node = result, .gap = gapEvents != gapsBefore};
@@ -952,11 +1014,13 @@ struct WorldComposer::Impl {
 
     auto composeChildren(ContentContext& context, PrimId parent, const Node& parentRoot, const std::string& composedPath, bool loadPayloads) -> void {
         auto names = childNames(parentRoot);
+        bool session = sessionApplies(context);
         if (!context.content->lodRoots.contains(parent)) {
             // A prim with payloads is part of this content, loaded with it, as USD loads it (a LOD level is the content that streams).
             for (const auto& name : names) {
                 auto path = childPath(composedPath, name);
-                composePrim(context, parent, name, childIndex(parentRoot, name, path, loadPayloads), path, loadPayloads);
+                bool loads = payloadsLoad(context, path, loadPayloads);
+                composePrim(context, parent, name, childIndex(parentRoot, name, path, loads, session), path, loads);
             }
             return;
         }
@@ -972,7 +1036,7 @@ struct WorldComposer::Impl {
         for (const auto& name : names) {
             auto path = childPath(composedPath, name);
             windows.emplace_back();
-            auto probe = childIndex(parentRoot, name, path, false);
+            auto probe = childIndex(parentRoot, name, path, false, session);
             auto probed = std::move(windows.back());
             windows.pop_back();
             window().gaps += probed.gaps;
@@ -988,13 +1052,14 @@ struct WorldComposer::Impl {
             auto path = childPath(composedPath, name);
             if (!items[i] || !streams) {
                 windows.emplace_back();
-                auto index = childIndex(parentRoot, name, path, loadPayloads);
+                bool loads = payloadsLoad(context, path, loadPayloads);
+                auto index = childIndex(parentRoot, name, path, loads, session);
                 auto composed = std::move(windows.back());
                 windows.pop_back();
                 window().gaps += composed.gaps;
                 window().messages.insert(window().messages.end(), composed.messages.begin(), composed.messages.end());
                 auto id = (PrimId) content.prims.size();
-                composePrim(context, parent, name, std::move(index), path, loadPayloads);
+                composePrim(context, parent, name, std::move(index), path, loads);
                 if (items[i] && id < content.prims.size()) {
                     content.prims[id].lodItem = true;
                     levels.push_back(id);
@@ -1011,7 +1076,9 @@ struct WorldComposer::Impl {
             content.prims.push_back(std::move(standIn));
             content.prims[parent].children.push_back(id);
             content.byPath[relativePath(context, path)] = id;
-            context.info->slots[id] = LevelSlot{.rootIndex = rootIndex, .name = name, .composedPath = path, .parentLoads = loadPayloads};
+            // A streaming level's payloads are residency's, not the load rules': in the stage's own content its root's rule doesn't bound it.
+            bool parentLoads = context.key.empty() ? true : loadPayloads;
+            context.info->slots[id] = LevelSlot{.rootIndex = rootIndex, .name = name, .composedPath = path, .parentLoads = parentLoads};
         }
         auto& root = content.lodRoots.at(parent);
         root.levels = std::move(levels);
@@ -1114,11 +1181,23 @@ struct WorldComposer::Impl {
                 prim.materialAsset = spec.materialAsset;
             }
         }
+        bool session = sessionApplies(context);
         for (const auto& contribution : contributing) {
             for (const auto& set : authoredVariantSets(*contribution.node->stack, contribution.node->path)) {
-                if (std::ranges::none_of(prim.variantSelections, [&set](const auto& selection) { return selection.first == set; })) {
-                    prim.variantSelections.emplace_back(set, variantSelection(index.root, set));
+                auto state = std::ranges::find_if(prim.variantSets, [&set](const VariantSetState& existing) { return existing.set == set; });
+                if (state == prim.variantSets.end()) {
+                    VariantSetState added;
+                    added.set = set;
+                    added.selected = selectionFor(index.root, set, composedPath, session);
+                    if (session) {
+                        if (auto sets = sessionVariants.find(composedPath); sets != sessionVariants.end()) {
+                            added.session = sets->second.contains(set);
+                        }
+                    }
+                    prim.variantSets.push_back(std::move(added));
+                    state = prim.variantSets.end() - 1;
                 }
+                authoredVariants(*contribution.node->stack, contribution.node->path, set, state->variants);
             }
         }
         prim.active = active != 0;
@@ -1199,6 +1278,8 @@ struct WorldComposer::Impl {
             PayloadPlacement placement;
             placement.assetIds = index.payloadIds;
             placement.loaded = index.payloadsLoaded;
+            placement.pending = index.payloadsPending;
+            placement.failed = index.payloadsFailed;
             if (const PackValue* hint = attribute("extentsHint"); hint != nullptr && hint->numbers.size() >= 6) {
                 const auto& n = hint->numbers;
                 placement.extentsHint = std::array<glm::vec3, 2>{glm::vec3((float) n[0], (float) n[1], (float) n[2]), glm::vec3((float) n[3], (float) n[4], (float) n[5])};
@@ -1263,7 +1344,9 @@ struct WorldComposer::Impl {
                     message(std::format("{}: a LOD root that is an instance; its levels aren't selected", composedPath));
                 }
                 // Linked once complete: until then the instance has no children here, and this content isn't complete either.
-                auto used = prototype(kept, composedPath, loadPayloads);
+                // What is inside the instance loads as the rules give its descendants: no rule of the session's applies inside it.
+                bool interiorLoads = context.key.empty() ? loadRules.descendantsLoad(composedPath) : loadPayloads;
+                auto used = prototype(kept, composedPath, interiorLoads);
                 context.content->prims[id].prototype = used;
                 if (used >= 0) {
                     context.info->prototypesUsed.push_back(used);
@@ -1590,7 +1673,7 @@ struct WorldComposer::Impl {
         PrimIndex index;
         {
             PROFILE_ZONE_DETAIL("LevelIndex", Scene);
-            index = childIndex(*slot.rootIndex, slot.name, slot.composedPath, loads);
+            index = childIndex(*slot.rootIndex, slot.name, slot.composedPath, loads, at.sharedKey.empty());
         }
         auto key = std::format("{}{}", loads ? "1" : "0", nodeKey(index.root));
         int32_t id = -1;
@@ -1760,6 +1843,49 @@ struct WorldComposer::Impl {
         stats.contentsReached = (uint32_t) reached.size();
     }
 
+    // Forgets every kept prototype and level content: the next compose composes them again.
+    auto dropKept() -> void {
+        prototypeByKey.clear();
+        levelByKey.clear();
+        contentInfo.clear();
+        world.contents.clear();
+    }
+
+    // What of the session's opinions the last compose couldn't apply, after its other messages.
+    auto addSessionMessages() -> void {
+        for (const auto& [path, sets] : sessionVariants) {
+            auto located = locate(path);
+            if (!located) {
+                messages.push_back(std::format("{}: a session variant selection names a prim that isn't composed", path));
+                continue;
+            }
+            if (!located->sharedKey.empty()) {
+                messages.push_back(std::format("{}: a session variant selection below an instance; USD ignores session opinions there", path));
+                continue;
+            }
+            const auto& prim = located->content->prims[located->id];
+            for (const auto& [set, variant] : sets) {
+                auto state = std::ranges::find_if(prim.variantSets, [&set](const VariantSetState& existing) { return existing.set == set; });
+                if (state == prim.variantSets.end()) {
+                    messages.push_back(std::format("{}: a session variant selection for {}, a set the prim doesn't have", path, set));
+                } else if (std::ranges::find(state->variants, variant) == state->variants.end()) {
+                    messages.push_back(std::format("{}: a session variant selection of {} for {}, a variant the set doesn't author", path, variant, set));
+                }
+            }
+        }
+        for (const auto& [path, rule] : loadRules.rules) {
+            auto located = locate(path);
+            if (!located) {
+                continue;
+            }
+            if (located->content->kind == ContentKind::Level) {
+                messages.push_back(std::format("{}: a load rule inside a LOD level; the level's payloads are residency's, the rule is ignored", path));
+            } else if (!located->sharedKey.empty() && located->pathInOwner != "/") {
+                messages.push_back(std::format("{}: a load rule below an instance; the instance's rules decide inside it, the rule is ignored", path));
+            }
+        }
+    }
+
     struct Located {
         WorldContent* content = nullptr;
         PrimId id = 0;
@@ -1919,6 +2045,8 @@ struct WorldComposer::Impl {
         world = World();
         world.contents = std::move(kept);
         world.lodLevels = lodLevels;
+        world.sessionVariants = sessionVariants;
+        world.loadRules = loadRules;
         world.stage.sourcePath = "/";
         world.stage.version = ++versions;
         Prim root;
@@ -1984,10 +2112,7 @@ auto WorldComposer::addPack(const std::string& assetId, std::span<const std::byt
     }
     if (m_impl->layers.contains(assetId)) {
         // A pack that changed: what was composed with it may differ, and contents don't record the packs they read, so none is kept.
-        m_impl->prototypeByKey.clear();
-        m_impl->levelByKey.clear();
-        m_impl->contentInfo.clear();
-        m_impl->world.contents.clear();
+        m_impl->dropKept();
         m_impl->stacksDirty = true;
     }
     m_impl->layers.insert_or_assign(assetId, layerData(assetId, std::move(*pack)));
@@ -2008,6 +2133,7 @@ auto WorldComposer::compose() -> std::vector<std::string> {
         m_impl->finishCompose();
     }
     m_impl->releaseUnreached();
+    m_impl->addSessionMessages();
     return {m_impl->missing.begin(), m_impl->missing.end()};
 }
 
@@ -2024,6 +2150,7 @@ auto WorldComposer::relink() -> std::vector<std::string> {
     m_impl->stats.resolveMs = msSince(start);
     m_impl->finishCompose();
     m_impl->releaseUnreached();
+    m_impl->addSessionMessages();
     return {m_impl->missing.begin(), m_impl->missing.end()};
 }
 
@@ -2045,6 +2172,56 @@ auto WorldComposer::setLodLevel(const std::string& rootPath, uint32_t level) -> 
 
 auto WorldComposer::resetLodLevel(const std::string& rootPath) -> void {
     m_impl->lodLevels.erase(rootPath);
+}
+
+auto WorldComposer::setVariantSelection(const std::string& path, const std::string& set, const std::string& variant) -> void {
+    auto& sets = m_impl->sessionVariants[path];
+    if (auto it = sets.find(set); it != sets.end() && it->second == variant) {
+        return;
+    }
+    sets[set] = variant;
+    // A selection below a kept content's root changes what it composes, but not the key it is kept by: none is kept.
+    m_impl->dropKept();
+}
+
+auto WorldComposer::resetVariantSelection(const std::string& path, const std::string& set) -> void {
+    auto sets = m_impl->sessionVariants.find(path);
+    if (sets == m_impl->sessionVariants.end() || !sets->second.contains(set)) {
+        return;
+    }
+    sets->second.erase(set);
+    if (sets->second.empty()) {
+        m_impl->sessionVariants.erase(sets);
+    }
+    m_impl->dropKept();
+}
+
+auto WorldComposer::resetVariantSelections() -> void {
+    if (m_impl->sessionVariants.empty()) {
+        return;
+    }
+    m_impl->sessionVariants.clear();
+    m_impl->dropKept();
+}
+
+auto WorldComposer::setLoadRule(const std::string& path, LoadRule rule) -> void {
+    m_impl->loadRules.rules[path] = rule;
+}
+
+auto WorldComposer::resetLoadRule(const std::string& path) -> void {
+    m_impl->loadRules.rules.erase(path);
+}
+
+auto WorldComposer::resetLoadRules() -> void {
+    m_impl->loadRules.rules.clear();
+}
+
+auto WorldComposer::setLoadPolicy(LoadPolicy policy) -> void {
+    m_impl->loadRules.policy = policy;
+}
+
+auto WorldComposer::loadRules() const -> const LoadRules& {
+    return m_impl->loadRules;
 }
 
 auto WorldComposer::world() const -> const World& {

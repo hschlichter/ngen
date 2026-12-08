@@ -342,11 +342,17 @@ auto variantsRecord(const ViewContext& view) -> Json {
     std::map<std::string, std::map<std::string, uint64_t>> bySet;
     for (const auto& prim : view.scene.variantPrims()) {
         auto selections = Json::object();
-        for (const auto& [set, variant] : prim.selections) {
-            selections[set] = variant;
-            bySet[set][variant]++;
+        auto authored = Json::object();
+        auto session = Json::array();
+        for (const auto& state : prim.sets) {
+            selections[state.set] = state.selected;
+            authored[state.set] = state.variants;
+            if (state.session) {
+                session.push_back(state.set);
+            }
+            bySet[state.set][state.selected]++;
         }
-        prims.push_back({{"path", prim.path}, {"selections", selections}});
+        prims.push_back({{"path", prim.path}, {"selections", selections}, {"variants", authored}, {"session", session}});
     }
     auto sets = Json::object();
     for (const auto& [set, variants] : bySet) {
@@ -400,14 +406,14 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     registry.add(
         {
             .name = "view.select",
-            .summary = "Select a prim by its full path (instances expanded), as clicking it does; an empty path deselects.",
+            .summary = "Select a prim by its full path (instances expanded), as clicking it does or the Hierarchy window: a drawn prim, or one with something drawn under it. An empty path deselects.",
             .params = {requiredField("prim", RpcType::String, "prim path, or empty")},
             .result = "{}",
         },
         [&view](const Json& p, RpcResponder responder) {
             auto path = p["prim"].get<std::string>();
-            if (!path.empty() && !view.scene.transform(path)) {
-                responder.fail(rpc::appError, std::format("no prim at '{}' is drawn", path));
+            if (!path.empty() && !view.scene.transform(path) && !view.scene.bounds(path).valid()) {
+                responder.fail(rpc::appError, std::format("nothing is drawn at or under '{}'", path));
                 return;
             }
             view.selectedPath = path;

@@ -177,17 +177,59 @@ auto ViewScene::setLocalTransform(const std::string& path, const glm::mat4& loca
     return true;
 }
 
+auto ViewScene::setVariantSelection(const std::string& path, const std::string& set, const std::string& variant) -> void {
+    post(VariantRequest{.path = path, .set = set, .variant = variant});
+}
+
+auto ViewScene::resetVariantSelection(const std::string& path, const std::string& set) -> void {
+    post(VariantRequest{.path = path, .set = set, .variant = std::nullopt});
+}
+
+auto ViewScene::setLoadRule(const std::string& path, LoadRule rule) -> void {
+    post(LoadRuleRequest{.path = path, .rule = rule, .policy = std::nullopt});
+}
+
+auto ViewScene::resetLoadRule(const std::string& path) -> void {
+    post(LoadRuleRequest{.path = path, .rule = std::nullopt, .policy = std::nullopt});
+}
+
+auto ViewScene::setLoadPolicy(LoadPolicy policy) -> void {
+    post(LoadRuleRequest{.path = {}, .rule = std::nullopt, .policy = policy});
+}
+
+auto ViewScene::queryPrim(PrimQuery query, std::function<void(const PrimQueryAnswer&)> answer) -> void {
+    auto ticket = nextQueryTicket++;
+    queryCallbacks[ticket] = std::move(answer);
+    post(PrimQueryRequest{.ticket = ticket, .query = std::move(query)});
+}
+
 auto ViewScene::update() -> bool {
+    bool fresh = false;
+    std::vector<std::pair<uint64_t, PrimQueryAnswer>> answers;
     {
         std::lock_guard lock(mutex);
-        if (published == current) {
-            return false;
+        answers = std::move(answeredQueries);
+        answeredQueries.clear();
+        if (published != current) {
+            retired.push_back(std::move(current));
+            current = published;
+            fresh = true;
         }
-        retired.push_back(std::move(current));
-        current = published;
     }
-    wake.notify_one();
-    return true;
+    if (fresh) {
+        wake.notify_one();
+    }
+    // Run after the lock: an answer may ask again.
+    for (auto& [ticket, answer] : answers) {
+        auto callback = queryCallbacks.find(ticket);
+        if (callback == queryCallbacks.end()) {
+            continue;
+        }
+        auto run = std::move(callback->second);
+        queryCallbacks.erase(callback);
+        run(answer);
+    }
+    return fresh;
 }
 
 auto ViewScene::idle() const -> bool {
@@ -291,6 +333,7 @@ auto ViewScene::run(const std::stop_token& stop) -> void {
         measureStreaming();
         reportReleases();
         reportAssets();
+        answerQueries();
         publish();
         requestsApplied += taken.size();
     }
@@ -353,6 +396,121 @@ auto ViewScene::apply(Request& request) -> void {
         applyRefresh(refresh->ids, refresh->force);
     } else if (auto* transform = std::get_if<TransformRequest>(&request)) {
         applyTransform(transform->path, transform->local);
+    } else if (auto* variant = std::get_if<VariantRequest>(&request)) {
+        applyVariant(*variant);
+    } else if (auto* rule = std::get_if<LoadRuleRequest>(&request)) {
+        applyLoadRule(*rule);
+    } else if (auto* query = std::get_if<PrimQueryRequest>(&request)) {
+        pendingQueries.push_back(std::move(*query));
+    }
+}
+
+auto ViewScene::applyVariant(const VariantRequest& request) -> void {
+    if (request.variant) {
+        auto& sets = sessionVariantsNow[request.path];
+        if (auto it = sets.find(request.set); it != sets.end() && it->second == *request.variant) {
+            return;
+        }
+        sets[request.set] = *request.variant;
+        if (composer) {
+            composer->setVariantSelection(request.path, request.set, *request.variant);
+        }
+        LOG_EVENT("Scene", "VariantSelectionSet", request.path)
+            .text(std::format("{} selects {} for {} (a session opinion)", request.path, *request.variant, request.set))
+            .field("prim", request.path)
+            .field("set", request.set)
+            .field("variant", *request.variant);
+    } else if (request.path.empty()) {
+        if (sessionVariantsNow.empty()) {
+            return;
+        }
+        sessionVariantsNow.clear();
+        if (composer) {
+            composer->resetVariantSelections();
+        }
+        LOG_EVENT("Scene", "VariantSelectionReset", "(all)").text("every session variant selection reset");
+    } else {
+        auto sets = sessionVariantsNow.find(request.path);
+        if (sets == sessionVariantsNow.end() || !sets->second.contains(request.set)) {
+            return;
+        }
+        sets->second.erase(request.set);
+        if (sets->second.empty()) {
+            sessionVariantsNow.erase(sets);
+        }
+        if (composer) {
+            composer->resetVariantSelection(request.path, request.set);
+        }
+        LOG_EVENT("Scene", "VariantSelectionReset", request.path)
+            .text(std::format("{} selects for {} as authored again", request.path, request.set))
+            .field("prim", request.path)
+            .field("set", request.set);
+    }
+    // The composer forgets what it kept: the placements go with it.
+    resetPlacements = true;
+    composeNeeded = !id.empty();
+    placeNeeded = true;
+}
+
+auto ViewScene::applyLoadRule(const LoadRuleRequest& request) -> void {
+    auto before = loadRulesNow;
+    if (request.policy) {
+        loadRulesNow.policy = *request.policy;
+    } else if (request.rule) {
+        loadRulesNow.rules[request.path] = *request.rule;
+    } else if (request.path.empty()) {
+        loadRulesNow.rules.clear();
+    } else {
+        loadRulesNow.rules.erase(request.path);
+    }
+    if (loadRulesNow == before) {
+        return;
+    }
+    if (composer) {
+        composer->resetLoadRules();
+        for (const auto& [path, rule] : loadRulesNow.rules) {
+            composer->setLoadRule(path, rule);
+        }
+        composer->setLoadPolicy(loadRulesNow.policy);
+    }
+    auto ruleName = [](LoadRule rule) {
+        return rule == LoadRule::All ? "all" : (rule == LoadRule::Only ? "only" : "none");
+    };
+    if (request.policy) {
+        LOG_EVENT("Scene", "LoadPolicySet", *request.policy == LoadPolicy::LoadAll ? "all" : "none")
+            .text(*request.policy == LoadPolicy::LoadAll ? std::string("payloads no rule covers load") : std::string("payloads no rule covers don't load"))
+            .field("policy", std::string(*request.policy == LoadPolicy::LoadAll ? "all" : "none"));
+    } else if (request.rule) {
+        LOG_EVENT("Scene", "LoadRuleSet", request.path)
+            .text(std::format("load rule {} on {}", ruleName(*request.rule), request.path))
+            .field("prim", request.path)
+            .field("rule", std::string(ruleName(*request.rule)));
+    } else {
+        LOG_EVENT("Scene", "LoadRulesReset", request.path.empty() ? "(all)" : request.path)
+            .text(request.path.empty() ? std::string("every load rule reset") : std::format("load rule on {} reset", request.path))
+            .field("prim", request.path);
+    }
+    composeNeeded = !id.empty();
+    placeNeeded = true;
+}
+
+auto ViewScene::answerQueries() -> void {
+    if (pendingQueries.empty()) {
+        return;
+    }
+    PROFILE_ZONE_DETAIL("AnswerPrimQueries", Scene);
+    std::vector<std::pair<uint64_t, PrimQueryAnswer>> answers;
+    static const World emptyWorld;
+    static const std::vector<std::string> noMessages;
+    const World& world = composer ? composer->world() : emptyWorld;
+    const auto& messages = composer ? composer->messages() : noMessages;
+    for (const auto& request : pendingQueries) {
+        answers.emplace_back(request.ticket, ::queryPrim(world, messages, request.query));
+    }
+    pendingQueries.clear();
+    std::lock_guard lock(mutex);
+    for (auto& answer : answers) {
+        answeredQueries.push_back(std::move(answer));
     }
 }
 
@@ -363,8 +521,22 @@ auto ViewScene::applyOpen(const std::string& sceneId) -> void {
     // Every placement of the scene before goes: its slots die and are reused, lowest first, so a scene opened draws in tree order.
     resetPlacements = true;
     walks.clear();
+    // Session opinions name prims of a scene: they hold while the same scene opens again, the open policy across every open.
+    if (sceneId != id) {
+        sessionVariantsNow.clear();
+        loadRulesNow.rules.clear();
+    }
     id = sceneId;
     composer = std::make_unique<WorldComposer>(sceneId);
+    for (const auto& [path, sets] : sessionVariantsNow) {
+        for (const auto& [set, variant] : sets) {
+            composer->setVariantSelection(path, set, variant);
+        }
+    }
+    for (const auto& [path, rule] : loadRulesNow.rules) {
+        composer->setLoadRule(path, rule);
+    }
+    composer->setLoadPolicy(loadRulesNow.policy);
     requestedPacks.clear();
     meshPacks.clear();
     materialPacks.clear();
@@ -1333,6 +1505,8 @@ auto ViewScene::publish() -> void {
             snapshot->lodLevels = std::make_shared<std::unordered_map<std::string, uint32_t>>(world.lodLevels);
         }
     }
+    snapshot->sessionVariants = sessionVariantsNow;
+    snapshot->loadRules = loadRulesNow;
     snapshot->idle = inFlight.empty() && !composeNeeded && !placeNeeded;
     // The snapshot this replaces, when the main thread never took it, is freed here after the lock, not under it: update() waits on it.
     std::shared_ptr<const SceneSnapshot> replaced;
@@ -1405,6 +1579,22 @@ auto ViewScene::assetsUnder(const std::string& path) const -> std::vector<std::s
         }
     }
     return {out.begin(), out.end()};
+}
+
+auto ViewScene::drawnUnder(const std::string& path) const -> DrawnCount {
+    DrawnCount out;
+    const auto& paths = current->placedScene->primPaths;
+    const auto& slots = current->placedScene->slotsByPrim();
+    for (size_t i = 0; i < paths.size() && i + 1 < slots.size(); i++) {
+        const auto& candidate = paths[i];
+        bool under = path == "/" || candidate == path || (candidate.size() > path.size() && candidate.starts_with(path) && candidate[path.size()] == '/');
+        if (!under || slots[i + 1].empty()) {
+            continue;
+        }
+        out.prims++;
+        out.instances += slots[i + 1].size();
+    }
+    return out;
 }
 
 auto ViewScene::primBounds(uint32_t prim) const -> AABB {

@@ -17,12 +17,13 @@ auto ViewUI::toggleShortcuts() -> void {
     auto pressed = [](ImGuiKeyChord chord) {
         return ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal);
     };
-    std::array<std::pair<ImGuiKeyChord, bool*>, 5> windows = {{
+    std::array<std::pair<ImGuiKeyChord, bool*>, 6> windows = {{
         {ImGuiMod_Ctrl | ImGuiKey_P, &showPerformanceWindow},
         {ImGuiMod_Ctrl | ImGuiKey_C, &showCameraWindow},
         {ImGuiMod_Ctrl | ImGuiKey_S, &showStreamingWindow},
         {ImGuiMod_Ctrl | ImGuiKey_L, &showLodWindow},
         {ImGuiMod_Ctrl | ImGuiKey_A, &showAssetsWindow},
+        {ImGuiMod_Ctrl | ImGuiKey_H, &showHierarchyWindow},
     }};
     for (auto [chord, shown] : windows) {
         if (pressed(chord)) {
@@ -158,6 +159,7 @@ auto ViewUI::draw(const PrimPathOf& primPath,
         .showCamera = showCameraWindow,
         .showCulling = showCullingWindow,
         .showAssets = showAssetsWindow,
+        .showHierarchy = showHierarchyWindow,
         .showLod = showLodWindow,
         .showStreaming = showStreamingWindow,
         .introspection = introspectionFlags,
@@ -378,6 +380,8 @@ auto ViewUI::windowFlag(std::string_view name) -> bool* {
         return &showCullingWindow;
     } else if (name == "assets") {
         return &showAssetsWindow;
+    } else if (name == "hierarchy") {
+        return &showHierarchyWindow;
     } else if (name == "lod") {
         return &showLodWindow;
     } else if (name == "streaming") {

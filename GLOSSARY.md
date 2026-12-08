@@ -132,7 +132,15 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Relink / resolution** — deciding after composing which level contents LOD roots link to, without composing the stage again
   (`WorldComposer::relink`).
 - **Release** — a kept content the resolution no longer reaches is emptied in place at once.
-- **Session opinion** — a value the view holds over the scene for this run only: a gizmo drag, `translate`, the LOD tuning. Never saved.
+- **Session opinion** — a value the view holds over the scene for this run only: a gizmo drag, `translate`, the LOD tuning, a variant
+  selection or a payload load rule (composed as a session layer's would be). Never saved.
+- **Load rule** — which payloads outside LOD levels load, by prim path: `All` (the prim and its descendants), `Only` (the prim alone),
+  `None`; the most specific at or above a prim decides, as `UsdStageLoadRules` (`src/world/loadrules.h`). A session opinion of the view.
+- **Open policy** — whether a payload no load rule covers loads (load all, the default) or not (load none, `--unloaded`).
+- **Hierarchy window** — the UI window that browses the World's prims (instances expanded), inspects one, and sets variant selections and
+  load rules on it (`src/ui/hierarchywindow.*`).
+- **Payload state** — a payload as the Hierarchy window and `view.prims.*` show it: loaded, loading, unloading, unloaded or failed; the World's
+  composition against the load rules in force (`payloadState`, `src/view/primquery.h`). Not the residency of a streaming LOD level.
   What USD keeps in a stage's session layer; the view holds no layer for it.
 - **Spec** — a prim's opinions in one layer (`def`, `over`, `class`).
 - **Stage** — USD's composed scene. In the World, the stage is the content holding the root layer stack's prims.

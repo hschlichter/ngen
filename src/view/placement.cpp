@@ -327,7 +327,7 @@ auto ViewScene::buildWalk(const WorldContent& content, bool rootIsPrim, Purpose 
                       .payload = content.payloads.contains(id),
                       .lodRoot = content.lodRoots.contains(id) && content.lodRoots.at(id).streams,
                       .light = content.lights.contains(id),
-                      .variants = !worldPrim.variantSelections.empty(),
+                      .variants = !worldPrim.variantSets.empty(),
                       .lodGroupRoot = content.lodRoots.contains(id) && !content.lodRoots.at(id).streams,
                       .lodRootItem = state.lodRootItem,
                       .lodLevel = state.lodLevel};
@@ -1241,7 +1241,7 @@ auto ViewScene::buildPlacement(const std::shared_ptr<Placement>& old, const Plac
                             node->cameras.push_back({.path = path, .worldTransform = world});
                         }
                         if (item.variants) {
-                            node->variantPrims.push_back({.path = path, .selections = item.prim->variantSelections});
+                            node->variantPrims.push_back({.path = path, .sets = item.prim->variantSets});
                         }
                         if (!item.payload) {
                         } else if (auto payload = content.payloads.find(item.id); payload != content.payloads.end()) {

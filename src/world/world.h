@@ -1,11 +1,14 @@
 #pragma once
 
+#include "loadrules.h"
+
 #include <glm/glm.hpp>
 
 #include <array>
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -36,6 +39,16 @@ struct MaterialBinding {
     bool strongerThanDescendants = false;
 };
 
+// A variant set on a prim as composed: its selection, the variants its nodes author, and whether a session opinion selects it.
+struct VariantSetState {
+    std::string set;
+    std::string selected;              // empty when nothing selects one
+    std::vector<std::string> variants; // authored, in authored order, strongest node first
+    bool session = false;              // WorldComposer::setVariantSelection selects it
+
+    auto operator==(const VariantSetState&) const -> bool = default;
+};
+
 struct Prim {
     std::string name; // the last element of its path; empty for a content's root
     std::string typeName;
@@ -62,8 +75,8 @@ struct Prim {
     // A material's own inputs (its interface, inputs:*) as composed, the strongest opinion each, by name without "inputs:": the values
     // that set its network where it is used. A value is text (an asset input's asset id; numbers comma-separated).
     std::vector<std::pair<std::string, std::string>> materialInputs;
-    // Its variant sets as composed: each set authored on any node of its index, and the variant selected (empty when none is).
-    std::vector<std::pair<std::string, std::string>> variantSelections;
+    // Its variant sets as composed: each set authored on any node of its index, the variant selected and the variants authored.
+    std::vector<VariantSetState> variantSets;
     std::optional<MaterialBinding> binding;
 };
 
@@ -222,10 +235,13 @@ struct PointInstancerData {
     std::vector<uint8_t> visible;
 };
 
-// A prim with payloads: what they are, whether they are loaded, and the bounds authored for them (extentsHint).
+// A prim with payloads: what they are, whether they are loaded, and the bounds authored for them (extentsHint). Loaded and pending: a
+// payload's layer pack is not held yet (asked for; composed again when it arrives). Failed: a payload's pack failed.
 struct PayloadPlacement {
     std::vector<std::string> assetIds;
     bool loaded = false;
+    bool pending = false;
+    bool failed = false;
     std::optional<std::array<glm::vec3, 2>> extentsHint;
 };
 
@@ -284,6 +300,9 @@ struct World {
     std::vector<std::string> layerStack; // the root layer stack's asset ids, strongest first
     // Levels set by hand, by the LOD root's full path (instances expanded); every other root wants its lod:default:index.
     std::unordered_map<std::string, uint32_t> lodLevels;
+    // The session opinions it was composed with: variant selections by prim path, then set; and the payload load rules.
+    std::map<std::string, std::map<std::string, std::string>> sessionVariants;
+    LoadRules loadRules;
 
     // The level a LOD root wants: set by hand for its path, or its default.
     auto desiredLevel(const std::string& rootPath, const LodRoot& root) const -> uint32_t;

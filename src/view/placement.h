@@ -96,10 +96,11 @@ struct SceneInstancer {
     uint64_t primsDrawn = 0;
 };
 
-// A prim reached while drawing that has variant sets: its full path, and each set with the variant it composed to (empty for none).
+// A prim reached while drawing that has variant sets: its full path, and each set with the variant it composed to (empty for none), the
+// variants authored and whether a session opinion selects it.
 struct SceneVariantPrim {
     std::string path;
-    std::vector<std::pair<std::string, std::string>> selections;
+    std::vector<VariantSetState> sets;
 };
 
 // What a placement takes from a content: its prims that draw, light, frame (a camera), root LOD, have variant sets or place points, in walk

@@ -285,6 +285,7 @@ auto main(int argc, char** argv) -> int {
                 "src/view/cameraflight.cpp",
                 "src/view/assetgoto.cpp",
                 "src/view/viewframe.cpp",
+                "src/view/primquery.cpp",
             })
             .public_include({"src/view"})
             .include({
@@ -311,6 +312,7 @@ auto main(int argc, char** argv) -> int {
                 "src/view/viewcommands.cpp",
                 "src/view/cameracommands.cpp",
                 "src/view/scenecommands.cpp",
+                "src/view/hierarchycommands.cpp",
                 "src/view/lodcommands.cpp",
                 "src/view/cvarcommands.cpp",
                 "src/view/displaycommands.cpp",

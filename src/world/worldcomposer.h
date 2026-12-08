@@ -54,6 +54,20 @@ public:
     // Forgets a level set by hand, so the root wants lod:default:index again. Takes effect at the next compose.
     auto resetLodLevel(const std::string& rootPath) -> void;
 
+    // Session opinions, kept until the composer is destroyed, never saved; each takes effect at the next compose, which says what it needs.
+    // A variant selection for a prim by its full path: the strongest selection of the set, as a session layer's `variants`. One below an
+    // instance is ignored (USD ignores session opinions there) and reported in messages().
+    auto setVariantSelection(const std::string& path, const std::string& set, const std::string& variant) -> void;
+    auto resetVariantSelection(const std::string& path, const std::string& set) -> void;
+    auto resetVariantSelections() -> void;
+    // Which payloads outside LOD levels load (loadrules.h, as UsdStageLoadRules): a rule per prim path, and the open policy for prims no
+    // rule covers. A streaming LOD level's payloads stay residency's; a rule inside one, or below an instance, is reported and ignored.
+    auto setLoadRule(const std::string& path, LoadRule rule) -> void;
+    auto resetLoadRule(const std::string& path) -> void;
+    auto resetLoadRules() -> void;
+    auto setLoadPolicy(LoadPolicy policy) -> void;
+    auto loadRules() const -> const LoadRules&;
+
     auto world() const -> const World&;
     // What the last compose couldn't compose, one line per arc or prim: a reference with no default prim to name, a target that isn't
     // there, a cycle.

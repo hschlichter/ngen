@@ -32,6 +32,7 @@ auto parseRecord(const std::string& args) -> std::expected<Json, std::string> {
 auto registerViewCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void {
     registerCameraCommands(registry, console, view);
     registerSceneCommands(registry, console, records, view);
+    registerHierarchyCommands(registry, console, records, view);
     registerLodCommands(registry, console, records, view);
     registerCvarCommands(registry, console, records);
     registerDisplayCommands(registry, console, records, view);

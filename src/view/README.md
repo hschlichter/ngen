@@ -69,6 +69,7 @@ endpoint's calls; an answer that needs a readback or the scene to be ready waits
 |---|---|---|---|
 | `cameracommands.cpp` | `view.camera.set/get/orbit/list/use/fly/fly.stop/frame` | `camera`, `camera-frame`, `camera-use`, `camera-orbit`, `camera-follow`, `fly`, `fly-stop` | |
 | `scenecommands.cpp` | `view.select/transform/translate/pick/purposes/waitReady/repack/gotoAsset/assetsOf/quit` | `select`, `translate`, `pick`, `purposes`, `repack`, `goto-asset`, `assets-of`, `wait-ready`, `quit` | `status`, `scene`, `scenethread`, `gpuscene`, `instancers`, `variants`, `payloads`, `assets` |
+| `hierarchycommands.cpp` | `view.prims.get/children`, `view.variant.set/reset`, `view.payload.load/unload/reset/policy` | `prim`, `prims`, `variant`, `variant-reset`, `load`, `unload`, `load-reset`, `load-policy` | `sessionopinions` |
 | `lodcommands.cpp` | `view.lod.set/reset/heuristic/override/override.reset/tuning`, `view.lodgroups`, `view.streaming.reset` | `lod`, `lod-*`, `streaming-reset` | `lod`, `streaming`, `lodgroups` |
 | `cvarcommands.cpp` | `cvar.get/set/reset` | `cvar`, `cvar-reset` and the short forms (`view`, `debugview`, `overlay`, `cull`, `sampler`, `shadow`, `prepass`, `aa`, `ambient`, `gpuscene`) | `config` |
 | `displaycommands.cpp` | `view.inspect/dumpTexture/screenshot`, `capture.request`, `introspect.frame/gpuscene`, `renderdoc.capture` | `inspect`, `dump-texture`, `screenshot`, `capture`, `dump-frame`, `dump-gpuscene`, `renderdoc-capture` | `culling`, `pipelines`, `render`, `memory`, `counters` |
@@ -84,8 +85,9 @@ method's camera is the main camera unless it names the debug camera, which the t
 The view shows a scene composed from its packs, with nothing of USD in it (`src/world/README.md`). Nothing about it waits.
 
 **The scene thread.** `ViewScene` owns a thread, which owns the composer, the packs and the libraries.
-- **Requests.** It takes requests in order: `open`, `setLodLevel`, `setPurposeShown`, `refresh` (Repack and change notices) and
-  `setLocalTransform` (gizmo drags and `translate`). Each returns at once.
+- **Requests.** It takes requests in order: `open`, `setLodLevel`, `setPurposeShown`, `refresh` (Repack and change notices),
+  `setLocalTransform` (gizmo drags and `translate`), the session opinions on composition (`setVariantSelection`, `setLoadRule`,
+  `setLoadPolicy`, and their resets) and `queryPrim` ("The hierarchy", below). Each returns at once.
 - **Arrivals.** It takes what the asset server answered (`AssetClient::takeAnswered`, woken by the client).
 - **Per scene update**, one round over the requests and arrivals it took, it composes with the layer packs held (one that hasn't arrived is a
   gap), requests the packs it names and lacks, and runs a placement pass, which requests the meshes, materials and textures the placements want and lack.
@@ -366,7 +368,7 @@ do its instances: only where it is placed.
     the debug views).
 - **Point instancers and variants reached**: every PointInstancer reached while drawing (`instancers()`, the `instancers` record): its
   points and those shown, its prototypes, and the prims its points drew; every prim with variant sets (`variantPrims()`, the `variants`
-  record): each set and the variant it composed to (`Prim::variantSelections`). A LOD root in a point's prototype draws its default
+  record): each set and the variant it composed to (`Prim::variantSets`). A LOD root in a point's prototype draws its default
   level and has no row in `lodRoots()`: the heuristic doesn't choose per point (the composer says so once per instancer).
 - **Payload placements**: every prim with payloads reached while drawing (`payloads()`, the `payloads` record): its asset ids, whether
   they are loaded, and its `extentsHint` in world metres. A level not loaded isn't reached, so what is under it isn't listed; its root's
@@ -446,19 +448,48 @@ Repack (`AssetsRefreshRequested` with `forced: false`). Only what changed is upl
 (the colour is in it), so that one mesh, its material and the material's colour texture. The Assets window marks a changed row stale until
 its new version arrives; the `assets` record has `stale` and `changes`.
 
+## The hierarchy
+
+The World lives on the scene thread, so the main thread reads it by asking: `ViewScene::queryPrim` posts a `PrimQuery` (a full path, whether
+the prim's details are wanted, a page of its children), the scene thread answers it from the World as that update composed it, after composing
+and placing and before publishing, and `update()` runs the answer's callback on the main thread a frame or two later. `primquery.*` is the
+reading itself: paths with instances expanded (a prim inside an instance is an instance proxy, its prototype's) and LOD levels stepped into, as
+`World::visit` gives them; per prim its type, specifier, state, purpose, LOD role, payload, variant sets, children count and, with details,
+assets, its local and world transforms, the visibility and purpose in force, the binding in force and where it comes from, a material's
+inputs, a light's inputs, a LOD root's levels (default, loaded, wanted, drawn) and heuristics, a PointInstancer's prototypes and points,
+an instance's prototype, and the composer's messages for its path. `view.prims.get` adds what the view draws under the prim (`drawn`: world
+bounds in metres, drawn prims and mesh instances, `ViewScene::drawnUnder`, and the assets used), which the window shows too. A payload's state (`payloadState`) is the World's against the session
+load rules in force: loaded; loading (the rules load it and the World doesn't yet, or it is loaded and its layer pack is on its way,
+`PayloadPlacement::pending`); unloading (the rules don't load it and the World still does); unloaded; failed (its pack failed). Loading and
+unloading by a rule last until the scene thread composes again; "loaded" is the composition, not the meshes and textures under it, which
+the Assets and Streaming windows follow.
+
+`view.prims.get` and `view.prims.children` answer through it (`prim` and `prims` log their answer as a line, `PrimQueried`, as `pick` logs what
+it picked), and so does the Hierarchy window (`src/ui/hierarchywindow.*`, Ctrl+H, `view.hierarchy.inspect` and `view.hierarchy.select`). A prim
+clicked in its tree becomes the selection, drawn or not; several selected there (Ctrl and Shift click, box select) are the frame's
+`selectionGroup`, which F and Frame Selected frame together (`ViewFrame::framePaths`), and the window's load rule combo applies to every one of
+them whose payload the rules decide, its variant combos to every one offering the variant (`view.payload.load/unload/reset` and
+`view.variant.set/reset` take `paths` for the same). A prim with a payload is named in its state's colour (the window's header has the
+legend), and `view.prims.*` give the state as `payloadState`. The session opinions on
+composition, variant selections and payload load rules (`src/world/README.md`), are requests like any other: each composes the scene again
+(a variant selection also places it afresh, as the composer forgets what it kept), they hold while the same scene opens again, and the open
+policy holds across opens (`--unloaded`, `view.payload.policy`). The `sessionopinions` record lists them; the `variants` record marks a set a
+session opinion selects; the log has `VariantSelectionSet`, `VariantSelectionReset`, `LoadRuleSet`, `LoadRulesReset` and `LoadPolicySet`.
+
 ## Selection, picking and gizmos
 
 The selection is a prim's full path (instances expanded), so a prim inside an instance is that instance's. A click picks on the GPU
 (`viewpicking.*`): the geometry pass writes each pixel's instance index + 1 into `gbuffer.instance`, the click asks for that one texel after the
 last pass that writes it (the second phase's geometry pass with occlusion), and a few frames later the instance under the cursor maps to its prim (`instancePath`); nothing drawn there deselects. The `pick <x> <y>`
-console command and `view.pick` do the same at a framebuffer pixel and answer with the path; `select` and `view.select` select by path. Keys: Z
+console command and `view.pick` do the same at a framebuffer pixel and answer with the path; `select` and `view.select` select by path, any
+prim with something drawn at or under it (as R, selecting the parent, gives). Keys: Z
 deselects, R selects the parent, F frames the selection; the Edit menu has the same, and picks the tool (select, translate, rotate, scale).
 
 ![Picking: a click's capture watch on gbuffer.instance after the geometry pass that writes it last, read back a few frames later and mapped through instancePath to the selected prim](../../screenshots/view_picking.svg)
 
 The window and view toggles have keys too (`ViewUI::toggleShortcuts`), each pressed again to turn it off. Ctrl+D turns the debug camera on and
 off. They go through ImGui's shortcut routing, so they work with the cursor over a window, never while typing in a field, and a focused window's own chord wins (the Assets
-window's Ctrl+A selects all there). Ctrl+P, Ctrl+C, Ctrl+S, Ctrl+L and Ctrl+A open and close the Performance, Camera, Streaming, LOD and
+window's Ctrl+A selects all there). Ctrl+H opens and closes the Hierarchy window; while it has the focus, ImGui's keyboard navigation runs in it alone (the arrows move through its tree and the inspector's controls and values, Tab switches between them, Ctrl+C in the inspector copies a value instead of toggling the Camera window; `hierarchywindow` record, `keyboardPane`). Ctrl+P, Ctrl+C, Ctrl+S, Ctrl+L and Ctrl+A open and close the Performance, Camera, Streaming, LOD and
 Assets windows, and Ctrl+W closes the focused window (`uistyle::beginWindow`); 1 to 5 the wireframe, triangle size, overdraw, instance and streaming debug views; Ctrl+1 and Ctrl+2 the buffer and shadow
 overlays; Ctrl+B the frame budget overlay (`src/profile/README.md`, "At runtime"); Ctrl+3 and Ctrl+4 the mip level and LOD level views; Ctrl+5 turns every view and overlay off for the plain lit image, and pressed
 again restores them. The menus show each key. The camera's keys are in "Camera modes" and "The debug camera" (G, C, Left Alt).

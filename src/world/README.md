@@ -13,6 +13,7 @@ the caller feeds the composer packs from the asset server.
 | `xformops.*` | a prim's local transform from its `xformOpOrder` |
 | `fingerprint.h` | the fingerprint line `ngen-worldcheck` and `ngen-usdcheck` print |
 | `primpath.*` | prim paths: a child's path, a content's path joined where it is placed, whether a path is at or under another; the view and the tools use the same |
+| `loadrules.h` | which payloads load, as `UsdStageLoadRules` decides it; header-only and C++20, so `ngen-usdcheck` decides with the same code |
 
 ## What a World holds
 
@@ -24,7 +25,8 @@ the caller feeds the composer packs from the asset server.
   instances and gives every prim its full path.
 - **An prim** has its name, type, parent and children, whether it is defined, abstract (a class) and active, its point count (point-based
   prims), its authored purpose and visibility, its local transform (types that are `UsdGeomXformable`), the mesh asset its geometry is and the
-  material asset it is, its variant sets as composed (`variantSelections`: each set and the variant selected), and, for a material, its
+  material asset it is, its variant sets as composed (`variantSets`: each set, the variant selected, the variants its nodes author and whether a
+  session opinion selects it), and, for a material, its
   own inputs as composed (`materialInputs`, its interface), and its material binding (the
   bound material instance as a key, `materialInstanceKey`: its pack's asset id and its inputs' values, `<asset>?<input>=<value>&…`, and
   `strongerThanDescendants`). A material that references another file's network and sets its inputs (a tile setting a library
@@ -33,7 +35,8 @@ the caller feeds the composer packs from the asset server.
   pole axis, `Y` for a `DomeLight` and `poleAxis` for a `DomeLight_1`), LOD roots (levels, default index, loaded levels,
   and every heuristic it names, `LodRoot::heuristics`) point instancers (`PointInstancerData`: prototypes,
   and per point its prototype, its transform from `positions`, `orientations` and `scales` as UsdGeomPointInstancer composes them, and whether
-  `invisibleIds` hides it; arrays not matching `protoIndices` make no points, as in USD) and payload placements (asset ids, loaded, `extentsHint`).
+  `invisibleIds` hides it; arrays not matching `protoIndices` make no points, as in USD) and payload placements (asset ids, loaded,
+  `extentsHint`; `pending` while a loaded payload's layer pack is not held, `failed` once it failed).
 - **Scene metadata**: the root layer's up axis and meters per unit, with USD's fallbacks (Y, 0.01) when it authors none; the root layer
   stack's asset ids.
 - **`visit`** resolves down the hierarchy: world transforms (`!resetXformStack!` included), visibility (an invisible prim hides its
@@ -67,6 +70,10 @@ has:
   its own sets to the prim composed; the target's ancestors choose theirs where they are. A set with no selection composes no variant (no
   fallbacks), and a selection naming a variant that isn't authored is a message. The variant nodes are kept nodes of an instance, so
   instances with different selections have different prototypes.
+- **Session variant selections** (`setVariantSelection`, the view's session opinions): the strongest selection of a set for a prim by its
+  full path, as a session layer's `variants` opinion is. They apply to the stage's own prims and to LOD levels outside prototypes; one below an
+  instance is ignored and reported, as USD ignores session opinions there. A selection on an instance prim itself gives it a prototype of its
+  own. Changing one drops every kept content, as a changed pack does, since a selection below a kept content's root doesn't change its key.
 - **Instancing**, as USD's `Pcp_ChildNodeIsInstanceable`: an instanceable prim is an instance when an arc authored on it brings specs. Its
   prototype keeps only those nodes (with specs, in the subtree of an arc authored on the instance) and composes once for every instance with
   the same ones; every other node is inert below the instance: the local layer stack, and arcs from the instance's ancestors (a model file's
@@ -79,7 +86,15 @@ names them all, which is where order matters (a LOD root's levels).
 
 ## Loading: payloads and LOD levels
 
-Every payload loads, except those under a LOD root's levels that aren't loaded. A LOD root (a prim with `LODRootAPI`) has as levels, finest first, the
+Which payloads load outside LOD levels is the load rules' (`loadrules.h`, `setLoadRule`, `setLoadPolicy`), as `UsdStageLoadRules` decides it:
+rules by prim path (`All`: the prim and its descendants; `Only`: the prim alone; `None`), the most specific at or above a prim deciding, and
+the open policy (load all, as by default, or load none, `--unloaded`) for a prim no rule covers. A prim no rule loads still loads when a rule
+below it loads something, so that what is below can be reached. In the stage's own content each payload prim is decided by its own path, not
+by its parent's decision; an instance's interior loads as the rules give the instance's descendants (no rule applies inside an instance, and
+one there is reported). A streaming LOD level's payloads are residency's, never the rules': a rule inside a level is reported and ignored.
+`ngen-usdcheck` loads with the same rules, so the fingerprints compare.
+
+Every payload the rules load loads, except those under a LOD root's levels that aren't loaded. A LOD root (a prim with `LODRootAPI`) has as levels, finest first, the
 children UsdLod counts as LOD items: defined, active and not abstract (an `over` naming a child isn't a level, and doesn't shift the indices). UsdLod
 also asks them to be loaded; here loading a level is the engine's, so a level counts loaded or not, and a child defined only by its payload counts.
 `ngen-usdcheck` counts them the same way.
@@ -183,7 +198,9 @@ cmp /tmp/usd.txt /tmp/world.txt
 
 A fingerprint (`fingerprint.h`) is one line per prim, instances expanded, sorted: its path, its type and its point count (0 unless it is
 point-based), and with `--transforms` its world matrix. `--lod <root path>=<level>` sets a LOD root's level before composing, in both tools;
-`--instancing` prints instance and prototype counts instead; `--instancers` prints every PointInstancer's points instead, a line each: the
+`--variant <prim path>:<set>=<variant>` sets a session variant selection (a session layer's, in `ngen-usdcheck`), and `--load`,
+`--load-only`, `--unload` and `--unloaded` add load rules and the open policy, in both tools; `--instancing` prints instance and prototype
+counts instead; `--instancers` prints every PointInstancer's points instead, a line each: the
 instancer and the point's id, its prototype, whether it is shown, and its world matrix (USD's from `ComputeInstanceTransformsAtTime`, as
 authored: a half-precision quaternion isn't normalized, in either). Both run in the asset server's directory; `ngen-usdcheck` reads the files from
 disk there. A prim the packer warned about (an inherit, an `over` authoring geometry) differs where the warning says it does.

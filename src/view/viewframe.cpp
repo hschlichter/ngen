@@ -261,9 +261,27 @@ auto ViewFrame::selectParent() -> void {
 }
 
 auto ViewFrame::frameSelected() -> void {
+    if (!selectedPath.empty() && std::ranges::find(selectionGroup, selectedPath) != selectionGroup.end()) {
+        framePaths(selectionGroup);
+        return;
+    }
     auto bb = scene.bounds(selectedPath);
     if (!selectedPath.empty() && bb.valid()) {
         cameras.controlled->frame(bb, glm::radians(45.0f));
+    }
+}
+
+auto ViewFrame::framePaths(const std::vector<std::string>& paths) -> void {
+    AABB bounds = {.min = glm::vec3(1e30f), .max = glm::vec3(-1e30f)};
+    for (const auto& path : paths) {
+        auto bb = scene.bounds(path);
+        if (bb.valid()) {
+            bounds.min = glm::min(bounds.min, bb.min);
+            bounds.max = glm::max(bounds.max, bb.max);
+        }
+    }
+    if (bounds.valid()) {
+        cameras.controlled->frame(bounds, glm::radians(45.0f));
     }
 }
 

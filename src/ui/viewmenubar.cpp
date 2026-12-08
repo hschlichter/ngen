@@ -113,6 +113,7 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
         ImGui::MenuItem("Frame Debugger", nullptr, &state.introspection.frameDebugger);
         ImGui::MenuItem("Capture", nullptr, &state.introspection.capture);
         ImGui::SeparatorText("Scene");
+        ImGui::MenuItem("Hierarchy", "Ctrl+H", &state.showHierarchy);
         ImGui::MenuItem("Camera", "Ctrl+C", &state.showCamera);
         ImGui::MenuItem("LOD", "Ctrl+L", &state.showLod);
         ImGui::MenuItem("Streaming", "Ctrl+S", &state.showStreaming);

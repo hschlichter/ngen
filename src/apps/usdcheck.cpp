@@ -1,9 +1,13 @@
 // ngen-usdcheck: opens a scene with OpenUSD and prints USD's fingerprint of it (src/world/fingerprint.h), the reference ngen-worldcheck's
-// is compared with. It loads what the World loads: every payload, except those under a LOD root's levels other than the one it wants
-// (lod:default:index, or --lod) and its coarsest.
+// is compared with. It loads what the World loads: the payloads the load rules load (every one by default), except those under a LOD
+// root's levels other than the one it wants (lod:default:index, or --lod) and its coarsest, which no rule decides.
 //
-//   ngen-usdcheck [--lod <root path>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-picks <file>]
+//   ngen-usdcheck [--lod <root path>=<level>]... [--variant <prim path>:<set>=<variant>]... [--load <path>]... [--load-only <path>]...
+//                 [--unload <path>]... [--unloaded] [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-picks <file>]
 //                 [--output <file>] <scene file>
+//
+// --variant authors a variant selection in the session layer, as the view's session opinion is. --load, --load-only and --unload add load
+// rules (All, Only, None) and --unloaded opens with no payload loaded, decided by the same rules as the composer's (src/world/loadrules.h).
 //
 // --lod-heuristics prints every LOD root's heuristics (fingerprintHeuristicLine). --lod-picks reads lines "<root path> <heuristic index>
 // <x> <y> <z> <screen size>" (a camera position in the stage's units, and a screen size) and prints, per line, the root and heuristic, its
@@ -18,10 +22,13 @@
 // Built as C++20, as OpenUSD's headers require.
 
 #include "fingerprint.h"
+#include "loadrules.h"
 
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/vt/array.h>
+#include <pxr/usd/sdf/layer.h>
 #include <pxr/usd/sdf/path.h>
+#include <pxr/usd/sdf/primSpec.h>
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
@@ -33,6 +40,7 @@
 #include <pxr/usd/usdLod/screenSizeHeuristic.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -57,7 +65,7 @@ namespace {
 }
 
 auto usage() -> int {
-    std::fputs("usage: ngen-usdcheck [--lod <root path>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-picks <file>] [--output <file>] <scene file>\n", stderr);
+    std::fputs("usage: ngen-usdcheck [--lod <root path>=<level>]... [--variant <prim path>:<set>=<variant>]... [--load <path>]... [--load-only <path>]... [--unload <path>]... [--unloaded] [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-picks <file>] [--output <file>] <scene file>\n", stderr);
     return 3;
 }
 
@@ -168,12 +176,15 @@ auto heuristicLine(const std::string& rootPath, size_t index, const UsdPrim& pri
     return fingerprintHeuristicLine(rootPath, index, prim.GetTypeName().GetString(), domain.GetString(), std::vector<double>(thresholds.begin(), thresholds.end()), std::vector<double>(blends.begin(), blends.end()), std::vector<double>(unloads.begin(), unloads.end()), bounds);
 }
 
-// The payloads still to load: unloaded, and not under a level that doesn't load.
-auto collectLoads(const UsdPrim& prim, bool allowed, const std::map<std::string, unsigned>& levels, SdfPathSet& out) -> void {
-    if (!allowed) {
+// The payloads still to load. In the stage's own namespace (`byRules`) each payload prim loads by the load rules; inside an instance it loads
+// as the instance's rules give its descendants, and inside a streaming LOD level as the level does (`allowed`), as the composer decides.
+auto collectLoads(const UsdPrim& prim, bool allowed, bool byRules, const std::map<std::string, unsigned>& levels, const LoadRules& rules, SdfPathSet& out) -> void {
+    if (!byRules && !allowed) {
         return;
     }
-    if (prim.HasAuthoredPayloads() && !prim.IsLoaded()) {
+    std::string path = prim.GetPath().GetString();
+    bool loadsHere = byRules ? rules.loads(path) : allowed;
+    if (prim.HasAuthoredPayloads() && !prim.IsLoaded() && loadsHere) {
         out.insert(prim.GetPath());
         return;
     }
@@ -181,25 +192,38 @@ auto collectLoads(const UsdPrim& prim, bool allowed, const std::map<std::string,
     for (const auto& child : prim.GetFilteredChildren(everyPrim())) {
         children.push_back(child);
     }
+    bool childByRules = byRules;
+    bool childAllowed = allowed;
+    if (byRules && !prim.IsPseudoRoot() && prim.IsInstance()) {
+        childByRules = false;
+        childAllowed = rules.descendantsLoad(path);
+    }
     if (!prim.IsPseudoRoot() && prim.HasAPI<UsdLodRootAPI>()) {
         // The levels are the children UsdLod counts as LOD items: active, defined and not abstract; one not loaded yet whose payload may
-        // define it counts too, as the engine counts it. Any other child loads as the root does.
+        // define it counts too, as the engine counts it. A root streams when a level has payloads: its levels load as residency says, no
+        // rule deciding; else they are a LOD group's, loaded as any child. Any other child loads as the root's children do.
         std::vector<UsdPrim> items;
+        bool streams = false;
         for (const auto& child : children) {
             if (child.IsActive() && !child.IsAbstract() && (child.IsDefined() || child.HasAuthoredPayloads())) {
                 items.push_back(child);
+                streams = streams || child.HasAuthoredPayloads();
             } else {
-                collectLoads(child, true, levels, out);
+                collectLoads(child, childAllowed, childByRules, levels, rules, out);
             }
         }
         auto loaded = loadedLevels(prim, items.size(), levels);
         for (size_t i = 0; i < items.size(); i++) {
-            collectLoads(items[i], loaded.contains(i), levels, out);
+            if (streams) {
+                collectLoads(items[i], childAllowed && loaded.contains(i), false, levels, rules, out);
+            } else {
+                collectLoads(items[i], childAllowed, childByRules, levels, rules, out);
+            }
         }
         return;
     }
     for (const auto& child : children) {
-        collectLoads(child, true, levels, out);
+        collectLoads(child, childAllowed, childByRules, levels, rules, out);
     }
 }
 
@@ -214,6 +238,8 @@ auto main(int argc, char** argv) -> int {
     std::string output;
     std::string scene;
     std::map<std::string, unsigned> levels;
+    std::vector<std::array<std::string, 3>> variants; // prim path, set, variant
+    LoadRules rules;
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
         if (arg == "--transforms") {
@@ -235,6 +261,22 @@ auto main(int argc, char** argv) -> int {
                 return usage();
             }
             levels[value.substr(0, equals)] = (unsigned) std::stoul(value.substr(equals + 1));
+        } else if (arg == "--variant" && i + 1 < argc) {
+            std::string value = argv[++i];
+            auto colon = value.rfind(':');
+            auto equals = value.rfind('=');
+            if (colon == std::string::npos || equals == std::string::npos || equals < colon) {
+                return usage();
+            }
+            variants.push_back({value.substr(0, colon), value.substr(colon + 1, equals - colon - 1), value.substr(equals + 1)});
+        } else if (arg == "--load" && i + 1 < argc) {
+            rules.rules[argv[++i]] = LoadRule::All;
+        } else if (arg == "--load-only" && i + 1 < argc) {
+            rules.rules[argv[++i]] = LoadRule::Only;
+        } else if (arg == "--unload" && i + 1 < argc) {
+            rules.rules[argv[++i]] = LoadRule::None;
+        } else if (arg == "--unloaded") {
+            rules.policy = LoadPolicy::LoadNone;
         } else if (arg.starts_with("--") || !scene.empty()) {
             return usage();
         } else {
@@ -251,10 +293,16 @@ auto main(int argc, char** argv) -> int {
         std::fprintf(stderr, "ngen-usdcheck: cannot open %s\n", scene.c_str());
         finish(1);
     }
+    for (const auto& [path, set, variant] : variants) {
+        SdfPrimSpecHandle spec = SdfCreatePrimInLayer(stage->GetSessionLayer(), SdfPath(path));
+        if (spec) {
+            spec->SetVariantSelection(set, variant);
+        }
+    }
     size_t loads = 0;
     for (;;) {
         SdfPathSet toLoad;
-        collectLoads(stage->GetPseudoRoot(), true, levels, toLoad);
+        collectLoads(stage->GetPseudoRoot(), true, true, levels, rules, toLoad);
         if (toLoad.empty()) {
             break;
         }

@@ -32,6 +32,7 @@ struct ViewMenuBarState {
     bool& showCamera;
     bool& showCulling;
     bool& showAssets;
+    bool& showHierarchy;
     bool& showLod;
     bool& showStreaming;
     IntrospectionFlags& introspection;

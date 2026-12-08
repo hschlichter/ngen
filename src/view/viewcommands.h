@@ -95,13 +95,14 @@ struct ViewContext {
 };
 
 // Registers ngen-view's engine commands, each domain's methods, console commands and records: the camera (cameracommands.cpp), the scene
-// (scenecommands.cpp), LOD and streaming (lodcommands.cpp), the cvars (cvarcommands.cpp), the renderer's display and captures
+// (scenecommands.cpp), the hierarchy and the session opinions on composition (hierarchycommands.cpp), LOD and streaming (lodcommands.cpp), the cvars (cvarcommands.cpp), the renderer's display and captures
 // (displaycommands.cpp), the profiler (profilecommands.cpp), and introspect.record. The tools and the UI add theirs (src/tools/toolcommands.h,
 // src/ui/uicommands.h). `records` must outlive the registry.
 auto registerViewCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;
 
 auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, ViewContext& view) -> void;
 auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;
+auto registerHierarchyCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;
 auto registerLodCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;
 auto registerCvarCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records) -> void;
 auto registerDisplayCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;

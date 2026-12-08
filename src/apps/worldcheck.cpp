@@ -1,10 +1,12 @@
 // ngen-worldcheck: composes a scene's World from its packs, fetched from this variant's asset server, and prints its fingerprint
 // (src/world/fingerprint.h), to compare with ngen-usdcheck's for the same scene.
 //
-//   ngen-worldcheck [--lod <root path>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring]
+//   ngen-worldcheck [--lod <root path>=<level>]... [--variant <prim path>:<set>=<variant>]... [--load <path>]... [--load-only <path>]...
+//                   [--unload <path>]... [--unloaded] [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring]
 //                   [--output <file>] <scene id>
 //
-// --lod sets a LOD root's desired level before composing (the path with instances expanded); --transforms adds world matrices;
+// --lod sets a LOD root's desired level before composing (the path with instances expanded); --variant sets a session variant selection;
+// --load, --load-only and --unload add load rules (All, Only, None) and --unloaded opens with no payload loaded, as ngen-usdcheck's do; --transforms adds world matrices;
 // --instancing prints instance and prototype counts instead of the fingerprint; --instancers prints every PointInstancer's points instead
 // (fingerprintPointLine); --lod-heuristics prints every LOD root's heuristics instead (fingerprintHeuristicLine); --lod-authoring prints,
 // for every LOD root reached, what of the streaming authoring contract doesn't hold (checkLodAuthoring, against the LOD root nearest above
@@ -18,6 +20,7 @@
 #include "worldcomposer.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -30,7 +33,7 @@
 namespace {
 
 auto usage() -> int {
-    std::println(stderr, "usage: ngen-worldcheck [--lod <root path>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring] [--output <file>] <scene id>");
+    std::println(stderr, "usage: ngen-worldcheck [--lod <root path>=<level>]... [--variant <prim path>:<set>=<variant>]... [--load <path>]... [--load-only <path>]... [--unload <path>]... [--unloaded] [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring] [--output <file>] <scene id>");
     return 3;
 }
 
@@ -80,6 +83,9 @@ auto main(int argc, char** argv) -> int {
     std::string output;
     std::string scene;
     std::vector<std::pair<std::string, uint32_t>> levels;
+    std::vector<std::array<std::string, 3>> variants; // prim path, set, variant
+    std::vector<std::pair<std::string, LoadRule>> rules;
+    bool unloaded = false;
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
         if (arg == "--transforms") {
@@ -101,6 +107,22 @@ auto main(int argc, char** argv) -> int {
                 return usage();
             }
             levels.emplace_back(value.substr(0, equals), (uint32_t) std::stoul(value.substr(equals + 1)));
+        } else if (arg == "--variant" && i + 1 < argc) {
+            std::string value = argv[++i];
+            auto colon = value.rfind(':');
+            auto equals = value.rfind('=');
+            if (colon == std::string::npos || equals == std::string::npos || equals < colon) {
+                return usage();
+            }
+            variants.push_back({value.substr(0, colon), value.substr(colon + 1, equals - colon - 1), value.substr(equals + 1)});
+        } else if (arg == "--load" && i + 1 < argc) {
+            rules.emplace_back(argv[++i], LoadRule::All);
+        } else if (arg == "--load-only" && i + 1 < argc) {
+            rules.emplace_back(argv[++i], LoadRule::Only);
+        } else if (arg == "--unload" && i + 1 < argc) {
+            rules.emplace_back(argv[++i], LoadRule::None);
+        } else if (arg == "--unloaded") {
+            unloaded = true;
         } else if (arg.starts_with("--") || !scene.empty()) {
             return usage();
         } else {
@@ -125,6 +147,15 @@ auto main(int argc, char** argv) -> int {
     WorldComposer composer(scene);
     for (const auto& [path, level] : levels) {
         composer.setLodLevel(path, level);
+    }
+    for (const auto& [path, set, variant] : variants) {
+        composer.setVariantSelection(path, set, variant);
+    }
+    for (const auto& [path, rule] : rules) {
+        composer.setLoadRule(path, rule);
+    }
+    if (unloaded) {
+        composer.setLoadPolicy(LoadPolicy::LoadNone);
     }
     std::set<std::string> requested;
     size_t packs = 0;
