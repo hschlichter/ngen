@@ -43,6 +43,8 @@ auto drawHeaps(const RenderDebugSnapshot& s) -> void {
 } // namespace
 
 auto drawMemoryWindow(bool& show, const std::optional<RenderDebugSnapshot>& snap, MemoryWindowState& state) -> void {
+    // A first size: the window's panels fill what they are given, so a window fitted to them would open as a strip.
+    ImGui::SetNextWindowSize(ImVec2(640, 560), ImGuiCond_FirstUseEver);
     if (!uistyle::beginWindow("Memory", &show)) {
         ImGui::End();
         return;
