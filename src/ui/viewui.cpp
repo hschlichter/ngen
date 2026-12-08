@@ -169,7 +169,13 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     }
     if (showStatusBar) {
         PROFILE_ZONE("StatusBar", Ui);
-        drawStatusBar(statusBarData);
+        // A clicked section opens its window, as view.window does, or brings it to the front when it is open.
+        if (const auto* link = drawStatusBar(statusBarData)) {
+            if (auto* open = windowFlag(link->window)) {
+                *open = true;
+                ImGui::SetWindowFocus(link->title);
+            }
+        }
     }
     {
         PROFILE_ZONE("FrameGraphWindow", Ui);

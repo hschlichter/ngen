@@ -1,4 +1,5 @@
 #include "viewmenubar.h"
+#include "uistyle.h"
 
 #include "cvarwindow.h"
 #include "debugview.h"
@@ -29,10 +30,10 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
             state.requestFrameSelected = true;
         }
         ImGui::Separator();
-        ImGui::RadioButton("Select", &state.tool, 0);
-        ImGui::RadioButton("Translate", &state.tool, 1);
-        ImGui::RadioButton("Rotate", &state.tool, 2);
-        ImGui::RadioButton("Scale", &state.tool, 3);
+        uistyle::radioButton("Select", &state.tool, 0);
+        uistyle::radioButton("Translate", &state.tool, 1);
+        uistyle::radioButton("Rotate", &state.tool, 2);
+        uistyle::radioButton("Scale", &state.tool, 3);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -57,18 +58,18 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
         cvarMenuItem("Controls Move Main Camera", "C", "tools.debugcamera.controlMain", debugCamera);
         ImGui::Separator();
         ImGui::Text("View Mode");
-        ImGui::RadioButton("Albedo", &state.viewMode, 1);
-        ImGui::RadioButton("Normals", &state.viewMode, 2);
-        ImGui::RadioButton("Depth", &state.viewMode, 3);
-        ImGui::RadioButton("Shadow Factor", &state.viewMode, 4);
-        ImGui::RadioButton("Shadow Map", &state.viewMode, 5);
-        ImGui::RadioButton("Shadow UV", &state.viewMode, 6);
-        ImGui::RadioButton("World Pos", &state.viewMode, 7);
-        ImGui::RadioButton("Mip Level (Ctrl+3)", &state.viewMode, 8);
-        ImGui::RadioButton("Cascades", &state.viewMode, 9);
-        ImGui::RadioButton("LOD Level (Ctrl+4)", &state.viewMode, 10);
-        ImGui::RadioButton("Depth Pyramid (occlusion)", &state.viewMode, 11);
-        ImGui::RadioButton("Lit (Ctrl+5: everything off, again to restore)", &state.viewMode, 0);
+        uistyle::radioButton("Albedo", &state.viewMode, 1);
+        uistyle::radioButton("Normals", &state.viewMode, 2);
+        uistyle::radioButton("Depth", &state.viewMode, 3);
+        uistyle::radioButton("Shadow Factor", &state.viewMode, 4);
+        uistyle::radioButton("Shadow Map", &state.viewMode, 5);
+        uistyle::radioButton("Shadow UV", &state.viewMode, 6);
+        uistyle::radioButton("World Pos", &state.viewMode, 7);
+        uistyle::radioButton("Mip Level (Ctrl+3)", &state.viewMode, 8);
+        uistyle::radioButton("Cascades", &state.viewMode, 9);
+        uistyle::radioButton("LOD Level (Ctrl+4)", &state.viewMode, 10);
+        uistyle::radioButton("Depth Pyramid (occlusion)", &state.viewMode, 11);
+        uistyle::radioButton("Lit (Ctrl+5: everything off, again to restore)", &state.viewMode, 0);
         ImGui::Separator();
         ImGui::Text("Debug View");
         // The views with a key (ViewUI::toggleShortcuts) show it.
@@ -94,32 +95,34 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
                     break;
             }
             auto label = key != nullptr ? std::format("{} ({})", debugViewLabels[i], key) : std::string(debugViewLabels[i]);
-            ImGui::RadioButton(label.c_str(), &state.debugView, i);
+            uistyle::radioButton(label.c_str(), &state.debugView, i);
         }
         ImGui::EndMenu();
     }
+    // Every window, grouped by what it shows: the frame's cost, the renderer, the scene and its loading, the settings.
     if (ImGui::BeginMenu("Windows")) {
-        ImGui::Separator();
-        ImGui::MenuItem("Frame Graph", nullptr, &state.showFrameGraph);
+        ImGui::SeparatorText("Performance");
         ImGui::MenuItem("Performance", "Ctrl+P", &state.showPerformance);
-        ImGui::MenuItem("Cvars", nullptr, &state.showCvars);
-        ImGui::MenuItem("Status Bar", nullptr, &state.showStatusBar);
+        ImGui::MenuItem("Counters", nullptr, &state.introspection.counters);
+        ImGui::MenuItem("Memory", nullptr, &state.introspection.memory);
+        ImGui::SeparatorText("Rendering");
         ImGui::MenuItem("Render Debug", nullptr, &state.showRenderDebug);
-        ImGui::MenuItem("Camera", "Ctrl+C", &state.showCamera);
         ImGui::MenuItem("Culling", nullptr, &state.showCulling);
-        ImGui::MenuItem("Assets", "Ctrl+A", &state.showAssets);
+        ImGui::MenuItem("GPU Scene", nullptr, &state.introspection.gpuScene);
+        ImGui::MenuItem("Frame Graph", nullptr, &state.showFrameGraph);
+        ImGui::MenuItem("Frame Debugger", nullptr, &state.introspection.frameDebugger);
+        ImGui::MenuItem("Capture", nullptr, &state.introspection.capture);
+        ImGui::SeparatorText("Scene");
+        ImGui::MenuItem("Camera", "Ctrl+C", &state.showCamera);
         ImGui::MenuItem("LOD", "Ctrl+L", &state.showLod);
         ImGui::MenuItem("Streaming", "Ctrl+S", &state.showStreaming);
-        if (ImGui::BeginMenu("Introspection")) {
-            ImGui::MenuItem("Capture", nullptr, &state.introspection.capture);
-            ImGui::MenuItem("Frame Debugger", nullptr, &state.introspection.frameDebugger);
-            ImGui::MenuItem("GPU Scene", nullptr, &state.introspection.gpuScene);
-            ImGui::MenuItem("Counters", nullptr, &state.introspection.counters);
-            ImGui::MenuItem("Memory", nullptr, &state.introspection.memory);
-            ImGui::EndMenu();
-        }
+        ImGui::MenuItem("Assets", "Ctrl+A", &state.showAssets);
+        ImGui::SeparatorText("Settings");
+        ImGui::MenuItem("Cvars", nullptr, &state.showCvars);
         ImGui::Separator();
-        if (ImGui::MenuItem("Capture Frame (RenderDoc)", nullptr, false, state.introspection.renderDocAvailable)) {
+        ImGui::MenuItem("Status Bar", nullptr, &state.showStatusBar);
+        ImGui::SeparatorText("RenderDoc");
+        if (ImGui::MenuItem("Capture Frame", nullptr, false, state.introspection.renderDocAvailable)) {
             state.introspection.renderDocCaptureRequested = true;
         }
         if (ImGui::MenuItem("Open Last Capture", nullptr, false, state.introspection.renderDocAvailable)) {

@@ -29,8 +29,16 @@ struct StatusBarData {
     uint64_t assetBytes = 0;
 };
 
-// A bar along the bottom of the main viewport: timings on the left, memory and asset activity on the right.
-auto drawStatusBar(const StatusBarData& data) -> void;
+// A window a status bar section leads to: its name as view.window takes it, and its title.
+struct StatusBarLink {
+    const char* window;
+    const char* title;
+};
+
+// A bar along the bottom of the main viewport: timings on the left, memory and asset activity on the right. Each section leads to the
+// window that shows it in full (the timings Performance, the triangles Culling, the camera's speed Camera, the memory Memory, the asset
+// counts Assets): highlighted while hovered, it returns that window's link when clicked; null otherwise. The caller opens the window.
+auto drawStatusBar(const StatusBarData& data) -> const StatusBarLink*;
 
 // Gathers the status bar's numbers each frame: timings from the profiler's frame history, memory from the process and the device (sampled
 // four times a second), asset counts from the asset client.

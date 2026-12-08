@@ -81,6 +81,11 @@ the GPU uses all of its 16.7 ms: shadows take 6.0 ms, geometry 4.9 and culling 3
 *The Streaming window's map during a flight: every streaming root from above in its state's colour, finer tiles around the camera, the
 next ones prefetched ahead of it; behind, the debug camera watches the main camera's frustum cross what is resident.*
 
+![ngen-view's windows in the Godot-like style: Cvars, Camera, LOD and Performance over Sponza](screenshots/ui_style_godot_01.png)
+
+*The tools' UI style, after the Godot 4 editor: blue-grey opaque panels, darker fields, one blue accent, rounded corners and a sans font
+([`src/uistyle/README.md`](src/uistyle/README.md)). Older screenshots above show the previous style.*
+
 ## Architecture
 
 ![The processes: ngen-asset-server packs source files on request and streams them to ngen-view; ngen-introspect reads and calls every running process](screenshots/architecture_processes.svg)
@@ -111,6 +116,7 @@ Each library documents its design and rules in a README next to the code:
 - [`src/cvar/README.md`](src/cvar/README.md) — cvars: the engine's settings as typed values declared in code, their names, threads,
   changes, and how they are read and set at runtime.
 - [`src/rpc/README.md`](src/rpc/README.md) — how ngen processes and agents talk: JSON-RPC over loopback TCP, discovery, threading, adding a method, records.
+- [`src/uistyle/README.md`](src/uistyle/README.md) — the tools' ImGui style after the Godot 4 editor: palette, shapes, the embedded fonts, rasterized by FreeType.
 - [`src/introspect/README.md`](src/introspect/README.md) — `ngen-introspect`: every running process's records in a window or on the command line, and calling their methods.
 - [`src/build/README.md`](src/build/README.md) — the self-hosted build system: framework, IR, runner, bootstrap.
 - [`src/scene/README.md`](src/scene/README.md) — the plain types the renderer and ngen-view share for what is drawn.
@@ -151,7 +157,7 @@ is in [`docs/adr/`](docs/adr/README.md).
 | [tinyexr](https://github.com/syoyo/tinyexr) | Reading OpenEXR in `ngen-packer-exr` (a dome light's HDR sky) |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | Welding and meshlets for the USD packer's meshes |
 
-GLM, stb, Dear ImGui, OpenUSD, nlohmann/json, tinyexr and meshoptimizer are git submodules in `external/`. SDL3 and the Vulkan SDK must be installed on the system.
+GLM, stb, Dear ImGui, FreeType, OpenUSD, nlohmann/json, tinyexr and meshoptimizer are git submodules in `external/`. SDL3 and the Vulkan SDK must be installed on the system.
 
 After cloning, initialize the submodules:
 
@@ -296,6 +302,7 @@ running view; `src/view/README.md` has them by domain.
 | Ctrl+1, Ctrl+2 | The G-buffer and shadow overlays |
 | Ctrl+3, Ctrl+4, Ctrl+5 | The mip level and LOD level views; back to the plain lit image |
 | Ctrl+P, Ctrl+C, Ctrl+S, Ctrl+L, Ctrl+A | The Performance, Camera, Streaming, LOD and Assets windows |
+| Ctrl+W | Close the focused window |
 | Ctrl+B | The frame budget overlay: the GPU's passes by group against the frame budget |
 | F12 | Screenshot |
 

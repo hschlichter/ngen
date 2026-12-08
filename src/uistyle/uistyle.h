@@ -1,0 +1,60 @@
+#pragma once
+
+#include <imgui.h>
+
+#include <string_view>
+
+// The look of every Dear ImGui window in the tools (src/uistyle/README.md): colours, sizes and fonts after the Godot 4 editor.
+namespace uistyle {
+
+// Sets the style and loads the fonts into the current ImGui context. Call once, after ImGui::CreateContext() and before the first frame.
+auto apply() -> void;
+
+// The monospace font, for text that lines up by characters (hex dumps, padded columns): ImGui::PushFont(uistyle::monoFont(), 0.0f).
+// Null before apply().
+auto monoFont() -> ImFont*;
+
+// Windows are laid out as Godot's editor is: the window's background is dark, toolbars and tab bars stand on it, and each part of the
+// window (a list, an inspector, a tab's contents) is a panel, a child window in the panel colour with rounded corners and padding. The
+// background shows as a gap between panels, so the parts stand apart.
+
+// Begins a window laid out as panels: ImGui::Begin with the dark background. End it with ImGui::End, whatever it returns. With an open flag
+// (a close button), Ctrl+W closes the window while it is focused.
+auto beginWindow(const char* name, bool* open = nullptr, ImGuiWindowFlags flags = 0) -> bool;
+
+// Begins a panel; always call endPanel(), whatever it returns (as ImGui::EndChild after ImGui::BeginChild). A zero size fills what is left;
+// ImGuiChildFlags_AutoResizeY in childFlags fits the panel's height to its contents, for a panel above another.
+auto beginPanel(const char* id, ImVec2 size = ImVec2(0.0f, 0.0f), ImGuiWindowFlags flags = 0, ImGuiChildFlags childFlags = 0) -> bool;
+auto endPanel() -> void;
+
+// Begins a split: panels side by side, one in each column of a resizable table whose borders are not drawn, so the gap between two panels
+// is what drags to resize them (lit while hovered). Set up the columns and the row as for any table, put a panel in each cell and end it
+// with ImGui::EndTable. Tables inside the panels draw their borders as usual.
+auto beginSplit(const char* id, int columns) -> bool;
+
+// A checkbox and radio buttons as Godot draws them: the size of the text, inset like a field while off, filled with the accent while on (a
+// dark tick or dot), so what is on stands out from fields and buttons; outlined in the accent while hovered. Same arguments and return as
+// ImGui::Checkbox and ImGui::RadioButton; use them in their place.
+auto checkbox(const char* label, bool* value) -> bool;
+auto radioButton(const char* label, bool active) -> bool;
+auto radioButton(const char* label, int* value, int buttonValue) -> bool;
+
+// A number in a range, as Godot's spin slider: the value in a field, a thin accent bar along its bottom showing where the value sits in the
+// range. Dragging left or right changes it, the field's width covering the whole range (in ratio, with ImGuiSliderFlags_Logarithmic); a
+// click without a drag opens it for typing. Same arguments and return as ImGui::SliderScalar, ImGui::SliderFloat and ImGui::SliderInt; use
+// them in their place. Open-ended numbers are ImGui's drag fields, which apply() also makes open for typing on a click.
+auto sliderScalar(const char* label, ImGuiDataType type, void* value, const void* min, const void* max, const char* format = nullptr, ImGuiSliderFlags flags = 0) -> bool;
+auto sliderFloat(const char* label, float* value, float min, float max, const char* format = "%.3f", ImGuiSliderFlags flags = 0) -> bool;
+auto sliderInt(const char* label, int* value, int min, int max, const char* format = "%d", ImGuiSliderFlags flags = 0) -> bool;
+
+// Begins a property grid, as Godot's inspector lays out settings: one row per setting, its name on the left in a dimmer colour, its widget
+// filling the right. Rows come from property(); end the grid with endProperties() when this returns true.
+auto beginProperties(const char* id) -> bool;
+
+// Starts a row of a property grid: draws the label and leaves the cursor in the value column, with the next item's width set to fill it.
+// Give the widget a "##" label. The tooltip, when not empty, shows while the label or the row's last item is hovered.
+auto property(const char* label, std::string_view tooltip = {}) -> void;
+
+auto endProperties() -> void;
+
+} // namespace uistyle

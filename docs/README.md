@@ -89,6 +89,9 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_translate_gizmo.md](plan_translate_gizmo.md) — translate gizmo (landed)
 - [plan_rotate_gizmo.md](plan_rotate_gizmo.md) — rotate gizmo (landed)
 - [plan_coordinate_gizmo.md](plan_coordinate_gizmo.md) — 3D axis orientation gizmo (landed)
+- [plan_imgui_godot_style.md](plan_imgui_godot_style.md) — the tools' ImGui style after the Godot 4 editor, with embedded DroidSans and Cousine fonts rasterized by FreeType, in `src/uistyle/` (landed)
+- [plan_imgui_property_grid.md](plan_imgui_property_grid.md) — labels on the left: a property grid in `uistyle` for the settings windows (Render Debug's View tab, Culling, Camera, LOD), as Godot's inspector (landed)
+- [plan_imgui_number_fields.md](plan_imgui_number_fields.md) — number fields as Godot's spin sliders: drag to change, click to type, a thin bar for a ranged value, in `uistyle` (landed)
 
 ## Infrastructure
 
@@ -103,6 +106,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
   - [plan_texture_packer.md](plan_texture_packer.md) — step 2: `ngen-packer-texture` decodes and mip-maps textures once, at pack time; RGBA8 sRGB with the full chain, the view uploads what arrives (landed)
   - [plan_texture_batch.md](plan_texture_batch.md) — step 2: a scene's textures requested in one batch, so the asset server packs them in parallel (landed)
   - [plan_status_bar.md](plan_status_bar.md) — ngen-view status bar (fps, frame and GPU time, CPU and GPU memory, asset counts); screenshots without UI unless `--show-ui` (landed)
+  - [plan_status_bar_links.md](plan_status_bar_links.md) — the status bar's sections open their windows when clicked (landed)
   - [plan_build_server.md](plan_build_server.md) — step 2: build server as the default path (only the build path starts it), `--no-server`, RPC builds, request-driven packing by extension with no pack targets, packed data streamed to clients, the view needs a server, graph and helper reload, variant lock (superseded by plan_asset_server.md)
   - [plan_editor_split.md](plan_editor_split.md) — step 3: deltas and incremental GPU scene in the view (phase A), then `ngen-editor` as its own process with USD, view gizmos as local opinions, editor-owned selection (phase B) (draft)
   - [plan_introspect_tool.md](plan_introspect_tool.md) — step 4, reshaped: `ngen-introspect` queries every process's data and gathers every trace; a trace library replaces the observation bus; agents verify through the tool; the view keeps its windows (landed)

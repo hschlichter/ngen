@@ -1,4 +1,5 @@
 #include "introspectwindow.h"
+#include "uistyle.h"
 
 #include <imgui.h>
 #include <nlohmann/json.hpp>
@@ -212,22 +213,23 @@ auto IntrospectWindow::draw() -> void {
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
     auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
-    ImGui::Begin("ngen-introspect", nullptr, flags);
-    if (ImGui::BeginTabBar("views")) {
-        // Records: the processes and their records on the left, the selected record on the right.
+    // The tabs stand on the background; each part of a tab is a panel of its own, the background showing between them.
+    uistyle::beginWindow("ngen-introspect", nullptr, flags);
+    if (ImGui::BeginTabBar("views", ImGuiTabBarFlags_DrawSelectedOverline)) {
+        // Records: the processes and their records on the left, the selected record on the right; the gap between them resizes them.
         if (ImGui::BeginTabItem("Records")) {
-            if (ImGui::BeginTable("records", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
+            if (uistyle::beginSplit("records", 2)) {
                 ImGui::TableSetupColumn("processes", ImGuiTableColumnFlags_WidthFixed, 320.0f);
                 ImGui::TableSetupColumn("record", ImGuiTableColumnFlags_WidthStretch);
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::BeginChild("processes");
+                uistyle::beginPanel("processes");
                 drawProcesses(processes);
-                ImGui::EndChild();
+                uistyle::endPanel();
                 ImGui::TableSetColumnIndex(1);
-                ImGui::BeginChild("record", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+                uistyle::beginPanel("record", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_HorizontalScrollbar);
                 drawRecord();
-                ImGui::EndChild();
+                uistyle::endPanel();
                 ImGui::EndTable();
             }
             ImGui::EndTabItem();
@@ -236,7 +238,9 @@ auto IntrospectWindow::draw() -> void {
         auto logFlags = openLogTab ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
         openLogTab = false;
         if (ImGui::BeginTabItem("Log", nullptr, logFlags)) {
+            uistyle::beginPanel("log");
             drawLog(processes);
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
@@ -308,10 +312,10 @@ auto IntrospectWindow::drawRecord() -> void {
         lastFetch = now;
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Auto", &autoRefresh);
+    uistyle::checkbox("Auto", &autoRefresh);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderInt("ms", &refreshIntervalMs, 100, 5000);
+    uistyle::sliderInt("ms", &refreshIntervalMs, 100, 5000);
     ImGui::SameLine();
     ImGui::BeginDisabled(value.value == nullptr);
     if (ImGui::Button("Copy JSON")) {
@@ -401,9 +405,9 @@ auto IntrospectWindow::logRowVisible(const LogRow& row) const -> bool {
 }
 
 auto IntrospectWindow::drawLog(const std::vector<IntrospectSession::Process>& processes) -> void {
-    ImGui::Checkbox("Pause", &logPaused);
+    uistyle::checkbox("Pause", &logPaused);
     ImGui::SameLine();
-    if (ImGui::Checkbox("Follow", &logFollow)) {
+    if (uistyle::checkbox("Follow", &logFollow)) {
         logFollowScrollY = -1.0f;
     }
     ImGui::SameLine();

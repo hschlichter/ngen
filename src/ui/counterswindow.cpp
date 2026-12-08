@@ -1,4 +1,5 @@
 #include "counterswindow.h"
+#include "uistyle.h"
 
 #include <algorithm>
 #include <format>
@@ -93,7 +94,7 @@ auto addCountersFrame(CountersWindowState& state, GpuCounters frame) -> void {
 
 auto drawCountersWindow(bool& show, CountersWindowState& state) -> void {
     ImGui::SetNextWindowSize(ImVec2(1100, 560), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Counters", &show)) {
+    if (!uistyle::beginWindow("Counters", &show)) {
         ImGui::End();
         return;
     }
@@ -103,7 +104,7 @@ auto drawCountersWindow(bool& show, CountersWindowState& state) -> void {
         return;
     }
     const auto& frame = state.history.back();
-    ImGui::Checkbox("Pause", &state.paused);
+    uistyle::checkbox("Pause", &state.paused);
     ImGui::SameLine();
     ImGui::Text("Frame %llu   GPU %.3f ms   %ux%u", (unsigned long long) frame.frame, frame.gpuFrameMs, frame.width, frame.height);
     if (frame.passes.empty()) {
@@ -111,6 +112,7 @@ auto drawCountersWindow(bool& show, CountersWindowState& state) -> void {
         ImGui::TextDisabled("(no pipeline statistics on this device)");
     }
 
+    uistyle::beginPanel("##counters");
     // History of the selected counter.
     std::vector<float> values;
     values.reserve(state.history.size());
@@ -190,5 +192,6 @@ auto drawCountersWindow(bool& show, CountersWindowState& state) -> void {
         }
         ImGui::EndTable();
     }
+    uistyle::endPanel();
     ImGui::End();
 }

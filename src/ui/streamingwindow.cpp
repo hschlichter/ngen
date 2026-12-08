@@ -1,4 +1,5 @@
 #include "streamingwindow.h"
+#include "uistyle.h"
 
 #include "cvarwindow.h"
 
@@ -143,7 +144,7 @@ auto drawControls(StreamingToolState& state) -> void {
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
-    ImGui::InputFloat("m/s", &state.flightSpeed, 0.0f, 0.0f, "%.0f");
+    ImGui::DragFloat("m/s", &state.flightSpeed, 1.0f, 0.0f, 0.0f, "%.0f");
     ImGui::SameLine();
     if (state.flying) {
         if (ImGui::Button("Stop flight")) {
@@ -159,7 +160,7 @@ auto drawControls(StreamingToolState& state) -> void {
     }
 
     bool view = state.streamingView;
-    if (ImGui::Checkbox("Streaming view", &view)) {
+    if (uistyle::checkbox("Streaming view", &view)) {
         state.streamingViewRequested = view;
     }
     if (ImGui::IsItemHovered()) {
@@ -389,10 +390,10 @@ auto mapAxes(const glm::vec3& up) -> std::pair<glm::vec3, glm::vec3> {
 // root's state and its next boundary's load (solid) and unload (faint) rings around its bounds; click selects, double-click frames; drag pans,
 // the wheel zooms.
 auto drawMap(StreamingToolState& state, StreamingWindowState& window) -> void {
-    ImGui::Checkbox("Follow the camera", &window.mapFollow);
+    uistyle::checkbox("Follow the camera", &window.mapFollow);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat("m per pixel", &window.mapMetresPerPixel, 0.25f, 40.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+    uistyle::sliderFloat("m per pixel", &window.mapMetresPerPixel, 0.25f, 40.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
     auto [ax, ay] = mapAxes(state.up);
     glm::vec2 camera(glm::dot(state.cameraPosition, ax), glm::dot(state.cameraPosition, ay));
     if (window.mapFollow) {
@@ -506,18 +507,22 @@ auto drawRoots(StreamingToolState& state, StreamingWindowState& window) -> void 
             rows.push_back(&row);
         }
     }
+    // The list on top, the inspector below, each a panel. The list's height is taken before its panel begins: inside a panel fitted to its
+    // contents, the space left is last frame's.
+    float listHeight = std::max(120.0f, ImGui::GetContentRegionAvail().y * 0.5f);
+    uistyle::beginPanel("##list", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
     ImGui::SetNextItemWidth(200.0f);
     ImGui::InputTextWithHint("##filter", "filter by path", state.filter, sizeof(state.filter));
     ImGui::SameLine();
-    ImGui::Checkbox("late", &state.onlyLate);
+    uistyle::checkbox("late", &state.onlyLate);
     ImGui::SameLine();
-    ImGui::Checkbox("holes", &state.onlyHoles);
+    uistyle::checkbox("holes", &state.onlyHoles);
     ImGui::SameLine();
-    ImGui::Checkbox("prefetching", &state.onlyPrefetching);
+    uistyle::checkbox("prefetching", &state.onlyPrefetching);
     ImGui::SameLine();
-    ImGui::Checkbox("findings", &state.onlyFindings);
+    uistyle::checkbox("findings", &state.onlyFindings);
     ImGui::SameLine();
-    ImGui::Checkbox("under selection", &state.onlyUnderSelection);
+    uistyle::checkbox("under selection", &state.onlyUnderSelection);
     ImGui::SameLine();
     ImGui::Text("%zu of %zu roots", rows.size(), state.rows.size());
 
@@ -530,7 +535,6 @@ auto drawRoots(StreamingToolState& state, StreamingWindowState& window) -> void 
             }
         }
     }
-    float listHeight = std::max(120.0f, ImGui::GetContentRegionAvail().y * 0.5f);
     auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
     if (ImGui::BeginTable("##roots", 9, flags, ImVec2(0.0f, listHeight))) {
         ImGui::TableSetupColumn("Root", ImGuiTableColumnFlags_WidthStretch);
@@ -556,11 +560,10 @@ auto drawRoots(StreamingToolState& state, StreamingWindowState& window) -> void 
         }
         ImGui::EndTable();
     }
-    ImGui::Separator();
-    if (ImGui::BeginChild("##inspector")) {
-        drawInspector(state, window);
-    }
-    ImGui::EndChild();
+    uistyle::endPanel();
+    uistyle::beginPanel("##inspector");
+    drawInspector(state, window);
+    uistyle::endPanel();
 }
 
 } // namespace
@@ -570,20 +573,23 @@ auto drawStreamingWindow(bool& show, StreamingToolState& state, StreamingWindowS
         return;
     }
     ImGui::SetNextWindowSize(ImVec2(980, 720), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Streaming", &show)) {
+    if (!uistyle::beginWindow("Streaming", &show)) {
         ImGui::End();
         return;
     }
+    uistyle::beginPanel("##settings", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
     drawOverview(state);
     drawControls(state);
-    ImGui::Separator();
-    if (ImGui::BeginTabBar("##streamingtabs")) {
+    uistyle::endPanel();
+    if (ImGui::BeginTabBar("##streamingtabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
         if (ImGui::BeginTabItem("Roots")) {
             drawRoots(state, window);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Map")) {
+            uistyle::beginPanel("##mappanel");
             drawMap(state, window);
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

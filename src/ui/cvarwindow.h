@@ -20,4 +20,7 @@ auto cvarBool(std::string_view name) -> cvar::Bool*;
 auto cvarFloat(std::string_view name) -> cvar::Float*;
 // A checkbox, and a menu item, over a Bool by name; drawn disabled when it doesn't exist. Return the value after the frame's click.
 auto cvarCheckbox(const char* label, std::string_view name) -> bool;
+// A row of a property grid (uistyle::property) with a checkbox over a Bool by name, its description and name as the row's tooltip; drawn
+// disabled when it doesn't exist. Returns the value after the frame's click.
+auto cvarProperty(const char* label, std::string_view name) -> bool;
 auto cvarMenuItem(const char* label, const char* shortcut, std::string_view name, bool enabled = true) -> bool;

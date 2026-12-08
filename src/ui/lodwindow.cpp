@@ -1,4 +1,5 @@
 #include "lodwindow.h"
+#include "uistyle.h"
 
 #include "cvarwindow.h"
 
@@ -253,52 +254,40 @@ auto drawSetShown(const std::vector<const LodRow*>& rows, size_t mostLevels, Lod
     }
 }
 
-// The global controls: the heuristic, the preference, the unload delay; the tuning.
+// The global controls: the heuristic, the preference, the tuning.
 auto drawControls(LodToolState& state) -> void {
-    bool heuristic = state.heuristic;
-    if (ImGui::Checkbox("Heuristic", &heuristic)) {
-        state.heuristicRequested = heuristic;
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("On: every root not set by hand wants the level its heuristic picks from the camera: inside an authored blend band it\ncross-fades to the next (LOD groups); without one, going coarser waits for the hysteresis margin.\nOff: every root wants its default.");
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(150.0f);
-    int preference = state.preference;
-    if (ImGui::Combo("##prefer", &preference, "distance first\0screen size first\0authored order\0")) {
-        state.preferenceRequested = preference;
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Which heuristic a root naming several measures by. Distance: metres (the stage's units) to its center or bounding box.\nScreen size: the fraction of the view its extent's bounding sphere covers. Authored: the first it names.");
-    }
-
-    ImGui::SetNextItemWidth(70.0f);
-    float bias = state.bias;
-    if (ImGui::InputFloat("Bias", &bias, 0.0f, 0.0f, "%.2f") && bias > 0.0f) {
-        state.biasRequested = bias;
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Every root picks its level as if it were this many times closer: 2 is finer everywhere, 0.5 coarser. 1 is as authored.");
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(70.0f);
-    float hysteresis = state.hysteresis * 100.0f;
-    if (ImGui::InputFloat("Hysteresis (%)", &hysteresis, 0.0f, 0.0f, "%.0f") && hysteresis >= 0.0f) {
-        state.hysteresisRequested = hysteresis / 100.0f;
-    }
-    if (ImGui::IsItemHovered()) {
+    if (uistyle::beginProperties("##controls")) {
+        bool heuristic = state.heuristic;
+        uistyle::property("Heuristic",
+                          "On: every root not set by hand wants the level its heuristic picks from the camera: inside an authored blend band it\ncross-fades to the next (LOD groups); without one, going coarser waits for the hysteresis margin.\nOff: every root wants its default.");
+        if (uistyle::checkbox("##heuristic", &heuristic)) {
+            state.heuristicRequested = heuristic;
+        }
+        int preference = state.preference;
+        uistyle::property("Prefer",
+                          "Which heuristic a root naming several measures by. Distance: metres (the stage's units) to its center or bounding box.\nScreen size: the fraction of the view its extent's bounding sphere covers. Authored: the first it names.");
+        if (ImGui::Combo("##prefer", &preference, "distance first\0screen size first\0authored order\0")) {
+            state.preferenceRequested = preference;
+        }
+        float bias = state.bias;
+        uistyle::property("Bias", "Every root picks its level as if it were this many times closer: 2 is finer everywhere, 0.5 coarser. 1 is as authored.");
+        if (ImGui::DragFloat("##bias", &bias, 0.01f, 0.0f, 0.0f, "%.2f") && bias > 0.0f) {
+            state.biasRequested = bias;
+        }
+        float hysteresis = state.hysteresis * 100.0f;
         float farther = (1.0f / std::sqrt(std::max(0.1f, 1.0f - state.hysteresis)) - 1.0f) * 100.0f;
-        ImGui::SetTooltip("Where a boundary has no blend band, a root goes coarser only once its screen size is this much below the threshold\n(now: about %.0f%% farther than a distance threshold), so a camera resting on a boundary doesn't flip levels each frame.", farther);
+        uistyle::property("Hysteresis (%)",
+                          std::format("Where a boundary has no blend band, a root goes coarser only once its screen size is this much below the threshold\n(now: about {:.0f}% farther than a distance threshold), so a camera resting on a boundary doesn't flip levels each frame.", farther));
+        if (ImGui::DragFloat("##hysteresis", &hysteresis, 0.2f, 0.0f, 0.0f, "%.0f") && hysteresis >= 0.0f) {
+            state.hysteresisRequested = hysteresis / 100.0f;
+        }
+        bool blending = state.blending;
+        uistyle::property("Blending", "Off drops every blend band: LOD-group roots switch levels without a fade (and pop), with the hysteresis everywhere.");
+        if (uistyle::checkbox("##blending", &blending)) {
+            state.blendingRequested = blending;
+        }
+        uistyle::endProperties();
     }
-    ImGui::SameLine();
-    bool blending = state.blending;
-    if (ImGui::Checkbox("Blending", &blending)) {
-        state.blendingRequested = blending;
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Off drops every blend band: LOD-group roots switch levels without a fade (and pop), with the hysteresis everywhere.");
-    }
-    ImGui::SameLine();
     ImGui::BeginDisabled(state.overrides == 0);
     if (ImGui::Button(std::format("Reset {} tuned roots###resettuned", state.overrides).c_str())) {
         state.overrideResets.push_back({});
@@ -309,46 +298,46 @@ auto drawControls(LodToolState& state) -> void {
     }
 }
 
-// The viewport's layers, with the LOD Level view's legend.
+// The viewport's layers.
 auto drawLayers(LodToolState& state) -> void {
-    bool levelView = state.levelView;
-    if (ImGui::Checkbox("LOD Level view", &levelView)) {
-        state.levelViewRequested = levelView;
+    if (uistyle::beginProperties("##layers")) {
+        bool levelView = state.levelView;
+        uistyle::property("LOD Level view",
+                          "Over the lit image, at half strength: each mesh in its drawn level's colour, or in its LOD depth's (grey under no LOD root).\nA fade shows its two colours dithered together. LOD-group roots at a forced level are striped, those drawing another level than they want\ncheckered.");
+        if (uistyle::checkbox("##levelview", &levelView)) {
+            state.levelViewRequested = levelView;
+        }
+        auto* byDepth = cvarBool("tools.lod.colorByDepth");
+        int colorBy = byDepth != nullptr && byDepth->get() ? 1 : 0;
+        uistyle::property("Colour by");
+        uistyle::radioButton("level", &colorBy, 0);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("The drawn level of the nearest LOD root. An index within that root: a region's level 1 and a tile's level 1 are different\nresolutions (on the streaming test world a region's medium and a tile's simplified are both 5 m terrain).");
+        }
+        ImGui::SameLine();
+        uistyle::radioButton("depth", &colorBy, 1);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("How many LOD roots deep the drawn level is: under a top-level root (a region) 1, a root in its level (a tile) 2, one\ndeeper (a ground chunk, an asset in a tile) 3.");
+        }
+        if (byDepth != nullptr) {
+            byDepth->set(colorBy == 1);
+        }
+        cvarProperty("Labels", "tools.lod.labels");
+        cvarProperty("Gizmo", "tools.lod.gizmo");
+        cvarProperty("Gizmo of every root", "tools.lod.gizmoAll");
+        cvarProperty("Pop flash", "tools.lod.popFlash");
+        uistyle::endProperties();
     }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Over the lit image, at half strength: each mesh in its drawn level's colour, or in its LOD depth's (grey under no LOD root).\nA fade shows its two colours dithered together. LOD-group roots at a forced level are striped, those drawing another level than they want\ncheckered.");
-    }
-    ImGui::SameLine();
-    auto* byDepth = cvarBool("tools.lod.colorByDepth");
-    int colorBy = byDepth != nullptr && byDepth->get() ? 1 : 0;
-    ImGui::RadioButton("by level", &colorBy, 0);
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("The drawn level of the nearest LOD root. An index within that root: a region's level 1 and a tile's level 1 are different\nresolutions (on the streaming test world a region's medium and a tile's simplified are both 5 m terrain).");
-    }
-    ImGui::SameLine();
-    ImGui::RadioButton("by depth", &colorBy, 1);
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("How many LOD roots deep the drawn level is: under a top-level root (a region) 1, a root in its level (a tile) 2, one\ndeeper (a ground chunk, an asset in a tile) 3.");
-    }
-    if (byDepth != nullptr) {
-        byDepth->set(colorBy == 1);
-    }
-    ImGui::SameLine();
-    cvarCheckbox("Labels", "tools.lod.labels");
-    ImGui::SameLine();
-    cvarCheckbox("Gizmo", "tools.lod.gizmo");
-    ImGui::SameLine();
-    cvarCheckbox("of every shown root", "tools.lod.gizmoAll");
-    ImGui::SameLine();
-    cvarCheckbox("Pop flash", "tools.lod.popFlash");
-    ImGui::SameLine();
     if (ImGui::Button("Triangle Size view")) {
         state.triangleSizeRequested = true;
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("The debug view of each triangle's size on screen in pixels: whether a level is too dense for how large it is drawn.");
     }
+}
 
+// The LOD Level view's legend: the colours of the levels, or of the depths.
+auto drawLegend() -> void {
     if (colorByDepth()) {
         ImGui::TextDisabled("Depth:");
         static constexpr std::array<const char*, 4> depthNames = {"1", "2", "3", "4+"};
@@ -558,13 +547,23 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
         return;
     }
     ImGui::SetNextWindowSize(ImVec2(900, 640), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("LOD", &show)) {
+    if (!uistyle::beginWindow("LOD", &show)) {
         ImGui::End();
         return;
     }
 
-    drawControls(state);
-    drawLayers(state);
+    // Three panels: the settings, the list of roots, the inspector of the selected one.
+    uistyle::beginPanel("##settings", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
+    // The controls and the layers side by side, so the settings take half the height they would one under the other.
+    if (ImGui::BeginTable("##settingsgrids", 2, ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        drawControls(state);
+        ImGui::TableSetColumnIndex(1);
+        drawLayers(state);
+        ImGui::EndTable();
+    }
+    drawLegend();
     {
         const auto& lod = state.groupCounts;
         std::string drawing;
@@ -581,7 +580,7 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
                             lod.fading,
                             (unsigned long long) lod.pops);
     }
-    ImGui::Separator();
+    uistyle::endPanel();
 
     std::vector<const LodRow*> rows;
     rows.reserve(state.rows.size());
@@ -594,17 +593,21 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
         mostLevels = std::max(mostLevels, row.levels.size());
     }
 
+    // The list on top, the inspector below. The list's height is taken before its panel begins: inside a panel fitted to its contents, the
+    // space left is last frame's.
+    float listHeight = std::max(120.0f, ImGui::GetContentRegionAvail().y * 0.45f);
+    uistyle::beginPanel("##roots", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
     ImGui::SetNextItemWidth(220.0f);
     ImGui::InputTextWithHint("##filter", "filter by path", state.filter, sizeof(state.filter));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110.0f);
     ImGui::Combo("##kind", &state.kindFilter, "every kind\0LOD group\0streaming\0");
     ImGui::SameLine();
-    ImGui::Checkbox("under selection", &state.onlyUnderSelection);
+    uistyle::checkbox("under selection", &state.onlyUnderSelection);
     ImGui::SameLine();
-    ImGui::Checkbox("not drawing desired", &state.onlyNotDrawingDesired);
+    uistyle::checkbox("not drawing desired", &state.onlyNotDrawingDesired);
     ImGui::SameLine();
-    ImGui::Checkbox("fading", &state.onlyFading);
+    uistyle::checkbox("fading", &state.onlyFading);
     ImGui::SameLine();
     ImGui::Text("%zu of %zu roots", rows.size(), state.rows.size());
     drawSetShown(rows, mostLevels, state, window);
@@ -622,8 +625,6 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
         }
     }
 
-    // The list on top, the inspector below.
-    float listHeight = std::max(120.0f, ImGui::GetContentRegionAvail().y * 0.45f);
     auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
     if (ImGui::BeginTable("##lod", 7, flags, ImVec2(0.0f, listHeight))) {
         ImGui::TableSetupColumn("Root", ImGuiTableColumnFlags_WidthStretch, 0.0f, ColumnRoot);
@@ -648,11 +649,10 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
         }
         ImGui::EndTable();
     }
-    ImGui::Separator();
-    if (ImGui::BeginChild("##inspector")) {
-        drawInspector(state, window);
-    }
-    ImGui::EndChild();
+    uistyle::endPanel();
+    uistyle::beginPanel("##inspector");
+    drawInspector(state, window);
+    uistyle::endPanel();
     ImGui::End();
 }
 

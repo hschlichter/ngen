@@ -1,0 +1,104 @@
+# uistyle
+
+The look of every Dear ImGui window in the tools: colours, sizes and fonts, after the Godot 4 editor. `ngen-view` and `ngen-introspect`
+both use it, so the two tools look the same. It depends on ImGui and on FreeType (`external/freetype`), which rasterizes the fonts.
+
+![ngen-view's windows in the style](../../screenshots/ui_style_godot_01.png)
+
+## Where it sits
+
+`uistyle::apply()` runs once at start-up, right after `ImGui::CreateContext()` and before the first frame: in `ImGuiBackendVulkan::init`
+for the view (`src/imguibackendvulkan.cpp`) and in `runWindow` for introspect (`src/apps/introspect.cpp`). It replaces ImGui's style,
+sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothing changes it afterwards. No record shows the style and no method changes it.
+
+## The style
+
+- **Palette.** The Godot 4 editor's default theme: the base colour `#363d4a` for panels, a lighter shade for buttons (`#464e5f`), three
+  shades toward black for what sits behind or below them (`#262b34` popups, table headers and the tabs behind; `#1e2229` title bars, the menu
+  bar and the background behind panels; `#16181e` input fields and borders), white at low alpha for hover, separators and scrollbars, and the
+  accent `#70bafa` for checks, sliders, selection, plots and the line over the selected tab. Text is `#cdcfd2`.
+- **Fields, buttons and toggles look different**, as in Godot. Fields (text, numbers, sliders, a combo's value, an unchecked box) are inset:
+  darker than the window's background, so they show on it and on a panel. Buttons are raised: lighter than the panel. A checked box or radio
+  button is filled with the accent. `uistyle::checkbox()` and `uistyle::radioButton()` draw them, as ImGui has no colour for a checked box
+  and sizes its own to the widgets' full height (23 px): the box or circle is the size of the text, as in Godot, with a dark tick or dot when
+  on, inside an item of the widgets' height so a row keeps its height and baseline. Hovered, an unchecked one gets an accent outline (its
+  fill barely lightens on the dark field colour) and a checked one the lighter accent; the label turns white. Every checkbox and radio
+  button in the tools uses them in place of `ImGui::Checkbox` and `ImGui::RadioButton`, with the same arguments. A combo is an inset value
+  with a raised arrow.
+- **Tabs.** The selected tab has the panel's colour, so it joins the panel below it, and the accent line above it. ImGui draws that line only
+  for a tab bar that asks for it: pass `ImGuiTabBarFlags_DrawSelectedOverline` to `ImGui::BeginTabBar`, as every tab bar in the tools does.
+- **Shapes.** Windows round their corners by 4 px, widgets by 3 px. Widgets are flat: only windows, popups, child frames and tables have
+  borders. The padding is roomier than ImGui's default. Windows have no collapse arrow; a double-click on the title still collapses one.
+- **Panels are opaque.** ImGui's default windows are slightly translucent; these are not.
+- **Number fields as Godot's spin sliders.** A number shows in a field; dragging left or right changes it, and a click without a drag
+  opens it for typing (`io.ConfigDragClickToInputText`, set by `apply()`). A number in a range has a thin accent bar along the field's
+  bottom showing where the value sits, in place of ImGui's slider grab over the value. `uistyle::sliderScalar()`, `sliderFloat()` and
+  `sliderInt()` take ImGui's slider arguments and are ImGui drag fields whose speed makes the field's width the whole range (in ratio for a
+  logarithmic one); every ranged number in the tools uses them. Open-ended numbers are ImGui's drag fields (`ImGui::DragFloat`,
+  `DragScalar`) with a speed for their values; the Cvars window's move 0.5 % of the value per pixel, as a cvar's magnitude is its own.
+- **Tables without a grid**, as Godot's trees. No lines between cells: the header stands apart by its background (`#262b34`), rows by the
+  alternate rows' tint, and the table's outer edge and the line under the header are faint. A column's edge lights while hovered or
+  dragged. The style does this for every table (`TableBorderLight` is clear, `TableBorderStrong` faint), so the tables keep their
+  `ImGuiTableFlags_Borders`.
+- **Thin scrollbars.** A 6 px grab with round ends, on no track.
+- **Panels on a background.** As in Godot's editor, a window's parts stand apart instead of running into one grey. The window's
+  background is dark (`#1e2229`). Toolbars, header lines and tab bars stand on it, and each part of the window (a list, an inspector, a
+  tab's contents, a timeline) is a panel in the panel colour with rounded corners and padding. The background shows as a gap between panels.
+  - `uistyle::beginWindow()` in place of `ImGui::Begin`: the window with the dark background. A window with a close button (an open flag)
+    also closes on Ctrl+W while it is focused: the shortcut routes to the focused window only.
+  - `uistyle::beginPanel()` / `endPanel()`: a panel, a child window. A zero size fills what is left of the window;
+    `ImGuiChildFlags_AutoResizeY` fits it to its contents, for a panel above another. Take a height the panel's contents need (a list's
+    share of the window) before the panel begins: inside a panel fitted to its contents, the space left is last frame's. A window that fits
+    itself to its contents when it first opens (`SetNextWindowSize` with a height of 0) does not see a fitted panel's height in time, so
+    such a window gets a real first height instead.
+  - `uistyle::beginSplit()`: panels side by side, one per column of a resizable table whose borders are hidden, so the gap between two
+    panels drags to resize them. A table takes its border colours when it begins, so the tables inside the panels keep theirs.
+
+  Every window of `ngen-view` and `ngen-introspect` is laid out this way except the frame budget overlay, which stands over the viewport
+  on its own.
+
+- **Labels on the left.** Godot's inspector puts each setting on a row: its name on the left, its widget filling the right. ImGui puts a
+  label to the right of its widget, which is the layout that reads most as ImGui. The settings windows (Render Debug's View tab, Culling,
+  Camera, LOD) use a property grid instead:
+  - `uistyle::beginProperties()` / `endProperties()`: a two-column table without borders, the names 40 % of its width.
+  - `uistyle::property(label, tooltip)`: starts a row. It draws the name, dimmer than the text and aligned to the widgets' text, and leaves
+    the cursor in the value column with the next item's width set to fill it, so any widget follows with a `##` id. The tooltip shows while
+    the name or the row's last widget is hovered, in place of a `(?)` marker.
+  - `cvarProperty(label, name)` (`src/ui/cvarwindow.h`): a row with a checkbox over a Bool cvar, its description as the tooltip.
+
+  Each setting is a row, checkboxes too, and a choice among many is a combo. Toolbars (filters, `Live`, `Pause`) stay inline, as Godot's do.
+  The Cvars window lays its values out the same way with a table of its own.
+
+  ![The property grid in Render Debug, Camera, LOD and Culling](../../screenshots/ui_style_property_grid_01.png)
+
+`Header` is one colour for both selected rows and collapsing headers, so collapsing headers are tinted with the accent too.
+
+## Fonts
+
+FreeType rasterizes the fonts, as it does in Godot, in place of ImGui's built-in stb_truetype: `apply()` sets ImGui's FreeType font loader
+(`external/imgui/misc/freetype/imgui_freetype.cpp`, compiled into `uistyle`) with light hinting, Godot's default. Light hinting snaps glyphs
+to the pixel grid vertically only, so the baseline and the x-height are sharp and the font keeps its own spacing. The loader is set at run
+time, not with `IMGUI_ENABLE_FREETYPE`, so the `imgui` library is built the same with or without it.
+
+`build.cpp` builds FreeType (a submodule at `external/freetype`, 2.15.0) as the `freetype` static library, compiled as C11. It builds only
+the modules TrueType fonts need (the SFNT container, the TrueType driver, PostScript glyph names, the auto-hinter and the anti-aliasing
+rasterizer); `freetypemodules.h` lists them in place of FreeType's list of every format. A program that links `uistyle` links `freetype`
+too, as it links `imgui`: the build passes no library's links on.
+
+Both fonts come with Dear ImGui (`external/imgui/misc/fonts`). `#embed` compiles them into the binary, so a tool needs no file beside it and
+still works copied anywhere. `#embed` is a clang extension in C++. `build.cpp` turns off its warning (`c23-extensions`) for `uistyle.cpp`
+only, and gives that file `--embed-dir=external/imgui/misc/fonts`. The depfile lists the fonts, so a changed font rebuilds the object.
+
+- **DroidSans**, 15 px: the default font. Licensed under the Apache License 2.0.
+- **Cousine**, 15 px: monospace, from `uistyle::monoFont()`. Use it for text that lines up by characters, such as hex dumps and padded
+  columns: `ImGui::PushFont(uistyle::monoFont(), 0.0f)` keeps the current size. Licensed under the SIL Open Font License 1.1.
+
+FreeType is used under the FreeType License (`external/freetype/docs/FTL.TXT`), which asks for this credit in the documentation of a
+program built with it: portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.
+
+## Changing it
+
+Colours are in `applyColors`, sizes and roundings in `applySizes`, fonts and their hinting (`FontLoaderFlags`) in `loadFonts`
+(`uistyle.cpp`). To see a change, run the view
+headless with `--show-ui` and the windows open, as the `run-headless` skill describes, and compare the screenshot with one from before.
+Without `--show-ui` the screenshot leaves the UI out, so it must not change at all.

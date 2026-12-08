@@ -1,4 +1,5 @@
 #include "framedebuggerwindow.h"
+#include "uistyle.h"
 
 #include "drawlists.h"
 #include "gpuschema.h"
@@ -262,7 +263,7 @@ auto frameDebuggerWatches(const FrameDebuggerState& state) -> std::vector<Captur
 
 auto drawFrameDebuggerWindow(bool& show, FrameDebuggerState& state, const std::function<std::string(uint32_t)>& primPathOfInstance, std::function<void(const std::string&, const std::string&)> openInCapture) -> void {
     ImGui::SetNextWindowSize(ImVec2(980, 620), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Frame Debugger", &show)) {
+    if (!uistyle::beginWindow("Frame Debugger", &show)) {
         state.watchResources = false;
         state.watchDraws = false;
         ImGui::End();
@@ -280,7 +281,7 @@ auto drawFrameDebuggerWindow(bool& show, FrameDebuggerState& state, const std::f
         return;
     }
     const auto& c = *state.capture;
-    ImGui::BeginChild("##passes", ImVec2(220.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
+    uistyle::beginPanel("##passes", ImVec2(220.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_ResizeX);
     for (const auto& pass : c.passes) {
         auto label = std::format("{:2} {}", pass.order, pass.name);
         if (pass.culled) {
@@ -297,38 +298,51 @@ auto drawFrameDebuggerWindow(bool& show, FrameDebuggerState& state, const std::f
             ImGui::PopStyleColor();
         }
     }
-    ImGui::EndChild();
+    uistyle::endPanel();
     ImGui::SameLine();
+    // The tabs stand on the window's background, each tab's contents in a panel below them.
     ImGui::BeginChild("##detail");
     bool resourcesVisible = false;
     bool drawsVisible = false;
     if (state.selectedPass >= 0 && state.selectedPass < (int) c.passes.size()) {
         const auto& pass = c.passes[state.selectedPass];
-        if (ImGui::BeginTabBar("##tabs")) {
+        if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
             if (ImGui::BeginTabItem("Overview")) {
+                uistyle::beginPanel("##overview");
                 drawOverview(pass);
+                uistyle::endPanel();
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem(std::format("Barriers ({})###barriers", pass.barriers.size()).c_str())) {
+                uistyle::beginPanel("##barriers");
                 drawBarriers(pass);
+                uistyle::endPanel();
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem(std::format("Commands ({})###commands", pass.commands.size()).c_str())) {
+                uistyle::beginPanel("##commands");
                 drawCommands(pass, state);
+                uistyle::endPanel();
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Descriptors")) {
+                uistyle::beginPanel("##descriptors");
                 drawDescriptors(pass, c);
+                uistyle::endPanel();
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Resources")) {
                 resourcesVisible = true;
+                uistyle::beginPanel("##resources");
                 drawResources(pass, state, openInCapture);
+                uistyle::endPanel();
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Draws")) {
                 drawsVisible = true;
+                uistyle::beginPanel("##draws");
                 drawDraws(pass, state, primPathOfInstance);
+                uistyle::endPanel();
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();

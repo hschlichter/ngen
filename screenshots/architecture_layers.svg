@@ -27,6 +27,9 @@
   <rect x="540" y="188" width="111" height="50" rx="7" fill="#ffffff" stroke="#db2777" stroke-opacity="0.6"/>
   <text x="552" y="209" class="lib">imgui</text>
   <text x="552" y="227" class="s">external/imgui</text>
+  <rect x="661" y="188" width="190" height="50" rx="7" fill="#ffffff" stroke="#db2777" stroke-opacity="0.6"/>
+  <text x="673" y="209" class="lib">uistyle</text>
+  <text x="673" y="227" class="s">src/uistyle: style, fonts</text>
   <rect x="28" y="260" width="944" height="74" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-opacity="0.45"/>
   <text x="44" y="302.0" class="layer" fill="#7c3aed">Tools</text>
   <rect x="202" y="272" width="588" height="50" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.6"/>
