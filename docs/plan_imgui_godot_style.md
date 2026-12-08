@@ -116,12 +116,18 @@ Out:
   its parts as panels on the dark background; Culling and Debug View open at a usable height.
 - `ngen-view assets/three_cubes.usda --frames=80 --screenshot=…` without `--show-ui` is byte-identical before and after: only the UI changed.
 - The log of a run has no new warnings or errors; `ImGuiInitialized` is logged as before.
-- The capture window's hex dump and the GPU Scene window's lists line up in columns (monospace font).
+- The capture window's hex dump and the GPU Scene window's lists line up in columns (monospace font): seen on Sponza in screenshots of
+  the Capture window's hex view of `drawCommands` and GPU Scene's Culling and Compaction tabs, opened by temporary edits to the windows'
+  first state, since a script can't start a capture or pick a tab.
+- `ngen-view` builds in release and gamerelease, with no warnings from this change; with `--show-ui` on three_cubes, the windows are
+  pixel-identical to debug's (only the status bar's live numbers differ), and the logs have no warnings or errors.
 - Fields, buttons and checked toggles are told apart in every screenshot: fields darker than the background, buttons lighter than the panel,
   checked boxes and radios filled with the accent.
 - Toggles are the size of the text, and a hovered unchecked one shows its accent outline: seen in a screenshot with hover forced on, and
   checked by Henrik in the window.
-- Hover colours of fields, buttons, tabs and rows: not reachable headless; checked by Henrik in the window. Press colours: not checked.
+- Hover and press colours of fields, buttons, tabs and rows: not reachable headless; checked by Henrik in the window.
+- Dragging the gap between two split panels resizes them, and so does dragging the Frame Debugger's panel edge: not reachable headless;
+  checked by Henrik in the window.
 - Tables show no lines between cells; headers and alternate rows still set them apart (the GPU Scene, Render Debug, Memory, Assets and
   Counters tables in the screenshots).
 - Text is rasterized by FreeType: at 3x, the baseline and x-height of the tab labels fall on whole pixels where stb_truetype blurred them.
