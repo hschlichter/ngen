@@ -356,21 +356,21 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
     ImGui::SeparatorText("Overlays");
     if (uistyle::beginProperties("##overlays")) {
         uistyle::property("Buffer overlay");
-        ImGui::Checkbox("##bufferoverlay", &view.showBufferOverlay);
+        uistyle::checkbox("##bufferoverlay", &view.showBufferOverlay);
         uistyle::property("Shadow overlay");
-        ImGui::Checkbox("##shadowoverlay", &view.showShadowOverlay);
+        uistyle::checkbox("##shadowoverlay", &view.showShadowOverlay);
         uistyle::property("Anti-aliasing (FXAA)");
-        ImGui::Checkbox("##fxaa", &view.antiAliasing);
+        uistyle::checkbox("##fxaa", &view.antiAliasing);
         uistyle::property("Grid");
-        ImGui::Checkbox("##grid", &view.showGrid);
+        uistyle::checkbox("##grid", &view.showGrid);
         uistyle::property("Origin");
-        ImGui::Checkbox("##origin", &view.showOrigin);
+        uistyle::checkbox("##origin", &view.showOrigin);
         uistyle::property("Gizmos");
-        ImGui::Checkbox("##gizmos", &view.showGizmo);
+        uistyle::checkbox("##gizmos", &view.showGizmo);
         uistyle::property("AABBs");
-        ImGui::Checkbox("##aabbs", &view.showAABBs);
+        uistyle::checkbox("##aabbs", &view.showAABBs);
         uistyle::property("Light gizmos");
-        ImGui::Checkbox("##lightgizmos", &view.showLightGizmos);
+        uistyle::checkbox("##lightgizmos", &view.showLightGizmos);
         uistyle::endProperties();
     }
 
@@ -398,7 +398,7 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
         uistyle::property("Distance (m)");
         ImGui::SliderFloat("##shadowdistance", &view.shadow.maxDistance, 10.0f, 5000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
         uistyle::property("PCF", "Hardware depth compare over 3x3 texels.");
-        ImGui::Checkbox("##pcf", &view.shadow.pcf);
+        uistyle::checkbox("##pcf", &view.shadow.pcf);
         uistyle::endProperties();
     }
 
@@ -435,7 +435,7 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
         uistyle::property("Min LOD", samplerTip);
         ImGui::SliderFloat("##minlod", &view.sampler.minLod, 0.0f, 12.0f, "%.0f");
         uistyle::property("Nearest mip", samplerTip);
-        ImGui::Checkbox("##nearestmip", &view.sampler.nearestMip);
+        uistyle::checkbox("##nearestmip", &view.sampler.nearestMip);
         uistyle::endProperties();
     }
 }

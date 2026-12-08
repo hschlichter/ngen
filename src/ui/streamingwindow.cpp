@@ -160,7 +160,7 @@ auto drawControls(StreamingToolState& state) -> void {
     }
 
     bool view = state.streamingView;
-    if (ImGui::Checkbox("Streaming view", &view)) {
+    if (uistyle::checkbox("Streaming view", &view)) {
         state.streamingViewRequested = view;
     }
     if (ImGui::IsItemHovered()) {
@@ -390,7 +390,7 @@ auto mapAxes(const glm::vec3& up) -> std::pair<glm::vec3, glm::vec3> {
 // root's state and its next boundary's load (solid) and unload (faint) rings around its bounds; click selects, double-click frames; drag pans,
 // the wheel zooms.
 auto drawMap(StreamingToolState& state, StreamingWindowState& window) -> void {
-    ImGui::Checkbox("Follow the camera", &window.mapFollow);
+    uistyle::checkbox("Follow the camera", &window.mapFollow);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("m per pixel", &window.mapMetresPerPixel, 0.25f, 40.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
@@ -514,15 +514,15 @@ auto drawRoots(StreamingToolState& state, StreamingWindowState& window) -> void 
     ImGui::SetNextItemWidth(200.0f);
     ImGui::InputTextWithHint("##filter", "filter by path", state.filter, sizeof(state.filter));
     ImGui::SameLine();
-    ImGui::Checkbox("late", &state.onlyLate);
+    uistyle::checkbox("late", &state.onlyLate);
     ImGui::SameLine();
-    ImGui::Checkbox("holes", &state.onlyHoles);
+    uistyle::checkbox("holes", &state.onlyHoles);
     ImGui::SameLine();
-    ImGui::Checkbox("prefetching", &state.onlyPrefetching);
+    uistyle::checkbox("prefetching", &state.onlyPrefetching);
     ImGui::SameLine();
-    ImGui::Checkbox("findings", &state.onlyFindings);
+    uistyle::checkbox("findings", &state.onlyFindings);
     ImGui::SameLine();
-    ImGui::Checkbox("under selection", &state.onlyUnderSelection);
+    uistyle::checkbox("under selection", &state.onlyUnderSelection);
     ImGui::SameLine();
     ImGui::Text("%zu of %zu roots", rows.size(), state.rows.size());
 

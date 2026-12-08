@@ -31,6 +31,12 @@ auto endPanel() -> void;
 // with ImGui::EndTable. Tables inside the panels draw their borders as usual.
 auto beginSplit(const char* id, int columns) -> bool;
 
+// A checkbox and radio buttons as Godot draws them: inset like a field while off, filled with the accent while on (a dark tick, a light dot), so
+// what is on stands out from fields and buttons. Same arguments and return as ImGui::Checkbox and ImGui::RadioButton; use them in their place.
+auto checkbox(const char* label, bool* value) -> bool;
+auto radioButton(const char* label, bool active) -> bool;
+auto radioButton(const char* label, int* value, int buttonValue) -> bool;
+
 // Begins a property grid, as Godot's inspector lays out settings: one row per setting, its name on the left in a dimmer colour, its widget
 // filling the right. Rows come from property(); end the grid with endProperties() when this returns true.
 auto beginProperties(const char* id) -> bool;

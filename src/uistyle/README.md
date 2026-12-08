@@ -13,10 +13,15 @@ sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothin
 
 ## The style
 
-- **Palette.** The Godot 4 editor's default theme: the base colour `#363d4a` for panels, three shades of it toward black for what sits
-  behind or below them (`#262b34` input fields, buttons, popups, table headers and the tabs behind; `#1e2229` title bars, the menu bar and the background behind panels;
-  `#16181e` borders), white at low alpha for hover, separators and scrollbars, and the accent `#70bafa` for checks, sliders, selection, plots
-  and the line over the selected tab. Text is `#cdcfd2`.
+- **Palette.** The Godot 4 editor's default theme: the base colour `#363d4a` for panels, a lighter shade for buttons (`#464e5f`), three
+  shades toward black for what sits behind or below them (`#262b34` popups, table headers and the tabs behind; `#1e2229` title bars, the menu
+  bar and the background behind panels; `#16181e` input fields and borders), white at low alpha for hover, separators and scrollbars, and the
+  accent `#70bafa` for checks, sliders, selection, plots and the line over the selected tab. Text is `#cdcfd2`.
+- **Fields, buttons and toggles look different**, as in Godot. Fields (text, numbers, sliders, a combo's value, an unchecked box) are inset:
+  darker than the window's background, so they show on it and on a panel. Buttons are raised: lighter than the panel. A checked box or radio
+  button is filled with the accent. ImGui has no colour for a checked box, so `uistyle::checkbox()` and `uistyle::radioButton()` set the
+  colours from the value and call ImGui's; every checkbox and radio button in the tools uses them in place of `ImGui::Checkbox` and
+  `ImGui::RadioButton`. A combo is an inset value with a raised arrow.
 - **Tabs.** The selected tab has the panel's colour, so it joins the panel below it, and the accent line above it. ImGui draws that line only
   for a tab bar that asks for it: pass `ImGuiTabBarFlags_DrawSelectedOverline` to `ImGui::BeginTabBar`, as every tab bar in the tools does.
 - **Shapes.** Windows round their corners by 4 px, widgets by 3 px. Widgets are flat: only windows, popups, child frames and tables have

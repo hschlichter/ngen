@@ -58,9 +58,9 @@ auto boolRadios(const char* label, std::string_view name, const char* off, const
     }
     uistyle::property(label, std::format("{}\n\n{}", value->description(), value->name()));
     int choice = value->get() ? 1 : 0;
-    ImGui::RadioButton(std::format("{}##{}", off, name).c_str(), &choice, 0);
+    uistyle::radioButton(std::format("{}##{}", off, name).c_str(), &choice, 0);
     ImGui::SameLine();
-    ImGui::RadioButton(std::format("{}##{}", on, name).c_str(), &choice, 1);
+    uistyle::radioButton(std::format("{}##{}", on, name).c_str(), &choice, 1);
     value->set(choice == 1);
 }
 

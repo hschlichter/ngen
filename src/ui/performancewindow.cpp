@@ -479,7 +479,7 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
                 profile::historySeconds(),
                 state.paused ? "   [paused]" : "");
     ImGui::SameLine(ImGui::GetContentRegionAvail().x - 200.0f);
-    ImGui::Checkbox("Detail", &state.showDetail);
+    uistyle::checkbox("Detail", &state.showDetail);
     ImGui::SameLine();
     if (ImGui::Button(state.paused ? "Live" : "Pause")) {
         if (state.paused) {

@@ -44,6 +44,8 @@ Out:
   without a table losing its row structure. The alternative, dropping `ImGuiTableFlags_Borders` at each of the ~25 call sites, would
   remove the outer edge too, but spreads the look over every window. Henrik chose to do tables; the style-only way was picked while
   doing it, pushback welcome.
+- **Fields, buttons and toggles apart, with wrappers for the toggles** (after review). Colours alone make fields inset and buttons raised;
+  ImGui has no colour for a checked box, so filling it takes a wrapper at each of the ~70 checkbox and radio calls. Decided by Henrik.
 - **FreeType for the fonts** (after review). Godot rasterizes with FreeType; ImGui's stb_truetype gives softer text. Vendored as a
   submodule (`external/freetype`, 2.15.0), as every dependency is, built as a static library with only the TrueType modules. Light
   hinting, Godot's default. ImGui's FreeType loader is set at run time (`ImFontAtlas::SetFontLoader`) rather than with
@@ -86,6 +88,10 @@ Out:
    `gzip` sources); `imgui_freetype.cpp` compiled into `uistyle`; `loadFonts` sets `ImGuiFreeType::GetFontLoader()` with
    `ImGuiFreeTypeLoaderFlags_LightHinting`. Every program and library that links `uistyle` links `freetype`.
 9. `AGENTS.md` folder structure, root `README.md` (library list and screenshots), `GLOSSARY.md` if a term is added.
+10. Fields, buttons and toggles apart, after review: all three were `dark1`, so they blended. `FrameBg` is `dark3` (inset, darker than the
+    window's background), `Button` a raised shade lighter than the panel (`70,78,95`, hovered `84,93,112`). `uistyle::checkbox()` and
+    `uistyle::radioButton()` (the same arguments as ImGui's) fill a checked box or radio with the accent, with a dark tick or a light dot;
+    every `ImGui::Checkbox` and `ImGui::RadioButton` in `src/ui` and `src/introspect` calls them instead.
 
 ## Visibility
 
@@ -106,6 +112,8 @@ Out:
 - `ngen-view assets/three_cubes.usda --frames=80 --screenshot=…` without `--show-ui` is byte-identical before and after: only the UI changed.
 - The log of a run has no new warnings or errors; `ImGuiInitialized` is logged as before.
 - The capture window's hex dump and the GPU Scene window's lists line up in columns (monospace font).
+- Fields, buttons and checked toggles are told apart in every screenshot: fields darker than the background, buttons lighter than the panel,
+  checked boxes and radios filled with the accent.
 - Tables show no lines between cells; headers and alternate rows still set them apart (the GPU Scene, Render Debug, Memory, Assets and
   Counters tables in the screenshots).
 - Text is rasterized by FreeType: at 3x, the baseline and x-height of the tab labels fall on whole pixels where stb_truetype blurred them.
@@ -118,6 +126,7 @@ Out:
 - **DPI scaling.** Trigger: running on a high-DPI display where 15 px is too small; `style.FontScaleDpi` and `ScaleAllSizes` from the display
   scale SDL reports.
 - **Godot-like icons** in buttons and the tree. Trigger: an icon font is vendored for another reason.
-- **Labels on the left** (a property grid, as Godot's inspector), **Godot-like widgets** (number fields dragged with a thin bar, checkbox
-  icons, chevrons) and **docking** (the windows as tabbed panels around the viewport, the ImGui docking branch). Each looks less like ImGui,
-  each changes many windows or how input reaches the viewport. Trigger: Henrik picks one; each gets its own plan.
+- **Godot-like number fields** (dragged, with a thin bar in place of a slider's grab over the value), **chevrons** and **docking** (the
+  windows as tabbed panels around the viewport, the ImGui docking branch). Each looks less like ImGui, each changes many windows or how input
+  reaches the viewport. Trigger: Henrik picks one; each gets its own plan. Labels on the left landed with
+  [plan_imgui_property_grid.md](plan_imgui_property_grid.md); filled toggles with step 10.

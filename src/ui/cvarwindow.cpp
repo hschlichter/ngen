@@ -30,7 +30,7 @@ auto drawEditor(cvar::Value& value) -> void {
         case cvar::Type::Bool: {
             auto& typed = static_cast<cvar::Bool&>(value);
             bool on = typed.get();
-            if (ImGui::Checkbox(label.c_str(), &on)) {
+            if (uistyle::checkbox(label.c_str(), &on)) {
                 typed.set(on);
             }
             break;
@@ -109,7 +109,7 @@ auto drawCvarWindow(bool& show, CvarWindowState& state) -> void {
     ImGui::SetNextItemWidth(220.0f);
     ImGui::InputTextWithHint("##filter", "filter by name", state.filter.data(), state.filter.size());
     ImGui::SameLine();
-    ImGui::Checkbox("changed only", &state.onlyChanged);
+    uistyle::checkbox("changed only", &state.onlyChanged);
     ImGui::SameLine();
     ImGui::TextDisabled("%zu values", cvar::all().size());
 
@@ -198,7 +198,7 @@ auto cvarCheckbox(const char* label, std::string_view name) -> bool {
     auto* value = cvarBool(name);
     bool on = value != nullptr && value->get();
     ImGui::BeginDisabled(value == nullptr);
-    if (ImGui::Checkbox(label, &on) && value != nullptr) {
+    if (uistyle::checkbox(label, &on) && value != nullptr) {
         value->set(on);
     }
     ImGui::EndDisabled();
@@ -214,7 +214,7 @@ auto cvarProperty(const char* label, std::string_view name) -> bool {
     uistyle::property(label, tooltip);
     bool on = value != nullptr && value->get();
     ImGui::BeginDisabled(value == nullptr);
-    if (ImGui::Checkbox(std::format("##{}", name).c_str(), &on) && value != nullptr) {
+    if (uistyle::checkbox(std::format("##{}", name).c_str(), &on) && value != nullptr) {
         value->set(on);
     }
     ImGui::EndDisabled();

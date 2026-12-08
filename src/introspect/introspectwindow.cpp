@@ -312,7 +312,7 @@ auto IntrospectWindow::drawRecord() -> void {
         lastFetch = now;
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Auto", &autoRefresh);
+    uistyle::checkbox("Auto", &autoRefresh);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderInt("ms", &refreshIntervalMs, 100, 5000);
@@ -405,9 +405,9 @@ auto IntrospectWindow::logRowVisible(const LogRow& row) const -> bool {
 }
 
 auto IntrospectWindow::drawLog(const std::vector<IntrospectSession::Process>& processes) -> void {
-    ImGui::Checkbox("Pause", &logPaused);
+    uistyle::checkbox("Pause", &logPaused);
     ImGui::SameLine();
-    if (ImGui::Checkbox("Follow", &logFollow)) {
+    if (uistyle::checkbox("Follow", &logFollow)) {
         logFollowScrollY = -1.0f;
     }
     ImGui::SameLine();

@@ -104,7 +104,7 @@ auto drawCountersWindow(bool& show, CountersWindowState& state) -> void {
         return;
     }
     const auto& frame = state.history.back();
-    ImGui::Checkbox("Pause", &state.paused);
+    uistyle::checkbox("Pause", &state.paused);
     ImGui::SameLine();
     ImGui::Text("Frame %llu   GPU %.3f ms   %ux%u", (unsigned long long) frame.frame, frame.gpuFrameMs, frame.width, frame.height);
     if (frame.passes.empty()) {

@@ -108,7 +108,7 @@ auto drawTarget(const std::optional<FrameGraphDebugSnapshot>& fg, CaptureWindowS
         state.trigger++;
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Live", &state.live);
+    uistyle::checkbox("Live", &state.live);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(200.0f);
     ImGui::InputText("##dumppath", state.dumpPath, sizeof(state.dumpPath));
@@ -141,10 +141,10 @@ auto drawTexture(CaptureWindowState& state) -> void {
         if (c > 0) {
             ImGui::SameLine();
         }
-        ImGui::Checkbox(labels[c], &d.channels[c]);
+        uistyle::checkbox(labels[c], &d.channels[c]);
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Auto range", &d.autoRange);
+    uistyle::checkbox("Auto range", &d.autoRange);
     if (!d.autoRange) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(220.0f);
@@ -186,7 +186,7 @@ auto drawBuffer(CaptureWindowState& state) -> void {
     ImGui::SetNextItemWidth(160.0f);
     ImGui::SliderInt("Page", &state.page, 0, pages - 1);
     ImGui::SameLine();
-    ImGui::Checkbox("Hex", &state.hex);
+    uistyle::checkbox("Hex", &state.hex);
     auto first = state.page * rowsPerPage;
     auto last = std::min(rows, first + rowsPerPage);
     if (state.hex) {

@@ -34,11 +34,13 @@ constexpr auto withAlpha(ImVec4 color, float alpha) -> ImVec4 {
     return color;
 }
 
-// The palette of the Godot 4 editor's default theme: a blue-grey base colour for the panels, three shades of it toward black for what sits
-// behind or below them (dark2 is the background the panels stand on), white at low alpha for hover and lines, and one blue accent for what
-// is checked, selected or active.
+// The palette of the Godot 4 editor's default theme: a blue-grey base colour for the panels, two shades lighter for what stands out of
+// them (raised: buttons), three shades toward black for what sits behind or below them (dark2 is the background the panels stand on, dark3
+// the inset fields), white at low alpha for hover and lines, and one blue accent for what is checked, selected or active.
 constexpr ImVec4 base = rgb(54, 61, 74);
 constexpr ImVec4 baseLight = rgb(64, 71, 85);
+constexpr ImVec4 raised = rgb(70, 78, 95);
+constexpr ImVec4 raisedLight = rgb(84, 93, 112);
 constexpr ImVec4 dark1 = rgb(38, 43, 52);
 constexpr ImVec4 dark2 = rgb(30, 34, 41);
 constexpr ImVec4 dark3 = rgb(22, 24, 30);
@@ -57,9 +59,12 @@ auto applyColors(ImGuiStyle& style) -> void {
     colors[ImGuiCol_PopupBg] = dark1;
     colors[ImGuiCol_Border] = dark3;
     colors[ImGuiCol_BorderShadow] = clear;
-    colors[ImGuiCol_FrameBg] = dark1;
-    colors[ImGuiCol_FrameBgHovered] = rgb(45, 51, 62);
-    colors[ImGuiCol_FrameBgActive] = rgb(50, 57, 69);
+    // Three kinds of widget, told apart as in Godot: fields (text, numbers, sliders, a combo's value, an unchecked box) are inset, darker
+    // than the window's background so they show on it and on a panel; buttons are raised, lighter than the panel; what is checked is filled
+    // with the accent (uistyle::checkbox, uistyle::radioButton).
+    colors[ImGuiCol_FrameBg] = dark3;
+    colors[ImGuiCol_FrameBgHovered] = rgb(28, 31, 38);
+    colors[ImGuiCol_FrameBgActive] = rgb(32, 36, 44);
     colors[ImGuiCol_TitleBg] = dark2;
     colors[ImGuiCol_TitleBgActive] = dark1;
     colors[ImGuiCol_TitleBgCollapsed] = dark2;
@@ -71,9 +76,9 @@ auto applyColors(ImGuiStyle& style) -> void {
     colors[ImGuiCol_CheckMark] = accent;
     colors[ImGuiCol_SliderGrab] = withAlpha(accent, 0.75f);
     colors[ImGuiCol_SliderGrabActive] = accentLight;
-    colors[ImGuiCol_Button] = dark1;
-    colors[ImGuiCol_ButtonHovered] = withAlpha(white, 0.11f);
-    colors[ImGuiCol_ButtonActive] = withAlpha(accent, 0.35f);
+    colors[ImGuiCol_Button] = raised;
+    colors[ImGuiCol_ButtonHovered] = raisedLight;
+    colors[ImGuiCol_ButtonActive] = rgb(66, 104, 140);
     colors[ImGuiCol_Header] = withAlpha(accent, 0.22f);
     colors[ImGuiCol_HeaderHovered] = withAlpha(white, 0.08f);
     colors[ImGuiCol_HeaderActive] = withAlpha(accent, 0.32f);
@@ -217,6 +222,45 @@ auto beginSplit(const char* id, int columns) -> bool {
     bool visible = ImGui::BeginTable(id, columns, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV);
     ImGui::PopStyleColor(2);
     return visible;
+}
+
+auto checkbox(const char* label, bool* value) -> bool {
+    // The colours are read while the box is drawn, so they follow the value from before this frame's click; the next frame shows the click.
+    bool on = *value;
+    if (on) {
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, accent);
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, accentLight);
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, accentLight);
+        ImGui::PushStyleColor(ImGuiCol_CheckMark, dark3);
+    }
+    bool clicked = ImGui::Checkbox(label, value);
+    if (on) {
+        ImGui::PopStyleColor(4);
+    }
+    return clicked;
+}
+
+auto radioButton(const char* label, bool active) -> bool {
+    // ImGui's dot nearly fills the circle, so a dark dot would leave only an accent rim; a light one shows the accent around it.
+    if (active) {
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, accent);
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, accentLight);
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, accentLight);
+        ImGui::PushStyleColor(ImGuiCol_CheckMark, white);
+    }
+    bool clicked = ImGui::RadioButton(label, active);
+    if (active) {
+        ImGui::PopStyleColor(4);
+    }
+    return clicked;
+}
+
+auto radioButton(const char* label, int* value, int buttonValue) -> bool {
+    bool clicked = radioButton(label, *value == buttonValue);
+    if (clicked) {
+        *value = buttonValue;
+    }
+    return clicked;
 }
 
 auto beginProperties(const char* id) -> bool {

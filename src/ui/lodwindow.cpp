@@ -260,7 +260,7 @@ auto drawControls(LodToolState& state) -> void {
         bool heuristic = state.heuristic;
         uistyle::property("Heuristic",
                           "On: every root not set by hand wants the level its heuristic picks from the camera: inside an authored blend band it\ncross-fades to the next (LOD groups); without one, going coarser waits for the hysteresis margin.\nOff: every root wants its default.");
-        if (ImGui::Checkbox("##heuristic", &heuristic)) {
+        if (uistyle::checkbox("##heuristic", &heuristic)) {
             state.heuristicRequested = heuristic;
         }
         int preference = state.preference;
@@ -283,7 +283,7 @@ auto drawControls(LodToolState& state) -> void {
         }
         bool blending = state.blending;
         uistyle::property("Blending", "Off drops every blend band: LOD-group roots switch levels without a fade (and pop), with the hysteresis everywhere.");
-        if (ImGui::Checkbox("##blending", &blending)) {
+        if (uistyle::checkbox("##blending", &blending)) {
             state.blendingRequested = blending;
         }
         uistyle::endProperties();
@@ -304,18 +304,18 @@ auto drawLayers(LodToolState& state) -> void {
         bool levelView = state.levelView;
         uistyle::property("LOD Level view",
                           "Over the lit image, at half strength: each mesh in its drawn level's colour, or in its LOD depth's (grey under no LOD root).\nA fade shows its two colours dithered together. LOD-group roots at a forced level are striped, those drawing another level than they want\ncheckered.");
-        if (ImGui::Checkbox("##levelview", &levelView)) {
+        if (uistyle::checkbox("##levelview", &levelView)) {
             state.levelViewRequested = levelView;
         }
         auto* byDepth = cvarBool("tools.lod.colorByDepth");
         int colorBy = byDepth != nullptr && byDepth->get() ? 1 : 0;
         uistyle::property("Colour by");
-        ImGui::RadioButton("level", &colorBy, 0);
+        uistyle::radioButton("level", &colorBy, 0);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("The drawn level of the nearest LOD root. An index within that root: a region's level 1 and a tile's level 1 are different\nresolutions (on the streaming test world a region's medium and a tile's simplified are both 5 m terrain).");
         }
         ImGui::SameLine();
-        ImGui::RadioButton("depth", &colorBy, 1);
+        uistyle::radioButton("depth", &colorBy, 1);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("How many LOD roots deep the drawn level is: under a top-level root (a region) 1, a root in its level (a tile) 2, one\ndeeper (a ground chunk, an asset in a tile) 3.");
         }
@@ -603,11 +603,11 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
     ImGui::SetNextItemWidth(110.0f);
     ImGui::Combo("##kind", &state.kindFilter, "every kind\0LOD group\0streaming\0");
     ImGui::SameLine();
-    ImGui::Checkbox("under selection", &state.onlyUnderSelection);
+    uistyle::checkbox("under selection", &state.onlyUnderSelection);
     ImGui::SameLine();
-    ImGui::Checkbox("not drawing desired", &state.onlyNotDrawingDesired);
+    uistyle::checkbox("not drawing desired", &state.onlyNotDrawingDesired);
     ImGui::SameLine();
-    ImGui::Checkbox("fading", &state.onlyFading);
+    uistyle::checkbox("fading", &state.onlyFading);
     ImGui::SameLine();
     ImGui::Text("%zu of %zu roots", rows.size(), state.rows.size());
     drawSetShown(rows, mostLevels, state, window);

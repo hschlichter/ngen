@@ -50,7 +50,7 @@ auto drawGpuSceneWindow(bool& show,
         state.trigger++;
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Live", &state.live);
+    uistyle::checkbox("Live", &state.live);
     ImGui::SameLine();
     const auto* any = state.results.empty() ? nullptr : &state.results.begin()->second;
     if (any != nullptr) {

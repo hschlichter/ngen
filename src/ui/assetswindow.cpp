@@ -148,7 +148,7 @@ auto drawAssetsWindow(bool& show, const std::vector<AssetLogEntry>& log, AssetsW
     const char* states[] = {"all", "in flight", "received", "failed"};
     ImGui::Combo("##state", &state.stateFilter, states, 4);
     ImGui::SameLine();
-    ImGui::Checkbox("Show selected only", &state.showSelectedOnly);
+    uistyle::checkbox("Show selected only", &state.showSelectedOnly);
     ImGui::SameLine();
     ImGui::BeginDisabled(!state.hasPrimSelected);
     if (ImGui::Button("Selected prim's assets")) {
