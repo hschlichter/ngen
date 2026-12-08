@@ -1,5 +1,6 @@
 #include "uicommands.h"
 
+#include "tabrequest.h"
 #include "viewui.h"
 
 #include <nlohmann/json.hpp>
@@ -15,10 +16,17 @@ namespace {
 
 using rpc::Json;
 
+// `window <name> [off|on|<tab>]`.
 auto parseWindow(const std::string& args) -> std::expected<Json, std::string> {
-    auto space = args.find(' ');
-    bool open = space == std::string::npos || args.substr(space + 1) != "off";
-    return Json{{"name", args.substr(0, space)}, {"open", open}};
+    std::istringstream in(args);
+    std::string name;
+    std::string second;
+    in >> name >> second;
+    Json out = {{"name", name}, {"open", second != "off"}};
+    if (!second.empty() && second != "on" && second != "off") {
+        out["tab"] = second;
+    }
+    return out;
 }
 
 auto paneName(HierarchyWindowState::Pane pane) -> const char* {
@@ -43,6 +51,7 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
             .params = {
                 requiredField("name", RpcType::String, "a window: memory, capture, framedebugger, gpuscene, counters, shaders, culling, assets, lod, streaming, camera, renderdebug, framegraph, performance, cvars, hierarchy"),
                 optionalField("open", RpcType::Bool, "default true"),
+                optionalField("tab", RpcType::String, "a tab to show, by its label: streaming roots|map, framegraph list|graph"),
             },
             .result = "{}",
         },
@@ -51,6 +60,9 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
             if (!ui.setIntrospectionWindow(name, p.value("open", true))) {
                 responder.fail(rpc::appError, std::format("unknown window '{}'", name));
                 return;
+            }
+            if (p.contains("tab") && p["tab"].is_string()) {
+                requestTab(name, p["tab"].get<std::string>());
             }
             responder.respond(Json::object());
         });

@@ -77,7 +77,7 @@ endpoint's calls; an answer that needs a readback or the scene to be ready waits
 | `viewcommands.cpp` | `introspect.record` | `record` | |
 
 The tools add theirs over the same context (`src/tools/toolcommands.*`: the debug camera, the LOD and Streaming inspections) and the UI its
-own (`src/ui/uicommands.*`: `view.window`, `window`, the `windows` record), so leaving either out leaves the engine's surface whole. A
+own (`src/ui/uicommands.*`: `view.window`, `window`, which can also open a window at a tab (`src/ui/tabrequest.*`), the `windows` record), so leaving either out leaves the engine's surface whole. A
 method's camera is the main camera unless it names the debug camera, which the tools provide (`ViewContext::debugCamera`).
 
 ## The scene: `ViewScene`
@@ -449,6 +449,8 @@ Repack (`AssetsRefreshRequested` with `forced: false`). Only what changed is upl
 its new version arrives; the `assets` record has `stale` and `changes`.
 
 ## The hierarchy
+
+![The Hierarchy window over the castle: a tower revealed under its region's and tile's LOD levels, and the inspector with its variant set, prototype and transforms](../../screenshots/engine_eldermark_hierarchy_01.png)
 
 The World lives on the scene thread, so the main thread reads it by asking: `ViewScene::queryPrim` posts a `PrimQuery` (a full path, whether
 the prim's details are wanted, a page of its children), the scene thread answers it from the World as that update composed it, after composing

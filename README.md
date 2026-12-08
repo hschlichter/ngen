@@ -63,12 +63,12 @@ out and changes level around the camera as it moves.*
 
 ![Frame Graph window, graph view](screenshots/engine_eldermark_framegraph_01.png)
 
-*The Frame Graph window: the frame's passes left to right with the resources they read and write, live previews of every texture, and the
-selected pass's GPU time, reads and writes.*
+*The Frame Graph window: the frame's passes left to right with the resources they read and write, and live previews of the textures; a
+pass or resource selected shows its GPU time, reads and writes on the right.*
 
 ![Performance window](screenshots/engine_eldermark_performance_01.png)
 
-*The Performance window: the main, render and GPU tracks on one clock, frame by frame; here the geometry pass, split by bucket.*
+*The Performance window: the frame time history, memory and GPU usage, and the main, render and GPU tracks on one clock, frame by frame.*
 
 ![Frame budget overlay](screenshots/engine_eldermark_budget_overlay_03.png)
 
@@ -76,15 +76,22 @@ selected pass's GPU time, reads and writes.*
 as bars against the frame budget (`profile.budget.frameMs`, 60 fps by default), with the frame's draws and triangles. Here, in the forest,
 the GPU uses all of its 16.7 ms: shadows take 6.0 ms, geometry 4.9 and culling 3.8, for 306.5K draws and 9.2M triangles.*
 
-![Streaming window, map tab, with the debug camera watching the main camera fly](screenshots/engine_eldermark_streaming_map_01.png)
+![Streaming window, map tab, with the debug camera watching the main camera](screenshots/engine_eldermark_streaming_map_01.png)
 
-*The Streaming window's map during a flight: every streaming root from above in its state's colour, finer tiles around the camera, the
-next ones prefetched ahead of it; behind, the debug camera watches the main camera's frustum cross what is resident.*
+*The Streaming window's map: every streaming root from above in its state's colour, finer tiles around the camera; behind, the debug camera
+watches the main camera's frustum over what is resident, each streaming root's bounds drawn.*
+
+![Hierarchy window over the castle](screenshots/engine_eldermark_hierarchy_01.png)
+
+*The Hierarchy window (Ctrl+H): the World's prims as a tree, here a tower in the castle under its region's and tile's LOD levels, each row
+tagged (LOD root, instance) and a prim with a payload coloured by its state; below, the inspector with its variant set, prototype,
+transforms and what is drawn under it. Variant selections and payload load rules set here are session opinions the composer applies
+([`src/view/README.md`](src/view/README.md), "The hierarchy").*
 
 ![ngen-view's windows in the Godot-like style: Cvars, Camera, LOD and Performance over Sponza](screenshots/ui_style_godot_01.png)
 
 *The tools' UI style, after the Godot 4 editor: blue-grey opaque panels, darker fields, one blue accent, rounded corners and a sans font
-([`src/uistyle/README.md`](src/uistyle/README.md)). Older screenshots above show the previous style.*
+([`src/uistyle/README.md`](src/uistyle/README.md)).*
 
 ## Architecture
 

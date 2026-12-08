@@ -1,4 +1,5 @@
 #include "framegraphwindow.h"
+#include "tabrequest.h"
 #include "uistyle.h"
 
 #include "framegraphnodeview.h"
@@ -283,7 +284,7 @@ void drawFrameGraphWindow(bool& show,
     };
 
     if (ImGui::BeginTabBar("##fg_tabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
-        if (ImGui::BeginTabItem("List")) {
+        if (ImGui::BeginTabItem("List", nullptr, tabFlags("framegraph", "List"))) {
             if (uistyle::beginSplit("##fg_split", 2)) {
                 ImGui::TableSetupColumn("Passes", ImGuiTableColumnFlags_WidthStretch, 0.45f);
                 ImGui::TableSetupColumn("Details", ImGuiTableColumnFlags_WidthStretch, 0.55f);
@@ -345,7 +346,7 @@ void drawFrameGraphWindow(bool& show,
             ImGui::EndTabItem();
         }
 
-        if (ImGui::BeginTabItem("Graph")) {
+        if (ImGui::BeginTabItem("Graph", nullptr, tabFlags("framegraph", "Graph"))) {
             if (uistyle::beginSplit("##fg_graph_split", 2)) {
                 ImGui::TableSetupColumn("Canvas", ImGuiTableColumnFlags_WidthStretch, 0.55f);
                 ImGui::TableSetupColumn("Details", ImGuiTableColumnFlags_WidthStretch, 0.45f);

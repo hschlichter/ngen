@@ -1,4 +1,5 @@
 #include "streamingwindow.h"
+#include "tabrequest.h"
 #include "uistyle.h"
 
 #include "cvarwindow.h"
@@ -582,11 +583,11 @@ auto drawStreamingWindow(bool& show, StreamingToolState& state, StreamingWindowS
     drawControls(state);
     uistyle::endPanel();
     if (ImGui::BeginTabBar("##streamingtabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
-        if (ImGui::BeginTabItem("Roots")) {
+        if (ImGui::BeginTabItem("Roots", nullptr, tabFlags("streaming", "Roots"))) {
             drawRoots(state, window);
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("Map")) {
+        if (ImGui::BeginTabItem("Map", nullptr, tabFlags("streaming", "Map"))) {
             uistyle::beginPanel("##mappanel");
             drawMap(state, window);
             uistyle::endPanel();

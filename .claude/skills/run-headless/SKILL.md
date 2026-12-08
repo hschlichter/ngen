@@ -118,8 +118,10 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> --frames=30 \
   - `debugview off|wireframe|trianglesize|overdraw|instance|mesh|material|primitive|uv|streaming|meshlet|meshletcull`: replaces the lit image (meshletcull: each meshlet by the test that culls it, red value 0 kept, 1 frustum, 2 cone, 3 depth); read raw values with
     `capture DebugViewPass debugview.value <path> X Y W H`.
   - `cull view N`: colour the AABB overlay by view N's visibility (0 camera, 1+ cascades); `overlay cascadefrusta=on` draws the cascade frusta.
-  - `window memory|capture|framedebugger|gpuscene|counters|shaders|culling|assets|lod|streaming|camera|renderdebug|framegraph|performance on|off`: open a window, to
-    exercise its drawing headless; with `--show-ui` the screenshot shows it.
+  - `window memory|capture|framedebugger|gpuscene|counters|shaders|culling|assets|lod|streaming|camera|renderdebug|framegraph|performance|cvars|hierarchy on|off|<tab>`:
+    open a window, to exercise its drawing headless; with `--show-ui` the screenshot shows it. A tab name opens the window at that tab
+    (`window streaming map`, `window framegraph graph`; `view.window`'s `tab`). Windows open where `./imgui.ini` (shared with the human's
+    sessions) places them: back it up before arranging windows for screenshots, and restore it after.
   - `renderdoc-capture` with `--renderdoc`: a RenderDoc capture of the next frame under `captures/`.
 - Where the numbers are: the device and swapchain, scene tables, passes and draws in `render`; camera, anti-aliasing and sampler in `status`;
   instances drawn and culled per view in `culling`; CPU and GPU frame times in `profile`; GPU zones and pipeline statistics in `counters`
