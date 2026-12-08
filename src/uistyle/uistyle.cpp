@@ -245,6 +245,11 @@ auto beginWindow(const char* name, bool* open, ImGuiWindowFlags flags) -> bool {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, dark2);
     bool visible = ImGui::Begin(name, open, flags);
     ImGui::PopStyleColor();
+    // Ctrl+W closes a window that can be closed. The shortcut routes to the focused window (a panel's focus counts for its window), so only
+    // that one closes.
+    if (open != nullptr && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_W)) {
+        *open = false;
+    }
     return visible;
 }
 

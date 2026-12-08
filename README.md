@@ -302,6 +302,7 @@ running view; `src/view/README.md` has them by domain.
 | Ctrl+1, Ctrl+2 | The G-buffer and shadow overlays |
 | Ctrl+3, Ctrl+4, Ctrl+5 | The mip level and LOD level views; back to the plain lit image |
 | Ctrl+P, Ctrl+C, Ctrl+S, Ctrl+L, Ctrl+A | The Performance, Camera, Streaming, LOD and Assets windows |
+| Ctrl+W | Close the focused window |
 | Ctrl+B | The frame budget overlay: the GPU's passes by group against the frame budget |
 | F12 | Screenshot |
 

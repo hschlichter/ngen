@@ -116,6 +116,7 @@ Headless: set `SDL_VIDEODRIVER=offscreen`.
 | C | With the debug camera on: hand the controls between debug and main camera. |
 | Ctrl+D | Debug camera on or off. |
 | Ctrl+P / C / S / L / A | Performance / Camera / Streaming / LOD / Assets window. |
+| Ctrl+W | Close the focused window. |
 | 1 to 5 | Debug view: wireframe, triangle size, overdraw, instance, streaming. Press again for off. |
 | Ctrl+1 / Ctrl+2 | Buffer overlay / shadow overlay. |
 | Ctrl+3 / Ctrl+4 | Mip level view / LOD level view. |

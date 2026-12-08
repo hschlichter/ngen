@@ -18,7 +18,8 @@ auto monoFont() -> ImFont*;
 // window (a list, an inspector, a tab's contents) is a panel, a child window in the panel colour with rounded corners and padding. The
 // background shows as a gap between panels, so the parts stand apart.
 
-// Begins a window laid out as panels: ImGui::Begin with the dark background. End it with ImGui::End, whatever it returns.
+// Begins a window laid out as panels: ImGui::Begin with the dark background. End it with ImGui::End, whatever it returns. With an open flag
+// (a close button), Ctrl+W closes the window while it is focused.
 auto beginWindow(const char* name, bool* open = nullptr, ImGuiWindowFlags flags = 0) -> bool;
 
 // Begins a panel; always call endPanel(), whatever it returns (as ImGui::EndChild after ImGui::BeginChild). A zero size fills what is left;

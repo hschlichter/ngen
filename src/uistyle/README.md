@@ -41,7 +41,8 @@ sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothin
 - **Panels on a background.** As in Godot's editor, a window's parts stand apart instead of running into one grey. The window's
   background is dark (`#1e2229`). Toolbars, header lines and tab bars stand on it, and each part of the window (a list, an inspector, a
   tab's contents, a timeline) is a panel in the panel colour with rounded corners and padding. The background shows as a gap between panels.
-  - `uistyle::beginWindow()` in place of `ImGui::Begin`: the window with the dark background.
+  - `uistyle::beginWindow()` in place of `ImGui::Begin`: the window with the dark background. A window with a close button (an open flag)
+    also closes on Ctrl+W while it is focused: the shortcut routes to the focused window only.
   - `uistyle::beginPanel()` / `endPanel()`: a panel, a child window. A zero size fills what is left of the window;
     `ImGuiChildFlags_AutoResizeY` fits it to its contents, for a panel above another. Take a height the panel's contents need (a list's
     share of the window) before the panel begins: inside a panel fitted to its contents, the space left is last frame's. A window that fits
