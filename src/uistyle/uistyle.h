@@ -2,6 +2,8 @@
 
 #include <imgui.h>
 
+#include <string_view>
+
 // The look of every Dear ImGui window in the tools (src/uistyle/README.md): colours, sizes and fonts after the Godot 4 editor.
 namespace uistyle {
 
@@ -28,5 +30,15 @@ auto endPanel() -> void;
 // is what drags to resize them (lit while hovered). Set up the columns and the row as for any table, put a panel in each cell and end it
 // with ImGui::EndTable. Tables inside the panels draw their borders as usual.
 auto beginSplit(const char* id, int columns) -> bool;
+
+// Begins a property grid, as Godot's inspector lays out settings: one row per setting, its name on the left in a dimmer colour, its widget
+// filling the right. Rows come from property(); end the grid with endProperties() when this returns true.
+auto beginProperties(const char* id) -> bool;
+
+// Starts a row of a property grid: draws the label and leaves the cursor in the value column, with the next item's width set to fill it.
+// Give the widget a "##" label. The tooltip, when not empty, shows while the label or the row's last item is hovered.
+auto property(const char* label, std::string_view tooltip = {}) -> void;
+
+auto endProperties() -> void;
 
 } // namespace uistyle

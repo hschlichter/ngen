@@ -42,6 +42,20 @@ sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothin
   Every window of `ngen-view` and `ngen-introspect` is laid out this way except the frame budget overlay, which stands over the viewport
   on its own.
 
+- **Labels on the left.** Godot's inspector puts each setting on a row: its name on the left, its widget filling the right. ImGui puts a
+  label to the right of its widget, which is the layout that reads most as ImGui. The settings windows (Render Debug's View tab, Culling,
+  Camera, LOD) use a property grid instead:
+  - `uistyle::beginProperties()` / `endProperties()`: a two-column table without borders, the names 40 % of its width.
+  - `uistyle::property(label, tooltip)`: starts a row. It draws the name, dimmer than the text and aligned to the widgets' text, and leaves
+    the cursor in the value column with the next item's width set to fill it, so any widget follows with a `##` id. The tooltip shows while
+    the name or the row's last widget is hovered, in place of a `(?)` marker.
+  - `cvarProperty(label, name)` (`src/ui/cvarwindow.h`): a row with a checkbox over a Bool cvar, its description as the tooltip.
+
+  Each setting is a row, checkboxes too, and a choice among many is a combo. Toolbars (filters, `Live`, `Pause`) stay inline, as Godot's do.
+  The Cvars window lays its values out the same way with a table of its own.
+
+  ![The property grid in Render Debug, Camera, LOD and Culling](../../screenshots/ui_style_property_grid_01.png)
+
 `Header` is one colour for both selected rows and collapsing headers, so collapsing headers are tinted with the accent too.
 
 ## Fonts

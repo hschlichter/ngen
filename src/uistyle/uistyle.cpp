@@ -3,6 +3,9 @@
 #include <imgui.h>
 #include <imgui_freetype.h>
 
+#include <cfloat>
+#include <string>
+
 namespace {
 
 // The fonts, compiled into the binary so a tool needs no file beside it. Both come with Dear ImGui (external/imgui/misc/fonts): DroidSans
@@ -17,6 +20,9 @@ constexpr unsigned char cousine[] = {
 constexpr float fontSize = 15.0f;
 
 ImFont* mono = nullptr;
+
+// The tooltip of the property grid's current row, shown while its last item is hovered; checked when the next row starts or the grid ends.
+std::string rowTooltip;
 
 // An sRGB colour from 0-255 channels, as ImGui's style holds them.
 constexpr auto rgb(int r, int g, int b, float alpha = 1.0f) -> ImVec4 {
@@ -145,6 +151,14 @@ auto applySizes(ImGuiStyle& style) -> void {
     style.WindowMenuButtonPosition = ImGuiDir_None;
 }
 
+// Shows the current row's tooltip if the row's last item (its widget) is hovered, and forgets it.
+auto finishRow() -> void {
+    if (!rowTooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        ImGui::SetTooltip("%s", rowTooltip.c_str());
+    }
+    rowTooltip.clear();
+}
+
 auto loadFonts(ImGuiIO& io, ImGuiStyle& style) -> void {
     // FreeType rasterizes the fonts, as it does in Godot, in place of ImGui's stb_truetype. Light hinting, Godot's default, snaps glyphs to
     // the pixel grid vertically only: crisp lines of text that keep the font's own spacing.
@@ -203,6 +217,37 @@ auto beginSplit(const char* id, int columns) -> bool {
     bool visible = ImGui::BeginTable(id, columns, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV);
     ImGui::PopStyleColor(2);
     return visible;
+}
+
+auto beginProperties(const char* id) -> bool {
+    rowTooltip.clear();
+    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp)) {
+        return false;
+    }
+    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+    return true;
+}
+
+auto property(const char* label, std::string_view tooltip) -> void {
+    finishRow();
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, withAlpha(text, 0.7f));
+    ImGui::TextUnformatted(label);
+    ImGui::PopStyleColor();
+    if (!tooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        ImGui::SetTooltip("%.*s", (int) tooltip.size(), tooltip.data());
+    }
+    rowTooltip = tooltip;
+    ImGui::TableSetColumnIndex(1);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+}
+
+auto endProperties() -> void {
+    finishRow();
+    ImGui::EndTable();
 }
 
 } // namespace uistyle

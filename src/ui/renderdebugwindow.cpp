@@ -346,87 +346,97 @@ auto drawFrameTab(const RenderDebugSnapshot& s) -> void {
 }
 
 auto drawViewTab(RenderDebugViewFlags& view) -> void {
-    ImGui::TextUnformatted("View mode");
-    static const char* modes[] = {"Lit", "Albedo", "Normals", "Depth", "Shadow factor", "Shadow map", "Shadow UV", "World position", "Mip level", "Cascades", "LOD level", "Depth pyramid"};
-    for (int i = 0; i < (int) (sizeof(modes) / sizeof(modes[0])); i++) {
-        if (i % 4 != 0) {
-            ImGui::SameLine();
-        }
-        ImGui::RadioButton(modes[i], &view.viewMode, i);
+    if (uistyle::beginProperties("##view")) {
+        static const char* modes[] = {"Lit", "Albedo", "Normals", "Depth", "Shadow factor", "Shadow map", "Shadow UV", "World position", "Mip level", "Cascades", "LOD level", "Depth pyramid"};
+        uistyle::property("View mode", "What the viewport shows: the lit image, or one of the debug views.");
+        ImGui::Combo("##viewmode", &view.viewMode, modes, (int) (sizeof(modes) / sizeof(modes[0])));
+        uistyle::endProperties();
     }
-    ImGui::Separator();
-    ImGui::TextUnformatted("Overlays");
-    ImGui::Checkbox("Buffer overlay", &view.showBufferOverlay);
-    ImGui::SameLine();
-    ImGui::Checkbox("Shadow overlay", &view.showShadowOverlay);
-    ImGui::SameLine();
-    ImGui::Checkbox("Anti-aliasing (FXAA)", &view.antiAliasing);
-    ImGui::Checkbox("Grid", &view.showGrid);
-    ImGui::SameLine();
-    ImGui::Checkbox("Origin", &view.showOrigin);
-    ImGui::SameLine();
-    ImGui::Checkbox("Gizmos", &view.showGizmo);
-    ImGui::SameLine();
-    ImGui::Checkbox("AABBs", &view.showAABBs);
-    ImGui::SameLine();
-    ImGui::Checkbox("Light gizmos", &view.showLightGizmos);
 
-    ImGui::Separator();
-    ImGui::TextUnformatted("Shadows");
-    int cascades = (int) view.shadow.count;
-    ImGui::SetNextItemWidth(160.0f);
-    if (ImGui::SliderInt("Cascades", &cascades, 1, (int) maxShadowCascades)) {
-        view.shadow.count = (uint32_t) cascades;
+    ImGui::SeparatorText("Overlays");
+    if (uistyle::beginProperties("##overlays")) {
+        uistyle::property("Buffer overlay");
+        ImGui::Checkbox("##bufferoverlay", &view.showBufferOverlay);
+        uistyle::property("Shadow overlay");
+        ImGui::Checkbox("##shadowoverlay", &view.showShadowOverlay);
+        uistyle::property("Anti-aliasing (FXAA)");
+        ImGui::Checkbox("##fxaa", &view.antiAliasing);
+        uistyle::property("Grid");
+        ImGui::Checkbox("##grid", &view.showGrid);
+        uistyle::property("Origin");
+        ImGui::Checkbox("##origin", &view.showOrigin);
+        uistyle::property("Gizmos");
+        ImGui::Checkbox("##gizmos", &view.showGizmo);
+        uistyle::property("AABBs");
+        ImGui::Checkbox("##aabbs", &view.showAABBs);
+        uistyle::property("Light gizmos");
+        ImGui::Checkbox("##lightgizmos", &view.showLightGizmos);
+        uistyle::endProperties();
     }
-    static const uint32_t tileSizes[] = {512, 1024, 2048};
-    static const char* tileNames[] = {"512", "1024", "2048"};
-    int tileIndex = 1;
-    for (int i = 0; i < 3; i++) {
-        if (view.shadow.tileSize == tileSizes[i]) {
-            tileIndex = i;
-        }
-    }
-    ImGui::SetNextItemWidth(160.0f);
-    if (ImGui::Combo("Tile size", &tileIndex, tileNames, 3)) {
-        view.shadow.tileSize = tileSizes[tileIndex];
-    }
-    ImGui::SetNextItemWidth(160.0f);
-    ImGui::SliderFloat("Split lambda", &view.shadow.splitLambda, 0.0f, 1.0f, "%.2f");
-    ImGui::SetNextItemWidth(160.0f);
-    ImGui::SliderFloat("Shadow distance (m)", &view.shadow.maxDistance, 10.0f, 5000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
-    ImGui::Checkbox("PCF (hardware compare, 3x3)", &view.shadow.pcf);
 
-    ImGui::Separator();
-    ImGui::TextUnformatted("Ambient (hemisphere)");
+    ImGui::SeparatorText("Shadows");
+    if (uistyle::beginProperties("##shadows")) {
+        int cascades = (int) view.shadow.count;
+        uistyle::property("Cascades");
+        if (ImGui::SliderInt("##cascades", &cascades, 1, (int) maxShadowCascades)) {
+            view.shadow.count = (uint32_t) cascades;
+        }
+        static const uint32_t tileSizes[] = {512, 1024, 2048};
+        static const char* tileNames[] = {"512", "1024", "2048"};
+        int tileIndex = 1;
+        for (int i = 0; i < 3; i++) {
+            if (view.shadow.tileSize == tileSizes[i]) {
+                tileIndex = i;
+            }
+        }
+        uistyle::property("Tile size");
+        if (ImGui::Combo("##tilesize", &tileIndex, tileNames, 3)) {
+            view.shadow.tileSize = tileSizes[tileIndex];
+        }
+        uistyle::property("Split lambda");
+        ImGui::SliderFloat("##splitlambda", &view.shadow.splitLambda, 0.0f, 1.0f, "%.2f");
+        uistyle::property("Distance (m)");
+        ImGui::SliderFloat("##shadowdistance", &view.shadow.maxDistance, 10.0f, 5000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+        uistyle::property("PCF", "Hardware depth compare over 3x3 texels.");
+        ImGui::Checkbox("##pcf", &view.shadow.pcf);
+        uistyle::endProperties();
+    }
+
+    ImGui::SeparatorText("Ambient (hemisphere)");
     ImGui::TextDisabled("Faces out of the sun: sky colour facing up, ground colour facing down, as fractions of the sun's radiance.");
-    ImGui::SetNextItemWidth(220.0f);
-    ImGui::ColorEdit3("Sky", &view.ambient.sky.x, ImGuiColorEditFlags_Float);
-    ImGui::SetNextItemWidth(220.0f);
-    ImGui::ColorEdit3("Ground", &view.ambient.ground.x, ImGuiColorEditFlags_Float);
+    if (uistyle::beginProperties("##ambient")) {
+        uistyle::property("Sky");
+        ImGui::ColorEdit3("##sky", &view.ambient.sky.x, ImGuiColorEditFlags_Float);
+        uistyle::property("Ground");
+        ImGui::ColorEdit3("##ground", &view.ambient.ground.x, ImGuiColorEditFlags_Float);
+        uistyle::endProperties();
+    }
     if (ImGui::SmallButton("Reset ambient")) {
         view.ambient = AmbientSettings{};
     }
 
-    ImGui::Separator();
-    ImGui::TextUnformatted("Texture sampling");
-    static const float anisoSteps[] = {0.0f, 2.0f, 4.0f, 8.0f, 16.0f};
-    int anisoIndex = 0;
-    for (int i = 0; i < 5; i++) {
-        if (view.sampler.maxAnisotropy >= anisoSteps[i]) {
-            anisoIndex = i;
+    ImGui::SeparatorText("Texture sampling");
+    if (uistyle::beginProperties("##sampling")) {
+        static const float anisoSteps[] = {0.0f, 2.0f, 4.0f, 8.0f, 16.0f};
+        int anisoIndex = 0;
+        for (int i = 0; i < 5; i++) {
+            if (view.sampler.maxAnisotropy >= anisoSteps[i]) {
+                anisoIndex = i;
+            }
         }
-    }
-    static const char* anisoNames[] = {"off", "2x", "4x", "8x", "16x"};
-    if (ImGui::Combo("Anisotropy", &anisoIndex, anisoNames, 5)) {
-        view.sampler.maxAnisotropy = anisoSteps[anisoIndex];
-    }
-    ImGui::SliderFloat("LOD bias", &view.sampler.lodBias, -2.0f, 4.0f, "%.2f");
-    ImGui::SliderFloat("Min LOD", &view.sampler.minLod, 0.0f, 12.0f, "%.0f");
-    ImGui::Checkbox("Nearest mip", &view.sampler.nearestMip);
-    ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Material sampler. Min LOD forces coarser levels; the Mip level view shows what the sampler picks.");
+        static const char* anisoNames[] = {"off", "2x", "4x", "8x", "16x"};
+        const char* samplerTip = "Material sampler. Min LOD forces coarser levels; the Mip level view shows what the sampler picks.";
+        uistyle::property("Anisotropy", samplerTip);
+        if (ImGui::Combo("##anisotropy", &anisoIndex, anisoNames, 5)) {
+            view.sampler.maxAnisotropy = anisoSteps[anisoIndex];
+        }
+        uistyle::property("LOD bias", samplerTip);
+        ImGui::SliderFloat("##lodbias", &view.sampler.lodBias, -2.0f, 4.0f, "%.2f");
+        uistyle::property("Min LOD", samplerTip);
+        ImGui::SliderFloat("##minlod", &view.sampler.minLod, 0.0f, 12.0f, "%.0f");
+        uistyle::property("Nearest mip", samplerTip);
+        ImGui::Checkbox("##nearestmip", &view.sampler.nearestMip);
+        uistyle::endProperties();
     }
 }
 

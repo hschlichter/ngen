@@ -208,6 +208,19 @@ auto cvarCheckbox(const char* label, std::string_view name) -> bool {
     return on;
 }
 
+auto cvarProperty(const char* label, std::string_view name) -> bool {
+    auto* value = cvarBool(name);
+    auto tooltip = value != nullptr ? std::format("{}\n\n{}", value->description(), value->name()) : std::string();
+    uistyle::property(label, tooltip);
+    bool on = value != nullptr && value->get();
+    ImGui::BeginDisabled(value == nullptr);
+    if (ImGui::Checkbox(std::format("##{}", name).c_str(), &on) && value != nullptr) {
+        value->set(on);
+    }
+    ImGui::EndDisabled();
+    return on;
+}
+
 auto cvarMenuItem(const char* label, const char* shortcut, std::string_view name, bool enabled) -> bool {
     auto* value = cvarBool(name);
     bool on = value != nullptr && value->get();

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cstdint>
 #include <imgui.h>
 
@@ -34,27 +35,41 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
     uistyle::beginPanel("##culling");
     const auto& cull = in.cull;
 
-    ImGui::Checkbox("Frustum culling", &in.enabled);
-    ImGui::Checkbox("Freeze frustum", &in.frozen);
-    helpMarker("Keeps culling against the camera pose at the moment of freezing while the view moves on.\nThe frozen frustum is drawn in yellow.");
-    ImGui::Checkbox("Occlusion culling", &in.occlusion);
-    helpMarker("Two phases: what was visible last frame is drawn, a depth pyramid is built from its depth, and everything else\n"
-               "is tested against it and drawn if it shows. By default the geometry pass draws both phases; with the depth\n"
-               "prepass on, the prepass does, and the geometry pass tests every meshlet against a pyramid of its whole depth.\n"
-               "While the culling camera isn't the rendered one, the phases draw from it into a depth of their own.\n"
-               "Off while culling is off.");
-    ImGui::Checkbox("Show culled", &in.showCulled);
-    helpMarker("Every instance AABB: green drawn, red culled (frustum or occlusion) in the overlay view.");
+    if (uistyle::beginProperties("##switches")) {
+        uistyle::property("Frustum culling");
+        ImGui::Checkbox("##frustum", &in.enabled);
+        uistyle::property("Freeze frustum", "Keeps culling against the camera pose at the moment of freezing while the view moves on.\nThe frozen frustum is drawn in yellow.");
+        ImGui::Checkbox("##freeze", &in.frozen);
+        uistyle::property("Occlusion culling",
+                          "Two phases: what was visible last frame is drawn, a depth pyramid is built from its depth, and everything else\n"
+                          "is tested against it and drawn if it shows. By default the geometry pass draws both phases; with the depth\n"
+                          "prepass on, the prepass does, and the geometry pass tests every meshlet against a pyramid of its whole depth.\n"
+                          "While the culling camera isn't the rendered one, the phases draw from it into a depth of their own.\n"
+                          "Off while culling is off.");
+        ImGui::Checkbox("##occlusion", &in.occlusion);
+        uistyle::property("Show culled", "Every instance AABB: green drawn, red culled (frustum or occlusion) in the overlay view.");
+        ImGui::Checkbox("##showculled", &in.showCulled);
 
-    const char* views[] = {"camera", "cascade 0", "cascade 1", "cascade 2", "cascade 3"};
-    ImGui::SetNextItemWidth(140.0f);
-    ImGui::Combo("Overlay view", &in.overlayView, views, 1 + (int) std::min(cull.cascadeCount, maxShadowCascades));
-    helpMarker("Which view's culling colours the AABB overlay: the camera, or one shadow cascade.\nRead back from the GPU culling, a few frames late.");
-    ImGui::Checkbox("Cascade frusta", &in.showCascadeFrusta);
-    ImGui::Checkbox("Colour meshlets by culling", &in.meshletCullView);
-    helpMarker("The meshletcull debug view: every meshlet of the camera's drawn instances, green kept, red outside the frustum,\n"
-               "blue facing away (normal cone), magenta hidden by depth, also seen through what hides it.\n"
-               "Freeze the frustum and move to see frustum and cone culling from outside. Instances culled whole aren't drawn.");
+        const char* views[] = {"camera", "cascade 0", "cascade 1", "cascade 2", "cascade 3"};
+        uistyle::property("Overlay view", "Which view's culling colours the AABB overlay: the camera, or one shadow cascade.\nRead back from the GPU culling, a few frames late.");
+        ImGui::Combo("##overlayview", &in.overlayView, views, 1 + (int) std::min(cull.cascadeCount, maxShadowCascades));
+        uistyle::property("Cascade frusta");
+        ImGui::Checkbox("##cascadefrusta", &in.showCascadeFrusta);
+        uistyle::property("Colour meshlets",
+                          "The meshletcull debug view: every meshlet of the camera's drawn instances, green kept, red outside the frustum,\n"
+                          "blue facing away (normal cone), magenta hidden by depth, also seen through what hides it.\n"
+                          "Freeze the frustum and move to see frustum and cone culling from outside. Instances culled whole aren't drawn.");
+        ImGui::Checkbox("##meshletcull", &in.meshletCullView);
+        uistyle::property("Depth pyramid",
+                          "The hzb view mode: occlusion's depth pyramid at one level, each texel the farthest depth it covers (white near,\n"
+                          "black far or empty). Level 0 is the depth's size rounded down to powers of two, each next level half that; an\n"
+                          "instance or meshlet is tested at the level where its screen rectangle covers at most 2x2 texels.");
+        ImGui::Checkbox("##pyramid", &in.pyramidView);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::SliderInt("##pyramidlevel", &in.pyramidLevel, 0, 15, "level %d");
+        uistyle::endProperties();
+    }
 
     // The camera, step by step: the scene, what instance culling keeps (the meshlets the task shaders test), what meshlet culling draws.
     ImGui::SeparatorText("Camera");
@@ -126,13 +141,6 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
     } else {
         ImGui::TextDisabled("Occlusion: off this frame");
     }
-    ImGui::Checkbox("Show depth pyramid", &in.pyramidView);
-    helpMarker("The hzb view mode: occlusion's depth pyramid at one level, each texel the farthest depth it covers (white near,\n"
-               "black far or empty). Level 0 is the depth's size rounded down to powers of two, each next level half that; an\n"
-               "instance or meshlet is tested at the level where its screen rectangle covers at most 2x2 texels.");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderInt("Level", &in.pyramidLevel, 0, 15);
 
     // The cascades: every instance (a prim's submesh), culled by its box, its meshlets frustum-tested by the shadow pass.
     ImGui::SeparatorText("Shadow cascades");
