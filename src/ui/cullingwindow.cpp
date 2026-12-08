@@ -67,7 +67,7 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
         uistyle::checkbox("##pyramid", &in.pyramidView);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::SliderInt("##pyramidlevel", &in.pyramidLevel, 0, 15, "level %d");
+        uistyle::sliderInt("##pyramidlevel", &in.pyramidLevel, 0, 15, "level %d");
         uistyle::endProperties();
     }
 

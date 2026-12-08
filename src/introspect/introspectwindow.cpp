@@ -315,7 +315,7 @@ auto IntrospectWindow::drawRecord() -> void {
     uistyle::checkbox("Auto", &autoRefresh);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderInt("ms", &refreshIntervalMs, 100, 5000);
+    uistyle::sliderInt("ms", &refreshIntervalMs, 100, 5000);
     ImGui::SameLine();
     ImGui::BeginDisabled(value.value == nullptr);
     if (ImGui::Button("Copy JSON")) {

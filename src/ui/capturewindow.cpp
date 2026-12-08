@@ -152,7 +152,7 @@ auto drawTexture(CaptureWindowState& state) -> void {
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat("Zoom", &state.zoom, 0.25f, 8.0f, "%.2fx");
+    uistyle::sliderFloat("Zoom", &state.zoom, 0.25f, 8.0f, "%.2fx");
     if (r.previewId == 0) {
         ImGui::TextDisabled("(no preview)");
         return;
@@ -184,7 +184,7 @@ auto drawBuffer(CaptureWindowState& state) -> void {
     auto pages = std::max(1, (rows + rowsPerPage - 1) / rowsPerPage);
     state.page = std::clamp(state.page, 0, pages - 1);
     ImGui::SetNextItemWidth(160.0f);
-    ImGui::SliderInt("Page", &state.page, 0, pages - 1);
+    uistyle::sliderInt("Page", &state.page, 0, pages - 1);
     ImGui::SameLine();
     uistyle::checkbox("Hex", &state.hex);
     auto first = state.page * rowsPerPage;

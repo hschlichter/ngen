@@ -3,7 +3,10 @@
 #include <imgui.h>
 #include <imgui_freetype.h>
 
+#include <algorithm>
 #include <cfloat>
+#include <cmath>
+#include <cstdint>
 #include <string>
 
 namespace {
@@ -156,6 +159,46 @@ auto applySizes(ImGuiStyle& style) -> void {
     style.WindowMenuButtonPosition = ImGuiDir_None;
 }
 
+// A number of any ImGui data type, as a double.
+auto toDouble(ImGuiDataType type, const void* value) -> double {
+    switch (type) {
+        case ImGuiDataType_S8:
+            return (double) *(const int8_t*) value;
+        case ImGuiDataType_U8:
+            return (double) *(const uint8_t*) value;
+        case ImGuiDataType_S16:
+            return (double) *(const int16_t*) value;
+        case ImGuiDataType_U16:
+            return (double) *(const uint16_t*) value;
+        case ImGuiDataType_S32:
+            return (double) *(const int32_t*) value;
+        case ImGuiDataType_U32:
+            return (double) *(const uint32_t*) value;
+        case ImGuiDataType_S64:
+            return (double) *(const int64_t*) value;
+        case ImGuiDataType_U64:
+            return (double) *(const uint64_t*) value;
+        case ImGuiDataType_Float:
+            return (double) *(const float*) value;
+        case ImGuiDataType_Double:
+            return *(const double*) value;
+        default:
+            return 0.0;
+    }
+}
+
+// Where a value sits in its range, 0 to 1: in ratio for a logarithmic range of positive numbers, as ImGui's drag moves it.
+auto rangeRatio(double value, double min, double max, bool logarithmic) -> float {
+    if (max <= min) {
+        return 0.0f;
+    }
+    double ratio = (value - min) / (max - min);
+    if (logarithmic && min > 0.0 && value > 0.0) {
+        ratio = std::log(value / min) / std::log(max / min);
+    }
+    return (float) std::clamp(ratio, 0.0, 1.0);
+}
+
 // Shows the current row's tooltip if the row's last item (its widget) is hovered, and forgets it.
 auto finishRow() -> void {
     if (!rowTooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
@@ -189,6 +232,8 @@ auto apply() -> void {
     applyColors(style);
     applySizes(style);
     loadFonts(ImGui::GetIO(), style);
+    // Number fields as Godot's spin sliders: a click without a drag opens a drag field for typing (sliderScalar is a drag field too).
+    ImGui::GetIO().ConfigDragClickToInputText = true;
 }
 
 auto monoFont() -> ImFont* {
@@ -261,6 +306,39 @@ auto radioButton(const char* label, int* value, int buttonValue) -> bool {
         *value = buttonValue;
     }
     return clicked;
+}
+
+auto sliderScalar(const char* label, ImGuiDataType type, void* value, const void* min, const void* max, const char* format, ImGuiSliderFlags flags) -> bool {
+    double low = toDouble(type, min);
+    double high = toDouble(type, max);
+    // ImGui's drag moves the value by speed per pixel, in ratio over the range when logarithmic; this speed makes the field's width the whole
+    // range either way.
+    float width = ImGui::CalcItemWidth();
+    auto speed = (float) ((high - low) / std::max(1.0f, width));
+    bool changed = ImGui::DragScalar(label, type, value, speed, min, max, format, flags);
+
+    // The bar, over the field's bottom edge inside its rounding: a faint track, the accent up to the value.
+    auto frameMin = ImGui::GetItemRectMin();
+    auto frameMax = ImVec2(frameMin.x + width, ImGui::GetItemRectMax().y);
+    float inset = std::max(ImGui::GetStyle().FrameRounding, 2.0f);
+    float left = frameMin.x + inset;
+    float right = frameMax.x - inset;
+    float bottom = frameMax.y - 1.0f;
+    float top = bottom - 2.0f;
+    float ratio = rangeRatio(toDouble(type, value), low, high, (flags & ImGuiSliderFlags_Logarithmic) != 0);
+    bool lit = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    auto* drawList = ImGui::GetWindowDrawList();
+    drawList->AddRectFilled(ImVec2(left, top), ImVec2(right, bottom), ImGui::GetColorU32(withAlpha(white, 0.08f)), 1.0f);
+    drawList->AddRectFilled(ImVec2(left, top), ImVec2(left + (right - left) * ratio, bottom), ImGui::GetColorU32(lit ? accentLight : accent), 1.0f);
+    return changed;
+}
+
+auto sliderFloat(const char* label, float* value, float min, float max, const char* format, ImGuiSliderFlags flags) -> bool {
+    return sliderScalar(label, ImGuiDataType_Float, value, &min, &max, format, flags);
+}
+
+auto sliderInt(const char* label, int* value, int min, int max, const char* format, ImGuiSliderFlags flags) -> bool {
+    return sliderScalar(label, ImGuiDataType_S32, value, &min, &max, format, flags);
 }
 
 auto beginProperties(const char* id) -> bool {

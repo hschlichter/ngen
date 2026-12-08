@@ -27,6 +27,12 @@ sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothin
 - **Shapes.** Windows round their corners by 4 px, widgets by 3 px. Widgets are flat: only windows, popups, child frames and tables have
   borders. The padding is roomier than ImGui's default. Windows have no collapse arrow; a double-click on the title still collapses one.
 - **Panels are opaque.** ImGui's default windows are slightly translucent; these are not.
+- **Number fields as Godot's spin sliders.** A number shows in a field; dragging left or right changes it, and a click without a drag
+  opens it for typing (`io.ConfigDragClickToInputText`, set by `apply()`). A number in a range has a thin accent bar along the field's
+  bottom showing where the value sits, in place of ImGui's slider grab over the value. `uistyle::sliderScalar()`, `sliderFloat()` and
+  `sliderInt()` take ImGui's slider arguments and are ImGui drag fields whose speed makes the field's width the whole range (in ratio for a
+  logarithmic one); every ranged number in the tools uses them. Open-ended numbers are ImGui's drag fields (`ImGui::DragFloat`,
+  `DragScalar`) with a speed for their values; the Cvars window's move 0.5 % of the value per pixel, as a cvar's magnitude is its own.
 - **Tables without a grid**, as Godot's trees. No lines between cells: the header stands apart by its background (`#262b34`), rows by the
   alternate rows' tint, and the table's outer edge and the line under the header are faint. A column's edge lights while hovered or
   dragged. The style does this for every table (`TableBorderLight` is clear, `TableBorderStrong` faint), so the tables keep their

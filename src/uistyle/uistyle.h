@@ -37,6 +37,14 @@ auto checkbox(const char* label, bool* value) -> bool;
 auto radioButton(const char* label, bool active) -> bool;
 auto radioButton(const char* label, int* value, int buttonValue) -> bool;
 
+// A number in a range, as Godot's spin slider: the value in a field, a thin accent bar along its bottom showing where the value sits in the
+// range. Dragging left or right changes it, the field's width covering the whole range (in ratio, with ImGuiSliderFlags_Logarithmic); a
+// click without a drag opens it for typing. Same arguments and return as ImGui::SliderScalar, ImGui::SliderFloat and ImGui::SliderInt; use
+// them in their place. Open-ended numbers are ImGui's drag fields, which apply() also makes open for typing on a click.
+auto sliderScalar(const char* label, ImGuiDataType type, void* value, const void* min, const void* max, const char* format = nullptr, ImGuiSliderFlags flags = 0) -> bool;
+auto sliderFloat(const char* label, float* value, float min, float max, const char* format = "%.3f", ImGuiSliderFlags flags = 0) -> bool;
+auto sliderInt(const char* label, int* value, int min, int max, const char* format = "%d", ImGuiSliderFlags flags = 0) -> bool;
+
 // Begins a property grid, as Godot's inspector lays out settings: one row per setting, its name on the left in a dimmer colour, its widget
 // filling the right. Rows come from property(); end the grid with endProperties() when this returns true.
 auto beginProperties(const char* id) -> bool;

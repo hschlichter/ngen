@@ -126,7 +126,7 @@ Out:
 - **DPI scaling.** Trigger: running on a high-DPI display where 15 px is too small; `style.FontScaleDpi` and `ScaleAllSizes` from the display
   scale SDL reports.
 - **Godot-like icons** in buttons and the tree. Trigger: an icon font is vendored for another reason.
-- **Godot-like number fields** (dragged, with a thin bar in place of a slider's grab over the value), **chevrons** and **docking** (the
-  windows as tabbed panels around the viewport, the ImGui docking branch). Each looks less like ImGui, each changes many windows or how input
-  reaches the viewport. Trigger: Henrik picks one; each gets its own plan. Labels on the left landed with
-  [plan_imgui_property_grid.md](plan_imgui_property_grid.md); filled toggles with step 10.
+- **Chevrons** and **docking** (the windows as tabbed panels around the viewport, the ImGui docking branch). Each looks less like ImGui,
+  each changes many windows or how input reaches the viewport. Trigger: Henrik picks one; each gets its own plan. Labels on the left landed
+  with [plan_imgui_property_grid.md](plan_imgui_property_grid.md), number fields with [plan_imgui_number_fields.md](plan_imgui_number_fields.md),
+  filled toggles with step 10.

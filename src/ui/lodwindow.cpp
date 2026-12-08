@@ -271,14 +271,14 @@ auto drawControls(LodToolState& state) -> void {
         }
         float bias = state.bias;
         uistyle::property("Bias", "Every root picks its level as if it were this many times closer: 2 is finer everywhere, 0.5 coarser. 1 is as authored.");
-        if (ImGui::InputFloat("##bias", &bias, 0.0f, 0.0f, "%.2f") && bias > 0.0f) {
+        if (ImGui::DragFloat("##bias", &bias, 0.01f, 0.0f, 0.0f, "%.2f") && bias > 0.0f) {
             state.biasRequested = bias;
         }
         float hysteresis = state.hysteresis * 100.0f;
         float farther = (1.0f / std::sqrt(std::max(0.1f, 1.0f - state.hysteresis)) - 1.0f) * 100.0f;
         uistyle::property("Hysteresis (%)",
                           std::format("Where a boundary has no blend band, a root goes coarser only once its screen size is this much below the threshold\n(now: about {:.0f}% farther than a distance threshold), so a camera resting on a boundary doesn't flip levels each frame.", farther));
-        if (ImGui::InputFloat("##hysteresis", &hysteresis, 0.0f, 0.0f, "%.0f") && hysteresis >= 0.0f) {
+        if (ImGui::DragFloat("##hysteresis", &hysteresis, 0.2f, 0.0f, 0.0f, "%.0f") && hysteresis >= 0.0f) {
             state.hysteresisRequested = hysteresis / 100.0f;
         }
         bool blending = state.blending;

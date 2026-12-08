@@ -46,7 +46,7 @@ auto drawTextureInspector(const RenderDebugSnapshot& s, const PrimPathOf& primPa
     }
     int level = (int) req.level;
     ImGui::SetNextItemWidth(200.0f);
-    if (ImGui::SliderInt("Level", &level, 0, (int) insp.mipLevels - 1)) {
+    if (uistyle::sliderInt("Level", &level, 0, (int) insp.mipLevels - 1)) {
         req.level = (uint32_t) level;
         drawState.inspectChanged = true;
     }
@@ -378,7 +378,7 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
     if (uistyle::beginProperties("##shadows")) {
         int cascades = (int) view.shadow.count;
         uistyle::property("Cascades");
-        if (ImGui::SliderInt("##cascades", &cascades, 1, (int) maxShadowCascades)) {
+        if (uistyle::sliderInt("##cascades", &cascades, 1, (int) maxShadowCascades)) {
             view.shadow.count = (uint32_t) cascades;
         }
         static const uint32_t tileSizes[] = {512, 1024, 2048};
@@ -394,9 +394,9 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
             view.shadow.tileSize = tileSizes[tileIndex];
         }
         uistyle::property("Split lambda");
-        ImGui::SliderFloat("##splitlambda", &view.shadow.splitLambda, 0.0f, 1.0f, "%.2f");
+        uistyle::sliderFloat("##splitlambda", &view.shadow.splitLambda, 0.0f, 1.0f, "%.2f");
         uistyle::property("Distance (m)");
-        ImGui::SliderFloat("##shadowdistance", &view.shadow.maxDistance, 10.0f, 5000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+        uistyle::sliderFloat("##shadowdistance", &view.shadow.maxDistance, 10.0f, 5000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
         uistyle::property("PCF", "Hardware depth compare over 3x3 texels.");
         uistyle::checkbox("##pcf", &view.shadow.pcf);
         uistyle::endProperties();
@@ -431,9 +431,9 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
             view.sampler.maxAnisotropy = anisoSteps[anisoIndex];
         }
         uistyle::property("LOD bias", samplerTip);
-        ImGui::SliderFloat("##lodbias", &view.sampler.lodBias, -2.0f, 4.0f, "%.2f");
+        uistyle::sliderFloat("##lodbias", &view.sampler.lodBias, -2.0f, 4.0f, "%.2f");
         uistyle::property("Min LOD", samplerTip);
-        ImGui::SliderFloat("##minlod", &view.sampler.minLod, 0.0f, 12.0f, "%.0f");
+        uistyle::sliderFloat("##minlod", &view.sampler.minLod, 0.0f, 12.0f, "%.0f");
         uistyle::property("Nearest mip", samplerTip);
         uistyle::checkbox("##nearestmip", &view.sampler.nearestMip);
         uistyle::endProperties();

@@ -6,6 +6,8 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <format>
 #include <string>
 #include <string_view>
@@ -43,9 +45,11 @@ auto drawEditor(cvar::Value& value) -> void {
             if (range.min && range.max) {
                 auto min = (int64_t) *range.min;
                 auto max = (int64_t) *range.max;
-                edited = ImGui::SliderScalar(label.c_str(), ImGuiDataType_S64, &number, &min, &max);
+                edited = uistyle::sliderScalar(label.c_str(), ImGuiDataType_S64, &number, &min, &max);
             } else {
-                edited = ImGui::InputScalar(label.c_str(), ImGuiDataType_S64, &number);
+                // No range: a drag field moving 0.5 % of the value per pixel, as the magnitude is the cvar's own; a click types.
+                auto speed = (float) std::max((double) std::llabs(number) * 0.005, 0.1);
+                edited = ImGui::DragScalar(label.c_str(), ImGuiDataType_S64, &number, speed);
             }
             if (edited) {
                 (void) typed.set(number);
@@ -62,9 +66,11 @@ auto drawEditor(cvar::Value& value) -> void {
                 double max = *range.max;
                 // A range over three orders of magnitude (a distance) slides logarithmically; a range from 0 can't.
                 auto flags = min > 0.0 && max / min >= 1000.0 ? ImGuiSliderFlags_Logarithmic : ImGuiSliderFlags_None;
-                edited = ImGui::SliderScalar(label.c_str(), ImGuiDataType_Double, &number, &min, &max, "%.3g", flags);
+                edited = uistyle::sliderScalar(label.c_str(), ImGuiDataType_Double, &number, &min, &max, "%.3g", flags);
             } else {
-                edited = ImGui::InputDouble(label.c_str(), &number, 0.0, 0.0, "%.3g");
+                // No range: a drag field moving 0.5 % of the value per pixel, as the magnitude is the cvar's own; a click types.
+                auto speed = (float) std::max(std::abs(number) * 0.005, 0.001);
+                edited = ImGui::DragScalar(label.c_str(), ImGuiDataType_Double, &number, speed, nullptr, nullptr, "%.3g");
             }
             if (edited) {
                 (void) typed.set(number);

@@ -207,7 +207,7 @@ auto drawGpuSceneWindow(bool& show,
                                "(InstanceCullScatter), so commands stay in instance order.",
                                DrawLists::groupSize);
             ImGui::SetNextItemWidth(120.0f);
-            ImGui::SliderInt("Draw list", &state.compactionDrawList, 0, (int) DrawLists::drawListCount - 1);
+            uistyle::sliderInt("Draw list", &state.compactionDrawList, 0, (int) DrawLists::drawListCount - 1);
             auto drawList = (uint32_t) state.compactionDrawList;
             ImGui::SameLine();
             ImGui::TextDisabled("%s", DrawLists::drawListName(drawList));

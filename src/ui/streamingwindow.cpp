@@ -144,7 +144,7 @@ auto drawControls(StreamingToolState& state) -> void {
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
-    ImGui::InputFloat("m/s", &state.flightSpeed, 0.0f, 0.0f, "%.0f");
+    ImGui::DragFloat("m/s", &state.flightSpeed, 1.0f, 0.0f, 0.0f, "%.0f");
     ImGui::SameLine();
     if (state.flying) {
         if (ImGui::Button("Stop flight")) {
@@ -393,7 +393,7 @@ auto drawMap(StreamingToolState& state, StreamingWindowState& window) -> void {
     uistyle::checkbox("Follow the camera", &window.mapFollow);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat("m per pixel", &window.mapMetresPerPixel, 0.25f, 40.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+    uistyle::sliderFloat("m per pixel", &window.mapMetresPerPixel, 0.25f, 40.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
     auto [ax, ay] = mapAxes(state.up);
     glm::vec2 camera(glm::dot(state.cameraPosition, ax), glm::dot(state.cameraPosition, ay));
     if (window.mapFollow) {
