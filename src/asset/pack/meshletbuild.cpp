@@ -22,6 +22,8 @@ auto buildMeshlets(MeshPack& mesh) -> void {
     mesh.meshlets.clear();
     mesh.meshletVertices.clear();
     mesh.meshletTriangles.clear();
+    mesh.meshletLods.clear();
+    mesh.clusterLodDepths = 0;
     const auto* positions = mesh.vertices.empty() ? nullptr : mesh.vertices.front().position.data();
     // meshopt_buildMeshlets's cone weight: how much it favours meshlets whose triangles face alike, so the normal cone culls more.
     constexpr float coneWeight = 0.25f;
@@ -29,6 +31,7 @@ auto buildMeshlets(MeshPack& mesh) -> void {
     for (auto& submesh : mesh.submeshes) {
         submesh.meshletOffset = (uint32_t) mesh.meshlets.size();
         submesh.meshletCount = 0;
+        submesh.originalMeshletCount = 0;
         if (submesh.indexCount < 3) {
             continue;
         }
@@ -66,5 +69,6 @@ auto buildMeshlets(MeshPack& mesh) -> void {
             mesh.meshlets.push_back(meshlet);
         }
         submesh.meshletCount = (uint32_t) mesh.meshlets.size() - submesh.meshletOffset;
+        submesh.originalMeshletCount = submesh.meshletCount;
     }
 }

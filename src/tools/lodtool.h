@@ -188,6 +188,19 @@ struct LodToolState {
         uint32_t slotsNotDrawn = 0;
     };
     LodGroupCounts groupCounts;
+    // Cluster LOD at the last culling readback: the camera's drawn meshlets per DAG depth (the last holds deeper ones), the clusters its depth
+    // range left out of the work items and the work items its selection rejected, and the scene's clusters, every depth and depth 0 alone.
+    // Set by the application.
+    struct ClusterLodCounts {
+        std::array<uint32_t, 16> drawnByDepth = {};
+        uint32_t drawn = 0;
+        uint32_t depthSkipped = 0;
+        uint32_t lodRejected = 0;
+        uint64_t triangles = 0;
+        uint64_t sceneMeshlets = 0;
+        uint64_t sceneOriginalMeshlets = 0;
+    };
+    ClusterLodCounts clusterLod;
 };
 
 // The LOD Level view's colour of a level of a root `depth` LOD roots deep (itself counted), as lighting.frag's lodLevelTint: by level, 0 red,

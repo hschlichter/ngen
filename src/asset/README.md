@@ -155,8 +155,10 @@ A packer is a standalone program (`src/apps/packer<type>.cpp`) run with the same
 ```
 
 It reads `--source`, writes the packed asset to `--out`, and writes a Make-format depfile listing every file it read to `--depfile`. It exits
-nonzero, with a message on stdout or stderr, when it fails. What it prints on stdout when it succeeds is a warning, in the server's log.
-`pack/packer.h` parses the arguments.
+nonzero, with a message on stdout or stderr, when it fails. What it prints on stdout when it succeeds is a warning, in the server's log, except
+a line that is a JSON object with an `event` key (`{"event":"<Type>","text":"…","fields":{…}}`): that is a log event of the packer's, which the
+server logs as its own (category `Asset`, the type named, the text, the scalar fields and the `asset` packed). A packer runs for milliseconds
+and has no log of its own; this is how it says what it did. `pack/packer.h` parses the arguments.
 
 A packer with sub-assets writes each to `subAssetPath(out, fragment)` (`<out>#<fragment>`, `/` replaced by `.`) and lists them in
 `<out>.outputs`, one `<id>\t<file>` line each (`writeSubAssets`). The server records what the list names, and only that.
@@ -166,7 +168,7 @@ A packer with sub-assets writes each to `subAssetPath(out, fragment)` (`<out>#<f
 | `ngen-packer-shader` | GLSL with `glslc`: `optimize` (0 = `-O0`, 1 = `-O`) and `debug_info` (1 = `-g`); glslc's depfile gives the `#include`s | SPIR-V |
 | `ngen-packer-texture` | `.png .jpg .jpeg`: decoded with stb_image, the full mip chain built with `pack/mipchain.h` (2×2 box filter, colour averaged in linear space), written as a packed texture (`pack/packedtexture.h`): a 28-byte `NGTX` header (version 2, format, width, height, mip levels, irradiance floats) and every level, level 0 first, tightly packed | RGBA8 sRGB, all mips |
 | `ngen-packer-exr` | `.exr` (a dome light's lat-long sky): decoded with tinyexr (`external/tinyexr`, through stb's zlib; the only packer that links it) to linear RGB, written as a packed texture with one level and its irradiance as a lat-long dome: 9 spherical-harmonic coefficients per channel, convolved with the cosine lobe, in the image's frame (pole +Z, UsdLux's lat-long), in the irradiance block after the header | `Rgb9e5` (HDR, Vulkan's E5B9G9R9), one level, irradiance |
-| `ngen-packer-usd` | `.usda .usdc .usd`, one job per file (below) | a layer pack, and a mesh or material pack per prim that defines one |
+| `ngen-packer-usd` | `.usda .usdc .usd`, one job per file (below); `clusterLod` (`on`, the default, or `off`) | a layer pack, and a mesh or material pack per prim that defines one |
 | `ngen-packer-copy` | `.hdr`: the source's bytes, unchanged, for assets the engine still reads in their source format. A clone (`FICLONE`) where the filesystem has one (btrfs, XFS), so the cache shares the source's blocks; a byte copy elsewhere | the source |
 
 ![The packed texture format: the 28-byte NGTX header, the optional 27-float irradiance block, the levels, and the Rgb9e5 texel's bits](../../screenshots/asset_packed_texture.svg)
@@ -194,7 +196,26 @@ file alone, so editing one file of a scene repacks that file only. A file's outp
   and 124 triangles, a submesh's meshlets a range of the mesh's, so a meshlet never mixes materials. A meshlet is its vertex indices (32-bit,
   into the mesh's vertices), its triangles (one 32-bit word each, three meshlet-local indices in the low bytes), a bounding sphere and a normal
   cone (meshoptimizer's 8-bit form). The renderer draws and culls meshlets (`src/renderer/README.md`, "Meshlets"); the index list stays for the
-  CPU. Both steps are deterministic: a repack gives the same bytes.
+  CPU. Both steps are deterministic: a repack gives the same bytes. With `clusterLod=on` (below) the meshlets are a cluster DAG's.
+- **The cluster DAG** (`pack/clusterlodbuild.cpp`, `clusterLod=on`, the rule's default): in place of the flat meshlets, each submesh becomes a
+  cluster DAG with meshoptimizer's clusterlod (`clusterlod.h`, which upstream ships beside its demo, `external/meshoptimizer/demo/`; `build.cpp`
+  names it, and only this file compiles it). The submesh is split into meshlets (DAG depth 0, its own triangles); groups of about 16 meshlets
+  are simplified to half their triangles with the group's border locked and split into new meshlets, which form depth 1, and so on until the
+  submesh stops reducing (a group that keeps more than 85% of its triangles is *terminal*). Simplification weighs the normal, colour and
+  texture coordinate and never collapses across a discontinuity in them (UV seams, hard edges stay); vertices two submeshes share are locked,
+  so the border between materials stays closed at every depth. Every cluster is a meshlet (at most 64 vertices and 124 triangles, its sphere
+  and cone as before) with its LOD bounds (`PackMeshletLod`): the sphere and error of the group it was simplified from and of the group that
+  replaces it. A submesh's meshlet range holds every depth, finest first, its first `originalMeshletCount` depth 0, each depth from 0 to its
+  last holding one or more (`readMeshPack` rejects a pack that breaks the order: the renderer reads a depth's clusters as one range); the
+  coarser depths index the same vertices, so only meshlets are added. The mesh records its number of depths (`clusterLodDepths`; 1 for a mesh that did not reduce).
+  - **The cost.** Memory about 1.2 to 1.3 times the flat meshlets with the LOD records (Sponza, 115 meshes: 1.27); even a mesh of a few meshlets
+    builds a few depths, at that factor. Pack time about 1.8 times on a cold cache (Sponza: 10.0 s against 5.6 s).
+  - **The switch.** `clusterLod=off` in `pack.cpp` packs flat meshlets through `buildMeshlets`, as before: the baseline, and the way to tell a DAG
+    problem from a meshlet problem. It changes by editing `pack.cpp` and restarting the server, as every rule parameter does.
+  - **Seen.** `ClusterLodBuilt` per mesh in the server's log (its depths, clusters per depth, triangles at depth 0 and at the coarsest, groups
+    and terminal groups, milliseconds), an event line the packer prints ("The packer contract"); `ngen-packdump` prints each mesh's DAG
+    (meshlets and triangles per depth, memory factor over depth 0) and, for several meshes, the meshes by number of depths and their memory
+    factor together. The renderer picks each mesh's clusters per frame (`src/renderer/README.md`, "Cluster LOD").
 - **A material pack per `def Material` that authors its surface network** (one whose network comes through a reference to another file is that file's
   material, as a mesh is the file's that defines it): the `UsdPreviewSurface` diffuse colour, constant or from a `UsdUVTexture` file (an asset id),
   and, when `opacityThreshold > 0`, the cutout opacity: a constant, or the texture file with the channel its output names (`r`, `g`, `b`, `a`; `rgb`

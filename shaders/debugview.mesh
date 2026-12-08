@@ -33,6 +33,7 @@ layout(location = 4) flat out float gArea[];                 // pixels
 layout(location = 5) flat out uint gPrimitive[];             // the triangle's index in its mesh's meshlets (meshlet * 124 + triangle)
 layout(location = 6) flat out uint gMeshlet[];               // the meshlet's index in its mesh
 layout(location = 7) flat out uint gReason[];                // why the task shader would cull the meshlet (meshletKept, meshletCulled*)
+layout(location = 8) flat out uint gDepth[];                 // the meshlet's cluster DAG depth, 0 without a DAG
 
 void main() {
     MeshletDraw draw = meshletDraw(gl_WorkGroupID.x / 2u);
@@ -45,6 +46,7 @@ void main() {
     SetMeshOutputsEXT(count * 3u, count);
     Instance inst = instances.data[draw.instance];
     uint meshletInMesh = meshletIndex - meshes.data[inst.mesh].meshletOffset;
+    uint depth = (inst.flags & flagClusterLod) != 0u ? meshletLods.data[meshletIndex].depth : 0u;
 
     uint t = gl_LocalInvocationIndex;
     if (t >= count) {
@@ -84,6 +86,7 @@ void main() {
         gPrimitive[out_] = meshletInMesh * 124u + first + t;
         gMeshlet[out_] = meshletInMesh;
         gReason[out_] = draw.reason;
+        gDepth[out_] = depth;
     }
     gl_PrimitiveTriangleIndicesEXT[t] = uvec3(t * 3u, t * 3u + 1u, t * 3u + 2u);
 }

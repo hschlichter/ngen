@@ -27,7 +27,7 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
     if (!show) {
         return;
     }
-    ImGui::SetNextWindowSize(ImVec2(420, 560), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(760, 560), ImGuiCond_FirstUseEver);
     if (!uistyle::beginWindow("Culling", &show)) {
         ImGui::End();
         return;
@@ -87,6 +87,11 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
         ImGui::Text("%u", cull.instances);
         ImGui::TableNextColumn();
         ImGui::Text("%llu", (unsigned long long) cull.sceneMeshlets);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Every live instance's meshlets: with cluster LOD, every cluster of every DAG depth, each a work item.\n"
+                              "%llu of them are depth 0, the meshes' own triangles.",
+                              (unsigned long long) cull.sceneOriginalMeshlets);
+        }
         ImGui::TableNextColumn();
         ImGui::Text("%llu", (unsigned long long) cull.sceneTriangles);
         ImGui::TableNextRow();
@@ -101,6 +106,21 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
         ImGui::Text("%u", meshlets.tested);
         ImGui::TableNextColumn();
         ImGui::Text("%llu (%.0f%%)", (unsigned long long) cull.cameraInstanceTriangles, percentOf(cull.cameraInstanceTriangles, cull.sceneTriangles));
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted("Cluster LOD selected");
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("The meshlets cluster LOD selects, before any meshlet culling: the tested ones less those it rejects (LOD-rejected),\n"
+                              "the clusters of a DAG depth other than the one the cut through the mesh draws here. Never counted as culled.\n"
+                              "Left out by depth: the clusters of the DAG depths instance culling found no cluster of could be selected from the\n"
+                              "main camera; they never became work items, so the task shaders didn't test them.");
+        }
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("-");
+        ImGui::TableNextColumn();
+        ImGui::Text("%u (%u LOD-rejected, %u left out by depth)", meshlets.tested - meshlets.lodRejected, meshlets.lodRejected, meshlets.depthSkipped);
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("-");
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted("Drawn");
@@ -146,10 +166,12 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
     ImGui::SeparatorText("Shadow cascades");
     if (cull.cascadeCount == 0) {
         ImGui::TextDisabled("No cascades this frame.");
-    } else if (ImGui::BeginTable("cascadesteps", 7, ImGuiTableFlags_SizingFixedFit)) {
+    } else if (ImGui::BeginTable("cascadesteps", 9, ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableSetupColumn("cascade");
         ImGui::TableSetupColumn("instances");
         ImGui::TableSetupColumn("culled");
+        ImGui::TableSetupColumn("depth-skipped");
+        ImGui::TableSetupColumn("LOD-rejected");
         ImGui::TableSetupColumn("meshlets");
         ImGui::TableSetupColumn("culled");
         ImGui::TableSetupColumn("kept tris");
@@ -165,6 +187,10 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
             ImGui::TableNextColumn();
             ImGui::Text("%u", cull.cascadeCulled[c]);
             ImGui::TableNextColumn();
+            ImGui::Text("%u", m.depthSkipped);
+            ImGui::TableNextColumn();
+            ImGui::Text("%u", m.lodRejected);
+            ImGui::TableNextColumn();
             ImGui::Text("%u", m.drawn);
             ImGui::TableNextColumn();
             ImGui::Text("%u", m.frustumCulled);
@@ -175,7 +201,9 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
         }
         ImGui::EndTable();
     }
-    helpMarker("Instances: the submesh instances the shadow pass draws, culled against the cascade's frustum. Meshlets: those\n"
+    helpMarker("Instances: the submesh instances the shadow pass draws, culled against the cascade's frustum. Depth-skipped: the\n"
+               "clusters of DAG depths instance culling left out, from the main camera. LOD-rejected: the clusters cluster LOD\n"
+               "did not select among the rest, from the main camera as the camera's are. Meshlets: those\n"
                "the shadow pass's task shaders drew and culled by the cascade's frustum (no cone: both faces cast; no occlusion).\n"
                "Kept tris: the drawn instances' triangles; drawn tris: what meshlet culling kept of them.");
 

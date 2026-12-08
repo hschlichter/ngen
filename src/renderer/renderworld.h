@@ -129,6 +129,8 @@ struct RenderMeshInstance {
     uint32_t indexCount = 0;
     uint32_t meshletOffset = 0;
     uint32_t meshletCount = 0;
+    uint32_t originalMeshletCount = 0; // the depth-0 meshlets at the start of the range (SubMesh::originalMeshletCount)
+    bool clusterLod = false;           // its mesh has a cluster DAG of more than one depth: the task shader picks its clusters by error
     bool doubleSided = false;
     bool cutout = false;   // its material is cutout: drawn by the cutout pipelines
     uint32_t lodLevel = 0; // the drawn level + 1 of the nearest LOD root above its prim, 0 under none; for the LOD level view

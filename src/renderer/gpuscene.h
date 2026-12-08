@@ -36,17 +36,20 @@ struct GpuInstance {
     uint32_t indexCount = 0;
     uint32_t meshletOffset = 0;
     uint32_t meshletCount = 0;
-    bool doubleSided = false; // drawn with the cull-none pipeline
-    bool cutout = false;      // its material is cutout: drawn by the cutout pipelines
-    uint32_t lodLevel = 0;    // the drawn level + 1 of the LOD root above it, 0 under none (RenderMeshInstance::lodLevel)
-    uint32_t lodDepth = 0;    // RenderMeshInstance::lodDepth, for the LOD level view
-    uint32_t lodGroup = 0;    // its LOD group + 1, 0 for none: drawn while the group picks lodLevel - 1
-    uint32_t streamRoot = 0;  // RenderMeshInstance::streamRoot, for the streaming view
-    AABB worldBounds;         // culling input, the submesh's box; invalid bounds are always visible
-    bool alive = false;       // a dead slot is never drawn
+    uint32_t originalMeshletCount = 0; // its depth-0 meshlets, the first of the range: CullResult::sceneOriginalMeshlets counts them
+    bool clusterLod = false;           // gpuInstanceClusterLod: its clusters are picked by their projected error
+    bool doubleSided = false;          // drawn with the cull-none pipeline
+    bool cutout = false;               // its material is cutout: drawn by the cutout pipelines
+    uint32_t lodLevel = 0;             // the drawn level + 1 of the LOD root above it, 0 under none (RenderMeshInstance::lodLevel)
+    uint32_t lodDepth = 0;             // RenderMeshInstance::lodDepth, for the LOD level view
+    uint32_t lodGroup = 0;             // its LOD group + 1, 0 for none: drawn while the group picks lodLevel - 1
+    uint32_t streamRoot = 0;           // RenderMeshInstance::streamRoot, for the streaming view
+    AABB worldBounds;                  // culling input, the submesh's box; invalid bounds are always visible
+    bool alive = false;                // a dead slot is never drawn
 };
 
-// Flags in GpuInstanceRecord::flags (bits 0 and 4 are free).
+// Flags in GpuInstanceRecord::flags (bit 4 is free).
+inline constexpr uint32_t gpuInstanceClusterLod = 1u << 0;  // its mesh has a cluster DAG of more than one depth: the task shader selects
 inline constexpr uint32_t gpuInstanceDoubleSided = 1u << 1; // cull-none pipeline bucket
 inline constexpr uint32_t gpuInstanceBoundsValid = 1u << 2; // otherwise never culled
 inline constexpr uint32_t gpuInstanceCutout = 1u << 3;      // cutout pipeline bucket
@@ -88,7 +91,7 @@ static_assert(sizeof(GpuCullRecord) == 48);
 
 // One entry of the GPU mesh table (std430, stride 16), indexed by MeshHandle::index: where the mesh's vertices start in the vertex pools
 // (its meshlet vertex indices are mesh-local) and its meshlets in the meshlet pool. A mesh outside the pool has meshletCount 0 and is
-// never drawn.
+// never drawn. triangleCount is its pool allocation's triangles: with a cluster DAG, every cluster's, more than the mesh has.
 struct GpuMeshEntry {
     int32_t vertexOffset = 0;
     uint32_t meshletOffset = 0;
@@ -109,6 +112,36 @@ struct GpuMeshlet {
     float radius = 0.0f;
 };
 static_assert(sizeof(GpuMeshlet) == 32);
+
+// One meshlet's cluster LOD bounds in the meshlet LOD pool (std430, stride 48), at the meshlet's own pool position: MeshletLodDesc in full
+// floats. parentError is FLT_MAX for a terminal group's meshlet. A mesh without a DAG leaves its entries unwritten; nothing reads them, as
+// its instances lack gpuInstanceClusterLod.
+struct GpuMeshletLod {
+    glm::vec3 selfCenter = glm::vec3(0.0f);
+    float selfRadius = 0.0f;
+    glm::vec3 parentCenter = glm::vec3(0.0f);
+    float parentRadius = 0.0f;
+    float selfError = 0.0f;
+    float parentError = 0.0f;
+    uint32_t depth = 0;
+    uint32_t pad = 0;
+};
+static_assert(sizeof(GpuMeshletLod) == 48);
+
+// One DAG depth of a cluster-LOD submesh, in the cluster depth pool beside the meshlets: the submesh's depth d at its first meshlet's pool
+// position plus d (each depth has a cluster, so the submesh has room). A sphere around every error sphere of the depth's clusters, their own
+// and their parent group's, in the mesh's space; the smallest own error and the largest parent error there (FLT_MAX where a group is
+// terminal); where the depth's clusters end, counted from the submesh's first; and the submesh's depths, the same in each of its records. The
+// instance cull keeps the depths whose clusters the task shader's selection could pick (instancecull.comp, meshletRangeIn).
+struct GpuClusterDepth {
+    glm::vec3 center = glm::vec3(0.0f);
+    float radius = 0.0f;
+    float minSelfError = 0.0f;
+    float maxParentError = 0.0f;
+    uint32_t meshletEnd = 0;
+    uint32_t depthCount = 0;
+};
+static_assert(sizeof(GpuClusterDepth) == 32);
 
 // One entry of the GPU material table (std430, stride 16). baseColorTexture is a slot in
 // the geometry descriptor set's texture array; slot 0 is the fallback texture. A cutout
@@ -144,9 +177,11 @@ struct GpuMeshRange {
     uint32_t meshletVertexOffset = 0;
     uint32_t meshletVertexCount = 0;
     uint32_t meshletTriangleOffset = 0;
-    uint32_t meshletTriangleCount = 0; // the mesh's triangles
+    uint32_t meshletTriangleCount = 0; // the triangles of every meshlet: with a cluster DAG, of every depth
     uint64_t vertexBytes = 0;          // Vertex plus position stream, for the render debugger
-    uint64_t meshletBytes = 0;         // meshlets, their vertex indices and triangles
+    uint64_t meshletBytes = 0;         // meshlets, their vertex indices and triangles, and their LOD records when it has a DAG
+    uint32_t clusterLodDepths = 0;     // MeshDesc::clusterLodDepths: its LOD records are written when it has any
+    uint32_t clusterDepthRecords = 0;  // its submeshes' depths: the cluster depth records written, with its LOD records
 };
 
 // Ranges in a buffer measured in elements: first fit from a free list, neighbouring free ranges merged.
@@ -222,6 +257,12 @@ public:
         PoolUse meshlets;
         PoolUse meshletVertices;
         PoolUse meshletTriangles;
+        // The meshlet LOD records, a buffer beside the meshlets at their positions: its capacity is the meshlets', used counts the entries
+        // written (the meshlets of meshes with a cluster DAG); a mesh without one leaves its entries unused.
+        PoolUse meshletLods;
+        // The cluster depth records, a buffer beside the meshlets too: used counts the records written, one per DAG depth of each submesh
+        // with a cluster DAG; the rest of its entries are unused.
+        PoolUse clusterDepths;
         uint32_t waitingMeshes = 0; // didn't fit, not drawn
         uint64_t waitingBytes = 0;
     };
@@ -248,6 +289,10 @@ public:
     auto positionBuffer() const -> RhiBuffer* { return positions.buffer; }
     auto meshletBuffer() const -> RhiBuffer* { return meshlets.buffer; }
     auto meshletBytes() const -> uint64_t { return meshlets.bytes(); }
+    auto meshletLodBuffer() const -> RhiBuffer* { return meshletLods.buffer; }
+    auto meshletLodBytes() const -> uint64_t { return meshletLods.bytes(); }
+    auto clusterDepthBuffer() const -> RhiBuffer* { return clusterDepths.buffer; }
+    auto clusterDepthBytes() const -> uint64_t { return clusterDepths.bytes(); }
     auto meshletVertexBuffer() const -> RhiBuffer* { return meshletVertices.buffer; }
     auto meshletTriangleBuffer() const -> RhiBuffer* { return meshletTriangles.buffer; }
     // Every pool buffer exists once a mesh has been placed: before that the mesh passes have nothing to draw.
@@ -310,6 +355,8 @@ private:
             MeshVertices,
             MeshPositions,
             MeshMeshlets,
+            MeshMeshletLods,
+            MeshClusterDepths,
             MeshMeshletVertices,
             MeshMeshletTriangles,
             MeshEntry,
@@ -329,7 +376,7 @@ private:
     // The pool's parts, each a range allocator over its buffers.
     enum class Pool : uint8_t {
         Vertices, // the vertex and position buffers, which share ranges
-        Meshlets,
+        Meshlets, // the meshlet and meshlet LOD buffers, which share ranges
         MeshletVertices,
         MeshletTriangles,
     };
@@ -341,7 +388,7 @@ private:
     // A range of `count` elements in a pool, growing it within the limit; nullopt when it doesn't fit.
     auto allocateIn(Pool pool, uint64_t count) -> std::optional<uint64_t>;
     auto rangesOf(Pool pool) -> PoolAllocator&;
-    auto poolBuffers() -> std::array<GrowableBuffer*, 7>;
+    auto poolBuffers() -> std::array<GrowableBuffer*, 9>;
     // Ranges for a mesh in the pool, growing it within the limit, and its uploads queued; false when it doesn't fit.
     auto placeMesh(MeshHandle handle, const std::shared_ptr<const MeshDesc>& mesh) -> bool;
     // The waiting meshes that fit now, in arrival order.
@@ -382,6 +429,8 @@ private:
     GrowableBuffer vertices;
     GrowableBuffer positions;
     GrowableBuffer meshlets;
+    GrowableBuffer meshletLods;
+    GrowableBuffer clusterDepths;
     GrowableBuffer meshletVertices;
     GrowableBuffer meshletTriangles;
     GrowableBuffer meshTable;
@@ -394,6 +443,8 @@ private:
     PoolAllocator meshletRanges;
     PoolAllocator meshletVertexRanges;
     PoolAllocator meshletTriangleRanges;
+    uint64_t meshletLodsUsed = 0;   // LOD records written: the meshlets of the placed meshes with a cluster DAG
+    uint64_t clusterDepthsUsed = 0; // cluster depth records written: the DAG depths of their submeshes
     // Per pool, the capacity a mesh that didn't fit asked for: polled each frame until a growth gives it, then its meshes are placed.
     std::array<uint64_t, 4> poolShort = {};
     uint64_t geometryLimit = 0;

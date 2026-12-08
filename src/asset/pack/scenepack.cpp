@@ -12,6 +12,7 @@ namespace {
 static_assert(std::endian::native == std::endian::little, "scene packs are little-endian and read in place");
 static_assert(sizeof(PackVertex) == 44, "PackVertex must match the engine's Vertex");
 static_assert(sizeof(PackMeshlet) == 36, "PackMeshlet is written as is");
+static_assert(sizeof(PackMeshletLod) == 44, "PackMeshletLod is written as is");
 
 // Section ids, per kind.
 enum class Section : uint32_t {
@@ -26,6 +27,7 @@ enum class Section : uint32_t {
     MeshMeshlets = 15,
     MeshMeshletVertices = 16,
     MeshMeshletTriangles = 17,
+    MeshMeshletLods = 18,
     MaterialInfo = 21,
 };
 
@@ -393,6 +395,7 @@ auto writeMeshPack(const MeshPack& pack) -> std::vector<std::byte> {
     for (float c : pack.boundsMax) {
         info.f32(c);
     }
+    info.u32(pack.clusterLodDepths);
     writer.add(Section::MeshInfo, info);
 
     auto vertices = writer.section();
@@ -413,6 +416,7 @@ auto writeMeshPack(const MeshPack& pack) -> std::vector<std::byte> {
         submeshes.str(submesh.subsetPath);
         submeshes.u32(submesh.meshletOffset);
         submeshes.u32(submesh.meshletCount);
+        submeshes.u32(submesh.originalMeshletCount);
     }
     writer.add(Section::MeshSubmeshes, submeshes);
 
@@ -430,6 +434,11 @@ auto writeMeshPack(const MeshPack& pack) -> std::vector<std::byte> {
     meshletTriangles.u64(pack.meshletTriangles.size());
     meshletTriangles.raw(pack.meshletTriangles.data(), pack.meshletTriangles.size() * sizeof(uint32_t));
     writer.add(Section::MeshMeshletTriangles, meshletTriangles);
+
+    auto meshletLods = writer.section();
+    meshletLods.u64(pack.meshletLods.size());
+    meshletLods.raw(pack.meshletLods.data(), pack.meshletLods.size() * sizeof(PackMeshletLod));
+    writer.add(Section::MeshMeshletLods, meshletLods);
 
     return writer.finish(ScenePackKind::Mesh);
 }
@@ -556,6 +565,7 @@ auto readMeshPack(std::span<const std::byte> bytes) -> std::expected<MeshPack, s
     for (auto& c : pack.boundsMax) {
         c = info.f32();
     }
+    pack.clusterLodDepths = info.u32();
 
     SectionReader vertices(reader->section(Section::MeshVertices), reader->strings);
     auto vertexCount = vertices.count64(sizeof(PackVertex));
@@ -568,7 +578,7 @@ auto readMeshPack(std::span<const std::byte> bytes) -> std::expected<MeshPack, s
     indices.raw(pack.indices.data(), indexCount * sizeof(uint32_t));
 
     SectionReader submeshes(reader->section(Section::MeshSubmeshes), reader->strings);
-    auto submeshCount = submeshes.count64(20);
+    auto submeshCount = submeshes.count64(24);
     for (uint64_t i = 0; i < submeshCount && submeshes.ok(); i++) {
         PackSubmesh submesh;
         submesh.indexOffset = submeshes.u32();
@@ -576,6 +586,7 @@ auto readMeshPack(std::span<const std::byte> bytes) -> std::expected<MeshPack, s
         submesh.subsetPath = submeshes.str();
         submesh.meshletOffset = submeshes.u32();
         submesh.meshletCount = submeshes.u32();
+        submesh.originalMeshletCount = submeshes.u32();
         pack.submeshes.push_back(std::move(submesh));
     }
 
@@ -594,7 +605,12 @@ auto readMeshPack(std::span<const std::byte> bytes) -> std::expected<MeshPack, s
     pack.meshletTriangles.resize(meshletTriangleCount);
     meshletTriangles.raw(pack.meshletTriangles.data(), meshletTriangleCount * sizeof(uint32_t));
 
-    if (!info.ok() || !vertices.ok() || !indices.ok() || !submeshes.ok() || !meshlets.ok() || !meshletVertices.ok() || !meshletTriangles.ok()) {
+    SectionReader meshletLods(reader->section(Section::MeshMeshletLods), reader->strings);
+    auto meshletLodCount = meshletLods.count64(sizeof(PackMeshletLod));
+    pack.meshletLods.resize(meshletLodCount);
+    meshletLods.raw(pack.meshletLods.data(), meshletLodCount * sizeof(PackMeshletLod));
+
+    if (!info.ok() || !vertices.ok() || !indices.ok() || !submeshes.ok() || !meshlets.ok() || !meshletVertices.ok() || !meshletTriangles.ok() || !meshletLods.ok()) {
         return std::unexpected("a mesh pack section is cut short or names a string that isn't there");
     }
     for (const auto& submesh : pack.submeshes) {
@@ -603,6 +619,37 @@ auto readMeshPack(std::span<const std::byte> bytes) -> std::expected<MeshPack, s
         }
         if (submesh.meshletOffset > pack.meshlets.size() || submesh.meshletCount > pack.meshlets.size() - submesh.meshletOffset) {
             return std::unexpected("a submesh's meshlets lie outside the meshlets");
+        }
+        if (submesh.originalMeshletCount > submesh.meshletCount) {
+            return std::unexpected("a submesh has more depth-0 meshlets than meshlets");
+        }
+    }
+    // A cluster DAG: one LOD entry per meshlet or none, each within the mesh's depths and never finer than the group that replaces it, so a cut
+    // through the DAG stays closed.
+    if (!pack.meshletLods.empty() && pack.meshletLods.size() != pack.meshlets.size()) {
+        return std::unexpected("a mesh has cluster LOD bounds for some meshlets but not all");
+    }
+    for (const auto& lod : pack.meshletLods) {
+        if (!(lod.selfError <= lod.parentError)) {
+            return std::unexpected("a meshlet's own error is above its parent group's");
+        }
+        if (lod.depth >= pack.clusterLodDepths) {
+            return std::unexpected("a meshlet's DAG depth is past the mesh's depths");
+        }
+    }
+    // A submesh's clusters in DAG depth order, from depth 0, each depth up to its last holding one or more: the renderer reads a depth's
+    // clusters as one range.
+    if (!pack.meshletLods.empty()) {
+        for (const auto& submesh : pack.submeshes) {
+            uint32_t previous = 0;
+            for (uint32_t i = 0; i < submesh.meshletCount; i++) {
+                uint32_t depth = pack.meshletLods[submesh.meshletOffset + i].depth;
+                bool first = i == 0;
+                if ((first && depth != 0) || (!first && depth != previous && depth != previous + 1)) {
+                    return std::unexpected("a submesh's clusters aren't in DAG depth order");
+                }
+                previous = depth;
+            }
         }
     }
     for (uint32_t index : pack.indices) {

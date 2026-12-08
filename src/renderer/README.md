@@ -442,8 +442,8 @@ meshoptimizer; `src/asset/README.md`). Every mesh pass draws them with task and 
 - **Seeing it.** `debugview meshletcull` (`DebugViewPass`) draws every meshlet of the camera's drawn instances coloured by the test that
   culls it (kept, frustum, cone, depth) into a depth buffer of its own, then an x-ray of the meshlets depth hides, where they lie behind it;
   with the frustum frozen, frustum and cone culling show from elsewhere.
-- **Work items.** The buffer is sized for every live instance's meshlets twice and grows when a frame overflows; a readback from a frame
-  built before the last growth reports no overflow (it was answered).
+- **Work items.** The buffer is sized for every live instance's depth-0 meshlets twice (a cluster-LOD instance's depth range is about its
+  depth-0 meshlets or fewer) and grows when a frame overflows; a readback from a frame built before the last growth reports no overflow (it was answered).
 
 ## LOD groups
 
@@ -496,6 +496,66 @@ frame graph orders in among them, as it orders every pass by what it reads and w
   forced level, fading, popping; read back with the culling readback (`LodReadback`), with every group's state when asked (`RenderSnapshot::readLodStates`)
   and the camera the pick measured from, into `CullResult`. The cull pass counts the slots of levels not drawn (`counterLodDropped`), in no view
   and not as culled, and the instances drawn in a fading group (`counterFading`).
+
+## Cluster LOD
+
+Every mesh the USD packer packs is a *cluster DAG* (Nanite style; `src/asset/README.md`, "Scene packs"): its meshlets (DAG depth 0, the mesh's
+own triangles), then, depth after depth, groups of them simplified with their borders locked and split into new meshlets, about half the
+triangles each time, until the mesh stops reducing. Every cluster of every depth is a meshlet in the pool; the depths an instance can draw
+from where the camera is are its work items. A UsdLod level still decides which meshes draw ("LOD groups"); cluster LOD decides how much of each
+drawn mesh's detail draws, per region of the mesh.
+
+Where it sits in the frame: the mesh pack (pack time) → the geometry pool (upload) → `LodSelect` (the UsdLod level) → instance culling, which
+keeps a drawn instance's depths its selection could pick → the task shader: cluster selection, then the frustum, cone and occlusion tests → the
+mesh shaders.
+
+- **The LOD records** (`gpuscene.pool.meshletlods`, `GpuMeshletLod`, 48 bytes): a buffer beside the meshlets in the pool, at each meshlet's own
+  pool position, grown and allocated with them (`Pool::Meshlets` holds both; the record is the larger element, so it sets the pool's meshlet
+  limit). A record holds the sphere and simplification error of the group the cluster was simplified from (*self*; error 0 for depth 0) and of
+  the group that replaces it (*parent*; `FLT_MAX` for a terminal group, one that stopped reducing), in the mesh's space, in full floats, and the
+  depth. A mesh packed without a DAG leaves its records unwritten. Geometry binding 16. A submesh's clusters lie in depth order, each depth
+  from 0 to its last holding one or more (the pack validator rejects a pack that breaks it).
+- **The depth records** (`gpuscene.pool.clusterdepths`, `GpuClusterDepth`, 32 bytes): a third buffer at the meshlets' positions, holding a
+  submesh's DAG depth *d* at its first meshlet's position plus *d* (the other entries are zero): a sphere around every error sphere of the
+  depth's clusters (self and parent), the smallest own error and the largest parent error there, where the depth's clusters end, and the
+  submesh's depths. `GpuScene` derives them from the LOD records when it uploads the mesh. Culling bindings 17 (the draw records, for the
+  model) and 18.
+- **The flag.** An instance whose mesh has more than one depth carries `gpuInstanceClusterLod` (instance flag bit 0); instance culling reads the
+  depth records and the task shader the LOD record only for those, so a mesh with one depth or none pays nothing.
+- **The depth range** (`instancecull.comp`'s `meshletRangeIn`, in the cull, occlusion and scatter modes): for each drawn cluster-LOD instance,
+  once for every view, the depths whose clusters selection could pick, from the depth records and the same eye and error formula as the task
+  shader (`clusterlod.glsl`). A depth is *too fine* when even its largest parent error, at the nearest its spheres come, shows no more than the
+  threshold, and *too coarse* when even its smallest own error, at the farthest, shows more; the instance's draw lists get one range of its
+  submesh's meshlets, from the first depth that isn't too fine to the last that isn't too coarse, with a 1% margin on the threshold for
+  rounding. The range holds every cluster selection picks, so the image is the same as with every depth, byte for byte. The clusters left out
+  are *depth-skipped*, counted per view (`counterDepthSkipped`); they never become work items. `render.clusterLod.depthRange` off gives the task
+  shaders every depth again, to tell a range problem from a selection problem.
+- **Selection** (`meshlet.glsl`'s `clusterSelected`, in `meshlet.task` before the frustum test): a cluster draws when its parent's projected
+  error is over the threshold and its own is not. The projected error is clusterlod's estimate, `error / max(distance(center, eye) - radius,
+  zNear) * |proj[1][1]| / 2`, a fraction of the view height, with the sphere and the error scaled by the instance model's largest axis. Two
+  clusters on either side of a border decide by the same group's bounds, so a cut through the DAG never opens a crack, and needs no neighbour.
+  A cluster not selected is *LOD-rejected*: counted apart (`lodRejected`), never as culled, and its `GpuMeshlet` isn't read. Classifying
+  (`meshletcull`), rejected clusters are left out as the levels a LOD group doesn't draw are.
+- **One eye.** Every view selects from the main camera (`RenderSnapshot::lodEye`, as the LOD groups pick), so a cascade casts the surface the
+  camera sees, and a debug camera rendering from elsewhere shows the main camera's cut. The eye, the threshold and the projection are in the
+  culling parameters (`CullParams::clusterLodEye`, `clusterLodProjection`).
+- **The cvars.** `render.clusterLod.threshold` (pixels at the render target's height, 1 by default; converted to the fraction the shader compares),
+  `render.clusterLod.enabled` (off: only depth 0 draws, the meshes' own triangles; the depth range is depth 0 alone) and
+  `render.clusterLod.depthRange` (on by default).
+- **Counts.** Per view `depthSkipped` and `lodRejected` beside the meshlet counts (`tested` is the work items, so `depthSkipped + tested` is every
+  cluster of the drawn instances); for the camera's views the drawn meshlets per depth (`drawnByDepth`, 16, the last holding deeper ones), which
+  add up to `drawn`. `CullResult::sceneMeshlets` is every cluster of every live instance, `sceneOriginalMeshlets` the depth-0 ones, which size the
+  work-item buffer (twice that, as without cluster LOD); `sceneTriangles` is still the meshes' own triangles.
+- **Seeing it.** The `clusterlod` debug view (`debugview clusterlod`, `debugview.mesh`): every drawn meshlet by its DAG depth on the LOD level
+  view's ramp (red 0, orange 1, yellow 2, green 3, cyan, blue, magenta, white 7 and deeper), each meshlet a shade of its own. The LOD window's
+  Cluster LOD section holds the cvars and the camera's drawn meshlets per depth; the Culling window shows depth-skipped and LOD-rejected beside
+  the culled. The `culling` record (`meshlets.depthSkipped`, `meshlets.lodRejected`, `meshlets.drawnByDepth`, `sceneOriginalMeshlets`), the `lod`
+  record's `clusterLod` (meshes by their number of depths, resident clusters per depth, the LOD records' bytes) and the `gpuscene` record's
+  `geometryPool.meshletLods` and `geometryPool.clusterDepths`.
+- **What it costs.** A DAG takes about 1.2 to 1.3 times its mesh's flat meshlets in the pool (Sponza: 1.27, with the LOD records; the depth
+  records add 32 bytes per pool meshlet). The depth range reads a record per depth for each drawn cluster-LOD instance, in each culling mode
+  that writes its work items; selection is then a flat test per cluster of the range, so a mesh whose range spans many clusters pays a
+  rejected test for each that isn't picked; a traversal of `clodBuildHierarchy`'s tree would visit only the cut.
 
 ## Cutout materials
 

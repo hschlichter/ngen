@@ -91,6 +91,36 @@ auto readBytes(const std::string& path) -> std::optional<std::vector<std::byte>>
     return bytes;
 }
 
+// A successful packer's output line: a JSON object with an "event" key is a log event of the packer's (its type, text and scalar fields), logged
+// as this server's with the asset it packed; any other line is a warning about that asset.
+auto logPackerLine(const std::string& primary, const std::string& line) -> void {
+    if (line.starts_with("{\"event\":")) {
+        auto parsed = nlohmann::json::parse(line, nullptr, false);
+        if (parsed.is_object() && parsed.contains("event") && parsed["event"].is_string()) {
+            logging::Builder event(logging::Severity::Info, "Asset", parsed["event"].get<std::string>(), "asset-server");
+            event.field("asset", primary);
+            if (parsed.contains("text") && parsed["text"].is_string()) {
+                event.text(std::format("  {}    {}", primary, parsed["text"].get<std::string>()));
+            }
+            if (parsed.contains("fields") && parsed["fields"].is_object()) {
+                for (const auto& [key, value] : parsed["fields"].items()) {
+                    if (value.is_boolean()) {
+                        event.field(key, value.get<bool>());
+                    } else if (value.is_number_integer()) {
+                        event.field(key, value.get<int64_t>());
+                    } else if (value.is_number()) {
+                        event.field(key, value.get<double>());
+                    } else if (value.is_string()) {
+                        event.field(key, value.get<std::string>());
+                    }
+                }
+            }
+            return;
+        }
+    }
+    logWarning("  {}    {}", primary, line);
+}
+
 auto splitLines(const std::string& text) -> std::vector<std::string> {
     std::vector<std::string> lines;
     size_t start = 0;
@@ -620,9 +650,9 @@ auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, ui
         }
         return outcome;
     }
-    // A packer's output on success is its warnings: shown, the job still succeeds.
+    // A packer's output on success is its events and warnings: shown, the job still succeeds.
     for (const auto& line : splitLines(result.output)) {
-        logWarning("  {}    {}", primary, line);
+        logPackerLine(primary, line);
     }
     std::vector<std::string> inputs = {primary};
     for (const auto& dep : parseDepfile(depfile)) {

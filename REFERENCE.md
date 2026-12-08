@@ -187,7 +187,7 @@ These set cvars. `cvar <name> <value>` sets any value; `cvar-reset [<name or pre
 | `cvar <name> <value>` | Set any cvar (`cvar render.shadow.cascades 1`). |
 | `cvar-reset [<name or prefix>]` | Reset one value, a group, or all. |
 | `view <mode>` | View mode, same modes as `--view`. |
-| `debugview <mode>` | `off`, `wireframe`, `trianglesize`, `overdraw`, `instance`, `mesh`, `material`, `primitive`, `uv`, `streaming`, `meshlet`, `meshletcull`. |
+| `debugview <mode>` | `off`, `wireframe`, `trianglesize`, `overdraw`, `instance`, `mesh`, `material`, `primitive`, `uv`, `streaming`, `meshlet`, `meshletcull`, `clusterlod`. |
 | `overlay name=on\|off,...` | Overlays, same names as `--overlay`. |
 | `cull on\|off\|freeze\|unfreeze\|show\|hide` | Frustum culling, frozen frustum, AABB overlay. |
 | `cull view N` | Colour the AABB overlay by view N's visibility (0 camera, 1+ cascades). |

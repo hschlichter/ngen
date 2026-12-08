@@ -423,6 +423,13 @@ public:
     };
     // Nullopt when there is no prim at the path (or it is under one that isn't drawn: inactive, invisible, a level not drawn).
     auto transform(const std::string& path) const -> std::optional<PrimTransform>;
+    // The meshes the scene holds by their cluster DAG's number of depths (index 0: packed without a DAG), and their clusters per DAG depth:
+    // what is resident, whatever is drawn.
+    struct ClusterLodSummary {
+        std::vector<uint32_t> meshesByDepths;
+        std::vector<uint64_t> clustersByDepth;
+    };
+    auto clusterLodSummary() const -> ClusterLodSummary;
 
 private:
     struct OpenRequest {

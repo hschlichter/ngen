@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clusterlodbuild.h"
 #include "scenepacktypes.h"
 
 #include <string>
@@ -16,9 +17,15 @@
 struct UsdPackResult {
     std::string error; // set when the file can't be packed at all
     LayerPack layer;
-    std::vector<std::pair<std::string, MeshPack>> meshes;        // by prim path in the file
-    std::vector<std::pair<std::string, MaterialPack>> materials; // by prim path in the file
+    std::vector<std::pair<std::string, MeshPack>> meshes;            // by prim path in the file
+    std::vector<std::pair<std::string, MaterialPack>> materials;     // by prim path in the file
+    std::vector<std::pair<std::string, ClusterLodStats>> clusterLod; // each mesh's cluster DAG, by prim path, when built
+};
+
+// The usd pack rule's parameters (pack.cpp).
+struct UsdPackOptions {
+    bool clusterLod = true; // a cluster DAG per mesh (clusterLod=on); off packs flat meshlets
 };
 
 // `assetId` is the file's asset id (asset paths it authors are resolved against its folder), `sourcePath` where to read it.
-auto packUsdFile(const std::string& assetId, const std::string& sourcePath) -> UsdPackResult;
+auto packUsdFile(const std::string& assetId, const std::string& sourcePath, const UsdPackOptions& options) -> UsdPackResult;
