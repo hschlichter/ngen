@@ -92,9 +92,9 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_translate_gizmo.md](plan_translate_gizmo.md) — translate gizmo (landed)
 - [plan_rotate_gizmo.md](plan_rotate_gizmo.md) — rotate gizmo (landed)
 - [plan_coordinate_gizmo.md](plan_coordinate_gizmo.md) — 3D axis orientation gizmo (landed)
-- [plan_imgui_godot_style.md](plan_imgui_godot_style.md) — the tools' ImGui style after the Godot 4 editor, with embedded DroidSans and Cousine fonts rasterized by FreeType, in `src/uistyle/` (landed)
-- [plan_imgui_property_grid.md](plan_imgui_property_grid.md) — labels on the left: a property grid in `uistyle` for the settings windows (Render Debug's View tab, Culling, Camera, LOD), as Godot's inspector (landed)
-- [plan_imgui_number_fields.md](plan_imgui_number_fields.md) — number fields as Godot's spin sliders: drag to change, click to type, a thin bar for a ranged value, in `uistyle` (landed)
+- [plan_imgui_godot_style.md](plan_imgui_godot_style.md) — the tools' ImGui style, with embedded DroidSans and Cousine fonts rasterized by FreeType, in `src/uistyle/` (landed)
+- [plan_imgui_property_grid.md](plan_imgui_property_grid.md) — labels on the left: a property grid in `uistyle` for the settings windows (Render Debug's View tab, Culling, Camera, LOD) (landed)
+- [plan_imgui_number_fields.md](plan_imgui_number_fields.md) — number fields as spin sliders: drag to change, click to type, a thin bar for a ranged value, in `uistyle` (landed)
 - [plan_hierarchy_window.md](plan_hierarchy_window.md) — the Hierarchy window: the World's prims browsed and inspected, variant selections and payload load rules (after `UsdStageLoadRules`) as session opinions, checked against OpenUSD; generic, for any USD scene (landed)
 
 ## Infrastructure

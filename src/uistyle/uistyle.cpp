@@ -38,7 +38,7 @@ constexpr auto withAlpha(ImVec4 color, float alpha) -> ImVec4 {
     return color;
 }
 
-// The palette of the Godot 4 editor's default theme: a blue-grey base colour for the panels, two shades lighter for what stands out of
+// The palette: a blue-grey base colour for the panels, two shades lighter for what stands out of
 // them (raised: buttons), three shades toward black for what sits behind or below them (dark2 is the background the panels stand on, dark3
 // the inset fields), white at low alpha for hover and lines, and one blue accent for what is checked, selected or active.
 constexpr ImVec4 base = rgb(54, 61, 74);
@@ -63,7 +63,7 @@ auto applyColors(ImGuiStyle& style) -> void {
     colors[ImGuiCol_PopupBg] = dark1;
     colors[ImGuiCol_Border] = dark3;
     colors[ImGuiCol_BorderShadow] = clear;
-    // Three kinds of widget, told apart as in Godot: fields (text, numbers, sliders, a combo's value, an unchecked box) are inset, darker
+    // Three kinds of widget, told apart: fields (text, numbers, sliders, a combo's value, an unchecked box) are inset, darker
     // than the window's background so they show on it and on a panel; buttons are raised, lighter than the panel; what is checked is filled
     // with the accent (uistyle::checkbox, uistyle::radioButton).
     colors[ImGuiCol_FrameBg] = dark3;
@@ -93,7 +93,7 @@ auto applyColors(ImGuiStyle& style) -> void {
     colors[ImGuiCol_ResizeGripHovered] = withAlpha(accent, 0.5f);
     colors[ImGuiCol_ResizeGripActive] = accent;
     colors[ImGuiCol_InputTextCursor] = text;
-    // Tabs as in Godot's docks: the tabs behind are dark, the selected one is the panel's own colour with the accent above it. The tabs behind
+    // Tabs: the tabs behind are dark, the selected one is the panel's own colour with the accent above it. The tabs behind
     // are a shade lighter than the background, so they still show on it.
     colors[ImGuiCol_Tab] = dark1;
     colors[ImGuiCol_TabHovered] = baseLight;
@@ -106,7 +106,7 @@ auto applyColors(ImGuiStyle& style) -> void {
     colors[ImGuiCol_PlotLinesHovered] = white;
     colors[ImGuiCol_PlotHistogram] = accent;
     colors[ImGuiCol_PlotHistogramHovered] = accentLight;
-    // Tables as Godot's trees: no grid between cells. The header stands apart by its background, rows by the alternate rows' tint, and the
+    // Tables as trees: no grid between cells. The header stands apart by its background, rows by the alternate rows' tint, and the
     // outer edge and the line under the header are faint. A column's edge lights while hovered or dragged, as before.
     colors[ImGuiCol_TableHeaderBg] = dark1;
     colors[ImGuiCol_TableBorderStrong] = withAlpha(white, 0.06f);
@@ -133,7 +133,7 @@ auto applySizes(ImGuiStyle& style) -> void {
     style.ItemSpacing = ImVec2(8.0f, 5.0f);
     style.ItemInnerSpacing = ImVec2(5.0f, 4.0f);
     style.IndentSpacing = 18.0f;
-    // Thin scrollbars, as Godot's: a 6 px grab with round ends, on no track.
+    // Thin scrollbars: a 6 px grab with round ends, on no track.
     style.ScrollbarSize = 10.0f;
     style.ScrollbarPadding = 2.0f;
     style.GrabMinSize = 10.0f;
@@ -155,7 +155,7 @@ auto applySizes(ImGuiStyle& style) -> void {
     style.GrabRounding = 2.0f;
     style.TabRounding = 3.0f;
 
-    // Godot's panels have no collapse arrow; a double-click on the title still collapses a window.
+    // Windows have no collapse arrow; a double-click on the title still collapses a window.
     style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
     style.WindowMenuButtonPosition = ImGuiDir_None;
 }
@@ -268,7 +268,7 @@ auto finishRow() -> void {
 }
 
 auto loadFonts(ImGuiIO& io, ImGuiStyle& style) -> void {
-    // FreeType rasterizes the fonts, as it does in Godot, in place of ImGui's stb_truetype. Light hinting, Godot's default, snaps glyphs to
+    // FreeType rasterizes the fonts in place of ImGui's stb_truetype. Light hinting snaps glyphs to
     // the pixel grid vertically only: crisp lines of text that keep the font's own spacing.
     io.Fonts->SetFontLoader(ImGuiFreeType::GetFontLoader());
     io.Fonts->FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
@@ -292,7 +292,7 @@ auto apply() -> void {
     applyColors(style);
     applySizes(style);
     loadFonts(ImGui::GetIO(), style);
-    // Number fields as Godot's spin sliders: a click without a drag opens a drag field for typing (sliderScalar is a drag field too).
+    // Number fields as spin sliders: a click without a drag opens a drag field for typing (sliderScalar is a drag field too).
     ImGui::GetIO().ConfigDragClickToInputText = true;
 }
 
