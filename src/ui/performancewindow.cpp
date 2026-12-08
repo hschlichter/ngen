@@ -546,9 +546,12 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
     drawGuidePlots();
     uistyle::endPanel();
 
-    ImGui::TextDisabled("Drag to pan, wheel to zoom, click a bar for details. All tracks share the CPU clock; the GPU track is calibrated when the device allows, else anchored at submit.");
+    ImGui::TextDisabled("Drag to pan and scroll, wheel to zoom, click a bar for details. All tracks share the CPU clock; the GPU track is calibrated when the device allows, else anchored at submit.");
 
-    // Timeline area: ruler + tracks. Pan and zoom act on the view when the mouse is over it.
+    // Timeline area: ruler + tracks. Pan, scroll and zoom act on the view when the mouse is over it. The axis is measured inside the panel,
+    // so it ends at the panel's padding and scrollbar.
+    float detailHeight = state.hasSelection ? 170.0f : 0.0f;
+    uistyle::beginPanel("##timeline", ImVec2(0, -detailHeight));
     auto labelWidth = 90.0f;
     auto areaPos = ImGui::GetCursorScreenPos();
     auto areaWidth = std::max(200.0f, ImGui::GetContentRegionAvail().x);
@@ -557,13 +560,10 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
     axis.width = areaWidth - labelWidth;
     axis.startNs = state.viewStartNs;
     axis.nsPerPixel = (double) (state.viewEndNs - state.viewStartNs) / (double) axis.width;
-
-    float detailHeight = state.hasSelection ? 170.0f : 0.0f;
-    uistyle::beginPanel("##timeline", ImVec2(0, -detailHeight));
     auto rowHeight = ImGui::GetTextLineHeight() + 4.0f;
 
-    // An invisible button under the whole timeline owns the mouse, so dragging pans the
-    // view instead of moving the window. Drawing happens on top of it.
+    // An invisible button under the whole timeline owns the mouse, so dragging pans the view and scrolls the tracks instead of moving the
+    // window, and the wheel zooms instead of scrolling the panel. Drawing happens on top of it.
     float contentHeight = rowHeight + 2.0f;
     for (size_t i = 0; i < state.trackZones.size(); i++) {
         if (isWorkerTrack(state.tracks[i])) {
@@ -577,6 +577,7 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
     ImGui::InvisibleButton("##timeline_area", ImVec2(areaWidth, std::max(contentHeight, ImGui::GetContentRegionAvail().y)), ImGuiButtonFlags_MouseButtonLeft);
     bool areaHovered = ImGui::IsItemHovered();
     bool areaActive = ImGui::IsItemActive();
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
     ImGui::SetCursorScreenPos(contentPos);
 
     drawRuler(state, axis, rowHeight);
@@ -608,6 +609,8 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
             }
         }
         if (areaActive && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 2.0f)) {
+            // Up and down scrolls the tracks; the scrollbar shows where.
+            ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
             auto deltaNs = (double) io.MouseDelta.x * axis.nsPerPixel;
             auto span = state.viewEndNs - state.viewStartNs;
             double newStart = (double) state.viewStartNs - deltaNs;
