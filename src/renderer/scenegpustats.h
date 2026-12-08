@@ -18,6 +18,7 @@ struct RenderDebugGeometryPool {
     RenderDebugPoolUse meshlets;
     RenderDebugPoolUse meshletVertices;
     RenderDebugPoolUse meshletTriangles;
+    RenderDebugPoolUse meshletLods; // the LOD records beside the meshlets: used counts those written (meshes with a cluster DAG)
     uint32_t waitingMeshes = 0;
     uint64_t waitingBytes = 0;
 };

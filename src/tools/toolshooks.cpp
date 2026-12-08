@@ -205,6 +205,12 @@ auto ToolsHooks::syncLodTool(ViewFrame& frame) -> void {
     lod.groupCounts.popped = cull.lodPopped;
     lod.groupCounts.pops = frame.lodPops;
     lod.groupCounts.slotsNotDrawn = cull.lodDropped;
+    lod.clusterLod.drawnByDepth = cull.cameraMeshlets.drawnByDepth;
+    lod.clusterLod.drawn = cull.cameraMeshlets.drawn;
+    lod.clusterLod.lodRejected = cull.cameraMeshlets.lodRejected;
+    lod.clusterLod.triangles = cull.cameraMeshlets.triangles;
+    lod.clusterLod.sceneMeshlets = cull.sceneMeshlets;
+    lod.clusterLod.sceneOriginalMeshlets = cull.sceneOriginalMeshlets;
     // The tuning, and what the window asked to change.
     const auto& tuning = scene.lodTuning();
     lod.bias = tuning.bias;

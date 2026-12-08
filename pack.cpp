@@ -36,12 +36,12 @@ auto packRules(const std::string& config) -> std::vector<PackRule> {
     });
     // USD files become scene packs, one job per file: the opinions the file authors as a layer pack, and each mesh and material
     // it defines as its own asset, "<file>#<prim path>". clusterLod: on gives every mesh a cluster DAG (cluster LOD), off packs flat
-    // meshlets. Off until the renderer selects clusters: it draws every meshlet of a submesh, so on would draw every depth at once.
+    // meshlets, the baseline to tell a DAG problem from a meshlet problem.
     rules.push_back(PackRule{
         .name = "usd",
         .extensions = {".usda", ".usdc", ".usd"},
         .packer = "ngen-packer-usd",
-        .params = {{"clusterLod", "off"}},
+        .params = {{"clusterLod", "on"}},
         .version = 12,
     });
     // Assets the engine still reads in their source format, until a packer for their engine-ready format exists: the packed

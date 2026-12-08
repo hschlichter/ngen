@@ -1475,6 +1475,8 @@ auto ViewScene::buildPlacement(const std::shared_ptr<Placement>& old, const Plac
                         .indexCount = submesh.indexCount,
                         .meshletOffset = submesh.meshletOffset,
                         .meshletCount = submesh.meshletCount,
+                        .originalMeshletCount = submesh.originalMeshletCount,
+                        .clusterLod = meshData->clusterLodDepths > 1,
                         .doubleSided = meshData->doubleSided,
                         .cutout = resolved->cutout[sub],
                         .lodLevel = tagGroup != 0 ? tagLevel + 1 : spec.lodTag,

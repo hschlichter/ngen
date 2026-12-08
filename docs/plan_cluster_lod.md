@@ -1,7 +1,8 @@
 # Cluster LOD: a pack-time cluster DAG for every mesh, selected per meshlet on the GPU
 
-**Status. Draft.** A prototype run, to see how far it gets: it is built apart from the roadmap's order and its trigger for cluster LOD (decided
-2026-11-19). Not a spike: what works is kept. Decisions 1–7 locked 2026-11-19.
+**Status. Landed.** A prototype run, to see how far it gets: it is built apart from the roadmap's order and its trigger for cluster LOD (decided
+2026-11-19). Not a spike: what works is kept. Decisions 1–7 locked 2026-11-19; landed 2026-11-19 ([ADR 89](adr/0089_cluster_lod_for_every_mesh.md),
+Results below).
 
 *CLOD* here means cluster LOD in the Nanite style. The meshoptimizer helper it builds on uses the same prefix (`clodBuild`, `clodGroup`). Classic
 continuous LOD (progressive meshes, vertex splits, geomorphing) was considered and rejected: it fits neither meshlets nor GPU-driven culling.
@@ -342,10 +343,61 @@ Test assets: Sponza (`assets/main_sponza/`, git-ignored), the streaming test wor
 10. **Visibility.** The records, cvars, debug view and window sections from Visibility each answer, through `./ngen-cli introspect`
     and a `--show-ui` screenshot.
 
+## Results
+
+Measured 2026-11-19, release build, on the APU this machine has (GPU memory is system memory).
+
+1. **Off is unchanged: passed.** With `clusterLod=off`, Sponza's screenshot is byte-identical to the one before the change, and `ngen-packdump`
+   prints the same 41,012 meshlets in 115 meshes. Cold pack 5.6 s (5.9 s before the change).
+2. **The DAG packs: passed, with one wrong expectation.** All 115 meshes: depth 0's triangles equal the mesh's, and each later depth has fewer.
+   115 `ClusterLodBuilt` events, no warnings. Meshes have 1 to 13 depths; memory with the LOD records is 1.27 times the flat meshlets. The
+   expectation that a mesh of one cluster, or of a few, has one depth was wrong: `clusterlod.h` simplifies even a 7-cluster mesh to 4 depths.
+   Cold pack 10.0 s against 5.6 s off.
+3. **Depth 0 is the mesh: passed.** `render.clusterLod.enabled` off: `culling.sceneTriangles` 3,747,022 in both, and 0 pixels differ from the off
+   screenshot.
+4. **No cracks: passed.** The sphere (98,000 triangles), at 1, 8, 32 and 128 pixels: 0 background pixels in the rectangle, with 9,522, 3,264,
+   1,523 and 1,144 triangles drawn.
+5. **Detail falls with distance: passed, with a deviation.** Camera triangles 1,755,422 (enabled off), 178,507 (1 pixel), 36,492 (8 pixels).
+   `meshlets.lodRejected` is 23,634 with selection off, not 0: the coarser clusters are still work items, rejected because selection then picks
+   depth 0 alone (ADR 89 records the deviation).
+6. **Counts agree: passed.** `drawnByDepth` sums to `drawn` in every recorded frame.
+7. **One eye: passed.** With the debug camera at 0,0,100, about 98 m from the main camera, and rendered from: cascade triangles 0, 5,918 and
+   253,131 in both frames, and the camera's tested and LOD-rejected work items unchanged (44,598 and 42,114).
+8. **The test world fits: passed, at a memory cost.** The flight (`fly /cameras/flight_ 30`, 59 cameras, 26,845 m in 895 s) finished with no
+   `GeometryPoolFull`, no errors, and only `GrowthBehind` warnings (24; off has 30). Recorded, on against off:
+
+   | | on | off |
+   |---|---|---|
+   | GPU frame at `flight_10` (median of 120 frames) | 14.9 ms | 15.3 ms |
+   | Camera triangles at `flight_10` | 4,200,643 | 4,945,131 |
+   | Cascade triangles at `flight_10` | 146,036 / 450,282 / 2,574,768 | 155,885 / 513,206 / 2,940,152 |
+   | Meshlets resident at `flight_10` | 155,319 | 73,673 |
+   | Meshlets resident at the flight's end | 141,562 | 67,296 |
+   | Work items: peak need, buffer capacity | 41.6 M, 73.3 M | under 31.3 M, 31.3 M |
+   | Device heap at the flight's end | 10.0 GB | 7.05 GB |
+   | Cold USD pack, Sponza | 10.0 s | 5.6 s |
+   | Cold USD pack, test world (sum over files) | 807 s, 2,421 files | 526 s, 2,415 files |
+
+   The first on flight lost the device about 7 minutes in: the work-item and instance buffers grew together (work items from 49.8 M to 74.7 M)
+   while other processes held most of the machine's memory, the growth took 15.6 s, and the driver ran out of memory for a submission. The
+   rerun grew the same buffers at the same place in 2.1 s and finished. ngen-view hung after the lost device instead of exiting; that gap is
+   older than cluster LOD.
+9. **Image quality at 1 pixel: passed.** Sponza: 1.80% of pixels differ from selection off, 0.29% by more than 8 levels (the threshold set:
+   at most 0.5%), 0.018% by more than 32.
+10. **Visibility: passed.** The `lod` record's `clusterLod` (enabled, threshold, meshes by depths, resident clusters by depth, LOD record bytes),
+    the `culling` record's `lodRejected`, `drawnByDepth` and `sceneOriginalMeshlets`, `gpuscene`'s `meshletLods` pool and both cvars answer
+    through `./ngen-cli introspect`. With `--show-ui`: the LOD window's Cluster LOD section (switch, threshold, counts, a bar per depth), the
+    Culling window's "Cluster LOD selected" row and cascade LOD-rejected column, the Cvars window, and the `clusterlod` debug view with its
+    legend.
+
 ## Open questions
 
-- Verification 9's thresholds: set from the first measurement on Sponza.
-- Whether `simplify_permissive` with `attribute_protect_mask` gives fewer stuck groups on Sponza's UV seams than the default.
+- ~~Verification 9's thresholds: set from the first measurement on Sponza.~~ Set 2026-11-19 from it (0.29% measured): at 1 pixel, at most
+  0.5% of the pixels differ from `render.clusterLod.enabled` off by more than 8 levels.
+- Whether `simplify_permissive` with `attribute_protect_mask` gives fewer stuck groups on Sponza's UV seams than the default. Partly answered:
+  `clodDefaultConfig`'s default *is* permissive (`simplify_permissive = true`), which the header says needs a protect mask; the run uses it with
+  every attribute protected. Sponza: 407 terminal groups of 6,580. Comparing against non-permissive simplification (with the permissive and
+  sloppy fallbacks) needs a repack of each and is left for when stuck groups show up as a cost.
 
 ## Deferred / follow-ups
 
@@ -359,6 +411,10 @@ Test assets: Sponza (`assets/main_sponza/`, git-ignored), the streaming test wor
   replace [plan_streaming_lod.md](plan_streaming_lod.md) decision 3 for clusters, and needs GPU-side requests in place of position-based residency.
 - **BVH traversal** (decision 4, B). Trigger: the cost of LOD-rejected work items in the task shader exceeds 0.5 ms on a test scene, or one mesh has
   more than about 10,000 clusters.
+- **Bounded work items.** Every cluster of every instance in a draw list is a work item, so the buffer is about twice the depth-0 meshlets and
+  grows in large steps (73.3 million on the test world). Candidates: the instance cull emits only the depths an instance's distance can select,
+  or groups are traversed (BVH traversal, above). Trigger: a work-item growth that the device cannot fit, as on this machine when other
+  processes hold its memory; or the memory measured as a budget item.
 - **Per-view selection** for the cascades (decision 5). Trigger: shadow triangles dominate a frame with cluster LOD on.
 - **Small triangles.** A compute rasterizer for clusters whose triangles are smaller than a pixel. Trigger: such clusters measurably cost the
   hardware rasterizer.

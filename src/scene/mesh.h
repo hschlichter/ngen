@@ -22,6 +22,7 @@ struct SubMesh {
     uint32_t indexCount = 0;
     uint32_t meshletOffset = 0;
     uint32_t meshletCount = 0;
+    uint32_t originalMeshletCount = 0; // the depth-0 meshlets at the start of the range: all of them without a cluster DAG
     MaterialHandle material;
     AABB bounds; // its triangles' vertices, in the mesh's space (subsetBounds)
 };
@@ -39,6 +40,19 @@ struct MeshletDesc {
     std::array<int8_t, 4> cone = {0, 0, 0, 0};
 };
 
+// A meshlet's cluster LOD bounds (the mesh pack's PackMeshletLod), in the mesh's space: the sphere and simplification error of the group it
+// was simplified from (self; error 0 for original geometry) and of the group that replaces it (parent; FLT_MAX for a terminal group), and
+// the DAG depth it was made at. See src/renderer/README.md, "Cluster LOD".
+struct MeshletLodDesc {
+    std::array<float, 3> selfCenter = {0.0f, 0.0f, 0.0f};
+    float selfRadius = 0.0f;
+    float selfError = 0.0f;
+    std::array<float, 3> parentCenter = {0.0f, 0.0f, 0.0f};
+    float parentRadius = 0.0f;
+    float parentError = 0.0f;
+    uint32_t depth = 0;
+};
+
 struct MeshDesc {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
@@ -46,7 +60,9 @@ struct MeshDesc {
     std::vector<MeshletDesc> meshlets;
     std::vector<uint32_t> meshletVertices;
     std::vector<uint32_t> meshletTriangles;
-    bool doubleSided = false; // USD doubleSided: draw without back-face culling
+    std::vector<MeshletLodDesc> meshletLods; // one per meshlet with a cluster DAG, empty without
+    uint32_t clusterLodDepths = 0;           // the DAG's depths; above 1, the renderer picks the mesh's clusters by their error
+    bool doubleSided = false;                // USD doubleSided: draw without back-face culling
 };
 
 // The bounds of the vertices a submesh's triangles use, in the mesh's space: each instance of the mesh is one submesh, culled by this box. A

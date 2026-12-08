@@ -164,8 +164,14 @@ sense of a map; that is a scene.
 
 - **Cluster DAG** — a mesh as the USD packer packs it with `clusterLod=on`: its meshlets (DAG depth 0), then groups of them simplified with their
   borders locked and split into new meshlets, depth after depth, until the mesh stops reducing. Built with meshoptimizer's clusterlod.
+- **Cluster LOD** — picking, per frame and per region of a drawn mesh, the clusters of its DAG whose error on screen is under the *error
+  threshold*: computed at pack time for every mesh, selected in the task shader from the main camera. Not a UsdLod level: a level picks which
+  meshes draw, cluster LOD how much of a drawn mesh's detail draws. *CLOD* for short (clusterlod's prefix).
 - **DAG depth** — how many simplifications a cluster is from the mesh's own triangles: 0 is the original geometry, each depth about half the
   triangles of the one before. Not a LOD *level* (an authored UsdLod child) and not a LOD root's *depth* (how many roots a prim is under).
+- **Error threshold** — the pixels of simplification error a cluster may show at the render target's height before a finer depth is drawn
+  (`render.clusterLod.threshold`, 1 by default).
+- **LOD-rejected** — a meshlet work item cluster LOD did not select: counted apart (`lodRejected`), never as culled.
 - **Terminal group** — a group of clusters the DAG could not reduce further; its clusters' parent error is `FLT_MAX`, so they draw at any
   distance their own error allows.
 - **Authoring contract** — what a streaming world's thresholds must satisfy (a threshold per level boundary, imaging threshold ≤ load radius ≤
@@ -313,7 +319,7 @@ sense of a map; that is a scene.
 - **Instance** (GPU) — one instance slot's record in the instance buffer (`GpuInstanceRecord`, 128 bytes, with a 48-byte culling record after the
   draw records). Not a USD instance.
 - **Meshlet** — at most 64 vertices and 124 triangles of one submesh, with a bounding sphere and a normal cone; the unit the renderer draws
-  and culls. With `clusterLod=on`, every meshlet is a *cluster*: a meshlet with LOD bounds (`PackMeshletLod`), at some DAG depth.
+  and culls. With `clusterLod=on`, every meshlet is a *cluster*: a meshlet with LOD bounds (`PackMeshletLod`, `GpuMeshletLod`), at some DAG depth.
 - **Meshlet pack** — survivors of the task shader packed into one mesh workgroup (up to 64 vertices and 124 triangles). Not an asset pack.
 - **Mesh shader / task shader** — the mesh shading stages: the task shader culls 32 meshlets and packs the survivors; the mesh shader emits a
   pack's triangles. Every mesh pass draws this way; there is no vertex-shader path.

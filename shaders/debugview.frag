@@ -35,6 +35,7 @@ layout(location = 4) flat in float gArea;
 layout(location = 5) flat in uint gPrimitive;
 layout(location = 6) flat in uint gMeshlet;
 layout(location = 7) flat in uint gReason;
+layout(location = 8) flat in uint gDepth;
 
 layout(location = 0) out vec4 outValue;
 
@@ -49,6 +50,7 @@ const uint viewUv = 8;
 const uint viewStreaming = 9;
 const uint viewMeshlet = 10;
 const uint viewMeshletCull = 11;
+const uint viewClusterLod = 12;
 
 void main() {
     if (cutAway(gIds.z, gTexCoord)) {
@@ -81,6 +83,9 @@ void main() {
     } else if (push.mode == viewMeshletCull) {
         // Why the meshlet would be culled, the instance, and the meshlet in its mesh.
         outValue = vec4(float(gReason), float(gIds.x), float(gMeshlet), 1.0);
+    } else if (push.mode == viewClusterLod) {
+        // The DAG depth the meshlet was made at, the instance, and the meshlet in its mesh.
+        outValue = vec4(float(gDepth), float(gIds.x), float(gMeshlet), 1.0);
     } else {
         outValue = vec4(0.0);
     }

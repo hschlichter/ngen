@@ -115,7 +115,7 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> --frames=30 \
     every resource each pass writes.
   - `dump-gpuscene DIR`: the GPU scene tables and culling buffers, and `DIR/instances_joined.json` (per instance: prim, mesh, material, bounds,
     visibility and cull plane per view).
-  - `debugview off|wireframe|trianglesize|overdraw|instance|mesh|material|primitive|uv|streaming|meshlet|meshletcull`: replaces the lit image (meshletcull: each meshlet by the test that culls it, red value 0 kept, 1 frustum, 2 cone, 3 depth); read raw values with
+  - `debugview off|wireframe|trianglesize|overdraw|instance|mesh|material|primitive|uv|streaming|meshlet|meshletcull|clusterlod`: replaces the lit image (meshletcull: each meshlet by the test that culls it, red value 0 kept, 1 frustum, 2 cone, 3 depth; clusterlod: each drawn meshlet by its cluster DAG depth, red value = the depth; `cvar render.clusterLod.threshold <px>` and `cvar render.clusterLod.enabled false` drive cluster LOD, and `assets/clusterlod/makesphere.py` writes its crack-test sphere); read raw values with
     `capture DebugViewPass debugview.value <path> X Y W H`.
   - `cull view N`: colour the AABB overlay by view N's visibility (0 camera, 1+ cascades); `overlay cascadefrusta=on` draws the cascade frusta.
   - `window memory|capture|framedebugger|gpuscene|counters|shaders|culling|assets|lod|streaming|camera|renderdebug|framegraph|performance|cvars|hierarchy on|off|<tab>`:

@@ -57,6 +57,10 @@ struct RenderSnapshot {
     // or frozen from the editor) and whether culling is on.
     bool cullEnabled = true;
     glm::mat4 cullViewProj = glm::mat4(1.0f);
+    // Cluster LOD (render.clusterLod.*): each mesh's clusters picked by their projected error from lodEye, at most clusterLodThreshold
+    // pixels; off, every mesh draws its full detail (DAG depth 0).
+    bool clusterLod = true;
+    float clusterLodThreshold = 1.0f;
     // Read every instance's visibility bits per view back with the culling readback (CullResult::viewBits, the culled overlay).
     bool readVisibility = false;
     // Read every LOD group's level drawn and desired back with the culling readback (for the `lodgroups` record).

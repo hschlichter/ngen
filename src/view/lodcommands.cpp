@@ -6,6 +6,8 @@
 #include "lodgroups.h"
 #include "primpath.h"
 #include "projection.h"
+#include "rendercvars.h"
+#include "renderthread.h"
 #include "viewscene.h"
 
 #include <glm/gtc/constants.hpp>
@@ -321,7 +323,18 @@ auto lodRecord(const ViewContext& view) -> Json {
             {"tuned", view.scene.lodTuning().overrides.contains(root.key)},
         });
     }
-    return {{"preference", lodPreferenceName(view.scene.lodPreference())}, {"tuning", lodTuningJson(view.scene.lodTuning())}, {"roots", roots}};
+    // Cluster LOD: the meshes by their DAG's depths (index 0 packed without one), the resident clusters per DAG depth, and the bytes the
+    // geometry pool's LOD records take.
+    auto clusterLod = view.scene.clusterLodSummary();
+    auto pool = view.renderThread.latestSceneGpuStats().geometryPool;
+    Json clusterLodJson = {
+        {"enabled", rendercvars::clusterLodEnabled.get()},
+        {"threshold", rendercvars::clusterLodThreshold.get()},
+        {"meshesByDepths", clusterLod.meshesByDepths},
+        {"residentByDepth", clusterLod.clustersByDepth},
+        {"lodRecordBytes", pool.meshletLods.used * sizeof(GpuMeshletLod)},
+    };
+    return {{"preference", lodPreferenceName(view.scene.lodPreference())}, {"tuning", lodTuningJson(view.scene.lodTuning())}, {"roots", roots}, {"clusterLod", clusterLodJson}};
 }
 
 // The levels the view's heuristic may want for a group at a camera, as pickLodLevel picks them (src/world/world.cpp): from the level it
