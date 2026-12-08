@@ -116,7 +116,7 @@ Each library documents its design and rules in a README next to the code:
 - [`src/cvar/README.md`](src/cvar/README.md) — cvars: the engine's settings as typed values declared in code, their names, threads,
   changes, and how they are read and set at runtime.
 - [`src/rpc/README.md`](src/rpc/README.md) — how ngen processes and agents talk: JSON-RPC over loopback TCP, discovery, threading, adding a method, records.
-- [`src/uistyle/README.md`](src/uistyle/README.md) — the tools' ImGui style after the Godot 4 editor: palette, shapes, the embedded fonts.
+- [`src/uistyle/README.md`](src/uistyle/README.md) — the tools' ImGui style after the Godot 4 editor: palette, shapes, the embedded fonts, rasterized by FreeType.
 - [`src/introspect/README.md`](src/introspect/README.md) — `ngen-introspect`: every running process's records in a window or on the command line, and calling their methods.
 - [`src/build/README.md`](src/build/README.md) — the self-hosted build system: framework, IR, runner, bootstrap.
 - [`src/scene/README.md`](src/scene/README.md) — the plain types the renderer and ngen-view share for what is drawn.

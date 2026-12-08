@@ -1,15 +1,15 @@
 # uistyle
 
 The look of every Dear ImGui window in the tools: colours, sizes and fonts, after the Godot 4 editor. `ngen-view` and `ngen-introspect`
-both use it, so the two tools look the same. It depends only on ImGui.
+both use it, so the two tools look the same. It depends on ImGui and on FreeType (`external/freetype`), which rasterizes the fonts.
 
 ![ngen-view's windows in the style](../../screenshots/ui_style_godot_01.png)
 
 ## Where it sits
 
 `uistyle::apply()` runs once at start-up, right after `ImGui::CreateContext()` and before the first frame: in `ImGuiBackendVulkan::init`
-for the view (`src/imguibackendvulkan.cpp`) and in `runWindow` for introspect (`src/apps/introspect.cpp`). It replaces ImGui's style and
-adds the fonts to the atlas. Nothing changes it afterwards. No record shows the style and no method changes it.
+for the view (`src/imguibackendvulkan.cpp`) and in `runWindow` for introspect (`src/apps/introspect.cpp`). It replaces ImGui's style,
+sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothing changes it afterwards. No record shows the style and no method changes it.
 
 ## The style
 
@@ -22,6 +22,11 @@ adds the fonts to the atlas. Nothing changes it afterwards. No record shows the 
 - **Shapes.** Windows round their corners by 4 px, widgets by 3 px. Widgets are flat: only windows, popups, child frames and tables have
   borders. The padding is roomier than ImGui's default. Windows have no collapse arrow; a double-click on the title still collapses one.
 - **Panels are opaque.** ImGui's default windows are slightly translucent; these are not.
+- **Tables without a grid**, as Godot's trees. No lines between cells: the header stands apart by its background (`#262b34`), rows by the
+  alternate rows' tint, and the table's outer edge and the line under the header are faint. A column's edge lights while hovered or
+  dragged. The style does this for every table (`TableBorderLight` is clear, `TableBorderStrong` faint), so the tables keep their
+  `ImGuiTableFlags_Borders`.
+- **Thin scrollbars.** A 6 px grab with round ends, on no track.
 - **Panels on a background.** As in Godot's editor, a window's parts stand apart instead of running into one grey. The window's
   background is dark (`#1e2229`). Toolbars, header lines and tab bars stand on it, and each part of the window (a list, an inspector, a
   tab's contents, a timeline) is a panel in the panel colour with rounded corners and padding. The background shows as a gap between panels.
@@ -41,6 +46,16 @@ adds the fonts to the atlas. Nothing changes it afterwards. No record shows the 
 
 ## Fonts
 
+FreeType rasterizes the fonts, as it does in Godot, in place of ImGui's built-in stb_truetype: `apply()` sets ImGui's FreeType font loader
+(`external/imgui/misc/freetype/imgui_freetype.cpp`, compiled into `uistyle`) with light hinting, Godot's default. Light hinting snaps glyphs
+to the pixel grid vertically only, so the baseline and the x-height are sharp and the font keeps its own spacing. The loader is set at run
+time, not with `IMGUI_ENABLE_FREETYPE`, so the `imgui` library is built the same with or without it.
+
+`build.cpp` builds FreeType (a submodule at `external/freetype`, 2.15.0) as the `freetype` static library, compiled as C11. It builds only
+the modules TrueType fonts need (the SFNT container, the TrueType driver, PostScript glyph names, the auto-hinter and the anti-aliasing
+rasterizer); `freetypemodules.h` lists them in place of FreeType's list of every format. A program that links `uistyle` links `freetype`
+too, as it links `imgui`: the build passes no library's links on.
+
 Both fonts come with Dear ImGui (`external/imgui/misc/fonts`). `#embed` compiles them into the binary, so a tool needs no file beside it and
 still works copied anywhere. `#embed` is a clang extension in C++. `build.cpp` turns off its warning (`c23-extensions`) for `uistyle.cpp`
 only, and gives that file `--embed-dir=external/imgui/misc/fonts`. The depfile lists the fonts, so a changed font rebuilds the object.
@@ -49,8 +64,12 @@ only, and gives that file `--embed-dir=external/imgui/misc/fonts`. The depfile l
 - **Cousine**, 15 px: monospace, from `uistyle::monoFont()`. Use it for text that lines up by characters, such as hex dumps and padded
   columns: `ImGui::PushFont(uistyle::monoFont(), 0.0f)` keeps the current size. Licensed under the SIL Open Font License 1.1.
 
+FreeType is used under the FreeType License (`external/freetype/docs/FTL.TXT`), which asks for this credit in the documentation of a
+program built with it: portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.
+
 ## Changing it
 
-Colours are in `applyColors`, sizes and roundings in `applySizes`, fonts in `loadFonts` (`uistyle.cpp`). To see a change, run the view
+Colours are in `applyColors`, sizes and roundings in `applySizes`, fonts and their hinting (`FontLoaderFlags`) in `loadFonts`
+(`uistyle.cpp`). To see a change, run the view
 headless with `--show-ui` and the windows open, as the `run-headless` skill describes, and compare the screenshot with one from before.
 Without `--show-ui` the screenshot leaves the UI out, so it must not change at all.

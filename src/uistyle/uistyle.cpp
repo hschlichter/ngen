@@ -1,6 +1,7 @@
 #include "uistyle.h"
 
 #include <imgui.h>
+#include <imgui_freetype.h>
 
 namespace {
 
@@ -90,9 +91,11 @@ auto applyColors(ImGuiStyle& style) -> void {
     colors[ImGuiCol_PlotLinesHovered] = white;
     colors[ImGuiCol_PlotHistogram] = accent;
     colors[ImGuiCol_PlotHistogramHovered] = accentLight;
+    // Tables as Godot's trees: no grid between cells. The header stands apart by its background, rows by the alternate rows' tint, and the
+    // outer edge and the line under the header are faint. A column's edge lights while hovered or dragged, as before.
     colors[ImGuiCol_TableHeaderBg] = dark1;
-    colors[ImGuiCol_TableBorderStrong] = dark3;
-    colors[ImGuiCol_TableBorderLight] = withAlpha(white, 0.07f);
+    colors[ImGuiCol_TableBorderStrong] = withAlpha(white, 0.06f);
+    colors[ImGuiCol_TableBorderLight] = clear;
     colors[ImGuiCol_TableRowBg] = clear;
     colors[ImGuiCol_TableRowBgAlt] = withAlpha(white, 0.025f);
     colors[ImGuiCol_TextLink] = accent;
@@ -115,7 +118,9 @@ auto applySizes(ImGuiStyle& style) -> void {
     style.ItemSpacing = ImVec2(8.0f, 5.0f);
     style.ItemInnerSpacing = ImVec2(5.0f, 4.0f);
     style.IndentSpacing = 18.0f;
-    style.ScrollbarSize = 12.0f;
+    // Thin scrollbars, as Godot's: a 6 px grab with round ends, on no track.
+    style.ScrollbarSize = 10.0f;
+    style.ScrollbarPadding = 2.0f;
     style.GrabMinSize = 10.0f;
 
     style.WindowBorderSize = 1.0f;
@@ -131,7 +136,7 @@ auto applySizes(ImGuiStyle& style) -> void {
     style.ChildRounding = 3.0f;
     style.FrameRounding = 3.0f;
     style.PopupRounding = 3.0f;
-    style.ScrollbarRounding = 6.0f;
+    style.ScrollbarRounding = 3.0f;
     style.GrabRounding = 2.0f;
     style.TabRounding = 3.0f;
 
@@ -141,6 +146,11 @@ auto applySizes(ImGuiStyle& style) -> void {
 }
 
 auto loadFonts(ImGuiIO& io, ImGuiStyle& style) -> void {
+    // FreeType rasterizes the fonts, as it does in Godot, in place of ImGui's stb_truetype. Light hinting, Godot's default, snaps glyphs to
+    // the pixel grid vertically only: crisp lines of text that keep the font's own spacing.
+    io.Fonts->SetFontLoader(ImGuiFreeType::GetFontLoader());
+    io.Fonts->FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
+
     // The fonts' bytes stay in the binary for the atlas's lifetime; ImGui reads them, never frees or changes them.
     ImFontConfig config;
     config.FontDataOwnedByAtlas = false;

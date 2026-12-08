@@ -373,12 +373,48 @@ auto main(int argc, char** argv) -> int {
             // Vendored: the Vulkan backend sets a flag it reads only when it loads Vulkan's functions itself.
             .for_source("external/imgui/backends/imgui_impl_vulkan.cpp", [](cxx::ObjectFile& file) { file.warning_off("unused-but-set-global"); });
 
-    // The tools' ImGui style and fonts (src/uistyle/README.md). The fonts are compiled in with #embed, a clang extension in C++.
+    // FreeType: rasterizes the tools' fonts for ImGui (src/uistyle/README.md). C, so its sources compile as C11. Only the modules for
+    // TrueType fonts are built; src/uistyle/freetypemodules.h lists them, in place of FreeType's list of every module. FreeType's default
+    // options support WOFF fonts through zlib, which ftgzip.c bundles.
+    auto freetype =
+        cxx::static_library("freetype")
+            .sources({
+                "external/freetype/src/base/ftsystem.c",
+                "external/freetype/src/base/ftinit.c",
+                "external/freetype/src/base/ftdebug.c",
+                "external/freetype/src/base/ftbase.c",
+                "external/freetype/src/base/ftbbox.c",
+                "external/freetype/src/base/ftglyph.c",
+                "external/freetype/src/base/ftbitmap.c",
+                "external/freetype/src/base/ftsynth.c",
+                "external/freetype/src/base/ftmm.c",
+                "external/freetype/src/autofit/autofit.c",
+                "external/freetype/src/truetype/truetype.c",
+                "external/freetype/src/psnames/psnames.c",
+                "external/freetype/src/sfnt/sfnt.c",
+                "external/freetype/src/smooth/smooth.c",
+                "external/freetype/src/gzip/ftgzip.c",
+            })
+            .std("c11")
+            .compile_flag("-x")
+            .compile_flag("c")
+            .define("FT2_BUILD_LIBRARY")
+            .define("FT_CONFIG_MODULES_H=\"freetypemodules.h\"")
+            .include({"src/uistyle"})
+            .public_include({"external/freetype/include"});
+
+    // The tools' ImGui style and fonts (src/uistyle/README.md). The fonts are compiled in with #embed, a clang extension in C++, and
+    // rasterized by FreeType through ImGui's FreeType font loader.
     auto uistyle =
         cxx::static_library("uistyle")
-            .sources({"src/uistyle/uistyle.cpp"})
+            .sources({
+                "src/uistyle/uistyle.cpp",
+                "external/imgui/misc/freetype/imgui_freetype.cpp",
+            })
             .public_include({"src/uistyle"})
+            .include({"external/imgui/misc/freetype"})
             .link(imgui)
+            .link(freetype)
             .for_source("src/uistyle/uistyle.cpp", [](cxx::ObjectFile& file) {
                 file.warning_off("c23-extensions");
                 file.compile_flag("--embed-dir=external/imgui/misc/fonts");
@@ -405,6 +441,7 @@ auto main(int argc, char** argv) -> int {
             })
             .link(toolsLib)
             .link(uistyle)
+            .link(freetype)
             .link(rendertools)
             .link(renderer)
             .link(profile)
@@ -578,6 +615,7 @@ auto main(int argc, char** argv) -> int {
             .link(rendertools)
             .link(ui)
             .link(uistyle)
+            .link(freetype)
             .link(imgui)
             .link(rpc)
             .link(rpccore)
@@ -596,6 +634,7 @@ auto main(int argc, char** argv) -> int {
             .public_include({"src/introspect"})
             .link(rpccore)
             .link(uistyle)
+            .link(freetype)
             .link(imgui);
     auto introspectTool =
         cxx::program("ngen-introspect")
@@ -607,6 +646,7 @@ auto main(int argc, char** argv) -> int {
             .link(tracy)
             .link(cvar)
             .link(uistyle)
+            .link(freetype)
             .link(imgui)
             .link_flags(sdl3_libs);
 

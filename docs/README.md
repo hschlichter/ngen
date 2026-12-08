@@ -89,7 +89,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_translate_gizmo.md](plan_translate_gizmo.md) — translate gizmo (landed)
 - [plan_rotate_gizmo.md](plan_rotate_gizmo.md) — rotate gizmo (landed)
 - [plan_coordinate_gizmo.md](plan_coordinate_gizmo.md) — 3D axis orientation gizmo (landed)
-- [plan_imgui_godot_style.md](plan_imgui_godot_style.md) — the tools' ImGui style after the Godot 4 editor, with embedded DroidSans and Cousine fonts, in `src/uistyle/` (landed)
+- [plan_imgui_godot_style.md](plan_imgui_godot_style.md) — the tools' ImGui style after the Godot 4 editor, with embedded DroidSans and Cousine fonts rasterized by FreeType, in `src/uistyle/` (landed)
 
 ## Infrastructure
 

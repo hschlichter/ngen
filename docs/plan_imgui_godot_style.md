@@ -15,7 +15,8 @@ In:
 
 - A style that looks and feels like the Godot 4 editor: blue-grey opaque panels, darker input fields, the editor's blue accent for checks,
   sliders, selection and the selected tab's overline, about 3 px rounded corners, flat widgets, roomier padding and a proportional sans font.
-- One place that sets it, the new `uistyle` library (`src/uistyle/`), which both tools call. It depends only on ImGui.
+- One place that sets it, the new `uistyle` library (`src/uistyle/`), which both tools call. It depends on ImGui, and on FreeType from
+  step 8.
 - The font: DroidSans, already in the ImGui submodule (`external/imgui/misc/fonts/DroidSans.ttf`, Apache 2.0), compiled into the binary with
   `#embed`, so the binaries still work copied anywhere. Cousine (the same folder, SIL Open Font License 1.1) as a monospace font for the few places that line
   text up by characters: the capture window's hex dump and the GPU Scene window's index lists.
@@ -38,6 +39,15 @@ Out:
 - **`#embed` over a generated header.** clang (the project's compiler) supports `#embed` in C++ as an extension and lists the embedded file in
   the depfile, so editing the font rebuilds the object. The alternative, ImGui's `binary_to_compressed_c` output checked in, is a 200 KB
   generated source. `build.cpp` turns off `c23-extensions` for `uistyle.cpp` only and gives it `--embed-dir=external/imgui/misc/fonts`.
+- **Tables without a grid, by style alone** (after review, to look less like ImGui). Every table in the tools has alternate rows, so the
+  style can clear the lines between cells (`TableBorderLight`) and make the outer edge and the header line faint (`TableBorderStrong`)
+  without a table losing its row structure. The alternative, dropping `ImGuiTableFlags_Borders` at each of the ~25 call sites, would
+  remove the outer edge too, but spreads the look over every window. Henrik chose to do tables; the style-only way was picked while
+  doing it, pushback welcome.
+- **FreeType for the fonts** (after review). Godot rasterizes with FreeType; ImGui's stb_truetype gives softer text. Vendored as a
+  submodule (`external/freetype`, 2.15.0), as every dependency is, built as a static library with only the TrueType modules. Light
+  hinting, Godot's default. ImGui's FreeType loader is set at run time (`ImFontAtlas::SetFontLoader`) rather than with
+  `IMGUI_ENABLE_FREETYPE`, which would change how the `imgui` library itself is built for every program that links it. Decided by Henrik.
 
 ## Steps
 
@@ -69,7 +79,13 @@ Out:
    resizable table with its borders hidden, whose column border would otherwise draw a line through the gap. Every window of both tools,
    except the frame budget overlay. The tabs behind take the darker field colour so they show on the background. Culling and Debug View
    fitted their height to their contents when first opened, which a fitted panel defeats; they get a real first height.
-7. `AGENTS.md` folder structure, root `README.md` (library list and screenshots), `GLOSSARY.md` if a term is added.
+7. Tables without a grid and thin scrollbars, in `applyColors` and `applySizes`: `TableBorderLight` clear, `TableBorderStrong` white at
+   6 %, `ScrollbarSize` 10 with a 2 px padding.
+8. FreeType: the `external/freetype` submodule; the `freetype` static library in `build.cpp` (C11, `FT2_BUILD_LIBRARY`,
+   `FT_CONFIG_MODULES_H` pointing at `src/uistyle/freetypemodules.h`, the base, `truetype`, `sfnt`, `psnames`, `autofit`, `smooth` and
+   `gzip` sources); `imgui_freetype.cpp` compiled into `uistyle`; `loadFonts` sets `ImGuiFreeType::GetFontLoader()` with
+   `ImGuiFreeTypeLoaderFlags_LightHinting`. Every program and library that links `uistyle` links `freetype`.
+9. `AGENTS.md` folder structure, root `README.md` (library list and screenshots), `GLOSSARY.md` if a term is added.
 
 ## Visibility
 
@@ -90,6 +106,10 @@ Out:
 - `ngen-view assets/three_cubes.usda --frames=80 --screenshot=…` without `--show-ui` is byte-identical before and after: only the UI changed.
 - The log of a run has no new warnings or errors; `ImGuiInitialized` is logged as before.
 - The capture window's hex dump and the GPU Scene window's lists line up in columns (monospace font).
+- Tables show no lines between cells; headers and alternate rows still set them apart (the GPU Scene, Render Debug, Memory, Assets and
+  Counters tables in the screenshots).
+- Text is rasterized by FreeType: at 3x, the baseline and x-height of the tab labels fall on whole pixels where stb_truetype blurred them.
+  `freetype` builds with no warnings.
 
 ## Deferred / follow-ups
 
@@ -98,3 +118,6 @@ Out:
 - **DPI scaling.** Trigger: running on a high-DPI display where 15 px is too small; `style.FontScaleDpi` and `ScaleAllSizes` from the display
   scale SDL reports.
 - **Godot-like icons** in buttons and the tree. Trigger: an icon font is vendored for another reason.
+- **Labels on the left** (a property grid, as Godot's inspector), **Godot-like widgets** (number fields dragged with a thin bar, checkbox
+  icons, chevrons) and **docking** (the windows as tabbed panels around the viewport, the ImGui docking branch). Each looks less like ImGui,
+  each changes many windows or how input reaches the viewport. Trigger: Henrik picks one; each gets its own plan.
