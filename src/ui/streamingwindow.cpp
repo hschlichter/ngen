@@ -1,4 +1,5 @@
 #include "streamingwindow.h"
+#include "uistyle.h"
 
 #include "cvarwindow.h"
 
@@ -506,6 +507,10 @@ auto drawRoots(StreamingToolState& state, StreamingWindowState& window) -> void 
             rows.push_back(&row);
         }
     }
+    // The list on top, the inspector below, each a panel. The list's height is taken before its panel begins: inside a panel fitted to its
+    // contents, the space left is last frame's.
+    float listHeight = std::max(120.0f, ImGui::GetContentRegionAvail().y * 0.5f);
+    uistyle::beginPanel("##list", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
     ImGui::SetNextItemWidth(200.0f);
     ImGui::InputTextWithHint("##filter", "filter by path", state.filter, sizeof(state.filter));
     ImGui::SameLine();
@@ -530,7 +535,6 @@ auto drawRoots(StreamingToolState& state, StreamingWindowState& window) -> void 
             }
         }
     }
-    float listHeight = std::max(120.0f, ImGui::GetContentRegionAvail().y * 0.5f);
     auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
     if (ImGui::BeginTable("##roots", 9, flags, ImVec2(0.0f, listHeight))) {
         ImGui::TableSetupColumn("Root", ImGuiTableColumnFlags_WidthStretch);
@@ -556,11 +560,10 @@ auto drawRoots(StreamingToolState& state, StreamingWindowState& window) -> void 
         }
         ImGui::EndTable();
     }
-    ImGui::Separator();
-    if (ImGui::BeginChild("##inspector")) {
-        drawInspector(state, window);
-    }
-    ImGui::EndChild();
+    uistyle::endPanel();
+    uistyle::beginPanel("##inspector");
+    drawInspector(state, window);
+    uistyle::endPanel();
 }
 
 } // namespace
@@ -570,20 +573,23 @@ auto drawStreamingWindow(bool& show, StreamingToolState& state, StreamingWindowS
         return;
     }
     ImGui::SetNextWindowSize(ImVec2(980, 720), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Streaming", &show)) {
+    if (!uistyle::beginWindow("Streaming", &show)) {
         ImGui::End();
         return;
     }
+    uistyle::beginPanel("##settings", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
     drawOverview(state);
     drawControls(state);
-    ImGui::Separator();
+    uistyle::endPanel();
     if (ImGui::BeginTabBar("##streamingtabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
         if (ImGui::BeginTabItem("Roots")) {
             drawRoots(state, window);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Map")) {
+            uistyle::beginPanel("##mappanel");
             drawMap(state, window);
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

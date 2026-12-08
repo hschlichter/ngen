@@ -241,12 +241,12 @@ auto captureWindowWatch(const CaptureWindowState& state) -> std::optional<Captur
 
 auto drawCaptureWindow(bool& show, const std::optional<FrameGraphDebugSnapshot>& fg, CaptureWindowState& state) -> void {
     ImGui::SetNextWindowSize(ImVec2(760, 560), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Capture", &show)) {
+    if (!uistyle::beginWindow("Capture", &show)) {
         ImGui::End();
         return;
     }
     drawTarget(fg, state);
-    ImGui::Separator();
+    uistyle::beginPanel("##result");
     if (!state.result.has_value()) {
         ImGui::TextDisabled("Pick a pass and resource, then Capture.");
     } else {
@@ -260,5 +260,6 @@ auto drawCaptureWindow(bool& show, const std::optional<FrameGraphDebugSnapshot>&
             drawBuffer(state);
         }
     }
+    uistyle::endPanel();
     ImGui::End();
 }

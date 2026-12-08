@@ -1,4 +1,5 @@
 #include "cullingwindow.h"
+#include "uistyle.h"
 
 #include <algorithm>
 #include <array>
@@ -25,11 +26,12 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
     if (!show) {
         return;
     }
-    ImGui::SetNextWindowSize(ImVec2(420, 0), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Culling", &show)) {
+    ImGui::SetNextWindowSize(ImVec2(420, 560), ImGuiCond_FirstUseEver);
+    if (!uistyle::beginWindow("Culling", &show)) {
         ImGui::End();
         return;
     }
+    uistyle::beginPanel("##culling");
     const auto& cull = in.cull;
 
     ImGui::Checkbox("Frustum culling", &in.enabled);
@@ -169,5 +171,6 @@ void drawCullingWindow(bool& show, CullingWindowInputs in) {
                "the shadow pass's task shaders drew and culled by the cascade's frustum (no cone: both faces cast; no occlusion).\n"
                "Kept tris: the drawn instances' triangles; drawn tris: what meshlet culling kept of them.");
 
+    uistyle::endPanel();
     ImGui::End();
 }

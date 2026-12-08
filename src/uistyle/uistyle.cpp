@@ -166,20 +166,33 @@ auto monoFont() -> ImFont* {
     return mono;
 }
 
-auto backgroundColor() -> ImVec4 {
-    return dark2;
+auto beginWindow(const char* name, bool* open, ImGuiWindowFlags flags) -> bool {
+    // The window's background is read when the window begins, so the colour can be popped at once.
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, dark2);
+    bool visible = ImGui::Begin(name, open, flags);
+    ImGui::PopStyleColor();
+    return visible;
 }
 
-auto beginPanel(const char* id, ImVec2 size, ImGuiWindowFlags flags) -> bool {
+auto beginPanel(const char* id, ImVec2 size, ImGuiWindowFlags flags, ImGuiChildFlags childFlags) -> bool {
     // ChildBg is read when the child begins, so the colour can be popped at once.
     ImGui::PushStyleColor(ImGuiCol_ChildBg, base);
-    bool visible = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding, flags);
+    bool visible = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding | childFlags, flags);
     ImGui::PopStyleColor();
     return visible;
 }
 
 auto endPanel() -> void {
     ImGui::EndChild();
+}
+
+auto beginSplit(const char* id, int columns) -> bool {
+    // A table takes its border colours when it begins, so clearing them here hides this table's borders and no other's.
+    ImGui::PushStyleColor(ImGuiCol_TableBorderStrong, clear);
+    ImGui::PushStyleColor(ImGuiCol_TableBorderLight, clear);
+    bool visible = ImGui::BeginTable(id, columns, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV);
+    ImGui::PopStyleColor(2);
+    return visible;
 }
 
 } // namespace uistyle

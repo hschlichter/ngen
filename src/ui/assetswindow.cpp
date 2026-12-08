@@ -1,4 +1,5 @@
 #include "assetswindow.h"
+#include "uistyle.h"
 
 #include "uiformat.h"
 
@@ -95,7 +96,7 @@ auto drawAssetsWindow(bool& show, const std::vector<AssetLogEntry>& log, AssetsW
         return;
     }
     ImGui::SetNextWindowSize(ImVec2(980, 520), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Assets", &show)) {
+    if (!uistyle::beginWindow("Assets", &show)) {
         ImGui::End();
         return;
     }
@@ -210,6 +211,7 @@ auto drawAssetsWindow(bool& show, const std::vector<AssetLogEntry>& log, AssetsW
     }
 
     auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingStretchProp;
+    uistyle::beginPanel("##list");
     if (ImGui::BeginTable("##assets", 10, flags)) {
         ImGui::TableSetupColumn("Asset", ImGuiTableColumnFlags_WidthStretch, 0.0f, ColumnAsset);
         ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthFixed, 70.0f, ColumnState);
@@ -347,5 +349,6 @@ auto drawAssetsWindow(bool& show, const std::vector<AssetLogEntry>& log, AssetsW
         }
         ImGui::EndTable();
     }
+    uistyle::endPanel();
     ImGui::End();
 }

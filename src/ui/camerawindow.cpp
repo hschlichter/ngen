@@ -1,4 +1,5 @@
 #include "camerawindow.h"
+#include "uistyle.h"
 
 #include "camera.h"
 #include "cvarwindow.h"
@@ -134,10 +135,11 @@ void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, Debu
         loadBookmarks(state);
     }
     ImGui::SetNextWindowSize(ImVec2(460, 320), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Camera", &show)) {
+    if (!uistyle::beginWindow("Camera", &show)) {
         ImGui::End();
         return;
     }
+    uistyle::beginPanel("##camera");
 
     float pose[5] = {camera.position.x, camera.position.y, camera.position.z, camera.yaw, camera.pitch};
     auto poseText = formatCameraPose(pose);
@@ -243,5 +245,6 @@ void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, Debu
         state.bookmarks.erase(state.bookmarks.begin() + removeIndex);
         saveBookmarks(state);
     }
+    uistyle::endPanel();
     ImGui::End();
 }

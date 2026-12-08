@@ -12,13 +12,21 @@ auto apply() -> void;
 // Null before apply().
 auto monoFont() -> ImFont*;
 
-// For a window that fills the screen and lays out panels of its own, as Godot's editor does: the window takes backgroundColor() as its
-// background, and its parts stand on it as panels, each a child window in the panel colour with rounded corners and the window's padding.
-// Separate panels with the item spacing between them, so the background shows as a gap.
-auto backgroundColor() -> ImVec4;
+// Windows are laid out as Godot's editor is: the window's background is dark, toolbars and tab bars stand on it, and each part of the
+// window (a list, an inspector, a tab's contents) is a panel, a child window in the panel colour with rounded corners and padding. The
+// background shows as a gap between panels, so the parts stand apart.
 
-// Begins a panel; always call endPanel(), whatever it returns (as ImGui::EndChild after ImGui::BeginChild).
-auto beginPanel(const char* id, ImVec2 size = ImVec2(0.0f, 0.0f), ImGuiWindowFlags flags = 0) -> bool;
+// Begins a window laid out as panels: ImGui::Begin with the dark background. End it with ImGui::End, whatever it returns.
+auto beginWindow(const char* name, bool* open = nullptr, ImGuiWindowFlags flags = 0) -> bool;
+
+// Begins a panel; always call endPanel(), whatever it returns (as ImGui::EndChild after ImGui::BeginChild). A zero size fills what is left;
+// ImGuiChildFlags_AutoResizeY in childFlags fits the panel's height to its contents, for a panel above another.
+auto beginPanel(const char* id, ImVec2 size = ImVec2(0.0f, 0.0f), ImGuiWindowFlags flags = 0, ImGuiChildFlags childFlags = 0) -> bool;
 auto endPanel() -> void;
+
+// Begins a split: panels side by side, one in each column of a resizable table whose borders are not drawn, so the gap between two panels
+// is what drags to resize them (lit while hovered). Set up the columns and the row as for any table, put a panel in each cell and end it
+// with ImGui::EndTable. Tables inside the panels draw their borders as usual.
+auto beginSplit(const char* id, int columns) -> bool;
 
 } // namespace uistyle

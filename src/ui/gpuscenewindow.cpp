@@ -42,7 +42,7 @@ auto drawGpuSceneWindow(bool& show,
                         const std::function<std::string(uint32_t)>& primPath,
                         const std::function<void(uint32_t)>& selectPrim) -> void {
     ImGui::SetNextWindowSize(ImVec2(1000, 600), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("GPU Scene", &show)) {
+    if (!uistyle::beginWindow("GPU Scene", &show)) {
         ImGui::End();
         return;
     }
@@ -59,6 +59,7 @@ auto drawGpuSceneWindow(bool& show,
     auto rows = buildGpuSceneRows(state.results, primOfInstance, primPath);
     if (ImGui::BeginTabBar("##gpuscene", ImGuiTabBarFlags_DrawSelectedOverline)) {
         if (ImGui::BeginTabItem(std::format("Instances ({})###instances", rows.size()).c_str())) {
+            uistyle::beginPanel("##instancespanel");
             ImGui::SetNextItemWidth(240.0f);
             ImGui::InputText("Filter prim", state.filter, sizeof(state.filter));
             auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Resizable;
@@ -111,9 +112,11 @@ auto drawGpuSceneWindow(bool& show,
                 }
                 ImGui::EndTable();
             }
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Meshes")) {
+            uistyle::beginPanel("##meshespanel");
             if (const auto* meshes = capturedTable(state.results, "gpuscene.meshtable"); meshes != nullptr) {
                 const auto& schema = schemaForResource("gpuscene.meshtable");
                 auto count = meshes->bytes->size() / schema.stride;
@@ -144,9 +147,11 @@ auto drawGpuSceneWindow(bool& show,
                     ImGui::EndTable();
                 }
             }
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Materials")) {
+            uistyle::beginPanel("##materialspanel");
             if (const auto* materials = capturedTable(state.results, "gpuscene.materials"); materials != nullptr) {
                 auto count = materials->bytes->size() / sizeof(GpuMaterial);
                 ImGui::TextWrapped("Entry 0 is 'no material'. Texture slot 0 is the fallback texture; slots index the geometry set's texture array.");
@@ -155,9 +160,11 @@ auto drawGpuSceneWindow(bool& show,
                     ImGui::BulletText("entry %zu: texture slot %u", i, e.baseColorTexture);
                 }
             }
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Culling")) {
+            uistyle::beginPanel("##cullingpanel");
             std::vector<const char*> views = {"camera", "cascade 0", "cascade 1", "cascade 2", "cascade 3"};
             ImGui::SetNextItemWidth(140.0f);
             ImGui::Combo("View", &state.cullView, views.data(), (int) viewCount);
@@ -190,9 +197,11 @@ auto drawGpuSceneWindow(bool& show,
             }
             ImGui::PopFont();
             ImGui::EndChild();
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Compaction")) {
+            uistyle::beginPanel("##compactionpanel");
             ImGui::TextWrapped("Reduce-then-scan: each workgroup of %u instances counts its commands per draw list (InstanceCull); one scan turns the counts into "
                                "start offsets (InstanceCullScan); each command is written at its workgroup's offset plus its place in the workgroup "
                                "(InstanceCullScatter), so commands stay in instance order.",
@@ -239,6 +248,7 @@ auto drawGpuSceneWindow(bool& show,
                 ImGui::PopFont();
                 ImGui::EndChild();
             }
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

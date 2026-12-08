@@ -49,7 +49,6 @@ private:
     bool autoRefresh = false;
     int refreshIntervalMs = 500;
     std::chrono::steady_clock::time_point lastFetch;
-    float processesWidth = 320.0f; // the Records tab's processes panel; the splitter beside it drags it
     // Sorted row order per table, by ImGui id; rebuilt when the sort or the row count changes.
     std::unordered_map<uint32_t, std::vector<int>> tableOrders;
 

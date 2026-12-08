@@ -1,4 +1,5 @@
 #include "cvarwindow.h"
+#include "uistyle.h"
 
 #include "cvar.h"
 
@@ -101,7 +102,7 @@ auto drawCvarWindow(bool& show, CvarWindowState& state) -> void {
         return;
     }
     ImGui::SetNextWindowSize(ImVec2(620, 520), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Cvars", &show)) {
+    if (!uistyle::beginWindow("Cvars", &show)) {
         ImGui::End();
         return;
     }
@@ -122,6 +123,7 @@ auto drawCvarWindow(bool& show, CvarWindowState& state) -> void {
         }
     }
     std::ranges::sort(groups);
+    uistyle::beginPanel("##values");
     if (ImGui::BeginTable("##cvars", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY)) {
         ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.45f);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.45f);
@@ -178,6 +180,7 @@ auto drawCvarWindow(bool& show, CvarWindowState& state) -> void {
         }
         ImGui::EndTable();
     }
+    uistyle::endPanel();
     ImGui::End();
 }
 

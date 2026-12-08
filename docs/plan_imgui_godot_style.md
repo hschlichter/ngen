@@ -63,10 +63,12 @@ Out:
 4. `src/imguibackendvulkan.cpp`, `src/apps/introspect.cpp`: `uistyle::apply()` in place of `ImGui::StyleColorsDark()`.
 5. `src/ui/capturewindow.cpp`, `src/ui/gpuscenewindow.cpp`: push `uistyle::monoFont()` around the hex dump and the padded index lists. The
    `ui` library links `uistyle`.
-6. `ngen-introspect`'s window fills the screen, so its parts ran into one grey. It takes `uistyle::backgroundColor()` as its background
-   and puts the processes list, the record and the log in panels (`uistyle::beginPanel()` / `endPanel()`, child windows in the panel colour).
-   A splitter the width of the gap between the processes and record panels resizes them, in place of the resizable table, whose column
-   border drew a line through the gap. The tabs behind take the darker field colour so they show on the background.
+6. Panels on a background, after review: every window's parts ran into one grey. `uistyle::beginWindow()` gives a window the dark
+   background, toolbars and tab bars stand on it, and each part (a list, an inspector, a tab's contents) is a panel
+   (`uistyle::beginPanel()` / `endPanel()`, a child window in the panel colour). Panels side by side use `uistyle::beginSplit()`, a
+   resizable table with its borders hidden, whose column border would otherwise draw a line through the gap. Every window of both tools,
+   except the frame budget overlay. The tabs behind take the darker field colour so they show on the background. Culling and Debug View
+   fitted their height to their contents when first opened, which a fitted panel defeats; they get a real first height.
 7. `AGENTS.md` folder structure, root `README.md` (library list and screenshots), `GLOSSARY.md` if a term is added.
 
 ## Visibility
@@ -82,7 +84,9 @@ Out:
 - `ngen-view` on Sponza at `/root/PhysCamera001` with the Cvars, Camera, LOD and Performance windows open (`--show-ui`, the same `imgui.ini`
   layout) shows the new style; the screenshot is compared with the one taken before the change.
 - `ngen-introspect --select=asset/status` shows the new style: the tabs on the dark background, the processes and record panels apart, the
-  background between them. `--log` shows the log in a panel.
+  background between them and no line through the gap. `--log` shows the log in a panel.
+- Every `ngen-view` window (the two layouts above, plus Frame Debugger, Assets, Counters, Culling, Capture, Streaming and Debug View) shows
+  its parts as panels on the dark background; Culling and Debug View open at a usable height.
 - `ngen-view assets/three_cubes.usda --frames=80 --screenshot=…` without `--show-ui` is byte-identical before and after: only the UI changed.
 - The log of a run has no new warnings or errors; `ImGuiInitialized` is logged as before.
 - The capture window's hex dump and the GPU Scene window's lists line up in columns (monospace font).

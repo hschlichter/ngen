@@ -1,4 +1,5 @@
 #include "renderdebugwindow.h"
+#include "uistyle.h"
 
 #include "framegraphdebug.h"
 #include "lightingpass.h"
@@ -493,29 +494,34 @@ auto drawRenderDebugWindow(bool& show, const std::optional<RenderDebugSnapshot>&
         return false;
     }
     ImGui::SetNextWindowSize(ImVec2(820, 560), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Render Debug", &show)) {
+    if (!uistyle::beginWindow("Render Debug", &show)) {
         ImGui::End();
         return false;
     }
     if (ImGui::BeginTabBar("##rd_tabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
         if (ImGui::BeginTabItem("Scene")) {
+            uistyle::beginPanel("##scenepanel");
             if (snap.has_value()) {
                 drawSceneTab(*snap, primPath, drawState);
             } else {
                 ImGui::TextDisabled("Waiting for render thread snapshot...");
             }
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Frame")) {
+            uistyle::beginPanel("##framepanel");
             if (snap.has_value()) {
                 drawFrameTab(*snap);
                 drawDrawList(*snap, primPath, selectedPrim, drawState);
             } else {
                 ImGui::TextDisabled("Waiting for render thread snapshot...");
             }
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("View")) {
+            uistyle::beginPanel("##viewpanel");
             drawViewTab(view);
             ImGui::Separator();
             if (ImGui::Button("Screenshot (F12)")) {
@@ -523,22 +529,27 @@ auto drawRenderDebugWindow(bool& show, const std::optional<RenderDebugSnapshot>&
             }
             ImGui::SameLine();
             ImGui::TextDisabled("writes screenshot_<frame>.png in the working directory");
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Pipelines")) {
+            uistyle::beginPanel("##pipelinespanel");
             if (snap.has_value()) {
                 drawPipelinesTab(*snap);
             } else {
                 ImGui::TextDisabled("Waiting for render thread snapshot...");
             }
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Device")) {
+            uistyle::beginPanel("##devicepanel");
             if (snap.has_value()) {
                 drawDeviceTab(*snap);
             } else {
                 ImGui::TextDisabled("Waiting for render thread snapshot...");
             }
+            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

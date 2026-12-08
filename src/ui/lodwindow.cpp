@@ -1,4 +1,5 @@
 #include "lodwindow.h"
+#include "uistyle.h"
 
 #include "cvarwindow.h"
 
@@ -558,11 +559,13 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
         return;
     }
     ImGui::SetNextWindowSize(ImVec2(900, 640), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("LOD", &show)) {
+    if (!uistyle::beginWindow("LOD", &show)) {
         ImGui::End();
         return;
     }
 
+    // Three panels: the settings, the list of roots, the inspector of the selected one.
+    uistyle::beginPanel("##settings", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
     drawControls(state);
     drawLayers(state);
     {
@@ -581,7 +584,7 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
                             lod.fading,
                             (unsigned long long) lod.pops);
     }
-    ImGui::Separator();
+    uistyle::endPanel();
 
     std::vector<const LodRow*> rows;
     rows.reserve(state.rows.size());
@@ -594,6 +597,10 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
         mostLevels = std::max(mostLevels, row.levels.size());
     }
 
+    // The list on top, the inspector below. The list's height is taken before its panel begins: inside a panel fitted to its contents, the
+    // space left is last frame's.
+    float listHeight = std::max(120.0f, ImGui::GetContentRegionAvail().y * 0.45f);
+    uistyle::beginPanel("##roots", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
     ImGui::SetNextItemWidth(220.0f);
     ImGui::InputTextWithHint("##filter", "filter by path", state.filter, sizeof(state.filter));
     ImGui::SameLine();
@@ -622,8 +629,6 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
         }
     }
 
-    // The list on top, the inspector below.
-    float listHeight = std::max(120.0f, ImGui::GetContentRegionAvail().y * 0.45f);
     auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
     if (ImGui::BeginTable("##lod", 7, flags, ImVec2(0.0f, listHeight))) {
         ImGui::TableSetupColumn("Root", ImGuiTableColumnFlags_WidthStretch, 0.0f, ColumnRoot);
@@ -648,11 +653,10 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
         }
         ImGui::EndTable();
     }
-    ImGui::Separator();
-    if (ImGui::BeginChild("##inspector")) {
-        drawInspector(state, window);
-    }
-    ImGui::EndChild();
+    uistyle::endPanel();
+    uistyle::beginPanel("##inspector");
+    drawInspector(state, window);
+    uistyle::endPanel();
     ImGui::End();
 }
 

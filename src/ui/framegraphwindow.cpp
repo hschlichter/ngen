@@ -1,4 +1,5 @@
 #include "framegraphwindow.h"
+#include "uistyle.h"
 
 #include "framegraphnodeview.h"
 
@@ -225,7 +226,7 @@ void drawFrameGraphWindow(bool& show,
         return;
     }
     ImGui::SetNextWindowSize(ImVec2(720, 420), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Frame Graph", &show)) {
+    if (!uistyle::beginWindow("Frame Graph", &show)) {
         ImGui::End();
         return;
     }
@@ -260,36 +261,36 @@ void drawFrameGraphWindow(bool& show,
         ImGui::SameLine();
         ImGui::Text("— GPU %.2f ms", s.gpuFrameMs);
     }
-    ImGui::Separator();
 
     auto drawDetailPanes = [&]() {
         float bottomHeight = std::min(420.0f, ImGui::GetContentRegionAvail().y * 0.55f);
 
-        ImGui::BeginChild("##fg_pass_detail", ImVec2(0, -bottomHeight), ImGuiChildFlags_Borders);
+        uistyle::beginPanel("##fg_pass_detail", ImVec2(0, -bottomHeight));
         if (selPass.has_value()) {
             drawPassDetail(s, *selPass, selResource);
         } else {
             ImGui::TextDisabled("Select a pass to inspect its reads and writes.");
         }
-        ImGui::EndChild();
+        uistyle::endPanel();
 
-        ImGui::BeginChild("##fg_resource_detail", ImVec2(0, 0), ImGuiChildFlags_Borders);
+        uistyle::beginPanel("##fg_resource_detail");
         if (selResource.has_value()) {
             drawResourceDetail(s, *selResource, selPass, captureRequest);
         } else {
             ImGui::TextDisabled("Click a resource to see its details and preview here.");
         }
-        ImGui::EndChild();
+        uistyle::endPanel();
     };
 
     if (ImGui::BeginTabBar("##fg_tabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
         if (ImGui::BeginTabItem("List")) {
-            if (ImGui::BeginTable("##fg_split", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
+            if (uistyle::beginSplit("##fg_split", 2)) {
                 ImGui::TableSetupColumn("Passes", ImGuiTableColumnFlags_WidthStretch, 0.45f);
                 ImGui::TableSetupColumn("Details", ImGuiTableColumnFlags_WidthStretch, 0.55f);
                 ImGui::TableNextRow();
 
                 ImGui::TableSetColumnIndex(0);
+                uistyle::beginPanel("##fg_passes_panel");
                 if (ImGui::BeginTable(
                         "##fg_passes", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY)) {
                     ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 28.0f);
@@ -334,6 +335,7 @@ void drawFrameGraphWindow(bool& show,
                     }
                     ImGui::EndTable();
                 }
+                uistyle::endPanel();
 
                 ImGui::TableSetColumnIndex(1);
                 drawDetailPanes();
@@ -344,7 +346,7 @@ void drawFrameGraphWindow(bool& show,
         }
 
         if (ImGui::BeginTabItem("Graph")) {
-            if (ImGui::BeginTable("##fg_graph_split", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
+            if (uistyle::beginSplit("##fg_graph_split", 2)) {
                 ImGui::TableSetupColumn("Canvas", ImGuiTableColumnFlags_WidthStretch, 0.55f);
                 ImGui::TableSetupColumn("Details", ImGuiTableColumnFlags_WidthStretch, 0.45f);
                 ImGui::TableNextRow();

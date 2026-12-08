@@ -213,32 +213,25 @@ auto IntrospectWindow::draw() -> void {
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
     auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
-    // The background behind the panels; each part of a tab stands on it as a panel of its own, the background showing between them.
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, uistyle::backgroundColor());
-    ImGui::Begin("ngen-introspect", nullptr, flags);
-    ImGui::PopStyleColor();
+    // The tabs stand on the background; each part of a tab is a panel of its own, the background showing between them.
+    uistyle::beginWindow("ngen-introspect", nullptr, flags);
     if (ImGui::BeginTabBar("views", ImGuiTabBarFlags_DrawSelectedOverline)) {
-        // Records: the processes and their records on the left, the selected record on the right. The gap between the panels is a splitter:
-        // dragging it resizes the processes panel.
+        // Records: the processes and their records on the left, the selected record on the right; the gap between them resizes them.
         if (ImGui::BeginTabItem("Records")) {
-            auto gap = ImGui::GetStyle().ItemSpacing.x;
-            auto available = ImGui::GetContentRegionAvail().x;
-            processesWidth = std::clamp(processesWidth, 120.0f, std::max(120.0f, available - gap - 120.0f));
-            uistyle::beginPanel("processes", ImVec2(processesWidth, 0.0f));
-            drawProcesses(processes);
-            uistyle::endPanel();
-            ImGui::SameLine(0.0f, 0.0f);
-            ImGui::InvisibleButton("splitter", ImVec2(gap, ImGui::GetContentRegionAvail().y));
-            if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
-                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            if (uistyle::beginSplit("records", 2)) {
+                ImGui::TableSetupColumn("processes", ImGuiTableColumnFlags_WidthFixed, 320.0f);
+                ImGui::TableSetupColumn("record", ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                uistyle::beginPanel("processes");
+                drawProcesses(processes);
+                uistyle::endPanel();
+                ImGui::TableSetColumnIndex(1);
+                uistyle::beginPanel("record", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_HorizontalScrollbar);
+                drawRecord();
+                uistyle::endPanel();
+                ImGui::EndTable();
             }
-            if (ImGui::IsItemActive()) {
-                processesWidth += ImGui::GetIO().MouseDelta.x;
-            }
-            ImGui::SameLine(0.0f, 0.0f);
-            uistyle::beginPanel("record", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_HorizontalScrollbar);
-            drawRecord();
-            uistyle::endPanel();
             ImGui::EndTabItem();
         }
         // Log: every process merged by time, the full width.

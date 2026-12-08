@@ -22,10 +22,20 @@ adds the fonts to the atlas. Nothing changes it afterwards. No record shows the 
 - **Shapes.** Windows round their corners by 4 px, widgets by 3 px. Widgets are flat: only windows, popups, child frames and tables have
   borders. The padding is roomier than ImGui's default. Windows have no collapse arrow; a double-click on the title still collapses one.
 - **Panels are opaque.** ImGui's default windows are slightly translucent; these are not.
-- **Panels on a background.** A window that fills the screen and lays out its own parts, as `ngen-introspect` does, takes
-  `uistyle::backgroundColor()` (`#1e2229`) as its background and puts each part in a panel: `uistyle::beginPanel()` / `endPanel()`, a child
-  window in the panel colour with rounded corners and padding. The background shows as a gap between panels and behind the tabs, as in
-  Godot's editor, so the parts do not run into one grey. Floating windows over the viewport need neither.
+- **Panels on a background.** As in Godot's editor, a window's parts stand apart instead of running into one grey. The window's
+  background is dark (`#1e2229`). Toolbars, header lines and tab bars stand on it, and each part of the window (a list, an inspector, a
+  tab's contents, a timeline) is a panel in the panel colour with rounded corners and padding. The background shows as a gap between panels.
+  - `uistyle::beginWindow()` in place of `ImGui::Begin`: the window with the dark background.
+  - `uistyle::beginPanel()` / `endPanel()`: a panel, a child window. A zero size fills what is left of the window;
+    `ImGuiChildFlags_AutoResizeY` fits it to its contents, for a panel above another. Take a height the panel's contents need (a list's
+    share of the window) before the panel begins: inside a panel fitted to its contents, the space left is last frame's. A window that fits
+    itself to its contents when it first opens (`SetNextWindowSize` with a height of 0) does not see a fitted panel's height in time, so
+    such a window gets a real first height instead.
+  - `uistyle::beginSplit()`: panels side by side, one per column of a resizable table whose borders are hidden, so the gap between two
+    panels drags to resize them. A table takes its border colours when it begins, so the tables inside the panels keep theirs.
+
+  Every window of `ngen-view` and `ngen-introspect` is laid out this way except the frame budget overlay, which stands over the viewport
+  on its own.
 
 `Header` is one colour for both selected rows and collapsing headers, so collapsing headers are tinted with the accent too.
 

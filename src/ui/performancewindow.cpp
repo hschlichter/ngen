@@ -1,4 +1,5 @@
 #include "performancewindow.h"
+#include "uistyle.h"
 
 #include "log.h"
 
@@ -443,7 +444,7 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
         return;
     }
     ImGui::SetNextWindowSize(ImVec2(900, 520), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Performance", &show)) {
+    if (!uistyle::beginWindow("Performance", &show)) {
         ImGui::End();
         return;
     }
@@ -455,6 +456,8 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
         return;
     }
 
+    // The summary (the header, the frame times, the guide plots), the timeline and the selected zone's details, each a panel.
+    uistyle::beginPanel("##summary", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
     // Header: averages over the history window plus the latest frame.
     double sumCpu = 0.0;
     double maxCpu = 0.0;
@@ -541,8 +544,8 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
 
     drawOverBudget();
     drawGuidePlots();
+    uistyle::endPanel();
 
-    ImGui::Separator();
     ImGui::TextDisabled("Drag to pan, wheel to zoom, click a bar for details. All tracks share the CPU clock; the GPU track is calibrated when the device allows, else anchored at submit.");
 
     // Timeline area: ruler + tracks. Pan and zoom act on the view when the mouse is over it.
@@ -556,7 +559,7 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
     axis.nsPerPixel = (double) (state.viewEndNs - state.viewStartNs) / (double) axis.width;
 
     float detailHeight = state.hasSelection ? 170.0f : 0.0f;
-    ImGui::BeginChild("##timeline", ImVec2(0, -detailHeight), ImGuiChildFlags_Borders);
+    uistyle::beginPanel("##timeline", ImVec2(0, -detailHeight));
     auto rowHeight = ImGui::GetTextLineHeight() + 4.0f;
 
     // An invisible button under the whole timeline owns the mouse, so dragging pans the
@@ -615,12 +618,12 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
             }
         }
     }
-    ImGui::EndChild();
+    uistyle::endPanel();
 
     if (state.hasSelection) {
-        ImGui::BeginChild("##zone_detail", ImVec2(0, 0), ImGuiChildFlags_Borders);
+        uistyle::beginPanel("##zone_detail");
         drawZoneDetails(state);
-        ImGui::EndChild();
+        uistyle::endPanel();
     }
 
     ImGui::End();
