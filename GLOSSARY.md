@@ -57,8 +57,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Detail** (ngen-code) — what the canvas shows at a zoom: *Targets*, *Files* or *Symbols*.
 - **Entry function** (ngen-code) — the function a thread starts in: the program's `main` for the main thread, the callable given to a
   `std::thread`/`std::jthread`, `JobSystem::workerLoop` for the workers.
-- **Flow** (ngen-code) — what a function does, in order: its *steps*, from the libclang walk. The flow card shows it in *folds* (start-up,
-  the loop, shut-down), the calls numbered; *Follow* draws its calls as edges to where they land.
+- **Flow** (ngen-code) — what a function does, in order: its *steps*, from the libclang walk. The flow pane shows it in *folds* (start-up,
+  the loop, shut-down), the calls numbered, a column per call level as calls are stepped into; *Follow* draws its calls as edges to where they land.
 - **Hand-off** (ngen-code) — work passed from one thread to another through a member: written in a function only one thread runs, read or
   taken in one only the other runs, under a common lock or atomically. Inferred from the code, not proven.
 - **Edge** — one command in the IR: a compile, archive, link, tool run or phony.

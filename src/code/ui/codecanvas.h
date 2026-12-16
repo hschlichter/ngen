@@ -2,7 +2,6 @@
 
 #include "canvasstate.h"
 #include "codeproject.h"
-#include "flowcard.h"
 #include "flowlayer.h"
 
 #include <imgui.h>
@@ -27,7 +26,6 @@ private:
     auto frameRect(CanvasState& canvas, ImVec2 size, float x, float y, float width, float height, float maxZoom) -> void;
 
     FlowLayer flowLayer;
-    FlowCard flowCard;
     bool dragging = false;
     // The press started on the minimap: the view follows the mouse until release.
     bool minimapHeld = false;

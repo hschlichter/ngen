@@ -9,11 +9,11 @@
 #include <cstdint>
 #include <unordered_map>
 
-// What the canvas draws for a flow and for threads, over the boxes and under the card: the edges from a followed function to where its
+// What the canvas draws for a flow and for threads, over the boxes: the edges from a followed function to where its
 // calls land, the rows unfolded for the symbols it touches, markers at the canvas's edge for those off screen, and the threads overlay
 // (chips painted by the threads that run their code, entry pills, hand-offs).
 
-// A thread's colour, by its index in its program: the same in the card, the overlay and the inspector.
+// A thread's colour, by its index in its program: the same in the flow pane, the overlay and the inspector.
 auto threadColor(uint32_t thread) -> ImU32;
 
 class FlowLayer {

@@ -110,7 +110,8 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
     places.clear();
     unfoldedInChip.clear();
     const auto& graph = model.graph;
-    auto followed = canvas.flowNode != rootNode ? canvas.flowNode : canvas.follow;
+    const auto* column = canvas.focusedFlow();
+    auto followed = column != nullptr ? column->function : canvas.follow;
     const auto* flow = followed != rootNode ? model.flow.flowOf(followed) : nullptr;
     if (flow == nullptr) {
         return 0;
@@ -127,8 +128,8 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
     }
     // The open fold's numbers label the rows its calls land on.
     std::map<uint32_t, uint32_t> numbers;
-    if (canvas.flowNode == followed && canvas.flowFold >= 0 && canvas.flowFold < (int32_t) folds.size()) {
-        const auto& calls = folds[(size_t) canvas.flowFold].calls;
+    if (column != nullptr && column->fold >= 0 && column->fold < (int32_t) folds.size()) {
+        const auto& calls = folds[(size_t) column->fold].calls;
         for (size_t i = 0; i < calls.size(); i++) {
             numbers[calls[i]] = (uint32_t) i + 1;
         }
@@ -154,7 +155,7 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
             auto& destination = destinations[key];
             destination.steps++;
             destination.loop = destination.loop || inLoop.contains((uint32_t) i) || !hasLoop;
-            destination.selected = destination.selected || (int32_t) i == canvas.flowStep;
+            destination.selected = destination.selected || (column != nullptr && (int32_t) i == column->step);
             destination.threadStart = destination.threadStart || step.kind == FlowKind::ThreadStart;
             if (auto it = numbers.find((uint32_t) i); it != numbers.end() && destination.numbers.size() < 24) {
                 destination.numbers += (destination.numbers.empty() ? "" : ",") + std::to_string(it->second);
@@ -269,7 +270,7 @@ auto FlowLayer::updateMasks(const CodeModel& model, const ProgramThreads& progra
 
 auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> void {
     const auto& graph = model.graph;
-    auto focus = canvas.flowNode != rootNode ? canvas.flowNode : canvas.selected;
+    auto focus = canvas.flowFunction() != rootNode ? canvas.flowFunction() : canvas.selected;
     const auto* program = threadsProgramFor(model, canvas, focus != rootNode && isSymbol(graph.node(focus).kind) ? focus : rootNode);
     if (program == nullptr) {
         return;
@@ -339,7 +340,7 @@ auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, c
     // Hand-offs: a badge on each writer's row; a dashed line to the reader for those the selection or the open flow touches.
     NodeId selectedTop = canvas.selected != rootNode && isSymbol(graph.node(canvas.selected).kind) ? topLevelSymbol(graph, canvas.selected) : rootNode;
     NodeId selectedFile = canvas.selected != rootNode ? graph.fileOf(canvas.selected) : rootNode;
-    NodeId flowTop = canvas.flowNode != rootNode ? topLevelSymbol(graph, canvas.flowNode) : rootNode;
+    NodeId flowTop = canvas.flowFunction() != rootNode ? topLevelSymbol(graph, canvas.flowFunction()) : rootNode;
     std::map<NodeId, std::pair<uint32_t, uint32_t>> badges;
     // Labels are left out where they would cover one already drawn.
     std::vector<ImVec4> labels;

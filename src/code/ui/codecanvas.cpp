@@ -113,11 +113,9 @@ auto CodeCanvas::applyRequests(const CodeModel& model, CanvasState& canvas, ImVe
         if (auto place = rowOf(model.graph, layout, canvas.flySymbol)) {
             const auto& chip = layout.chips[place->chip];
             canvas.flyZoom = std::clamp(canvas.zoom, 1.2f, 2.0f);
-            // The chip's right edge where the card's left edge goes, leaving the right of the canvas for the card; never further left than
-            // the chip's left edge 24 pixels in.
-            float chipRight = (size.x - FlowCard::width - 48.0f - size.x * 0.5f) / canvas.flyZoom;
+            // The chip in the middle, its calls' edges fanning out either side; never further left than the chip's left edge 24 pixels in.
             float chipLeft = (24.0f - size.x * 0.5f) / canvas.flyZoom;
-            canvas.flyX = std::min(chip.x + chip.width - chipRight, chip.x - chipLeft);
+            canvas.flyX = std::min(chip.x + chip.width * 0.5f, chip.x - chipLeft);
             canvas.flyY = (place->y0 + place->y1) * 0.5f;
             canvas.flyFrames = flyFrameCount;
         }
@@ -473,7 +471,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         drawChipEdges(ins, selected, inColor, false);
     }
     // A followed function draws its calls; its references would draw the same chips again.
-    bool following = selected != rootNode && (selected == canvas.flowNode || selected == canvas.follow);
+    bool following = selected != rootNode && (selected == canvas.flowFunction() || selected == canvas.follow);
     if (selectedIsSymbol && !following) {
         std::set<NodeId> outs;
         std::set<NodeId> ins;
@@ -576,7 +574,6 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
     }
 
     list->PopClipRect();
-    flowCard.draw(*model, canvas, view);
     canvas.visibleBoxes = visibleBoxes;
     canvas.visibleChips = visibleChips;
     canvas.visibleEdges = visibleEdges;

@@ -80,6 +80,10 @@ Out:
 
 **Locked: A**, because the position on the canvas says where the callee lives.
 
+**Revisited 2026-12-16, after use:** the card lost the caller on every step in and covered the canvas. Stepping in now opens a column to the
+right in a pane under the canvas, as board 7 has, and the canvas still flies to the callee
+([ADR 90](adr/0090_flow_pane_columns_per_call_level.md)).
+
 ### 3. When the flow is extracted
 
 - **A. While indexing** (chosen), in the same walk, stored in the index cache with the rest of a unit's result. A flow is then a lookup.

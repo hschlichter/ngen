@@ -251,13 +251,21 @@ auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
         uistyle::endPanel();
 
         ImGui::TableSetColumnIndex(1);
+        // The canvas on top, the flow pane under it and the drawer at the bottom; each at least 60 pixels tall.
         bool drawer = canvas.drawerOpen && model != nullptr;
+        bool pane = !canvas.flowColumns.empty() && model != nullptr;
         float gap = ImGui::GetStyle().ItemSpacing.y;
         constexpr float smallest = 60.0f;
+        float paneShare = pane ? smallest + gap : 0.0f;
         if (drawer) {
-            canvas.drawerHeight = std::clamp(canvas.drawerHeight, smallest, std::max(smallest, bodyHeight - smallest - gap));
+            canvas.drawerHeight = std::clamp(canvas.drawerHeight, smallest, std::max(smallest, bodyHeight - smallest - gap - paneShare));
         }
-        float canvasHeight = drawer ? bodyHeight - canvas.drawerHeight - gap : bodyHeight;
+        float drawerShare = drawer ? canvas.drawerHeight + gap : 0.0f;
+        if (pane) {
+            canvas.flowPaneHeight = std::clamp(canvas.flowPaneHeight, smallest, std::max(smallest, bodyHeight - smallest - gap - drawerShare));
+        }
+        paneShare = pane ? canvas.flowPaneHeight + gap : 0.0f;
+        float canvasHeight = bodyHeight - paneShare - drawerShare;
         auto childFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
         if (uistyle::beginPanel("##canvaspanel", ImVec2(0.0f, canvasHeight), childFlags)) {
             // The canvas fills the panel, padding included: it draws its own background.
@@ -265,8 +273,15 @@ auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
             canvasView.draw(model, canvas, ImVec2(ImGui::GetWindowWidth(), ImGui::GetWindowHeight()));
         }
         uistyle::endPanel();
+        if (pane) {
+            drawSplitter("##flowsplitter", canvas.flowPaneHeight, gap);
+            if (uistyle::beginPanel("##flowpane", ImVec2(0.0f, canvas.flowPaneHeight), childFlags)) {
+                flowPane.draw(*model, canvas);
+            }
+            uistyle::endPanel();
+        }
         if (drawer) {
-            drawDrawerSplitter(canvas, gap);
+            drawSplitter("##drawersplitter", canvas.drawerHeight, gap);
             drawDrawer(*model, canvas, canvas.drawerHeight);
         }
 
@@ -335,7 +350,7 @@ auto CodeWindow::drawToolbar(CodeProject& project, CanvasState& canvas) -> void 
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Paint the code by the threads that run it: the selected function's program, or the one with most threads");
     }
-    // Follow and the flow card work on a function with steps: the selection, or the one followed.
+    // Follow and the flow pane work on a function with steps: the selection, or the one followed.
     bool hasFlow = model != nullptr && canvas.selected != rootNode && model->flow.flowOf(canvas.selected) != nullptr;
     ImGui::SameLine();
     if (canvas.follow != rootNode) {
@@ -698,10 +713,10 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
             ImGui::SameLine();
             ImGui::Text("%zu calls", fold.calls.size());
         }
-        if (canvas.flowNode != id && ImGui::SmallButton("Open flow")) {
+        if (canvas.flowFunction() != id && ImGui::SmallButton("Open flow")) {
             openFlow(model, canvas, id);
         }
-        if (canvas.flowNode != id) {
+        if (canvas.flowFunction() != id) {
             ImGui::SameLine();
         }
         if (ImGui::SmallButton(canvas.follow == id ? "Unfollow" : "Follow")) {
@@ -709,9 +724,10 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
         }
     }
 
-    // The step selected in this function's card: where it is and where it lands.
-    if (flow != nullptr && canvas.flowNode == id && canvas.flowStep >= 0 && canvas.flowStep < (int32_t) flow->steps.size()) {
-        const auto& step = flow->steps[(size_t) canvas.flowStep];
+    // The step selected in this function's flow pane column: where it is and where it lands.
+    const auto* column = canvas.focusedFlow();
+    if (flow != nullptr && column != nullptr && column->function == id && column->step >= 0 && column->step < (int32_t) flow->steps.size()) {
+        const auto& step = flow->steps[(size_t) column->step];
         if (header("STEP", (size_t) flowStepNumber(model, canvas), accent)) {
             if (uistyle::beginProperties("##step")) {
                 uistyle::property("Code");
@@ -822,12 +838,12 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
     }
 }
 
-// The splitter is the gap between the canvas and the drawer, as in the Hierarchy window: placed over the gap, the drawer starting one gap
-// below the canvas. Dragging it moves the drawer's top edge.
-auto CodeWindow::drawDrawerSplitter(CanvasState& canvas, float gap) -> void {
+// A splitter is the gap between two panels stacked in the canvas's column, as in the Hierarchy window: placed over the gap, the panel
+// below starting one gap under the one above. Dragging it moves the lower panel's top edge.
+auto CodeWindow::drawSplitter(const char* id, float& height, float gap) -> void {
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() - gap);
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-    ImGui::InvisibleButton("##drawersplitter", ImVec2(std::max(1.0f, ImGui::GetContentRegionAvail().x), gap));
+    ImGui::InvisibleButton(id, ImVec2(std::max(1.0f, ImGui::GetContentRegionAvail().x), gap));
     ImGui::PopItemFlag();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() - gap);
     bool hovered = ImGui::IsItemHovered();
@@ -841,7 +857,7 @@ auto CodeWindow::drawDrawerSplitter(CanvasState& canvas, float gap) -> void {
         ImGui::GetWindowDrawList()->AddLine(ImVec2(lineMin.x, middle), ImVec2(lineMax.x, middle), color, 2.0f);
     }
     if (dragged) {
-        canvas.drawerHeight -= ImGui::GetIO().MouseDelta.y;
+        height -= ImGui::GetIO().MouseDelta.y;
     }
 }
 
@@ -885,13 +901,14 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, float h
         ImGui::PushFont(uistyle::monoFont(), 0.0f);
         if (ImGui::BeginChild("##code", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
             float lineHeight = ImGui::GetTextLineHeight();
-            // The flow card's selected step, when the drawer shows its function.
+            // The focused flow column's selected step, when the drawer shows its function.
             uint32_t stepLine = 0;
             uint32_t stepEnd = 0;
-            if (canvas.flowNode == id && canvas.flowStep >= 0) {
-                if (const auto* flow = model.flow.flowOf(id); flow != nullptr && canvas.flowStep < (int32_t) flow->steps.size()) {
-                    stepLine = flow->steps[(size_t) canvas.flowStep].line;
-                    stepEnd = std::max(stepLine, flow->steps[(size_t) canvas.flowStep].endLine);
+            const auto* column = canvas.focusedFlow();
+            if (column != nullptr && column->function == id && column->step >= 0) {
+                if (const auto* flow = model.flow.flowOf(id); flow != nullptr && column->step < (int32_t) flow->steps.size()) {
+                    stepLine = flow->steps[(size_t) column->step].line;
+                    stepEnd = std::max(stepLine, flow->steps[(size_t) column->step].endLine);
                 }
             }
             if (stepLine != drawerStepLine) {
@@ -951,21 +968,21 @@ auto CodeWindow::drawStatus(const CodeProject& project, const CanvasState& canva
                        canvas.visibleChips,
                        canvas.visibleEdges,
                        canvas.drawMs);
-    if (canvas.flowNode != rootNode || canvas.follow != rootNode || canvas.showThreads) {
+    if (canvas.flowFunction() != rootNode || canvas.follow != rootNode || canvas.showThreads) {
         std::string flow;
-        if (canvas.flowNode != rootNode) {
-            flow = std::format("flow {}", model->graph.node(canvas.flowNode).fullName);
+        if (canvas.flowFunction() != rootNode) {
+            flow = std::format("flow {}", model->graph.node(canvas.flowFunction()).fullName);
             if (auto number = flowStepNumber(*model, canvas); number > 0) {
                 flow += std::format(", step {}", number);
             }
-            if (!canvas.flowTrail.empty()) {
-                flow += std::format(", {} deep", canvas.flowTrail.size());
+            if (canvas.flowColumns.size() > 1) {
+                flow += std::format(", column {} of {}", canvas.flowFocus + 1, canvas.flowColumns.size());
             }
         } else if (canvas.follow != rootNode) {
             flow = std::format("following {}", model->graph.node(canvas.follow).fullName);
         }
         if (canvas.showThreads) {
-            auto focus = canvas.flowNode != rootNode ? canvas.flowNode : canvas.selected;
+            auto focus = canvas.flowFunction() != rootNode ? canvas.flowFunction() : canvas.selected;
             const auto* program = threadsProgramFor(*model, canvas, focus != rootNode && isSymbol(model->graph.node(focus).kind) ? focus : rootNode);
             if (program != nullptr) {
                 flow += std::format("{}threads of {} (inferred hand-offs)", flow.empty() ? "" : " · ", model->graph.node(program->program).name);

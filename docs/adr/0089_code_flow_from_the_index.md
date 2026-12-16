@@ -4,7 +4,8 @@ Date: 2026-12-16
 
 ## Status
 
-Accepted
+Accepted. The flow card is superseded by [ADR 90](0090_flow_pane_columns_per_call_level.md): the flow is read in a pane under the canvas,
+one column per call level.
 
 ## Context
 
@@ -55,7 +56,7 @@ those nobody annotated); a general rule for what runs a job's lambda (the job sy
     `finishFlow`, `noteMemberUse`, `noteMemberCall`); `src/code/indexcache.cpp` (`cacheVersion`, flows written with each unit).
   - Model: `src/code/codeflow.h` (`FlowModel`, `ProgramThreads`, `HandOff`); `src/code/codeflow.cpp` (`buildFlowModel`, `foldsOf`,
     `reachFrom`, `buildThreads`); `src/code/codeproject.cpp` (`mergeModel`: one `main` node per definition place).
-  - Canvas: `src/code/ui/flowcard.*` (`FlowCard`), `src/code/ui/flowlayer.*` (`FlowLayer::drawFollow`, `drawThreads`),
+  - Canvas: `src/code/ui/flowpane.*` (`FlowPane`, the card's successor, ADR 90), `src/code/ui/flowlayer.*` (`FlowLayer::drawFollow`, `drawThreads`),
     `src/code/flownav.*` (`openFlow`, `stepIn`, `stepBack`, `stepHandsTo`).
   - Runtime access: `src/code/codecommands.cpp` (`code.flow`, `code.threads` records and methods; `flow`, `step`, `back`, `follow`,
     `threads` console commands).

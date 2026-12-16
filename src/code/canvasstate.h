@@ -10,8 +10,9 @@
 // What the canvas shows: where it looks, what is selected, the code drawer. A plain struct the program owns: commands write requests into
 // it, the window reads it and writes back what it drew. No ImGui here, so the commands work without a window.
 
-// Where stepping in came from: the function whose flow was open, its open fold and the step taken.
-struct FlowTrailEntry {
+// One column of the flow pane: a function, its open fold (an index into foldsOf) and its selected step (an index into its steps, -1 for
+// none).
+struct FlowColumn {
     NodeId function = 0;
     int32_t fold = -1;
     int32_t step = -1;
@@ -44,12 +45,12 @@ struct CanvasState {
 
     // Follow: the function whose calls draw as edges to where they land; 0 when off.
     NodeId follow = 0;
-    // The flow card: the function it shows (0 when closed), its open fold (an index into foldsOf), the selected step (an index into the
-    // function's steps, -1 for none), and the trail of functions stepped in from.
-    NodeId flowNode = 0;
-    int32_t flowFold = -1;
-    int32_t flowStep = -1;
-    std::vector<FlowTrailEntry> flowTrail;
+    // The flow pane, under the canvas: one column per call level, the first the function opened, each next one the callee of the step
+    // selected in the one before (empty when closed). The focused column is the one the keys, the Follow edges and the commands act on.
+    std::vector<FlowColumn> flowColumns;
+    uint32_t flowFocus = 0;
+    // The pane's height in pixels, dragged by the splitter above it.
+    float flowPaneHeight = 340.0f;
     // The threads overlay and the program whose threads it shows (0: the one with most threads).
     bool showThreads = false;
     NodeId threadsProgram = 0;
@@ -71,6 +72,19 @@ struct CanvasState {
     float flyX = 0.0f;
     float flyY = 0.0f;
     float flyZoom = 1.0f;
+
+    // The focused flow column, or null when the pane is closed.
+    auto focusedFlow() -> FlowColumn* {
+        return flowFocus < flowColumns.size() ? &flowColumns[flowFocus] : nullptr;
+    }
+    auto focusedFlow() const -> const FlowColumn* {
+        return flowFocus < flowColumns.size() ? &flowColumns[flowFocus] : nullptr;
+    }
+    // The focused column's function, 0 when the pane is closed.
+    auto flowFunction() const -> NodeId {
+        const auto* column = focusedFlow();
+        return column != nullptr ? column->function : rootNode;
+    }
 };
 
 // The level of detail at a zoom: boxes with miniatures below 0.5, file names below 0.8, symbols above. Symbol names are 11.5 world units

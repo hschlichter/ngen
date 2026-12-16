@@ -31,8 +31,8 @@ auto foldOfStep(const std::vector<FlowFold>& folds, int32_t index) -> int32_t {
     return -1;
 }
 
-auto show(const CodeModel& model, CanvasState& canvas, NodeId function, int32_t fold, int32_t step) -> void {
-    canvas.flowNode = function;
+// Selects a column's function, follows it, flies to its row and points the drawer at it.
+auto show(const CodeModel& model, CanvasState& canvas, NodeId function) -> void {
     canvas.selected = function;
     canvas.flyRequested = true;
     canvas.flySymbol = function;
@@ -40,17 +40,31 @@ auto show(const CodeModel& model, CanvasState& canvas, NodeId function, int32_t 
     if (canvas.drawerOpen) {
         canvas.drawerNode = function;
     }
+}
+
+auto columnFor(const CodeModel& model, NodeId function) -> FlowColumn {
     const auto* flow = model.flow.flowOf(function);
     auto folds = flow != nullptr ? foldsOf(model.graph, *flow) : std::vector<FlowFold>{};
-    canvas.flowFold = fold >= 0 && fold < (int32_t) folds.size() ? fold : defaultFold(folds);
-    canvas.flowStep = flow != nullptr && step >= 0 && step < (int32_t) flow->steps.size() ? step : -1;
+    return FlowColumn{.function = function, .fold = defaultFold(folds), .step = -1};
+}
+
+// A step chosen in the focused column: the columns right of it showed the old step's callee.
+auto chooseStep(CanvasState& canvas, int32_t index) -> void {
+    auto* column = canvas.focusedFlow();
+    if (column->step != index) {
+        canvas.flowColumns.resize(canvas.flowFocus + 1);
+    }
+    column = canvas.focusedFlow();
+    column->step = index;
 }
 
 } // namespace
 
 auto openFlow(const CodeModel& model, CanvasState& canvas, NodeId function) -> void {
-    canvas.flowTrail.clear();
-    show(model, canvas, function, -1, -1);
+    canvas.flowColumns.clear();
+    canvas.flowColumns.push_back(columnFor(model, function));
+    canvas.flowFocus = 0;
+    show(model, canvas, function);
     const auto* flow = model.flow.flowOf(function);
     LOG_EVENT("Code", "CodeFlowOpened", model.graph.node(function).fullName)
         .text(std::format("flow opened: {}, {} steps", model.graph.node(function).fullName, flow != nullptr ? flow->steps.size() : 0))
@@ -58,82 +72,101 @@ auto openFlow(const CodeModel& model, CanvasState& canvas, NodeId function) -> v
 }
 
 auto closeFlow(CanvasState& canvas) -> void {
-    canvas.flowNode = rootNode;
-    canvas.flowFold = -1;
-    canvas.flowStep = -1;
-    canvas.flowTrail.clear();
+    canvas.flowColumns.clear();
+    canvas.flowFocus = 0;
+}
+
+auto focusFlowColumn(const CodeModel& model, CanvasState& canvas, uint32_t column) -> bool {
+    if (column >= canvas.flowColumns.size()) {
+        return false;
+    }
+    if (canvas.flowFocus != column) {
+        canvas.flowFocus = column;
+        show(model, canvas, canvas.flowColumns[column].function);
+    }
+    return true;
 }
 
 auto selectFlowStep(const CodeModel& model, CanvasState& canvas, uint32_t number) -> bool {
-    const auto* flow = model.flow.flowOf(canvas.flowNode);
+    const auto* column = canvas.focusedFlow();
+    const auto* flow = column != nullptr ? model.flow.flowOf(column->function) : nullptr;
     if (flow == nullptr || number == 0) {
         return false;
     }
     auto folds = foldsOf(model.graph, *flow);
-    if (canvas.flowFold < 0 || canvas.flowFold >= (int32_t) folds.size()) {
+    if (column->fold < 0 || column->fold >= (int32_t) folds.size()) {
         return false;
     }
-    const auto& calls = folds[(size_t) canvas.flowFold].calls;
+    const auto& calls = folds[(size_t) column->fold].calls;
     if (number > calls.size()) {
         return false;
     }
-    canvas.flowStep = (int32_t) calls[number - 1];
+    chooseStep(canvas, (int32_t) calls[number - 1]);
     return true;
 }
 
 auto selectFlowStepIndex(const CodeModel& model, CanvasState& canvas, int32_t index) -> bool {
-    const auto* flow = model.flow.flowOf(canvas.flowNode);
+    auto* column = canvas.focusedFlow();
+    const auto* flow = column != nullptr ? model.flow.flowOf(column->function) : nullptr;
     if (flow == nullptr || index < 0 || index >= (int32_t) flow->steps.size()) {
         return false;
     }
     auto folds = foldsOf(model.graph, *flow);
     auto fold = foldOfStep(folds, index);
     if (fold >= 0) {
-        canvas.flowFold = fold;
+        column->fold = fold;
     }
-    canvas.flowStep = index;
+    chooseStep(canvas, index);
     return true;
 }
 
 auto stepIn(const CodeModel& model, CanvasState& canvas) -> bool {
-    const auto* flow = model.flow.flowOf(canvas.flowNode);
-    if (flow == nullptr || canvas.flowStep < 0 || canvas.flowStep >= (int32_t) flow->steps.size()) {
+    const auto* column = canvas.focusedFlow();
+    const auto* flow = column != nullptr ? model.flow.flowOf(column->function) : nullptr;
+    if (flow == nullptr || column->step < 0 || column->step >= (int32_t) flow->steps.size()) {
         return false;
     }
-    const auto& step = flow->steps[(size_t) canvas.flowStep];
+    const auto& step = flow->steps[(size_t) column->step];
     NodeId callee = !step.targets.empty() ? step.targets.front() : step.callee;
     if (callee == rootNode || !isSymbol(model.graph.node(callee).kind)) {
         return false;
     }
-    canvas.flowTrail.push_back(FlowTrailEntry{.function = canvas.flowNode, .fold = canvas.flowFold, .step = canvas.flowStep});
-    show(model, canvas, callee, -1, -1);
+    auto from = column->function;
+    uint32_t next = canvas.flowFocus + 1;
+    if (next >= canvas.flowColumns.size() || canvas.flowColumns[next].function != callee) {
+        canvas.flowColumns.resize(next);
+        canvas.flowColumns.push_back(columnFor(model, callee));
+    }
+    canvas.flowFocus = next;
+    show(model, canvas, callee);
     LOG_EVENT("Code", "CodeFlowSteppedIn", model.graph.node(callee).fullName)
-        .text(std::format("stepped into {} from {}", model.graph.node(callee).fullName, model.graph.node(canvas.flowTrail.back().function).fullName))
-        .field("depth", (uint64_t) canvas.flowTrail.size());
+        .text(std::format("stepped into {} from {}", model.graph.node(callee).fullName, model.graph.node(from).fullName))
+        .field("depth", (uint64_t) next);
     return true;
 }
 
 auto stepBack(const CodeModel& model, CanvasState& canvas) -> bool {
-    if (canvas.flowTrail.empty()) {
+    if (canvas.flowColumns.size() < 2) {
         return false;
     }
-    auto entry = canvas.flowTrail.back();
-    canvas.flowTrail.pop_back();
-    show(model, canvas, entry.function, entry.fold, entry.step);
+    canvas.flowColumns.pop_back();
+    canvas.flowFocus = (uint32_t) canvas.flowColumns.size() - 1;
+    show(model, canvas, canvas.flowColumns.back().function);
     return true;
 }
 
 auto flowStepNumber(const CodeModel& model, const CanvasState& canvas) -> uint32_t {
-    const auto* flow = model.flow.flowOf(canvas.flowNode);
-    if (flow == nullptr || canvas.flowStep < 0) {
+    const auto* column = canvas.focusedFlow();
+    const auto* flow = column != nullptr ? model.flow.flowOf(column->function) : nullptr;
+    if (flow == nullptr || column->step < 0) {
         return 0;
     }
     auto folds = foldsOf(model.graph, *flow);
-    if (canvas.flowFold < 0 || canvas.flowFold >= (int32_t) folds.size()) {
+    if (column->fold < 0 || column->fold >= (int32_t) folds.size()) {
         return 0;
     }
-    const auto& calls = folds[(size_t) canvas.flowFold].calls;
-    auto it = std::ranges::find(calls, (uint32_t) canvas.flowStep);
+    const auto& calls = folds[(size_t) column->fold].calls;
+    auto it = std::ranges::find(calls, (uint32_t) column->step);
     return it != calls.end() ? (uint32_t) (it - calls.begin()) + 1 : 0;
 }
 
@@ -144,8 +177,8 @@ auto threadsProgramFor(const CodeModel& model, const CanvasState& canvas, NodeId
         }
     }
     // Stepped in from a program's main: that program's threads.
-    if (!canvas.flowTrail.empty()) {
-        if (const auto* root = model.flow.programOf(model.graph.ownerOf(canvas.flowTrail.front().function))) {
+    if (!canvas.flowColumns.empty()) {
+        if (const auto* root = model.flow.programOf(model.graph.ownerOf(canvas.flowColumns.front().function))) {
             return root;
         }
     }

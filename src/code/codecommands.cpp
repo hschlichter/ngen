@@ -588,20 +588,32 @@ auto selectionJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     return Json{{"selected", nodeJson(*model, canvas.selected)}};
 }
 
-// The flow card and Follow: the function open, its folds, the selected step with where it lands and the threads it hands work to, the trail
-// stepped in through.
+// The flow pane and Follow: the focused column's function, its folds, the selected step with where it lands and the threads it hands work
+// to, and every column, left to right.
 auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
-    Json out{{"open", canvas.flowNode != rootNode}};
+    Json out{{"open", !canvas.flowColumns.empty()}};
     if (model == nullptr) {
         return out;
     }
     const auto& graph = model->graph;
     out["follow"] = canvas.follow != rootNode ? briefJson(graph, canvas.follow) : Json(nullptr);
-    const auto* flow = canvas.flowNode != rootNode ? model->flow.flowOf(canvas.flowNode) : nullptr;
+    const auto* column = canvas.focusedFlow();
+    const auto* flow = column != nullptr ? model->flow.flowOf(column->function) : nullptr;
     if (flow == nullptr) {
         return out;
     }
-    out["function"] = briefJson(graph, canvas.flowNode);
+    out["focus"] = canvas.flowFocus;
+    Json columns = Json::array();
+    for (const auto& each : canvas.flowColumns) {
+        Json entry{{"function", graph.node(each.function).fullName}, {"fold", each.fold}, {"step", each.step}};
+        const auto* eachFlow = model->flow.flowOf(each.function);
+        if (eachFlow != nullptr && each.step >= 0 && each.step < (int32_t) eachFlow->steps.size()) {
+            entry["step_text"] = eachFlow->steps[(size_t) each.step].text;
+        }
+        columns.push_back(entry);
+    }
+    out["columns"] = columns;
+    out["function"] = briefJson(graph, column->function);
     out["path"] = flow->path;
     auto folds = foldsOf(graph, *flow);
     Json foldsOut = Json::array();
@@ -609,12 +621,12 @@ auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         foldsOut.push_back(Json{{"title", fold.title}, {"comment", fold.comment}, {"calls", fold.calls.size()}});
     }
     out["folds"] = foldsOut;
-    out["fold"] = canvas.flowFold;
-    const auto* program = threadsProgramFor(*model, canvas, canvas.flowNode);
+    out["fold"] = column->fold;
+    const auto* program = threadsProgramFor(*model, canvas, column->function);
     if (program != nullptr) {
         out["program"] = graph.node(program->program).name;
         Json runsOn = Json::array();
-        if (auto it = program->threadMask.find(canvas.flowNode); it != program->threadMask.end()) {
+        if (auto it = program->threadMask.find(column->function); it != program->threadMask.end()) {
             for (size_t t = 0; t < program->threads.size(); t++) {
                 if ((it->second & (uint64_t{1} << t)) != 0) {
                     runsOn.push_back(program->threads[t].name);
@@ -623,9 +635,9 @@ auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         }
         out["runs_on"] = runsOn;
     }
-    if (canvas.flowStep >= 0 && canvas.flowStep < (int32_t) flow->steps.size()) {
-        const auto& step = flow->steps[(size_t) canvas.flowStep];
-        auto stepOut = stepJson(graph, step, (size_t) canvas.flowStep);
+    if (column->step >= 0 && column->step < (int32_t) flow->steps.size()) {
+        const auto& step = flow->steps[(size_t) column->step];
+        auto stepOut = stepJson(graph, step, (size_t) column->step);
         stepOut["number"] = flowStepNumber(*model, canvas);
         Json targets = Json::array();
         for (auto target : step.targets) {
@@ -634,7 +646,7 @@ auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         stepOut["targets"] = targets;
         if (program != nullptr) {
             Json handsTo = Json::array();
-            for (auto to : stepHandsTo(*model, *program, canvas.flowNode, step)) {
+            for (auto to : stepHandsTo(*model, *program, column->function, step)) {
                 handsTo.push_back(program->threads[to].name);
             }
             stepOut["hands_to"] = handsTo;
@@ -644,11 +656,6 @@ auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     } else {
         out["step"] = nullptr;
     }
-    Json trail = Json::array();
-    for (const auto& entry : canvas.flowTrail) {
-        trail.push_back(Json{{"function", graph.node(entry.function).fullName}, {"fold", entry.fold}, {"step", entry.step}});
-    }
-    out["trail"] = trail;
     return out;
 }
 
@@ -659,7 +666,7 @@ auto threadsStateJson(const CodeModel* model, const CanvasState& canvas) -> Json
         return out;
     }
     const auto& graph = model->graph;
-    auto focus = canvas.flowNode != rootNode ? canvas.flowNode : canvas.selected;
+    auto focus = canvas.flowFunction() != rootNode ? canvas.flowFunction() : canvas.selected;
     const auto* program = threadsProgramFor(*model, canvas, focus != rootNode && isSymbol(graph.node(focus).kind) ? focus : rootNode);
     if (program == nullptr) {
         out["program"] = nullptr;
@@ -828,6 +835,17 @@ auto stepParser(const std::string& args) -> std::expected<rpc::Json, std::string
     return out;
 }
 
+// "<n>": a flow pane column, from 1.
+auto columnParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto text = trim(args);
+    uint32_t value = 0;
+    auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (text.empty() || ec != std::errc() || ptr != text.data() + text.size()) {
+        return std::unexpected("column <n>");
+    }
+    return rpc::Json{{"column", value}};
+}
+
 // "on", "off", "on <program>"
 auto threadsParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     auto text = trim(args);
@@ -900,7 +918,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     (*producers)["code.threads"] = [context] {
         return threadsStateJson(context->project->model().get(), *context->canvas);
     };
-    records.add("code.flow", "The flow card and Follow: the function open, its folds, the selected step, where it lands and the threads it hands work to (inferred), the trail stepped in through", [producers](RpcResponder responder) {
+    records.add("code.flow", "The flow pane and Follow: every column, the focused one's function, its folds, the selected step, where it lands and the threads it hands work to (inferred)", [producers](RpcResponder responder) {
         responder.respond(producers->at("code.flow")());
     });
     records.add("code.threads", "The threads overlay: on or off, the program it shows, its threads and the count of hand-offs (inferred)", [producers](RpcResponder responder) {
@@ -1168,7 +1186,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "code.flow.open",
-            .summary = "Open a function's flow card beside its row, follow its calls and fly to it",
+            .summary = "Open a function's flow in the flow pane, its only column, follow its calls and fly to it",
             .params = {requiredField("name", RpcType::String, "full name, short name or #id of a function")},
             .result = "the code.flow record",
         },
@@ -1191,7 +1209,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "code.flow.close",
-            .summary = "Close the flow card",
+            .summary = "Close the flow pane",
             .params = {},
             .result = "the code.flow record",
         },
@@ -1202,9 +1220,10 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "code.flow.step",
-            .summary = "Select a step of the open flow, by its number in the open fold or its index; with in, step into its callee",
+            .summary = "Select a step of the focused column, by its number in the open fold or its index; with in, open its callee in a column to "
+                       "the right",
             .params = {optionalField("number", RpcType::Int, "the step's number in the open fold, from 1"),
-                       optionalField("index", RpcType::Int, "the step's index in the function's steps (#index in the card's terms)"),
+                       optionalField("index", RpcType::Int, "the step's index in the function's steps (#index in the pane's terms)"),
                        optionalField("in", RpcType::Bool, "step into the selected step's callee after selecting")},
             .result = "the code.flow record",
         },
@@ -1214,7 +1233,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 return;
             }
             auto& canvas = *context->canvas;
-            if (canvas.flowNode == rootNode) {
+            if (canvas.flowColumns.empty()) {
                 responder.fail(rpc::appError, "no flow is open: code.flow.open first");
                 return;
             }
@@ -1235,7 +1254,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "code.flow.back",
-            .summary = "Step back out to the function the last step in came from",
+            .summary = "Close the flow pane's last column and focus the one left of it",
             .params = {},
             .result = "the code.flow record",
         },
@@ -1252,8 +1271,27 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         });
     registry.add(
         {
+            .name = "code.flow.focus",
+            .summary = "Focus a column of the flow pane, counting from 1 at the left; the keys and code.flow.step act on it",
+            .params = {requiredField("column", RpcType::Int, "the column, from 1")},
+            .result = "the code.flow record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            auto column = params.value("column", 0u);
+            if (column == 0 || !focusFlowColumn(*model, *context->canvas, column - 1)) {
+                responder.fail(rpc::appError, std::format("the flow pane has no column {}", column));
+                return;
+            }
+            responder.respond(flowStateJson(model, *context->canvas));
+        });
+    registry.add(
+        {
             .name = "code.follow",
-            .summary = "Draw a function's calls as edges to where they land, without the card; no name stops following",
+            .summary = "Draw a function's calls as edges to where they land, without the flow pane; no name stops following",
             .params = {optionalField("name", RpcType::String, "full name, short name or #id of a function")},
             .result = "the code.flow record",
         },
@@ -1366,6 +1404,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("flow-close", "code.flow.close", ConsoleCommands::none);
     console.add("step", "code.flow.step", stepParser);
     console.add("back", "code.flow.back", ConsoleCommands::none);
+    console.add("column", "code.flow.focus", columnParser);
     console.add("follow", "code.follow", optionalNameParser);
     console.add("threads", "code.threads.show", threadsParser);
 }

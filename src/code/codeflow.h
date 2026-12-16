@@ -44,7 +44,7 @@ struct FunctionFlow {
     std::vector<FieldUse> uses;
 };
 
-// A part of a flow the card folds: the steps before a function's first top-level loop, the loop, the steps after it; or all of them.
+// A part of a flow the flow pane folds: the steps before a function's first top-level loop, the loop, the steps after it; or all of them.
 struct FlowFold {
     std::string title;
     // A loop's comment, or the comment of the block it is in.
@@ -77,7 +77,7 @@ struct HandOff {
     std::vector<NodeId> locks;
     bool atomic = false;
     // Through a function more than half the program's threads run, and at least three (the profiler's, the log's): infrastructure every
-    // thread shares, left out of the card and the overlay, listed in the inspector.
+    // thread shares, left out of the flow pane and the overlay, listed in the inspector.
     bool shared = false;
 };
 
