@@ -57,8 +57,9 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Detail** (ngen-code) — what the canvas shows at a zoom: *Targets*, *Files* or *Symbols*.
 - **Entry function** (ngen-code) — the function a thread starts in: the program's `main` for the main thread, the callable given to a
   `std::thread`/`std::jthread`, `JobSystem::workerLoop` for the workers.
-- **Flow** (ngen-code) — what a function does, in order: its *steps*, from the libclang walk. The flow pane shows it in *folds* (start-up,
-  the loop, shut-down), the calls numbered, a column per call level as calls are stepped into; *Follow* draws its calls as edges to where they land.
+- **Flow** (ngen-code) — what a function does, in order: its *steps*, from the libclang walk. The flow pane shows it as its *flow outline*:
+  calls by name in groups headed in words (loops, branches, comment-led blocks), numbered through the function, a column per call level as
+  calls are stepped into; *Follow* draws its calls as edges to where they land.
 - **Hand-off** (ngen-code) — work passed from one thread to another through a member: written in a function only one thread runs, read or
   taken in one only the other runs, under a common lock or atomically. Inferred from the code, not proven.
 - **Edge** — one command in the IR: a compile, archive, link, tool run or phony.
@@ -66,6 +67,9 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   language-agnostic core types.
 - **Fuzzy target matching** — a target name resolves by exact edge name, else by substring of source stems, else by substring of other edges.
 - **Global tool** — a `Tool` that works on the source tree rather than a variant (`format`, `tidy`); runs only when named.
+- **Flow outline** (ngen-code) — how a flow reads in the flow pane and the commands, the same for every function: its calls by name,
+  numbered from 1 through the function, in *groups* (a loop, a branch, an else, a comment-led block, a lambda) headed by the comment's first
+  sentence or in words (Repeats, Sometimes, Otherwise); the calls in a loop's or branch's head decide the group rather than being rows.
 - **Flow step** (ngen-code) — one item of a flow: a call, a loop or branch, a `return`, a lambda, a thread start, an indirect call, or a
   comment-led block. Not a `ViewFrame` *step*.
 - **Index cache** (ngen-code) — each unit's libclang result in `.ngen-code/<platform>-<config>/`, used while its arguments and the contents of
@@ -448,7 +452,8 @@ sense of a map; that is a scene.
 | slot | an instance slot; a texture slot; a streaming root's slot (streaming view) |
 | snapshot | `SceneSnapshot` (scene thread → main); `RenderSnapshot` (main → render); a debug snapshot (render tools → main) |
 | state | a resource state (RHI barriers); a streaming state (finest resident level); a tool's state struct |
-| step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function, numbered in its fold) |
+| outline | ngen-code's left panel, the targets by row; a function's flow outline in `ngen-code`'s flow pane |
+| step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function; its calls numbered through the function) |
 | tag | the LOD tag (normal alpha); a GPU zone's tag (its source location's id) |
 | variant | a build variant (platform/config); a USD variant (of a variant set) |
 | view | ngen-view; the `view` library; a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command) |

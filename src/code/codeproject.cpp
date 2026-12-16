@@ -415,6 +415,7 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
                 step.text = item.text;
                 step.comment = item.comment;
                 step.isVirtual = item.isVirtual;
+                step.condition = item.condition;
                 step.receiver = nodeOf(unit, item.receiverUsr);
                 flow.steps.push_back(std::move(step));
             }

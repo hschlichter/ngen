@@ -107,14 +107,21 @@ project, a `FlowItem` for each call to a project function (line, the code of the
 (…)`, `if (…)`, `else if (…)`), each `return` inside one, each lambda (with the function it is passed to), each thread start, each call through
 a function pointer or `std::function` (an *indirect* step), and each `//` comment directly above a statement, as a block the statements up to
 the next blank line belong to (a comment above `{ … }` names that block alone). Calls libclang shows only as a `MemberRefExpr` (a discarded
-result, a call in an `if` condition) are calls; calls a macro makes, and calls in a macro's arguments, are not. Loops, branches and blocks
+result, a call in an `if` condition) are calls, and a call in a loop's or branch's head (its condition, a `for`'s init and increment, a
+range-`for`'s range) is marked as that head's; calls a macro makes, and calls in a macro's arguments, are not. Loops, branches and blocks
 with no call in them are left out. A virtual call runs the override the object's class has when the walk knows that class (a local reference
 bound to an object, `ViewHooks& hooks = uiHooks;`, or an object of the class itself), and every override otherwise; overrides come from
 `clang_getOverriddenCursors`.
 
-The flow pane **folds** a flow at its loop: the loop at the top level, or inside comment-led blocks at the top level, with the most calls. `main`'s
-folds are Start-up, the loop, Shut-down; another function's Before the loop, the loop, After the loop; one with no loop has one fold, Steps.
-A fold's calls are numbered from 1, which is what `step <n>` takes.
+A flow reads the same for every function, `main` included, as its **flow outline** (`outlineOf`): calls by name in **groups**, numbered from 1
+through the whole function, which is what `step <n>` takes. The code stays in the code drawer. A group is a loop, a branch, an else, a
+comment-led block or a lambda; it is headed by its comment's first sentence (or what comes before the comment's first colon), or in words
+when it has none: Repeats, Sometimes, Otherwise, Otherwise sometimes, Given to `<function>`. A block around one loop, branch or lambda with no
+comment of its own is that one, under the block's heading; an else whose branch calls nothing in the project is headed as that branch would
+have been. The calls in a loop's or branch's head decide it rather than being rows: they show on the group's hover ("Decided by …"). A
+`return` before the end of the function or lambda is a *stops here* row. The **main loop** is the loop at the top level, or inside comment-led
+blocks at the top level, with the most calls; when a function has one, the top-level groups it is not in start closed and the pane opens
+scrolled to it.
 
 **Threads** are found from each program's `main`: the main thread reaches every function its calls reach, a thread start's entry and the
 lambda passed to the job system (`JobSystem::submit`, `parallelFor`) are left to their own threads, and every `std::thread` or `std::jthread`
@@ -131,26 +138,26 @@ log's) are *shared*: counted and listed in the inspector, left off the flow pane
 On the canvas and under it (`ui/flowpane.*`, `ui/flowlayer.*`; the state in `CanvasState`, the moves in `flownav.*`):
 
 - **Follow** (toolbar, `follow`) draws the selected function's calls as edges to where they land: at Targets to the target boxes, thicker for
-  more calls; at Files and Symbols to the callees' rows, with the open fold's step numbers beside them. A call made only before or after the
-  loop is dashed. A callee that is under its chip's "+N more" gets a row unfolded below the chip's bars.
+  more calls; at Files and Symbols to the callees' rows, with the calls' numbers beside them. A call made only before or after the
+  main loop is dashed. A callee that is under its chip's "+N more" gets a row unfolded below the chip's bars.
 - **The flow pane** (a double click on a function's row, *Open flow*, `flow <name>`), under the canvas and over the code drawer, its height dragged by the
   splitter above it, shows a function's flow in columns, one per call level. The first column is the function opened; stepping into a call (a click on it;
   Enter or Right for the selected step; `step in`) opens its callee in a column to the right, in place of any columns there, joined to the call by a line, and
   flies the canvas to the callee's row in 15 frames (the same frames every run). Each column shows its function, where it is defined, its library and the
-  threads it runs on, the folds as buttons, and the steps with their numbers, the comments, loops and branches, where each call lands, the threads a call
-  hands work to (`to Render`) and the thread a thread start starts. Two columns fit side by side, the pane scrolling sideways to keep the focused one in
-  sight; a drag sideways anywhere in the columns scrolls them. The trail above the columns names each one; a click on it, on a column, or Left (`column <n>`) focuses a column, and the keys, the canvas's Follow
-  edges and the commands act on the focused column. Choosing another step in a column closes the columns right of it, as they showed the old step's callee.
-  Backspace (`back`) closes the last column, Up and Down move through the fold, Escape closes the pane. A selected step draws its edge brightest on the
-  canvas, with a marker at the canvas's edge when its callee is off screen. The code drawer, when open, follows the focused column's function and highlights
-  the step.
+  threads it runs on, its flow outline: the groups, each opened or closed by a click, and the calls with their numbers, the callee's name with its class and
+  library, the threads a call hands work to (`to Render`) and the thread a thread start starts. Two columns fit side by side, the pane scrolling sideways to
+  keep the focused one in sight; a drag sideways anywhere in the columns scrolls them. The trail above the columns names each one; a click on it, on a column,
+  or Left (`column <n>`) focuses a column, and the keys, the canvas's Follow edges and the commands act on the focused column. Choosing another step in a
+  column closes the columns right of it, as they showed the old step's callee. Backspace (`back`) closes the last column, Up and Down move through the calls,
+  Escape closes the pane. A selected step draws its edge brightest on the canvas, with a marker at the canvas's edge when its callee is off screen. The code
+  drawer, when open, follows the focused column's function and highlights the step.
 - **Threads** (toolbar, `threads on`) paints the program's threads on the canvas: a band along each chip's bottom with a part per thread that
   runs its code, ticks left of each row at Symbols, a pill at each thread's entry, a badge with the count of hand-offs on each writer's row,
   and, for the selection or the open flow, a dashed line from writer to reader. The program is the selected function's, or the one stepped
   in from, or the one with most threads. A legend names the threads.
-- **The inspector**, for a function: FLOW (its folds, Open flow, Follow), STEP (the step selected in its flow pane column), CALLED FROM (the functions
-  whose steps call it), RUNS ON (its threads per program) and HAND-OFFS (each it writes or reads, with the members and the lock); for a
-  program: THREADS (each with its entry, and a button that shows them on the canvas) and HAND-OFFS.
+- **The inspector**, for a function: FLOW (its calls and groups, its main loop, Open flow, Follow), STEP (the step selected in its flow pane column),
+  CALLED FROM (the functions whose steps call it), RUNS ON (its threads per program) and HAND-OFFS (each it writes or reads, with the members and the
+  lock); for a program: THREADS (each with its entry, and a button that shows them on the canvas) and HAND-OFFS.
 
 ## The index cache
 
@@ -191,7 +198,7 @@ Every command is an RPC method, and the console commands are the same methods, r
 | `code.index` | variant, libclang's version, counts of targets, header groups, files, symbols and edges by kind, units done and with errors (the first error of each), the index cache (folder, units from it and parsed, stale entries, bytes read and written), timings of import, units (wall and work), merge and layout |
 | `code.canvas` | centre, zoom, detail, viewport, visible boxes, chips and edges, draw and frame time, the drawer's symbol and height |
 | `code.selection` | the selected node, its parent and children, and its edge counts by kind and direction |
-| `code.flow` | the flow pane: open or not, its columns left to right (function, fold, selected step) and the focused one; for the focused column the function, its folds and the open one, the program and the threads it runs on, the selected step (its number, code, line, targets and the threads it hands work to, inferred); the function followed |
+| `code.flow` | the flow pane: open or not, its columns left to right (function, selected step) and the focused one; for the focused column the function, its calls, its groups (row, heading, kind, calls, the calls in its head, open or not), the program and the threads it runs on, the selected step (its number, code, line, targets and the threads it hands work to, inferred); the function followed |
 | `code.threads` | the threads overlay: on or off, the program it shows, its threads (name, entry, functions reached), the count of hand-offs and of shared ones (inferred) |
 
 | Method | Console command | Does |
@@ -210,10 +217,11 @@ Every command is an RPC method, and the console commands are the same methods, r
 | `code.reindex {fresh?}` | `reindex [fresh]` | Import and index again, through the cache; `fresh` parses every unit |
 | `code.screenshot {path}` | `screenshot <path>` | Write the next frame as PNG |
 | `code.record {name, file?}` | `record <record> [file]` | Append a record to a file as one JSON line, or log it |
-| `code.flow {name}` | — | A function's flow: steps, folds, member uses, the threads that run it |
+| `code.flow {name}` | — | A function's flow: steps (with each call's number), groups, the main loop, member uses, the threads that run it |
 | `code.flow.open {name}` | `flow <name>` | Open the flow pane on a function, its only column, follow it and fly there |
 | `code.flow.close` | `flow-close` | Close the flow pane |
-| `code.flow.step {number?, index?, in?}` | `step <n>`, `step #<index>`, `step in`, `step <n> in` | Select a step of the focused column by its number in the open fold or its index; with `in`, open its callee in a column to the right |
+| `code.flow.step {number?, index?, in?}` | `step <n>`, `step #<index>`, `step in`, `step <n> in` | Select a call of the focused column by its number or its step index, opening the groups it is in; with `in`, open its callee in a column to the right |
+| `code.flow.group {row, open?}` | `group <row> [open\|close]` | Open or close a group of the focused column, by its row in the record; without `open`, toggle it |
 | `code.flow.back` | `back` | Close the last column and focus the one before it |
 | `code.flow.focus {column}` | `column <n>` | Focus a column, from 1 at the left |
 | `code.follow {name?}` | `follow [name]` | Follow a function's calls without the flow pane; no name stops |
@@ -241,7 +249,7 @@ Run from the repository root; the variant is the binary's own (`_out/<platform>/
 ./ngen-cli code edges src/renderer/framegraph includes out --json
 ./ngen-cli code source FrameGraph::compile
 ./ngen-cli code layout --json                     # deterministic: two runs are byte-identical
-./ngen-cli code flow "main · ngen-view"           # the steps in folds, numbered, with where each call lands
+./ngen-cli code flow "main · ngen-view"           # the outline: groups and numbered calls, with where each lands and the code
 ./ngen-cli code threads ngen-view                 # the threads, their entries and the hand-offs (inferred)
 SDL_VIDEODRIVER=offscreen ./ngen-cli code --script=canvas.script   # headless, frames counted from when the index is ready
 ```

@@ -5,7 +5,8 @@ Date: 2026-12-16
 ## Status
 
 Accepted. The flow card is superseded by [ADR 90](0090_flow_pane_columns_per_call_level.md): the flow is read in a pane under the canvas,
-one column per call level.
+one column per call level. The folds are superseded by [ADR 91](0091_flow_reads_as_named_calls_in_groups.md): calls by name in groups
+headed in words, the same for every function.
 
 ## Context
 

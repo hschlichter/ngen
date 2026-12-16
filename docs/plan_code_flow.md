@@ -120,6 +120,10 @@ calling them (a handler passed on, `&RpcServer::ioLoop`).
 **Locked** (2026-12-16): a function with a top-level loop folds into "Before the loop", the loop's condition, and "After the loop"; a
 program's `main` uses Start-up and Shut-down.
 
+**Revisited 2026-12-17, after use:** the code in the pane and `main`'s own folds did not read as one look. The pane now shows every function
+alike, its calls by name in groups headed in words, with no folds; the code stays in the code drawer
+([ADR 91](adr/0091_flow_reads_as_named_calls_in_groups.md)).
+
 ## Steps
 
 1. **One node per program for `main`.** In `CodeProject`'s merge (`src/code/codeproject.cpp:188`), a function with definitions in more than one

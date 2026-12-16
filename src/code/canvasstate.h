@@ -10,12 +10,12 @@
 // What the canvas shows: where it looks, what is selected, the code drawer. A plain struct the program owns: commands write requests into
 // it, the window reads it and writes back what it drew. No ImGui here, so the commands work without a window.
 
-// One column of the flow pane: a function, its open fold (an index into foldsOf) and its selected step (an index into its steps, -1 for
-// none).
+// One column of the flow pane: a function, its selected step (an index into its steps, -1 for none) and its closed groups (rows of its
+// outline, sorted).
 struct FlowColumn {
     NodeId function = 0;
-    int32_t fold = -1;
     int32_t step = -1;
+    std::vector<uint32_t> closed;
 };
 
 enum class Detail : uint8_t {

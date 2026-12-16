@@ -27,6 +27,8 @@ struct FlowStep {
     std::string comment;
     bool isVirtual = false;
     NodeId receiver = rootNode;
+    // A call in a loop's or branch's head: part of what decides it, not one of its steps.
+    bool condition = false;
 };
 
 struct FieldUse {
@@ -44,16 +46,59 @@ struct FunctionFlow {
     std::vector<FieldUse> uses;
 };
 
-// A part of a flow the flow pane folds: the steps before a function's first top-level loop, the loop, the steps after it; or all of them.
-struct FlowFold {
+// How a flow reads, the same for every function: its calls by name, in groups, numbered from 1 through the whole function. A group is a
+// loop, a branch, an else, a comment-led block or a lambda, headed in words: its comment's first sentence, or Repeats, Sometimes, Otherwise.
+// The calls in a loop's or branch's head are its condition, not rows of their own.
+enum class FlowRowKind : uint8_t {
+    Group,
+    Call,
+    // A return before the function's end.
+    Stop,
+};
+
+enum class FlowGroupKind : uint8_t {
+    Block,
+    Loop,
+    Branch,
+    Otherwise,
+    Lambda,
+};
+
+struct FlowRow {
+    FlowRowKind kind = FlowRowKind::Call;
+    FlowGroupKind group = FlowGroupKind::Block;
+    // The step the row shows: a call, indirect call or thread start; a group's loop, branch, else, block or lambda; a stop's return.
+    uint32_t step = 0;
+    // The enclosing group's row, -1 at the top.
+    int32_t parent = -1;
+    uint32_t depth = 0;
+    // A group's heading, and its whole comment.
     std::string title;
-    // A loop's comment, or the comment of the block it is in.
     std::string comment;
-    // The step the fold is (a loop), or -1.
-    int32_t step = -1;
-    // Its top-level steps, and every Call and Indirect in it in order: a fold's step numbers.
-    std::vector<uint32_t> roots;
+    // A group's calls in its head, as steps.
+    std::vector<uint32_t> condition;
+    // A call's number, from 1; a group's numbered calls, nested ones included.
+    uint32_t number = 0;
+    uint32_t calls = 0;
+    // A group starts closed: in a function with a main loop, a top-level group the loop is not in.
+    bool closed = false;
+};
+
+struct FlowOutline {
+    std::vector<FlowRow> rows;
+    // Per number less one: the step it is.
     std::vector<uint32_t> calls;
+    // Per step: its number (0 for none) and its row (-1 for none).
+    std::vector<uint32_t> numbers;
+    std::vector<int32_t> rowOf;
+    // The main loop: the top-level loop (or one inside top-level comment-led blocks) with the most calls, as a step and as the group row
+    // that shows it; -1 for none.
+    int32_t loopStep = -1;
+    int32_t loopRow = -1;
+    // The loop's heading: its own, or when it has only a plain one (Repeats), the comment-led block's it is in.
+    std::string loopTitle;
+    // The row that heads the loop: its own, or that block's.
+    int32_t loopHeadRow = -1;
 };
 
 struct ThreadInfo {
@@ -109,7 +154,8 @@ auto buildFlowModel(const CodeGraph& graph, std::vector<FunctionFlow> flows, std
 
 // A program's `main`: a free function named main.
 auto isProgramMain(const CodeGraph& graph, NodeId function) -> bool;
-auto foldsOf(const CodeGraph& graph, const FunctionFlow& flow) -> std::vector<FlowFold>;
+auto outlineOf(const CodeGraph& graph, const FunctionFlow& flow) -> FlowOutline;
+auto flowGroupKindName(FlowGroupKind kind) -> std::string_view;
 // The functions `start` reaches on one thread: calls followed, a thread start's and a job's lambda left to their own threads.
 auto reachFrom(const FlowModel& model, NodeId start) -> std::vector<NodeId>;
 auto flowKindName(FlowKind kind) -> std::string_view;

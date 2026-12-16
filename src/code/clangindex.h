@@ -68,6 +68,9 @@ struct FlowItem {
     // The callee is virtual; `receiverUsr` is the class the object is known to be, when the walk knows it (a reference bound to a local).
     bool isVirtual = false;
     std::string receiverUsr;
+    // A call made in a loop's or branch's head (its condition, a for's init and increment, a range-for's range): it decides the enclosing
+    // item rather than being one of its steps.
+    bool condition = false;
 };
 
 enum class AccessKind : uint8_t {

@@ -271,6 +271,9 @@ auto stepJson(const CodeGraph& graph, const FlowStep& step, size_t index) -> Jso
         out["callee"] = graph.node(step.callee).fullName;
         out["target"] = ownerName(graph, step.callee);
     }
+    if (step.condition) {
+        out["condition"] = true;
+    }
     if (step.isVirtual) {
         out["virtual"] = true;
         Json targets = Json::array();
@@ -302,25 +305,57 @@ auto threadsReaching(const CodeModel& model, NodeId function) -> Json {
     return out;
 }
 
+// An outline's groups: the row each is, its heading, kind, step and enclosing group, its calls and the calls in its head; open or not when
+// `closed` (a column's closed rows) is given.
+auto groupsJson(const CodeGraph& graph, const FunctionFlow& flow, const FlowOutline& outline, const std::vector<uint32_t>* closed) -> Json {
+    Json out = Json::array();
+    for (size_t r = 0; r < outline.rows.size(); r++) {
+        const auto& row = outline.rows[r];
+        if (row.kind != FlowRowKind::Group) {
+            continue;
+        }
+        Json condition = Json::array();
+        for (auto step : row.condition) {
+            const auto& callee = flow.steps[step].callee;
+            condition.push_back(callee != rootNode ? graph.node(callee).fullName : flow.steps[step].text);
+        }
+        Json group{{"row", r},
+                   {"title", row.title},
+                   {"kind", flowGroupKindName(row.group)},
+                   {"step", row.step},
+                   {"parent", row.parent},
+                   {"calls", row.calls},
+                   {"condition", condition}};
+        if (closed != nullptr) {
+            group["open"] = !std::ranges::binary_search(*closed, (uint32_t) r);
+        }
+        out.push_back(group);
+    }
+    return out;
+}
+
 auto flowJson(const CodeModel& model, NodeId id) -> Json {
     const auto& graph = model.graph;
     const auto* flow = model.flow.flowOf(id);
     Json out{{"function", briefJson(graph, id)}};
     if (flow == nullptr) {
         out["steps"] = Json::array();
-        out["folds"] = Json::array();
+        out["groups"] = Json::array();
         return out;
     }
     out["path"] = flow->path;
     out["line"] = graph.node(id).definition.beginLine;
-    Json folds = Json::array();
-    for (const auto& fold : foldsOf(graph, *flow)) {
-        folds.push_back(Json{{"title", fold.title}, {"comment", fold.comment}, {"step", fold.step}, {"roots", fold.roots}, {"calls", fold.calls}});
-    }
-    out["folds"] = folds;
+    auto outline = outlineOf(graph, *flow);
+    out["groups"] = groupsJson(graph, *flow, outline, nullptr);
+    out["main_loop"] = outline.loopRow >= 0 ? Json{{"row", outline.loopRow}, {"title", outline.loopTitle}, {"calls", outline.rows[(size_t) outline.loopRow].calls}} : Json(nullptr);
+    out["calls"] = outline.calls;
     Json steps = Json::array();
     for (size_t i = 0; i < flow->steps.size(); i++) {
-        steps.push_back(stepJson(graph, flow->steps[i], i));
+        auto step = stepJson(graph, flow->steps[i], i);
+        if (outline.numbers[i] > 0) {
+            step["number"] = outline.numbers[i];
+        }
+        steps.push_back(step);
     }
     out["steps"] = steps;
     Json uses = Json::array();
@@ -403,69 +438,47 @@ auto printFlow(const CodeModel& model, NodeId id) -> void {
         std::println("  no flow: no calls into the project");
         return;
     }
-    auto depthOf = [&](size_t index) {
-        int depth = 0;
-        for (auto parent = flow->steps[index].parent; parent >= 0; parent = flow->steps[(size_t) parent].parent) {
-            depth++;
-        }
-        return depth;
-    };
-    for (const auto& fold : foldsOf(graph, *flow)) {
-        std::println("▾ {} · {} steps", fold.title, fold.calls.size());
-        if (!fold.comment.empty()) {
-            std::println("      // {}", fold.comment);
-        }
-        int base = fold.step >= 0 ? depthOf((size_t) fold.step) + 1 : 0;
-        std::set<uint32_t> in;
-        for (size_t i = 0; i < flow->steps.size(); i++) {
-            for (auto root : fold.roots) {
-                bool inside = i == root;
-                for (auto parent = flow->steps[i].parent; parent >= 0 && !inside; parent = flow->steps[(size_t) parent].parent) {
-                    inside = parent == (int32_t) root;
+    // As the flow pane reads it, with each row's step index and, for the command line, its code.
+    auto outline = outlineOf(graph, *flow);
+    for (size_t r = 0; r < outline.rows.size(); r++) {
+        const auto& row = outline.rows[r];
+        const auto& step = flow->steps[row.step];
+        auto indent = std::string((size_t) row.depth * 2, ' ');
+        switch (row.kind) {
+            case FlowRowKind::Group: {
+                std::string decided;
+                for (auto condition : row.condition) {
+                    auto callee = flow->steps[condition].callee;
+                    decided += (decided.empty() ? "" : ", ") + (callee != rootNode ? graph.node(callee).name : flow->steps[condition].text);
                 }
-                if (inside) {
-                    in.insert((uint32_t) i);
+                std::println("     {}{} {} · {} · {} {}{}   row {}, #{}  {}",
+                             indent,
+                             row.closed ? "▸" : "▾",
+                             row.title,
+                             flowGroupKindName(row.group),
+                             row.calls,
+                             row.calls == 1 ? "call" : "calls",
+                             decided.empty() ? std::string() : std::format(" · decided by {}", decided),
+                             r,
+                             row.step,
+                             step.text);
+                break;
+            }
+            case FlowRowKind::Call: {
+                std::string name = "indirect call";
+                std::string detail;
+                if (step.kind == FlowKind::ThreadStart && step.callee != rootNode) {
+                    name = "starts " + graph.node(step.callee).fullName;
+                } else if (!step.targets.empty()) {
+                    name = graph.node(step.targets.front()).fullName;
+                    detail = std::format(" [{}]{}", ownerName(graph, step.targets.front()), step.targets.size() > 1 ? std::format(" +{}", step.targets.size() - 1) : std::string());
                 }
+                std::println("{:>4} {}  {}{}   #{}  {}", row.number, indent, name, detail, row.step, step.text);
+                break;
             }
-        }
-        for (auto i : in) {
-            const auto& step = flow->steps[i];
-            if (step.kind == FlowKind::Address) {
-                continue;
-            }
-            auto indent = std::string((size_t) (depthOf(i) - base) * 2 + 2, ' ');
-            auto number = std::ranges::find(fold.calls, i);
-            std::string label = number != fold.calls.end() ? std::format("{:>3}", number - fold.calls.begin() + 1) : std::string("   ");
-            std::string detail;
-            if (step.kind == FlowKind::Call || step.kind == FlowKind::ThreadStart || step.kind == FlowKind::Lambda) {
-                for (auto target : step.targets.empty() && step.callee != rootNode ? std::vector<NodeId>{step.callee} : step.targets) {
-                    detail += std::format("  → {} [{}]", graph.node(target).fullName, ownerName(graph, target));
-                }
-            }
-            std::string head;
-            switch (step.kind) {
-                case FlowKind::Block:
-                    head = "// " + step.comment;
-                    break;
-                case FlowKind::ThreadStart:
-                    head = "thread: " + step.text;
-                    break;
-                case FlowKind::Lambda:
-                    head = "lambda";
-                    break;
-                case FlowKind::Indirect:
-                    head = "indirect: " + step.text;
-                    break;
-                default:
-                    head = step.text;
-                    break;
-            }
-            // A loop's or a branch's comment, above it as in the code.
-            bool structured = step.kind == FlowKind::Loop || step.kind == FlowKind::Branch || step.kind == FlowKind::Else;
-            if (structured && !step.comment.empty()) {
-                std::println("    {}      // {}", indent, step.comment);
-            }
-            std::println("{} {}{:<5} {}{}", label, indent, std::format("#{}", i), head, detail);
+            case FlowRowKind::Stop:
+                std::println("     {}  stops here   #{}  {}", indent, row.step, step.text);
+                break;
         }
     }
 }
@@ -588,7 +601,7 @@ auto selectionJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     return Json{{"selected", nodeJson(*model, canvas.selected)}};
 }
 
-// The flow pane and Follow: the focused column's function, its folds, the selected step with where it lands and the threads it hands work
+// The flow pane and Follow: the focused column's function, its groups and which are open, the selected step with where it lands and the threads it hands work
 // to, and every column, left to right.
 auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     Json out{{"open", !canvas.flowColumns.empty()}};
@@ -605,7 +618,7 @@ auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     out["focus"] = canvas.flowFocus;
     Json columns = Json::array();
     for (const auto& each : canvas.flowColumns) {
-        Json entry{{"function", graph.node(each.function).fullName}, {"fold", each.fold}, {"step", each.step}};
+        Json entry{{"function", graph.node(each.function).fullName}, {"step", each.step}};
         const auto* eachFlow = model->flow.flowOf(each.function);
         if (eachFlow != nullptr && each.step >= 0 && each.step < (int32_t) eachFlow->steps.size()) {
             entry["step_text"] = eachFlow->steps[(size_t) each.step].text;
@@ -615,13 +628,9 @@ auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     out["columns"] = columns;
     out["function"] = briefJson(graph, column->function);
     out["path"] = flow->path;
-    auto folds = foldsOf(graph, *flow);
-    Json foldsOut = Json::array();
-    for (const auto& fold : folds) {
-        foldsOut.push_back(Json{{"title", fold.title}, {"comment", fold.comment}, {"calls", fold.calls.size()}});
-    }
-    out["folds"] = foldsOut;
-    out["fold"] = column->fold;
+    auto outline = outlineOf(graph, *flow);
+    out["calls"] = outline.calls.size();
+    out["groups"] = groupsJson(graph, *flow, outline, &column->closed);
     const auto* program = threadsProgramFor(*model, canvas, column->function);
     if (program != nullptr) {
         out["program"] = graph.node(program->program).name;
@@ -846,6 +855,25 @@ auto columnParser(const std::string& args) -> std::expected<rpc::Json, std::stri
     return rpc::Json{{"column", value}};
 }
 
+// "<row>", "<row> open", "<row> close": a group of the focused flow column.
+auto groupParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto text = trim(args);
+    rpc::Json out = rpc::Json::object();
+    for (auto [word, open] : {std::pair{std::string_view(" open"), true}, std::pair{std::string_view(" close"), false}}) {
+        if (text.ends_with(word)) {
+            out["open"] = open;
+            text = trim(text.substr(0, text.size() - word.size()));
+        }
+    }
+    uint32_t value = 0;
+    auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (text.empty() || ec != std::errc() || ptr != text.data() + text.size()) {
+        return std::unexpected("group <row> [open|close]");
+    }
+    out["row"] = value;
+    return out;
+}
+
 // "on", "off", "on <program>"
 auto threadsParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     auto text = trim(args);
@@ -918,7 +946,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     (*producers)["code.threads"] = [context] {
         return threadsStateJson(context->project->model().get(), *context->canvas);
     };
-    records.add("code.flow", "The flow pane and Follow: every column, the focused one's function, its folds, the selected step, where it lands and the threads it hands work to (inferred)", [producers](RpcResponder responder) {
+    records.add("code.flow", "The flow pane and Follow: every column, the focused one's function, its groups and which are open, the selected step, where it lands and the threads it hands work to (inferred)", [producers](RpcResponder responder) {
         responder.respond(producers->at("code.flow")());
     });
     records.add("code.threads", "The threads overlay: on or off, the program it shows, its threads and the count of hand-offs (inferred)", [producers](RpcResponder responder) {
@@ -1164,9 +1192,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "code.flow",
-            .summary = "A function's flow: its steps in order with what each call lands on, its folds, and the threads that run it",
+            .summary = "A function's flow: its steps in order with what each call lands on and its number, its groups, and the threads that run it",
             .params = {requiredField("name", RpcType::String, "full name, short name or #id of a function")},
-            .result = "{function, path, folds, steps, uses, threads}",
+            .result = "{function, path, groups, main_loop, calls, steps, members, threads}",
         },
         [context](const rpc::Json& params, RpcResponder responder) {
             const auto* model = requireModel(*context, responder);
@@ -1220,10 +1248,10 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "code.flow.step",
-            .summary = "Select a step of the focused column, by its number in the open fold or its index; with in, open its callee in a column to "
-                       "the right",
-            .params = {optionalField("number", RpcType::Int, "the step's number in the open fold, from 1"),
-                       optionalField("index", RpcType::Int, "the step's index in the function's steps (#index in the pane's terms)"),
+            .summary = "Select a call of the focused column, by its number or its step index, opening the groups it is in; with in, open its callee "
+                       "in a column to the right",
+            .params = {optionalField("number", RpcType::Int, "the call's number, from 1 through the function"),
+                       optionalField("index", RpcType::Int, "the call's index in the function's steps (#index in the command line's terms)"),
                        optionalField("in", RpcType::Bool, "step into the selected step's callee after selecting")},
             .result = "the code.flow record",
         },
@@ -1238,11 +1266,11 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 return;
             }
             if (params.contains("number") && !selectFlowStep(*model, canvas, params.value("number", 0u))) {
-                responder.fail(rpc::appError, std::format("the open fold has no step {}", params.value("number", 0u)));
+                responder.fail(rpc::appError, std::format("the flow has no call {}", params.value("number", 0u)));
                 return;
             }
             if (params.contains("index") && !selectFlowStepIndex(*model, canvas, params.value("index", -1))) {
-                responder.fail(rpc::appError, std::format("the flow has no step #{}", params.value("index", -1)));
+                responder.fail(rpc::appError, std::format("step #{} is not a numbered call", params.value("index", -1)));
                 return;
             }
             if (params.value("in", false) && !stepIn(*model, canvas)) {
@@ -1287,6 +1315,32 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 return;
             }
             responder.respond(flowStateJson(model, *context->canvas));
+        });
+    registry.add(
+        {
+            .name = "code.flow.group",
+            .summary = "Open or close a group of the focused column, by its row (the code.flow record's groups); no open toggles it",
+            .params = {requiredField("row", RpcType::Int, "the group's row"), optionalField("open", RpcType::Bool, "open it, or close it")},
+            .result = "the code.flow record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            auto& canvas = *context->canvas;
+            const auto* column = canvas.focusedFlow();
+            if (column == nullptr) {
+                responder.fail(rpc::appError, "no flow is open: code.flow.open first");
+                return;
+            }
+            auto row = params.value("row", 0u);
+            bool open = params.contains("open") ? params.value("open", true) : std::ranges::binary_search(column->closed, row);
+            if (!setFlowGroup(*model, canvas, row, open)) {
+                responder.fail(rpc::appError, std::format("row {} is not a group", row));
+                return;
+            }
+            responder.respond(flowStateJson(model, canvas));
         });
     registry.add(
         {
@@ -1405,6 +1459,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("step", "code.flow.step", stepParser);
     console.add("back", "code.flow.back", ConsoleCommands::none);
     console.add("column", "code.flow.focus", columnParser);
+    console.add("group", "code.flow.group", groupParser);
     console.add("follow", "code.follow", optionalNameParser);
     console.add("threads", "code.threads.show", threadsParser);
 }

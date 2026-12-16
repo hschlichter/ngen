@@ -147,6 +147,8 @@ struct Scope {
     bool elseIf = false;
     // Inside the arguments of a call a macro made (`LOG_EVENT(…).field(…, size())`): what is called there is the log's, not a step.
     bool inMacroCall = false;
+    // Inside a loop's or branch's head: the calls made there are its condition's.
+    bool inCondition = false;
 };
 
 auto isRecordKind(CXCursorKind kind) -> bool {
@@ -561,6 +563,7 @@ auto flowOf(Scope& scope) -> IndexedFlow& {
 auto addItem(Scope& scope, FlowItem item) -> int32_t {
     auto& flow = flowOf(scope);
     item.parent = scope.flowParent;
+    item.condition = scope.inCondition && (item.kind == FlowKind::Call || item.kind == FlowKind::Indirect);
     flow.items.push_back(std::move(item));
     return (int32_t) flow.items.size() - 1;
 }
@@ -932,6 +935,8 @@ auto visitFlowNode(CXCursor cursor, CXCursorKind kind, Scope& scope) -> void {
         inner.elseIf = false;
         size_t end = hasElse ? parts.size() - 1 : parts.size();
         for (size_t i = 0; i < end; i++) {
+            // The body is the last part before an else, or a do's first; the rest is the head.
+            inner.inCondition = kind == CXCursor_DoStmt ? i != 0 : i != bodyIndex;
             visit(parts[i], cursor, &inner);
         }
         if (hasElse && clang_getCursorKind(parts.back()) == CXCursor_IfStmt) {
@@ -939,6 +944,7 @@ auto visitFlowNode(CXCursor cursor, CXCursorKind kind, Scope& scope) -> void {
             Scope outer = scope;
             outer.pendingComment.clear();
             outer.elseIf = true;
+            outer.inCondition = false;
             visit(parts.back(), cursor, &outer);
         } else if (hasElse) {
             auto elseSite = walk.span(parts.back());
@@ -950,6 +956,7 @@ auto visitFlowNode(CXCursor cursor, CXCursorKind kind, Scope& scope) -> void {
             Scope outer = scope;
             outer.pendingComment.clear();
             outer.elseIf = false;
+            outer.inCondition = false;
             auto elseIndex = addItem(outer, std::move(elseItem));
             outer.flowParent = elseIndex;
             visit(parts.back(), cursor, &outer);

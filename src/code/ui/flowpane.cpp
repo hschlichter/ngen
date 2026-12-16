@@ -17,7 +17,6 @@ namespace {
 const ImVec4 dimText(0.54f, 0.57f, 0.62f, 1.0f);
 const ImVec4 accent(0.44f, 0.73f, 0.98f, 1.0f);
 const ImVec4 structureText(0.77f, 0.65f, 0.96f, 1.0f);
-const ImVec4 commentText(0.50f, 0.62f, 0.50f, 1.0f);
 constexpr ImU32 connectorColor = IM_COL32(0x70, 0xba, 0xfa, 0xd0);
 constexpr ImU32 focusBorder = IM_COL32(0x70, 0xba, 0xfa, 0xff);
 
@@ -53,160 +52,196 @@ auto FlowPane::update(const CodeModel& model, const CanvasState& canvas) -> void
     for (size_t c = 0; c < columns.size(); c++) {
         auto& column = columns[c];
         const auto& state = canvas.flowColumns[c];
-        const auto* flow = model.flow.flowOf(state.function);
-        if (column.function != state.function) {
-            column = Column{};
-            column.function = state.function;
-            column.folds = foldsOf(model.graph, *flow);
-            const auto& steps = flow->steps;
-            column.children.assign(steps.size() + 1, {});
-            for (size_t i = 0; i < steps.size(); i++) {
-                if (steps[i].kind != FlowKind::Address) {
-                    column.children[(size_t) (steps[i].parent + 1)].push_back((uint32_t) i);
-                }
-            }
-            // Which threads run this function, and which threads each call hands work to: the hand-offs whose writer the call reaches, on
-            // a thread this function runs on.
-            column.program = threadsProgramFor(model, canvas, state.function);
-            column.handsTo.assign(steps.size(), {});
-            column.startsThread.assign(steps.size(), -1);
-            if (column.program != nullptr) {
-                const auto& program = *column.program;
-                uint64_t mask = 0;
-                if (auto it = program.threadMask.find(state.function); it != program.threadMask.end()) {
-                    mask = it->second;
-                }
-                for (uint32_t t = 0; t < program.threads.size(); t++) {
-                    if ((mask & (uint64_t{1} << t)) != 0) {
-                        column.runsOn.push_back(t);
-                    }
-                    if (program.threads[t].startedIn == state.function && program.threads[t].startStep >= 0 &&
-                        program.threads[t].startStep < (int32_t) steps.size()) {
-                        column.startsThread[(size_t) program.threads[t].startStep] = (int32_t) t;
-                    }
-                }
-                for (size_t i = 0; i < steps.size(); i++) {
-                    column.handsTo[i] = stepHandsTo(model, program, state.function, steps[i]);
-                }
-            }
+        if (column.function == state.function) {
+            continue;
         }
-        if (column.numberedFold != state.fold) {
-            column.numberedFold = state.fold;
-            column.numbers.assign(flow->steps.size(), 0);
-            if (state.fold >= 0 && state.fold < (int32_t) column.folds.size()) {
-                const auto& calls = column.folds[(size_t) state.fold].calls;
-                for (size_t i = 0; i < calls.size(); i++) {
-                    column.numbers[calls[i]] = (uint32_t) i + 1;
+        const auto* flow = model.flow.flowOf(state.function);
+        column = Column{};
+        column.function = state.function;
+        column.outline = outlineOf(model.graph, *flow);
+        column.scrollToRow = column.outline.loopHeadRow;
+        const auto& steps = flow->steps;
+        // Which threads run this function, and which threads each call hands work to: the hand-offs whose writer the call reaches, on a
+        // thread this function runs on.
+        column.program = threadsProgramFor(model, canvas, state.function);
+        column.handsTo.assign(steps.size(), {});
+        column.startsThread.assign(steps.size(), -1);
+        if (column.program != nullptr) {
+            const auto& program = *column.program;
+            uint64_t mask = 0;
+            if (auto it = program.threadMask.find(state.function); it != program.threadMask.end()) {
+                mask = it->second;
+            }
+            for (uint32_t t = 0; t < program.threads.size(); t++) {
+                if ((mask & (uint64_t{1} << t)) != 0) {
+                    column.runsOn.push_back(t);
                 }
+                if (program.threads[t].startedIn == state.function && program.threads[t].startStep >= 0 &&
+                    program.threads[t].startStep < (int32_t) steps.size()) {
+                    column.startsThread[(size_t) program.threads[t].startStep] = (int32_t) t;
+                }
+            }
+            for (size_t i = 0; i < steps.size(); i++) {
+                column.handsTo[i] = stepHandsTo(model, program, state.function, steps[i]);
             }
         }
     }
 }
 
-auto FlowPane::drawStep(const CodeModel& model, const CanvasState& canvas, uint32_t index, uint32_t stepIndex, int depth) -> void {
+auto FlowPane::drawGroup(const CodeModel& model, const CanvasState& canvas, uint32_t index, uint32_t rowIndex, bool open) -> void {
+    const auto& graph = model.graph;
+    auto& column = columns[index];
+    const auto& row = column.outline.rows[rowIndex];
+    const auto* flow = model.flow.flowOf(column.function);
+    float lineHeight = ImGui::GetTextLineHeight();
+    float indent = 16.0f * (float) row.depth;
+    ImGui::PushID((int) rowIndex);
+    if (ImGui::Selectable("##group", false, ImGuiSelectableFlags_AllowOverlap, ImVec2(0.0f, lineHeight))) {
+        clickedColumn = (int32_t) index;
+        clickedGroup = (int32_t) rowIndex;
+    }
+    bool hovered = ImGui::IsItemHovered();
+    if (column.scrollToRow == (int32_t) rowIndex) {
+        column.scrollToRow = -1;
+        ImGui::SetScrollHereY(0.0f);
+    }
+    ImGui::SameLine(0.0f, 0.0f);
+    ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + indent);
+    // The arrow, then a mark for what the group is: a ring for a loop, a diamond for a branch or its otherwise, a square for a lambda.
+    auto* list = ImGui::GetWindowDrawList();
+    auto pos = ImGui::GetCursorScreenPos();
+    auto centre = pos + ImVec2(6.0f, lineHeight * 0.5f);
+    auto arrowColor = ImGui::GetColorU32(dimText);
+    if (open) {
+        list->AddTriangleFilled(centre + ImVec2(-4.0f, -2.0f), centre + ImVec2(4.0f, -2.0f), centre + ImVec2(0.0f, 3.0f), arrowColor);
+    } else {
+        list->AddTriangleFilled(centre + ImVec2(-2.0f, -4.0f), centre + ImVec2(-2.0f, 4.0f), centre + ImVec2(3.0f, 0.0f), arrowColor);
+    }
+    auto markCentre = centre + ImVec2(16.0f, 0.0f);
+    auto markColor = ImGui::GetColorU32(structureText);
+    switch (row.group) {
+        case FlowGroupKind::Loop:
+            list->AddCircle(markCentre, 4.5f, markColor, 12, 1.5f);
+            break;
+        case FlowGroupKind::Branch:
+        case FlowGroupKind::Otherwise:
+            list->AddQuad(markCentre + ImVec2(0.0f, -5.0f), markCentre + ImVec2(5.0f, 0.0f), markCentre + ImVec2(0.0f, 5.0f), markCentre + ImVec2(-5.0f, 0.0f), markColor, 1.5f);
+            break;
+        case FlowGroupKind::Lambda:
+            list->AddRect(markCentre - ImVec2(4.0f, 4.0f), markCentre + ImVec2(4.0f, 4.0f), markColor, 1.0f, 0, 1.5f);
+            break;
+        case FlowGroupKind::Block:
+            break;
+    }
+    ImGui::Dummy(ImVec2(row.group == FlowGroupKind::Block ? 16.0f : 28.0f, lineHeight));
+    ImGui::SameLine();
+    ImGui::TextUnformatted(row.title.c_str());
+    if (row.calls > 0) {
+        ImGui::SameLine();
+        ImGui::TextColored(dimText, "%u %s", row.calls, row.calls == 1 ? "call" : "calls");
+    }
+    if (hovered) {
+        ImGui::BeginTooltip();
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
+        if (!row.comment.empty()) {
+            ImGui::TextUnformatted(row.comment.c_str());
+        } else {
+            ImGui::TextUnformatted(row.title.c_str());
+        }
+        std::string decided;
+        for (auto step : row.condition) {
+            auto callee = flow->steps[step].callee;
+            decided += (decided.empty() ? "" : ", ") + (callee != rootNode ? graph.node(callee).name : std::string("an indirect call"));
+        }
+        if (!decided.empty()) {
+            ImGui::TextColored(dimText, "Decided by %s", decided.c_str());
+        }
+        ImGui::TextColored(dimText, "A %s at line %u; the code drawer shows it", std::string(flowGroupKindName(row.group)).c_str(), flow->steps[row.step].line);
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+    ImGui::PopID();
+}
+
+auto FlowPane::drawCall(const CodeModel& model, const CanvasState& canvas, uint32_t index, uint32_t rowIndex) -> void {
     const auto& graph = model.graph;
     auto& column = columns[index];
     const auto& state = canvas.flowColumns[index];
-    const auto& step = model.flow.flowOf(column.function)->steps[stepIndex];
-    float indent = 14.0f * (float) depth;
-    ImGui::PushID((int) stepIndex);
-    switch (step.kind) {
-        case FlowKind::Block: {
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
-            auto line = step.comment.substr(0, step.comment.find('\n'));
-            ImGui::TextColored(commentText, "// %s", line.c_str());
-            if (ImGui::IsItemHovered() && line.size() < step.comment.size()) {
-                ImGui::SetTooltip("%s", step.comment.c_str());
-            }
-            break;
+    const auto& row = column.outline.rows[rowIndex];
+    const auto* flow = model.flow.flowOf(column.function);
+    const auto& step = flow->steps[row.step];
+    float lineHeight = ImGui::GetTextLineHeight();
+    float indent = 16.0f * (float) row.depth;
+    ImGui::PushID((int) rowIndex);
+    if (row.kind == FlowRowKind::Stop) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent + 34.0f);
+        ImGui::TextColored(dimText, "stops here");
+        ImGui::PopID();
+        return;
+    }
+    bool selected = state.step == (int32_t) row.step;
+    // A click opens the call's callee in the next column, as the canvas flies to it.
+    if (ImGui::Selectable("##call", selected, ImGuiSelectableFlags_AllowOverlap, ImVec2(0.0f, lineHeight))) {
+        clickedColumn = (int32_t) index;
+        clickedStep = (int32_t) row.step;
+        clickedStepIn = true;
+    }
+    bool hovered = ImGui::IsItemHovered();
+    if (selected) {
+        auto rowMin = ImGui::GetItemRectMin();
+        auto rowMax = ImGui::GetItemRectMax();
+        column.stepAnchor = ImVec2(rowMax.x, (rowMin.y + rowMax.y) * 0.5f);
+        column.stepDrawn = true;
+        if (column.scrolledStep != state.step) {
+            column.scrolledStep = state.step;
+            ImGui::SetScrollHereY(0.4f);
         }
-        case FlowKind::Loop:
-        case FlowKind::Branch:
-        case FlowKind::Else: {
-            if (!step.comment.empty()) {
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
-                auto line = step.comment.substr(0, step.comment.find('\n'));
-                ImGui::TextColored(commentText, "// %s", line.c_str());
-            }
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
-            ImGui::TextColored(structureText, "%s", step.text.c_str());
-            break;
+    }
+    ImGui::SameLine(0.0f, 0.0f);
+    ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + indent);
+    ImGui::TextColored(selected ? accent : dimText, "%3u", row.number);
+    ImGui::SameLine();
+    // The callee by name; its class or namespace and its library dimmed after it.
+    NodeId target = !step.targets.empty() ? step.targets.front() : step.callee;
+    if (step.kind == FlowKind::Indirect || target == rootNode) {
+        ImGui::TextColored(dimText, "an indirect call, no callee known");
+    } else {
+        const auto& node = graph.node(target);
+        auto scope = node.fullName.size() > node.name.size() + 2 ? node.fullName.substr(0, node.fullName.size() - node.name.size() - 2) : std::string();
+        bool constructor = !scope.empty() && scope.ends_with(node.name);
+        ImGui::TextUnformatted(constructor ? ("new " + node.name).c_str() : node.name.c_str());
+        ImGui::SameLine();
+        auto library = graph.node(graph.ownerOf(target)).name;
+        std::string where = constructor || scope == library ? std::string() : scope;
+        where += (where.empty() ? "" : " · ") + library;
+        ImGui::TextColored(dimText, "%s", where.c_str());
+    }
+    if (step.kind == FlowKind::ThreadStart && column.startsThread[row.step] >= 0 && column.program != nullptr) {
+        auto t = (uint32_t) column.startsThread[row.step];
+        pill(threadColor(t), "starts " + column.program->threads[t].name);
+    }
+    if (column.program != nullptr) {
+        for (auto to : column.handsTo[row.step]) {
+            pill(threadColor(to), "to " + column.program->threads[to].name);
         }
-        case FlowKind::Lambda: {
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
-            if (step.callee != rootNode) {
-                ImGui::TextColored(dimText, "lambda, passed to %s", graph.node(step.callee).fullName.c_str());
-            } else {
-                ImGui::TextColored(dimText, "lambda");
-            }
-            break;
+    }
+    if (step.isVirtual) {
+        ImGui::SameLine();
+        ImGui::TextColored(structureText, "virtual");
+    }
+    if (step.targets.size() > 1) {
+        ImGui::SameLine();
+        ImGui::TextColored(dimText, "+%zu", step.targets.size() - 1);
+    }
+    if (hovered && target != rootNode) {
+        ImGui::BeginTooltip();
+        for (auto each : step.targets.empty() ? std::vector<NodeId>{target} : step.targets) {
+            ImGui::TextUnformatted(graph.node(each).fullName.c_str());
         }
-        case FlowKind::Return: {
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
-            ImGui::TextColored(dimText, "%s", step.text.empty() ? "return" : step.text.c_str());
-            break;
-        }
-        case FlowKind::Call:
-        case FlowKind::Indirect:
-        case FlowKind::ThreadStart: {
-            bool selected = state.step == (int32_t) stepIndex;
-            float lineHeight = ImGui::GetTextLineHeight();
-            // A click opens the call's callee in the next column, as the canvas flies to it.
-            if (ImGui::Selectable("##step", selected, ImGuiSelectableFlags_AllowOverlap, ImVec2(0.0f, lineHeight))) {
-                clickedColumn = (int32_t) index;
-                clickedStep = (int32_t) stepIndex;
-                clickedStepIn = true;
-            }
-            if (selected) {
-                auto rowMin = ImGui::GetItemRectMin();
-                auto rowMax = ImGui::GetItemRectMax();
-                column.stepAnchor = ImVec2(rowMax.x, (rowMin.y + rowMax.y) * 0.5f);
-                column.stepDrawn = true;
-                if (column.scrolledStep != state.step) {
-                    column.scrolledStep = state.step;
-                    ImGui::SetScrollHereY(0.4f);
-                }
-            }
-            ImGui::SameLine(0.0f, 0.0f);
-            ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + indent);
-            auto number = column.numbers[stepIndex];
-            if (number > 0) {
-                ImGui::TextColored(selected ? accent : dimText, "%3u", number);
-            } else {
-                ImGui::TextColored(dimText, "   ");
-            }
-            // The threads a call hands work to, before its code: a long call is clipped by the column, its hand-offs are not.
-            if (column.program != nullptr) {
-                for (auto to : column.handsTo[stepIndex]) {
-                    pill(threadColor(to), "to " + column.program->threads[to].name);
-                }
-            }
-            ImGui::SameLine();
-            ImGui::TextUnformatted(step.text.c_str());
-            if (step.kind == FlowKind::Indirect) {
-                ImGui::SameLine();
-                ImGui::TextColored(dimText, "indirect: no callee known");
-            } else if (step.kind == FlowKind::ThreadStart) {
-                if (column.startsThread[stepIndex] >= 0 && column.program != nullptr) {
-                    auto t = (uint32_t) column.startsThread[stepIndex];
-                    pill(threadColor(t), "starts " + column.program->threads[t].name);
-                }
-            } else if (!step.targets.empty()) {
-                ImGui::SameLine();
-                const auto& target = graph.node(step.targets.front());
-                auto owner = graph.ownerOf(step.targets.front());
-                auto more = step.targets.size() > 1 ? std::format(" +{}", step.targets.size() - 1) : std::string();
-                ImGui::TextColored(dimText, "› %s [%s]%s%s", target.fullName.c_str(), graph.node(owner).name.c_str(), more.c_str(), step.isVirtual ? " virtual" : "");
-            }
-            break;
-        }
-        case FlowKind::Address:
-            break;
+        ImGui::TextColored(dimText, "Called at line %u; the code drawer shows it", step.line);
+        ImGui::EndTooltip();
     }
     ImGui::PopID();
-    for (auto child : column.children[(size_t) stepIndex + 1]) {
-        drawStep(model, canvas, index, child, depth + 1);
-    }
 }
 
 auto FlowPane::drawColumn(const CodeModel& model, const CanvasState& canvas, uint32_t index, ImVec2 size) -> void {
@@ -214,6 +249,7 @@ auto FlowPane::drawColumn(const CodeModel& model, const CanvasState& canvas, uin
     auto& column = columns[index];
     const auto& state = canvas.flowColumns[index];
     const auto& node = graph.node(column.function);
+    const auto& outline = column.outline;
     bool focused = canvas.flowFocus == index;
     column.stepDrawn = false;
 
@@ -236,39 +272,26 @@ auto FlowPane::drawColumn(const CodeModel& model, const CanvasState& canvas, uin
             }
         }
         ImGui::TextColored(dimText,
-                           "%s:%u · %s%s",
-                           node.definition.path.c_str(),
-                           node.definition.beginLine,
+                           "%s · %zu %s%s",
                            graph.node(graph.ownerOf(column.function)).name.c_str(),
+                           outline.calls.size(),
+                           outline.calls.size() == 1 ? "call" : "calls",
                            threads.empty() ? "" : std::format(" · runs on {}", threads).c_str());
-        for (size_t i = 0; i < column.folds.size(); i++) {
-            if (i > 0) {
-                ImGui::SameLine();
-            }
-            bool on = state.fold == (int32_t) i;
-            if (on) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-            }
-            const auto& title = column.folds[i].title;
-            auto label = std::format("{} · {}##fold{}", title.size() > 28 ? title.substr(0, 26) + "…" : title, column.folds[i].calls.size(), i);
-            if (ImGui::SmallButton(label.c_str())) {
-                clickedColumn = (int32_t) index;
-                clickedFold = (int32_t) i;
-            }
-            if (on) {
-                ImGui::PopStyleColor();
-            }
-        }
-        if (state.fold >= 0 && state.fold < (int32_t) column.folds.size() && !column.folds[(size_t) state.fold].comment.empty()) {
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextColored(commentText, "// %s", column.folds[(size_t) state.fold].comment.c_str());
-            ImGui::PopTextWrapPos();
-        }
         ImGui::Separator();
-        if (ImGui::BeginChild("##steps", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
-            if (state.fold >= 0 && state.fold < (int32_t) column.folds.size()) {
-                for (auto root : column.folds[(size_t) state.fold].roots) {
-                    drawStep(model, canvas, index, root, 0);
+        if (ImGui::BeginChild("##rows", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
+            // A row shows when every group it is in is open.
+            std::vector<uint8_t> hidden(outline.rows.size(), 0);
+            for (size_t r = 0; r < outline.rows.size(); r++) {
+                const auto& row = outline.rows[r];
+                auto parent = row.parent;
+                if (parent >= 0 && (hidden[(size_t) parent] != 0 || std::ranges::binary_search(state.closed, (uint32_t) parent))) {
+                    hidden[r] = 1;
+                    continue;
+                }
+                if (row.kind == FlowRowKind::Group) {
+                    drawGroup(model, canvas, index, (uint32_t) r, !std::ranges::binary_search(state.closed, (uint32_t) r));
+                } else {
+                    drawCall(model, canvas, index, (uint32_t) r);
                 }
             }
             // A selected step scrolled out of sight: the line to its callee starts at the edge it went past.
@@ -301,11 +324,11 @@ auto FlowPane::handleKeys(const CodeModel& model, CanvasState& canvas) -> bool {
         return true;
     }
     const auto* flow = model.flow.flowOf(column->function);
-    auto folds = foldsOf(model.graph, *flow);
+    auto outline = outlineOf(model.graph, *flow);
     bool down = ImGui::IsKeyPressed(ImGuiKey_DownArrow);
     bool up = ImGui::IsKeyPressed(ImGuiKey_UpArrow);
-    if ((down || up) && column->fold >= 0 && column->fold < (int32_t) folds.size()) {
-        const auto& calls = folds[(size_t) column->fold].calls;
+    if (down || up) {
+        const auto& calls = outline.calls;
         if (!calls.empty()) {
             auto it = std::ranges::find(calls, (uint32_t) column->step);
             size_t position = 0;
@@ -374,7 +397,7 @@ auto FlowPane::draw(const CodeModel& model, CanvasState& canvas) -> void {
             ImGui::PopStyleColor();
         }
     }
-    const char* hint = "Click or Enter steps in · Left, Backspace back · Up, Down: steps · hand-offs inferred";
+    const char* hint = "Click or Enter steps in · Left, Backspace back · Up, Down: calls · hand-offs inferred";
     float closeWidth = ImGui::CalcTextSize("Close").x + ImGui::GetStyle().FramePadding.x * 2.0f;
     float hintX = ImGui::GetContentRegionMax().x - closeWidth - ImGui::GetStyle().ItemSpacing.x - ImGui::CalcTextSize(hint).x;
     ImGui::SameLine();
@@ -456,13 +479,9 @@ auto FlowPane::draw(const CodeModel& model, CanvasState& canvas) -> void {
     // Clicks change the columns, so they are taken after the columns are drawn.
     if (clickedColumn >= 0 && !panned) {
         focusFlowColumn(model, canvas, (uint32_t) clickedColumn);
-        if (clickedFold >= 0) {
-            auto* column = canvas.focusedFlow();
-            if (column->fold != clickedFold) {
-                column->fold = clickedFold;
-                column->step = -1;
-                canvas.flowColumns.resize(canvas.flowFocus + 1);
-            }
+        if (clickedGroup >= 0) {
+            const auto& closed = canvas.focusedFlow()->closed;
+            setFlowGroup(model, canvas, (uint32_t) clickedGroup, std::ranges::binary_search(closed, (uint32_t) clickedGroup));
         }
         if (clickedStep >= 0) {
             selectFlowStepIndex(model, canvas, clickedStep);
@@ -473,6 +492,6 @@ auto FlowPane::draw(const CodeModel& model, CanvasState& canvas) -> void {
     }
     clickedColumn = -1;
     clickedStep = -1;
-    clickedFold = -1;
+    clickedGroup = -1;
     clickedStepIn = false;
 }

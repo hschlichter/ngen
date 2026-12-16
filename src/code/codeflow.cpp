@@ -476,22 +476,225 @@ auto buildFlowModel(const CodeGraph& graph, std::vector<FunctionFlow> flows, std
     return model;
 }
 
-auto foldsOf(const CodeGraph& graph, const FunctionFlow& flow) -> std::vector<FlowFold> {
+namespace {
+
+// A comment's first sentence, or what comes before its first colon (the code's comments name a thing, then say more of it after one),
+// without its full stop: a group's heading.
+auto firstSentence(const std::string& comment) -> std::string {
+    auto end = std::min(comment.find(". "), comment.find(": "));
+    auto sentence = end == std::string::npos ? comment : comment.substr(0, end);
+    while (!sentence.empty() && (sentence.back() == '.' || sentence.back() == ' ')) {
+        sentence.pop_back();
+    }
+    return sentence;
+}
+
+// Steps that make no row: address-of hints.
+auto shown(const FlowStep& step) -> bool {
+    return step.kind != FlowKind::Address;
+}
+
+struct OutlineBuilder {
+    const CodeGraph& graph;
+    const std::vector<FlowStep>& steps;
+    std::vector<std::vector<uint32_t>> childrenOf;
+    FlowOutline outline;
+
+    auto addRow(FlowRow row) -> int32_t {
+        outline.rows.push_back(std::move(row));
+        return (int32_t) outline.rows.size() - 1;
+    }
+
+    // A group's heading in words, when its comment gives none.
+    auto plainTitle(const FlowStep& step) const -> std::string {
+        switch (step.kind) {
+            case FlowKind::Loop:
+                return "Repeats";
+            case FlowKind::Branch:
+                return "Sometimes";
+            case FlowKind::Else:
+                return step.text == "else" ? "Otherwise" : "Otherwise, sometimes";
+            case FlowKind::Lambda:
+                return step.callee != rootNode ? "Given to " + graph.node(step.callee).fullName : "A function passed on";
+            default:
+                return {};
+        }
+    }
+
+    auto groupKind(FlowKind kind) const -> FlowGroupKind {
+        switch (kind) {
+            case FlowKind::Loop:
+                return FlowGroupKind::Loop;
+            case FlowKind::Branch:
+                return FlowGroupKind::Branch;
+            case FlowKind::Else:
+                return FlowGroupKind::Otherwise;
+            case FlowKind::Lambda:
+                return FlowGroupKind::Lambda;
+            default:
+                return FlowGroupKind::Block;
+        }
+    }
+
+    // A group for `index`, its rows under it; none when nothing in it makes a row. `title` and `comment`, when given, head it in place of
+    // its own. Whether it made a row.
+    auto group(uint32_t index, int32_t parentRow, uint32_t depth, const std::string& title, const std::string& comment) -> bool {
+        const auto& step = steps[index];
+        FlowRow row;
+        row.kind = FlowRowKind::Group;
+        row.group = groupKind(step.kind);
+        row.step = index;
+        row.parent = parentRow;
+        row.depth = depth;
+        row.comment = step.comment;
+        row.title = step.comment.empty() ? plainTitle(step) : firstSentence(step.comment);
+        if (!title.empty()) {
+            row.title = title;
+            row.comment = comment;
+        }
+        uint32_t content = index;
+        // A comment-led block around one loop, branch or lambda that has no comment of its own is that one, headed by the block's comment.
+        if (step.kind == FlowKind::Block) {
+            std::vector<uint32_t> inside;
+            for (auto child : childrenOf[(size_t) index + 1]) {
+                if (shown(steps[child])) {
+                    inside.push_back(child);
+                }
+            }
+            if (inside.size() == 1) {
+                const auto& only = steps[inside.front()];
+                bool groupLike = only.kind == FlowKind::Loop || only.kind == FlowKind::Branch || only.kind == FlowKind::Lambda;
+                if (groupLike && only.comment.empty()) {
+                    content = inside.front();
+                    row.group = groupKind(only.kind);
+                    row.step = content;
+                }
+            }
+        }
+        auto at = addRow(std::move(row));
+        outline.rowOf[index] = at;
+        outline.rowOf[content] = at;
+        // A lambda's last return is its end, as a function's is.
+        children((int32_t) content, at, depth + 1, steps[content].kind == FlowKind::Lambda);
+        if ((size_t) at + 1 == outline.rows.size() && outline.rows[(size_t) at].condition.empty()) {
+            outline.rows.pop_back();
+            outline.rowOf[index] = -1;
+            outline.rowOf[content] = -1;
+            return false;
+        }
+        return true;
+    }
+
+    // The rows for the steps directly under `parentStep` (-1: the function's top level).
+    auto children(int32_t parentStep, int32_t parentRow, uint32_t depth, bool top) -> void {
+        const auto& list = childrenOf[(size_t) (parentStep + 1)];
+        // The last child that makes a row: a return there is the function's end, not a stop.
+        int32_t last = -1;
+        for (size_t i = 0; i < list.size(); i++) {
+            if (shown(steps[list[i]])) {
+                last = (int32_t) i;
+            }
+        }
+        // An else after a branch that made no row (it calls nothing in the project) begins the chain: it is headed as that branch would
+        // have been.
+        bool chainShown = true;
+        std::string chainComment;
+        for (size_t i = 0; i < list.size(); i++) {
+            auto index = list[i];
+            const auto& step = steps[index];
+            switch (step.kind) {
+                case FlowKind::Address:
+                    break;
+                case FlowKind::Call:
+                case FlowKind::Indirect:
+                case FlowKind::ThreadStart: {
+                    if (step.condition && parentRow >= 0) {
+                        outline.rows[(size_t) parentRow].condition.push_back(index);
+                        break;
+                    }
+                    FlowRow row;
+                    row.kind = FlowRowKind::Call;
+                    row.step = index;
+                    row.parent = parentRow;
+                    row.depth = depth;
+                    outline.calls.push_back(index);
+                    row.number = (uint32_t) outline.calls.size();
+                    outline.numbers[index] = row.number;
+                    outline.rowOf[index] = addRow(std::move(row));
+                    // What a call's arguments run (a lambda passed on, a thread's entry): beneath it.
+                    children((int32_t) index, parentRow, depth + 1, false);
+                    break;
+                }
+                case FlowKind::Return: {
+                    children((int32_t) index, parentRow, depth, false);
+                    if (!(top && (int32_t) i == last)) {
+                        FlowRow row;
+                        row.kind = FlowRowKind::Stop;
+                        row.step = index;
+                        row.parent = parentRow;
+                        row.depth = depth;
+                        outline.rowOf[index] = addRow(std::move(row));
+                    }
+                    break;
+                }
+                case FlowKind::Block:
+                    if (step.comment.empty()) {
+                        children((int32_t) index, parentRow, depth, false);
+                    } else {
+                        group(index, parentRow, depth, {}, {});
+                    }
+                    break;
+                case FlowKind::Branch:
+                    chainShown = group(index, parentRow, depth, {}, {});
+                    chainComment = step.comment;
+                    break;
+                case FlowKind::Else: {
+                    std::string title;
+                    std::string comment;
+                    if (!chainShown && step.comment.empty()) {
+                        title = chainComment.empty() ? std::string("Sometimes") : firstSentence(chainComment);
+                        comment = chainComment;
+                    }
+                    chainShown = group(index, parentRow, depth, title, comment) || chainShown;
+                    break;
+                }
+                case FlowKind::Loop:
+                case FlowKind::Lambda:
+                    group(index, parentRow, depth, {}, {});
+                    break;
+            }
+        }
+    }
+};
+
+} // namespace
+
+auto outlineOf(const CodeGraph& graph, const FunctionFlow& flow) -> FlowOutline {
     const auto& steps = flow.steps;
-    bool main = isProgramMain(graph, flow.function);
-    std::vector<std::vector<uint32_t>> childrenOf(steps.size() + 1);
+    OutlineBuilder builder{.graph = graph, .steps = steps, .childrenOf = std::vector<std::vector<uint32_t>>(steps.size() + 1), .outline = {}};
     for (size_t i = 0; i < steps.size(); i++) {
-        if (steps[i].kind == FlowKind::Address) {
+        builder.childrenOf[(size_t) (steps[i].parent + 1)].push_back((uint32_t) i);
+    }
+    auto& outline = builder.outline;
+    outline.numbers.assign(steps.size(), 0);
+    outline.rowOf.assign(steps.size(), -1);
+    builder.children(-1, -1, 0, true);
+
+    // Each group's numbered calls.
+    for (const auto& row : outline.rows) {
+        if (row.kind != FlowRowKind::Call) {
             continue;
         }
-        childrenOf[(size_t) (steps[i].parent + 1)].push_back((uint32_t) i);
+        for (auto parent = row.parent; parent >= 0; parent = outline.rows[(size_t) parent].parent) {
+            outline.rows[(size_t) parent].calls++;
+        }
     }
-    // The loop at the top level, or inside comment-led blocks at the top level (`// Main loop: …` above the while), with the most calls in
-    // it: a program's main loop rather than its argument loop.
-    int32_t loop = -1;
+
+    // The main loop: at the top level, or inside comment-led blocks at the top level (`// Main loop: …` above the while), with the most
+    // calls in it: a program's main loop rather than its argument loop.
     size_t loopCalls = 0;
     for (size_t i = 0; i < steps.size(); i++) {
-        if (steps[i].kind != FlowKind::Loop) {
+        if (steps[i].kind != FlowKind::Loop || outline.rowOf[i] < 0) {
             continue;
         }
         bool top = true;
@@ -500,89 +703,52 @@ auto foldsOf(const CodeGraph& graph, const FunctionFlow& flow) -> std::vector<Fl
                 top = false;
             }
         }
-        if (!top) {
-            continue;
-        }
-        size_t calls = 0;
-        for (size_t j = i + 1; j < steps.size(); j++) {
-            if (steps[j].kind == FlowKind::Call && isInside(steps, j, (int32_t) i)) {
-                calls++;
-            }
-        }
-        if (loop < 0 || calls > loopCalls) {
-            loop = (int32_t) i;
+        auto calls = outline.rows[(size_t) outline.rowOf[i]].calls;
+        if (top && (outline.loopStep < 0 || calls > loopCalls)) {
+            outline.loopStep = (int32_t) i;
+            outline.loopRow = outline.rowOf[i];
             loopCalls = calls;
         }
     }
-    auto collect = [&](FlowFold& fold) {
-        for (size_t i = 0; i < steps.size(); i++) {
-            if (steps[i].kind != FlowKind::Call && steps[i].kind != FlowKind::Indirect) {
-                continue;
-            }
-            for (auto root : fold.roots) {
-                if (i == root || isInside(steps, i, (int32_t) root)) {
-                    fold.calls.push_back((uint32_t) i);
-                    break;
-                }
-            }
-        }
-    };
-    std::vector<FlowFold> folds;
-    if (loop < 0) {
-        FlowFold all;
-        all.title = "Steps";
-        all.roots = childrenOf[0];
-        collect(all);
-        folds.push_back(std::move(all));
-        return folds;
-    }
-    // The top level in order, with the blocks the loop is in opened: what comes before the loop, and what after.
-    std::set<int32_t> around;
-    std::string comment = steps[(size_t) loop].comment;
-    for (auto parent = steps[(size_t) loop].parent; parent >= 0; parent = steps[(size_t) parent].parent) {
-        around.insert(parent);
-        if (comment.empty()) {
-            comment = steps[(size_t) parent].comment;
+    if (outline.loopRow >= 0) {
+        const auto& loop = outline.rows[(size_t) outline.loopRow];
+        outline.loopTitle = loop.title;
+        outline.loopHeadRow = outline.loopRow;
+        if (loop.comment.empty() && loop.parent >= 0 && outline.rows[(size_t) loop.parent].group == FlowGroupKind::Block) {
+            outline.loopTitle = outline.rows[(size_t) loop.parent].title;
+            outline.loopHeadRow = loop.parent;
         }
     }
-    std::vector<uint32_t> sequence;
-    auto expand = [&](auto& self, int32_t parent) -> void {
-        for (auto child : childrenOf[(size_t) (parent + 1)]) {
-            if (around.contains((int32_t) child)) {
-                self(self, (int32_t) child);
-            } else {
-                sequence.push_back(child);
+    // With a main loop, what comes before and after it starts closed: the loop is what the function is about.
+    if (outline.loopRow >= 0) {
+        int32_t loopTop = outline.loopRow;
+        while (outline.rows[(size_t) loopTop].parent >= 0) {
+            loopTop = outline.rows[(size_t) loopTop].parent;
+        }
+        for (size_t r = 0; r < outline.rows.size(); r++) {
+            auto& row = outline.rows[r];
+            if (row.kind == FlowRowKind::Group && row.parent < 0 && (int32_t) r != loopTop) {
+                row.closed = true;
             }
         }
-    };
-    expand(expand, -1);
-    FlowFold before;
-    before.title = main ? "Start-up" : "Before the loop";
-    FlowFold inLoop;
-    inLoop.title = steps[(size_t) loop].text.empty() ? std::string("The loop") : steps[(size_t) loop].text;
-    inLoop.comment = comment;
-    inLoop.step = loop;
-    inLoop.roots = childrenOf[(size_t) (loop + 1)];
-    FlowFold after;
-    after.title = main ? "Shut-down" : "After the loop";
-    for (auto index : sequence) {
-        if ((int32_t) index < loop) {
-            before.roots.push_back(index);
-        } else if ((int32_t) index > loop) {
-            after.roots.push_back(index);
-        }
     }
-    collect(before);
-    collect(inLoop);
-    collect(after);
-    if (!before.roots.empty()) {
-        folds.push_back(std::move(before));
+    return outline;
+}
+
+auto flowGroupKindName(FlowGroupKind kind) -> std::string_view {
+    switch (kind) {
+        case FlowGroupKind::Block:
+            return "block";
+        case FlowGroupKind::Loop:
+            return "loop";
+        case FlowGroupKind::Branch:
+            return "branch";
+        case FlowGroupKind::Otherwise:
+            return "otherwise";
+        case FlowGroupKind::Lambda:
+            return "lambda";
     }
-    folds.push_back(std::move(inLoop));
-    if (!after.roots.empty()) {
-        folds.push_back(std::move(after));
-    }
-    return folds;
+    return "block";
 }
 
 auto reachFrom(const FlowModel& model, NodeId start) -> std::vector<NodeId> {

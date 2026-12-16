@@ -707,11 +707,18 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
     };
 
     if (flow != nullptr && header("FLOW", flow->steps.size(), accent)) {
-        auto folds = foldsOf(graph, *flow);
-        for (const auto& fold : folds) {
-            ImGui::TextColored(dimText, "%s", fold.title.c_str());
+        auto outline = outlineOf(graph, *flow);
+        size_t groups = std::ranges::count_if(outline.rows, [](const FlowRow& row) {
+            return row.kind == FlowRowKind::Group;
+        });
+        ImGui::TextColored(dimText, "Calls");
+        ImGui::SameLine();
+        ImGui::Text("%zu, in %zu %s", outline.calls.size(), groups, groups == 1 ? "group" : "groups");
+        if (outline.loopRow >= 0) {
+            const auto& loop = outline.rows[(size_t) outline.loopRow];
+            ImGui::TextColored(dimText, "Main loop");
             ImGui::SameLine();
-            ImGui::Text("%zu calls", fold.calls.size());
+            ImGui::Text("%s · %u calls", outline.loopTitle.c_str(), loop.calls);
         }
         if (canvas.flowFunction() != id && ImGui::SmallButton("Open flow")) {
             openFlow(model, canvas, id);

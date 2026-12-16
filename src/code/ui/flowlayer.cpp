@@ -117,21 +117,23 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
         return 0;
     }
     auto detail = detailFor(view.zoom);
-    auto folds = foldsOf(graph, *flow);
+    auto outline = outlineOf(graph, *flow);
+    // The calls inside the main loop; with no main loop, every call counts as the loop's.
     std::set<uint32_t> inLoop;
-    bool hasLoop = false;
-    for (const auto& fold : folds) {
-        if (fold.step >= 0) {
-            hasLoop = true;
-            inLoop.insert(fold.calls.begin(), fold.calls.end());
+    bool hasLoop = outline.loopStep >= 0;
+    for (size_t i = 0; hasLoop && i < flow->steps.size(); i++) {
+        for (auto parent = flow->steps[i].parent; parent >= 0; parent = flow->steps[(size_t) parent].parent) {
+            if (parent == outline.loopStep) {
+                inLoop.insert((uint32_t) i);
+                break;
+            }
         }
     }
-    // The open fold's numbers label the rows its calls land on.
+    // The open flow's numbers label the rows its calls land on.
     std::map<uint32_t, uint32_t> numbers;
-    if (column != nullptr && column->fold >= 0 && column->fold < (int32_t) folds.size()) {
-        const auto& calls = folds[(size_t) column->fold].calls;
-        for (size_t i = 0; i < calls.size(); i++) {
-            numbers[calls[i]] = (uint32_t) i + 1;
+    if (column != nullptr) {
+        for (size_t i = 0; i < outline.calls.size(); i++) {
+            numbers[outline.calls[i]] = (uint32_t) i + 1;
         }
     }
     struct Destination {

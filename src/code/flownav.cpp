@@ -8,29 +8,6 @@
 
 namespace {
 
-auto defaultFold(const std::vector<FlowFold>& folds) -> int32_t {
-    for (size_t i = 0; i < folds.size(); i++) {
-        if (folds[i].step >= 0) {
-            return (int32_t) i;
-        }
-    }
-    return folds.empty() ? -1 : 0;
-}
-
-auto foldOfStep(const std::vector<FlowFold>& folds, int32_t index) -> int32_t {
-    for (size_t i = 0; i < folds.size(); i++) {
-        if (std::ranges::find(folds[i].calls, (uint32_t) index) != folds[i].calls.end()) {
-            return (int32_t) i;
-        }
-    }
-    for (size_t i = 0; i < folds.size(); i++) {
-        if (std::ranges::find(folds[i].roots, (uint32_t) index) != folds[i].roots.end()) {
-            return (int32_t) i;
-        }
-    }
-    return -1;
-}
-
 // Selects a column's function, follows it, flies to its row and points the drawer at it.
 auto show(const CodeModel& model, CanvasState& canvas, NodeId function) -> void {
     canvas.selected = function;
@@ -43,9 +20,23 @@ auto show(const CodeModel& model, CanvasState& canvas, NodeId function) -> void 
 }
 
 auto columnFor(const CodeModel& model, NodeId function) -> FlowColumn {
-    const auto* flow = model.flow.flowOf(function);
-    auto folds = flow != nullptr ? foldsOf(model.graph, *flow) : std::vector<FlowFold>{};
-    return FlowColumn{.function = function, .fold = defaultFold(folds), .step = -1};
+    FlowColumn column{.function = function, .step = -1, .closed = {}};
+    if (const auto* flow = model.flow.flowOf(function)) {
+        auto outline = outlineOf(model.graph, *flow);
+        for (size_t r = 0; r < outline.rows.size(); r++) {
+            if (outline.rows[r].closed) {
+                column.closed.push_back((uint32_t) r);
+            }
+        }
+    }
+    return column;
+}
+
+// Opens the groups a row is in, so it shows.
+auto openAround(const FlowOutline& outline, FlowColumn& column, int32_t row) -> void {
+    for (auto parent = outline.rows[(size_t) row].parent; parent >= 0; parent = outline.rows[(size_t) parent].parent) {
+        std::erase(column.closed, (uint32_t) parent);
+    }
 }
 
 // A step chosen in the focused column: the columns right of it showed the old step's callee.
@@ -93,16 +84,11 @@ auto selectFlowStep(const CodeModel& model, CanvasState& canvas, uint32_t number
     if (flow == nullptr || number == 0) {
         return false;
     }
-    auto folds = foldsOf(model.graph, *flow);
-    if (column->fold < 0 || column->fold >= (int32_t) folds.size()) {
+    auto outline = outlineOf(model.graph, *flow);
+    if (number > outline.calls.size()) {
         return false;
     }
-    const auto& calls = folds[(size_t) column->fold].calls;
-    if (number > calls.size()) {
-        return false;
-    }
-    chooseStep(canvas, (int32_t) calls[number - 1]);
-    return true;
+    return selectFlowStepIndex(model, canvas, (int32_t) outline.calls[number - 1]);
 }
 
 auto selectFlowStepIndex(const CodeModel& model, CanvasState& canvas, int32_t index) -> bool {
@@ -111,12 +97,31 @@ auto selectFlowStepIndex(const CodeModel& model, CanvasState& canvas, int32_t in
     if (flow == nullptr || index < 0 || index >= (int32_t) flow->steps.size()) {
         return false;
     }
-    auto folds = foldsOf(model.graph, *flow);
-    auto fold = foldOfStep(folds, index);
-    if (fold >= 0) {
-        column->fold = fold;
+    auto outline = outlineOf(model.graph, *flow);
+    if (outline.numbers[(size_t) index] == 0) {
+        return false;
     }
+    openAround(outline, *column, outline.rowOf[(size_t) index]);
     chooseStep(canvas, index);
+    return true;
+}
+
+auto setFlowGroup(const CodeModel& model, CanvasState& canvas, uint32_t row, bool open) -> bool {
+    auto* column = canvas.focusedFlow();
+    const auto* flow = column != nullptr ? model.flow.flowOf(column->function) : nullptr;
+    if (flow == nullptr) {
+        return false;
+    }
+    auto outline = outlineOf(model.graph, *flow);
+    if (row >= outline.rows.size() || outline.rows[row].kind != FlowRowKind::Group) {
+        return false;
+    }
+    std::erase(column->closed, row);
+    if (!open) {
+        column->closed.insert(std::ranges::lower_bound(column->closed, row), row);
+    } else {
+        openAround(outline, *column, (int32_t) row);
+    }
     return true;
 }
 
@@ -158,16 +163,10 @@ auto stepBack(const CodeModel& model, CanvasState& canvas) -> bool {
 auto flowStepNumber(const CodeModel& model, const CanvasState& canvas) -> uint32_t {
     const auto* column = canvas.focusedFlow();
     const auto* flow = column != nullptr ? model.flow.flowOf(column->function) : nullptr;
-    if (flow == nullptr || column->step < 0) {
+    if (flow == nullptr || column->step < 0 || column->step >= (int32_t) flow->steps.size()) {
         return 0;
     }
-    auto folds = foldsOf(model.graph, *flow);
-    if (column->fold < 0 || column->fold >= (int32_t) folds.size()) {
-        return 0;
-    }
-    const auto& calls = folds[(size_t) column->fold].calls;
-    auto it = std::ranges::find(calls, (uint32_t) column->step);
-    return it != calls.end() ? (uint32_t) (it - calls.begin()) + 1 : 0;
+    return outlineOf(model.graph, *flow).numbers[(size_t) column->step];
 }
 
 auto threadsProgramFor(const CodeModel& model, const CanvasState& canvas, NodeId function) -> const ProgramThreads* {
