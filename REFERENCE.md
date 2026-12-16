@@ -62,6 +62,7 @@ After changing `src/apps/cli.cpp`: `./ngen-cli build ngen-cli`.
 | `-vv` | Echo each shell command. |
 | `-l`, `--list` | Show platforms, configs and targets, and exit. |
 | `--dump-graph` | Print the project IR as JSON and exit. |
+| `--dump-targets` | Print the variant's targets (kind, sources, links, compile arguments) as JSON and exit. |
 | `-h`, `--help` | Usage. |
 
 No target builds every target except the global tools. A target matches by exact name, then by substring of a source file stem, then by
