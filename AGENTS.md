@@ -135,6 +135,8 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
   `src/uistyle/README.md`.
 - `src/introspect/` — `ngen-introspect`, the tool that shows every running process's records and log, and calls their methods: a window
   (SDL renderer and Dear ImGui) and a command line. Records and the tool in `src/introspect/README.md`.
+- `src/code/` — `ngen-code`, the code browser: the code as one graph from the build's targets (`ngen-build --dump-targets`) and libclang
+  (`code` library), its layout, and the canvas window (`ui/`, the `codeui` library); a window and a command line. `src/code/README.md`.
 - `src/jobs/` — the job system: workers running frame jobs (waited for, `parallelFor`) and background jobs (polled, never waited for on the
   main or render thread). Rules in `src/jobs/README.md`.
 - `src/log/` — the log: structured events (`LOG_EVENT`) in an always-on ring per process, streamed over RPC. Conventions in

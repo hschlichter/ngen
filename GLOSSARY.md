@@ -29,6 +29,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **ngen-asset-server** — packs source files on request and streams the packed bytes over RPC. Rooted at its working directory. The view exits
   at start-up without one. Often "the asset server" or "the server".
 - **ngen-introspect** — lists, reads and calls every running ngen process, and merges their logs; a window and a command line.
+- **ngen-code** — the code browser: the code as one graph on a canvas, from the build's targets to files and symbols, indexed with libclang;
+  a window and a command line (`src/code/README.md`).
 - **ngen-cli** — the front door: build, run the view and asset server, pack, introspect, for the *set variant*. `./ngen-cli` in the repository
   root is a symlink to the set variant's cli.
 - **ngen-build** — the self-hosted build system's orchestrator (`_out/ngen-build`). It builds and runs `ngen-build-graph` (the project graph,
@@ -48,19 +50,25 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   the IR format changes.
 - **Build log** — the runner's record of each edge's inputs and outputs by content hash; `_out/<platform>/<config>/.ngen-buildlog` (project)
   and `_out/.system/.ngen-buildlog` (self-build).
+- **Code graph** — `ngen-code`'s `CodeGraph`: targets, header groups, files (one per *stem*: `.h` and `.cpp` together) and symbols as nodes;
+  links, includes, references and inheritance as edges. Built from `--dump-targets` and libclang.
 - **Config** (build configuration) — `debug`, `release` or `gamerelease`; with the platform it names a variant. `gamerelease` compiles out
   the RPC endpoint (`NGEN_INTROSPECTION`) and Tracy's client.
+- **Detail** (ngen-code) — what the canvas shows at a zoom: *Targets*, *Files* or *Symbols*.
 - **Edge** — one command in the IR: a compile, archive, link, tool run or phony.
 - **Extension** (`ExtensionMap`) — how a language module (`build::cxx`) or an auxiliary (`Tool`, `Alias`, `Phony`) attaches to the
   language-agnostic core types.
 - **Fuzzy target matching** — a target name resolves by exact edge name, else by substring of source stems, else by substring of other edges.
 - **Global tool** — a `Tool` that works on the source tree rather than a variant (`format`, `tidy`); runs only when named.
+- **Index cache** (ngen-code) — each unit's libclang result in `.ngen-code/<platform>-<config>/`, used while its arguments and the contents of
+  every file it read are unchanged.
 - **IR** — the frozen binary build graph per variant (`build.ngenir`), commands fully baked into shell strings.
 - **ObjectFile** — one translation unit as its own graph node (`cxx::ObjectFile`).
 - **Platform** — a toolchain and OS target, `linux-vulkan`.
 - **Project graph** — `build.cpp`, a C++ program written against the header-only framework; compiled into `ngen-build-graph`.
 - **Runner** — `ngen::run::execute`: dirty detection, scheduling, the build log. One runner does the self-build and the project build.
 - **Set variant** — the variant `ngen-cli` uses, stored in `_out/set`. Shared with the human's session: agents don't change it unless asked.
+- **Stem** (ngen-code) — a source path without its extension; `framegraph.h` and `framegraph.cpp` are one file node.
 - **Target** — a library, program, tool, alias or phony a build can name; with no target, every target except global tools is built.
 - **Variant** — a (platform, config) pair, `linux-vulkan/debug`; each has its own output folder, binaries, asset server and cache.
 
@@ -413,6 +421,7 @@ sense of a map; that is a scene.
 | component | a future gameplay component; a UI or software component in prose. The World's data beside its prims is its *tables* |
 | content | a World content (stage, prototype, level); "content developers" means the people authoring worlds |
 | frame | the main thread's `ViewFrame`; a render frame on a frame context; an RPC frame (length-prefixed message); a script's frame number |
+| graph | the frame graph (passes and resources); the project graph (`build.cpp`) and the IR's build graph; the code graph (`ngen-code`) |
 | group | a LOD group (a LOD root placed, its level picked on the GPU); a profile group (zone colour); a cvar group (name prefix); a workgroup of 256 culling slots (group box) |
 | history | occlusion culling's per-instance visibility from last frame; the profiler's seconds of zones (`profile.history.seconds`) |
 | hooks | `ViewHooks` (main-thread frame steps); `RenderExtension` hooks (render-thread frame points) |

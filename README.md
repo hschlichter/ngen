@@ -48,6 +48,8 @@ out and changes level around the camera as it moves.*
 **Tooling**
 - **A self-hosted build system**, `ngen-build`: the project is a C++ program (`build.cpp`) against a reusable framework; no CMake, no Ninja.
 - **`ngen-cli`**, the front door: build, run the view and the asset server, introspect.
+- **`ngen-code`**, a code browser: the code as one graph on a canvas, from the build's targets down to files and symbols, indexed with
+  libclang.
 - **Cvars**: every engine setting is a typed value declared by its owner, readable and settable at runtime (`cvar.*`).
 
 ## Screenshots
@@ -120,6 +122,7 @@ Each library documents its design and rules in a README next to the code:
 - [`src/rpc/README.md`](src/rpc/README.md) — how ngen processes and agents talk: JSON-RPC over loopback TCP, discovery, threading, adding a method, records.
 - [`src/uistyle/README.md`](src/uistyle/README.md) — the tools' ImGui style: palette, shapes, the embedded fonts, rasterized by FreeType.
 - [`src/introspect/README.md`](src/introspect/README.md) — `ngen-introspect`: every running process's records in a window or on the command line, and calling their methods.
+- [`src/code/README.md`](src/code/README.md) — `ngen-code`: the code as a graph from the build's targets and libclang, its layout, the canvas and its commands.
 - [`src/build/README.md`](src/build/README.md) — the self-hosted build system: framework, IR, runner, bootstrap.
 - [`src/scene/README.md`](src/scene/README.md) — the plain types the renderer and ngen-view share for what is drawn.
 - [`src/editor/README.md`](src/editor/README.md) — the USD editor code, unbuilt until `ngen-editor` is built from it.
@@ -235,6 +238,7 @@ on your `PATH`). It works from any directory: `../ngen-cli` from `src/` behaves 
 | `ngen-cli view [args]` | Run the set variant's `ngen-view` with your arguments, in your working directory. |
 | `ngen-cli introspect [args]` | Run the set variant's `ngen-introspect`: with no arguments its window; `list` running tools and their records, `get` a record, `describe` a tool, `call` its methods (`src/introspect/README.md`). |
 | `ngen-cli asset-server` | Run the set variant's `ngen-asset-server` in the foreground, until Ctrl-C. `view` needs it running (`src/asset/README.md`). |
+| `ngen-cli code [args]` | Run the set variant's `ngen-code`: with no arguments its window; `index`, `find`, `node`, `edges`, `source`, `layout` answer on the command line (`src/code/README.md`). |
 | `ngen-cli pack <scene>...` | Run the set variant's `ngen-pack`: the asset server packs everything the scenes can reach (every LOD level and variant), so a view opens them from a full cache (`src/asset/README.md`). |
 | `ngen-cli help` | The commands, the set variant, and which tools are built for it. |
 

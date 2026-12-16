@@ -652,6 +652,48 @@ auto main(int argc, char** argv) -> int {
             .link(imgui)
             .link_flags(sdl3_libs);
 
+    // ngen-code (src/code/README.md): ngen's code as one graph on a canvas. The code library is the graph, the libclang index and the
+    // layout, with no ImGui; libclang comes from the system's LLVM, the same install as the clang++ that builds ngen. The index cache
+    // hashes files with the asset system's content hash (assethash.h, header-only).
+    auto codeLib =
+        cxx::static_library("code")
+            .sources(glob({.include = "src/code/*.cpp"}))
+            .public_include({"src/code"})
+            .include({"src/asset"})
+            .link(rpc)
+            .link(rpccore)
+            .link(logLib)
+            .link(jobs)
+            .link(profile)
+            .link_flag("-lclang");
+    auto codeUi =
+        cxx::static_library("codeui")
+            .sources(glob({.include = "src/code/ui/*.cpp"}))
+            .public_include({"src/code/ui"})
+            .link(codeLib)
+            .link(uistyle)
+            .link(freetype)
+            .link(imgui);
+    auto codeTool =
+        cxx::program("ngen-code")
+            .sources({"src/apps/code.cpp"})
+            .include({"external/stb"})
+            .link(codeUi)
+            .link(session)
+            .link(codeLib)
+            .link(rpc)
+            .link(rpccore)
+            .link(logLib)
+            .link(jobs)
+            .link(profile)
+            .link(tracy)
+            .link(cvar)
+            .link(uistyle)
+            .link(freetype)
+            .link(imgui)
+            .link_flags(sdl3_libs)
+            .link_flag("-lclang");
+
     // ngen-cli: one front door to the tools of the set variant (src/apps/cli.cpp). Standard library only.
     auto cli = cxx::program("ngen-cli").sources({"src/apps/cli.cpp"});
 
@@ -732,6 +774,7 @@ auto main(int argc, char** argv) -> int {
     p.target(exampleMipChain);
     p.target(cli);
     p.target(introspectTool);
+    p.target(codeTool);
     p.target(packerShader);
     p.target(packerCopy);
     p.target(packerTexture);

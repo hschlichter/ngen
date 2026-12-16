@@ -40,6 +40,7 @@ The entry point for humans and agents. Runs the set variant's binaries.
 | `ngen-cli build [args]` | Run `ngen-build`; `-p`/`-c` default to the set variant, other arguments pass through. |
 | `ngen-cli view [args]` | Run `ngen-view` (replaces the process, so signals and exit codes are the view's). |
 | `ngen-cli asset-server [args]` | Run `ngen-asset-server` in the foreground. |
+| `ngen-cli code [args]` | Run `ngen-code`: no arguments opens the window; `index`, `find`, `node`, `edges`, `source`, `layout` for the command line. |
 | `ngen-cli introspect [args]` | Run `ngen-introspect`: no arguments opens the window; `list`, `get`, `describe`, `call`, `log` for the command line. |
 | `ngen-cli pack <scene>...` | Run `ngen-pack`: pack everything a scene can reach, so the view opens it from the cache. |
 | `ngen-cli help` | Usage, the set variant and which tools are built. |
@@ -71,6 +72,7 @@ substring of a library, program, tool or alias name.
 | Target | Is |
 |---|---|
 | `ngen-view`, `ngen-asset-server`, `ngen-introspect`, `ngen-cli` | The main programs. |
+| `ngen-code` | The code browser. |
 | `ngen-pack`, `ngen-packdump`, `ngen-worldcheck`, `ngen-usdcheck` | Asset and scene check tools. |
 | `ngen-packer-usd`, `-texture`, `-exr`, `-shader`, `-copy` | Packers, run by the asset server. |
 | `examples` | Every RHI example (`ngen-example-triangle` … `ngen-example-mipchain`). |
@@ -348,6 +350,25 @@ Set with `cvar <name> <value>` or `cvar.set`; list with the `cvars` record or `c
 | `tools.overlay` | `grid`, `origin`, `gizmos`, `aabbs`, `selectedAabb`, `culled`, `culledView`, `lightGizmos`, `cascadeFrusta` |
 | `tools.lod` | `labels`, `gizmo`, `gizmoAll`, `popFlash`, `colorByDepth` |
 | `tools.streaming` | `bounds`, `rings`, `ringsAll`, `labels` |
+
+## ngen-code
+
+Run from the repository root. A name is `#<id>`, a full name (`FrameGraph::addPass`, `src/renderer/framegraph`) or a short one.
+
+| Command | Does |
+|---|---|
+| `ngen-code` | The window. |
+| `index` | Index and print counts, timings and failed units. |
+| `find <text>` | Nodes whose full name contains the text. |
+| `node <name>` | One node: kind, parent, paths, lines, declaration, definition. |
+| `edges <name> <links\|includes\|references\|inherits\|contains> <in\|out>` | A node's edges of one kind, grouped by file and owner. |
+| `source <name>` | A symbol's source. |
+| `layout` | The layout (use `--json`; byte-identical between runs). |
+
+Options: `--json`, `--targets=FILE`, `--only=TEXT`, `--platform=`, `--config=`, `--fresh` (parse every unit past the index cache in
+`.ngen-code/`), `--no-cache`, and for the window `--frames=N`, `--screenshot=PATH`,
+`--script=FILE` (frames counted from when the index is ready), `--select=NAME`. Records `code.index`, `code.canvas`, `code.selection`;
+methods and console commands in `src/code/README.md`.
 
 ## Other programs
 

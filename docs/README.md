@@ -168,6 +168,10 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [observability_api_design_engine_agnostic.md](observability_api_design_engine_agnostic.md) — earlier abstract obs design (historical — the concrete design deliberately diverged)
 - [plan_terminology.md](plan_terminology.md) — the glossary's terms moved to the game engine industry's words: trace → log, configuration value → cvar, draw → instance, region → draw list, entity → prim, scene resident → ready and the rest of the reviewed list; pack and gamerelease kept (landed)
 
+## Developer tools
+
+- [plan_code_browser.md](plan_code_browser.md) — `ngen-code`: ngen's C++ as one graph on a canvas you drag and zoom (targets, files, symbols, code), built on a `--dump-targets` build model and libclang; patterns show through one deterministic layout, not a pattern finder (in progress: prototype built)
+
 ## Generic references (engine-agnostic)
 
 - [frame_graph_generic_guide.md](frame_graph_generic_guide.md) — frame-graph reference for any engine

@@ -58,6 +58,7 @@ path);` pushes when `event` goes out of scope.
 | `Render` | Shaders requested and loaded, pipelines created or pending, renderer initialised, scene uploads, the first frame presented, swapchain recreation, files written (screenshots, captures, dumps), shader and format problems, RHI messages (GPU, features, validation) |
 | `Engine` | Cross-cutting infrastructure: process start and exit, the asset server connected, the session script, the window, the job system, the main loop starting, RPC listen, connect and failed calls, script commands, RenderDoc |
 | `Asset` | The asset server: every line of its log, as `Message` events with the line in `text`; failed requests are warnings |
+| `Code` | `ngen-code`: the index started and finished, units that did not parse (warnings), the layout, selections and finds, records written (`src/code/README.md`) |
 
 Add a category only when nothing existing fits.
 

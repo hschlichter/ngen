@@ -1,0 +1,708 @@
+#define IMGUI_DEFINE_MATH_OPERATORS
+#include "codewindow.h"
+
+#include "uistyle.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstring>
+#include <format>
+#include <fstream>
+#include <map>
+#include <set>
+#include <string_view>
+
+namespace {
+
+constexpr ImVec4 dimText(0.54f, 0.57f, 0.62f, 1.0f);
+constexpr ImVec4 accent(0.44f, 0.73f, 0.98f, 1.0f);
+constexpr ImVec4 incoming(0.91f, 0.77f, 0.41f, 1.0f);
+constexpr size_t listLimit = 200;
+
+auto kindLabel(const Node& node) -> std::string {
+    if (node.kind == NodeKind::Target) {
+        switch (node.targetKind) {
+            case TargetKind::Program:
+                return "program";
+            case TargetKind::StaticLibrary:
+                return "static library";
+            case TargetKind::SharedLibrary:
+                return "shared library";
+            case TargetKind::None:
+                break;
+        }
+        return "target";
+    }
+    if (node.kind == NodeKind::HeaderGroup) {
+        return "header group";
+    }
+    return std::string(nodeKindName(node.kind));
+}
+
+// C++ keywords the drawer colours; enough to read by, not a lexer.
+auto isKeyword(std::string_view word) -> bool {
+    static const std::set<std::string_view> keywords = {
+        "alignas",
+        "alignof",
+        "auto",
+        "bool",
+        "break",
+        "case",
+        "catch",
+        "char",
+        "class",
+        "concept",
+        "const",
+        "consteval",
+        "constexpr",
+        "constinit",
+        "continue",
+        "co_await",
+        "co_return",
+        "co_yield",
+        "decltype",
+        "default",
+        "delete",
+        "do",
+        "double",
+        "else",
+        "enum",
+        "explicit",
+        "export",
+        "extern",
+        "false",
+        "float",
+        "for",
+        "friend",
+        "if",
+        "inline",
+        "int",
+        "long",
+        "mutable",
+        "namespace",
+        "new",
+        "noexcept",
+        "nullptr",
+        "operator",
+        "private",
+        "protected",
+        "public",
+        "requires",
+        "return",
+        "short",
+        "signed",
+        "sizeof",
+        "static",
+        "static_assert",
+        "static_cast",
+        "struct",
+        "switch",
+        "template",
+        "this",
+        "thread_local",
+        "throw",
+        "true",
+        "try",
+        "typedef",
+        "typename",
+        "union",
+        "unsigned",
+        "using",
+        "virtual",
+        "void",
+        "volatile",
+        "while",
+        "uint8_t",
+        "uint16_t",
+        "uint32_t",
+        "uint64_t",
+        "int32_t",
+        "int64_t",
+        "size_t",
+        "float",
+        "override",
+        "final",
+    };
+    return keywords.contains(word);
+}
+
+// One line of code in colour: comments, strings, preprocessor lines, keywords and numbers.
+auto drawCodeLine(std::string_view line, ImU32 baseColor) -> void {
+    auto* list = ImGui::GetWindowDrawList();
+    auto* font = ImGui::GetFont();
+    float size = ImGui::GetFontSize();
+    ImVec2 pos = ImGui::GetCursorScreenPos();
+    auto emit = [&](std::string_view text, ImU32 color) {
+        list->AddText(font, size, pos, color, text.data(), text.data() + text.size());
+        pos.x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.data(), text.data() + text.size()).x;
+    };
+    const ImU32 commentColor = IM_COL32(0x7a, 0x86, 0x78, 0xff);
+    const ImU32 stringColor = IM_COL32(0xb8, 0xc2, 0x7a, 0xff);
+    const ImU32 keywordColor = IM_COL32(0xc5, 0xa5, 0xf5, 0xff);
+    const ImU32 numberColor = IM_COL32(0xf0, 0xa3, 0x5e, 0xff);
+    const ImU32 preprocessorColor = IM_COL32(0x7f, 0xd1, 0xb9, 0xff);
+    auto first = line.find_first_not_of(" \t");
+    if (first != std::string_view::npos && line[first] == '#') {
+        emit(line, preprocessorColor);
+        ImGui::Dummy(ImVec2(1.0f, size));
+        return;
+    }
+    size_t i = 0;
+    while (i < line.size()) {
+        char c = line[i];
+        if (c == '/' && i + 1 < line.size() && line[i + 1] == '/') {
+            emit(line.substr(i), commentColor);
+            break;
+        }
+        if (c == '"' || c == '\'') {
+            size_t end = i + 1;
+            while (end < line.size() && line[end] != c) {
+                end += line[end] == '\\' ? 2 : 1;
+            }
+            end = std::min(end + 1, line.size());
+            emit(line.substr(i, end - i), stringColor);
+            i = end;
+            continue;
+        }
+        if (std::isalpha((unsigned char) c) != 0 || c == '_') {
+            size_t end = i;
+            while (end < line.size() && (std::isalnum((unsigned char) line[end]) != 0 || line[end] == '_')) {
+                end++;
+            }
+            auto word = line.substr(i, end - i);
+            emit(word, isKeyword(word) ? keywordColor : baseColor);
+            i = end;
+            continue;
+        }
+        if (std::isdigit((unsigned char) c) != 0) {
+            size_t end = i;
+            while (end < line.size() && (std::isalnum((unsigned char) line[end]) != 0 || line[end] == '.' || line[end] == '\'')) {
+                end++;
+            }
+            emit(line.substr(i, end - i), numberColor);
+            i = end;
+            continue;
+        }
+        size_t end = i + 1;
+        while (end < line.size() && std::isalnum((unsigned char) line[end]) == 0 && line[end] != '_' && line[end] != '"' && line[end] != '\'' &&
+               !(line[end] == '/' && end + 1 < line.size() && line[end + 1] == '/')) {
+            end++;
+        }
+        emit(line.substr(i, end - i), baseColor);
+        i = end;
+    }
+    ImGui::Dummy(ImVec2(1.0f, size));
+}
+
+} // namespace
+
+auto CodeWindow::nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id, const char* suffix) -> void {
+    const auto& node = model.graph.node(id);
+    ImGui::PushID((int) id);
+    if (isSymbol(node.kind)) {
+        auto pos = ImGui::GetCursorScreenPos();
+        float h = ImGui::GetTextLineHeight();
+        ImGui::GetWindowDrawList()->AddRectFilled(pos + ImVec2(0.0f, h * 0.25f), pos + ImVec2(h * 0.5f, h * 0.75f), kindColor(node.kind), 2.0f);
+        ImGui::Dummy(ImVec2(h * 0.5f, h));
+        ImGui::SameLine();
+    }
+    auto label = suffix != nullptr && suffix[0] != 0 ? std::format("{}  {}", node.fullName, suffix) : node.fullName;
+    if (ImGui::Selectable(label.c_str(), canvas.selected == id, ImGuiSelectableFlags_AllowDoubleClick)) {
+        canvas.selected = id;
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            canvas.frameRequested = true;
+            canvas.frameNode = id;
+            if (isSymbol(node.kind)) {
+                canvas.drawerOpen = true;
+                canvas.drawerNode = id;
+            }
+        }
+    }
+    ImGui::PopID();
+}
+
+auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
+    const auto* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(viewport->WorkPos);
+    ImGui::SetNextWindowSize(viewport->WorkSize);
+    auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoBringToFrontOnFocus;
+    uistyle::beginWindow("ngen-code", nullptr, flags);
+    const auto* model = project.model().get();
+
+    drawToolbar(project, canvas);
+    float statusHeight = ImGui::GetFrameHeightWithSpacing();
+    float bodyHeight = ImGui::GetContentRegionAvail().y - statusHeight;
+    if (uistyle::beginSplit("##body", 3)) {
+        ImGui::TableSetupColumn("outline", ImGuiTableColumnFlags_WidthFixed, 250.0f);
+        ImGui::TableSetupColumn("canvas", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("inspector", ImGuiTableColumnFlags_WidthFixed, 340.0f);
+        ImGui::TableNextRow(ImGuiTableRowFlags_None, bodyHeight);
+
+        ImGui::TableSetColumnIndex(0);
+        if (uistyle::beginPanel("##outline", ImVec2(0.0f, bodyHeight))) {
+            if (model != nullptr) {
+                drawOutline(*model, canvas);
+            }
+        }
+        uistyle::endPanel();
+
+        ImGui::TableSetColumnIndex(1);
+        bool drawer = canvas.drawerOpen && model != nullptr;
+        float gap = ImGui::GetStyle().ItemSpacing.y;
+        constexpr float smallest = 60.0f;
+        if (drawer) {
+            canvas.drawerHeight = std::clamp(canvas.drawerHeight, smallest, std::max(smallest, bodyHeight - smallest - gap));
+        }
+        float canvasHeight = drawer ? bodyHeight - canvas.drawerHeight - gap : bodyHeight;
+        auto childFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+        if (uistyle::beginPanel("##canvaspanel", ImVec2(0.0f, canvasHeight), childFlags)) {
+            // The canvas fills the panel, padding included: it draws its own background.
+            ImGui::SetCursorScreenPos(ImGui::GetWindowPos());
+            canvasView.draw(model, canvas, ImVec2(ImGui::GetWindowWidth(), ImGui::GetWindowHeight()));
+        }
+        uistyle::endPanel();
+        if (drawer) {
+            drawDrawerSplitter(canvas, gap);
+            drawDrawer(*model, canvas, canvas.drawerHeight);
+        }
+
+        ImGui::TableSetColumnIndex(2);
+        if (uistyle::beginPanel("##inspector", ImVec2(0.0f, bodyHeight))) {
+            if (model != nullptr) {
+                drawInspector(*model, canvas);
+            }
+        }
+        uistyle::endPanel();
+        ImGui::EndTable();
+    }
+    drawStatus(project, canvas);
+    ImGui::End();
+}
+
+auto CodeWindow::drawToolbar(CodeProject& project, CanvasState& canvas) -> void {
+    const auto* model = project.model().get();
+    std::array<char, 256> buffer{};
+    std::strncpy(buffer.data(), findText.c_str(), buffer.size() - 1);
+    ImGui::SetNextItemWidth(320.0f);
+    if (ImGui::InputTextWithHint("##find", "Find a target, file or symbol", buffer.data(), buffer.size())) {
+        findText = buffer.data();
+        findResults.clear();
+        if (model != nullptr && !findText.empty()) {
+            findResults = model->graph.search(findText, 60);
+        }
+    }
+    if (ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Enter) && !findResults.empty()) {
+        canvas.selected = findResults.front();
+        canvas.frameRequested = true;
+        canvas.frameNode = findResults.front();
+    }
+    ImGui::SameLine();
+    auto current = detailFor(canvas.zoom);
+    for (auto detail : {Detail::Targets, Detail::Files, Detail::Symbols}) {
+        ImGui::SameLine();
+        bool on = current == detail;
+        if (on) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        }
+        auto label = std::string(detailName(detail));
+        label[0] = (char) std::toupper((unsigned char) label[0]);
+        if (ImGui::Button(label.c_str())) {
+            canvas.zoom = zoomFor(detail);
+            canvas.fitRequested = false;
+            if (detail == Detail::Targets) {
+                canvas.fitRequested = true;
+            }
+        }
+        if (on) {
+            ImGui::PopStyleColor();
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Fit all")) {
+        canvas.fitRequested = true;
+    }
+    ImGui::SameLine();
+    uistyle::checkbox("All links", &canvas.showCoveredLinks);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Also draw links another path already covers (hidden until a target is selected)");
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(project.indexing());
+    if (ImGui::Button("Reindex")) {
+        project.reindex();
+    }
+    ImGui::EndDisabled();
+    if (project.indexing()) {
+        ImGui::SameLine();
+        float fraction = project.unitsTotal() > 0 ? (float) project.unitsDone() / (float) project.unitsTotal() : 0.0f;
+        auto text = std::format("indexing {} / {} units", project.unitsDone(), project.unitsTotal());
+        ImGui::ProgressBar(fraction, ImVec2(260.0f, 0.0f), text.c_str());
+    }
+    if (!project.lastError().empty()) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", project.lastError().c_str());
+    }
+}
+
+auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas) -> void {
+    const auto& graph = model.graph;
+    if (!findText.empty()) {
+        ImGui::TextColored(accent, "FIND");
+        ImGui::SameLine();
+        ImGui::TextColored(dimText, "%zu results", findResults.size());
+        for (auto id : findResults) {
+            nodeRow(model, canvas, id, kindLabel(graph.node(id)).c_str());
+        }
+        ImGui::Separator();
+    }
+    ImGui::TextColored(accent, "TARGETS BY ROW");
+    std::map<uint32_t, std::vector<const LayoutBox*>> rows;
+    for (const auto& box : model.layout.boxes) {
+        rows[box.row].push_back(&box);
+    }
+    for (auto& [row, boxes] : rows) {
+        std::ranges::sort(boxes, [](const LayoutBox* a, const LayoutBox* b) {
+            return a->x < b->x;
+        });
+        ImGui::TextColored(dimText, "Row %u", row + 1);
+        ImGui::Indent(8.0f);
+        for (const auto* box : boxes) {
+            nodeRow(model, canvas, box->node, nullptr);
+        }
+        ImGui::Unindent(8.0f);
+    }
+    ImGui::Spacing();
+    ImGui::TextColored(accent, "ENCODING");
+    for (auto kind : {NodeKind::Class, NodeKind::Struct, NodeKind::Union, NodeKind::Enum, NodeKind::Function}) {
+        auto pos = ImGui::GetCursorScreenPos();
+        float h = ImGui::GetTextLineHeight();
+        ImGui::GetWindowDrawList()->AddRectFilled(pos + ImVec2(0.0f, h * 0.3f), pos + ImVec2(28.0f, h * 0.7f), kindColor(kind), 2.0f);
+        ImGui::Dummy(ImVec2(32.0f, h));
+        ImGui::SameLine();
+        ImGui::TextUnformatted(std::string(nodeKindName(kind)).c_str());
+    }
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(dimText, "Box: a target or a header group. Chip: a file (header and source). Bar: a type or function; its length "
+                                "grows with its lines. A thick left edge: many files include it. Rows: link layers, programs on top.");
+    ImGui::TextColored(dimText, "Drag to pan, wheel to zoom, click to select, double-click to zoom in or open the code. F fits all.");
+    ImGui::PopTextWrapPos();
+}
+
+auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas) -> void {
+    const auto& graph = model.graph;
+    const auto& stats = model.stats;
+    if (canvas.selected == rootNode) {
+        ImGui::TextColored(accent, "THE INDEX");
+        if (uistyle::beginProperties("##index")) {
+            uistyle::property("Variant");
+            ImGui::TextUnformatted(stats.variant.c_str());
+            uistyle::property("Front end");
+            ImGui::TextUnformatted(stats.libclang.c_str());
+            uistyle::property("Targets");
+            ImGui::Text("%u (%u vendored)", stats.targets, stats.vendoredTargets);
+            uistyle::property("Header groups");
+            ImGui::Text("%u", stats.headerGroups);
+            uistyle::property("Files");
+            ImGui::Text("%u", stats.files);
+            uistyle::property("Symbols");
+            ImGui::Text("%u", stats.symbols);
+            uistyle::property("Links");
+            ImGui::Text("%u (%u drawn)", stats.links, stats.edgesDrawnByDefault);
+            uistyle::property("Includes");
+            ImGui::Text("%u", stats.includes);
+            uistyle::property("References");
+            ImGui::Text("%u", stats.references);
+            uistyle::property("Inherits");
+            ImGui::Text("%u", stats.inherits);
+            uistyle::property("Units");
+            ImGui::Text("%u, %u with errors", stats.units, stats.unitsWithErrors);
+            uistyle::property("Index cache");
+            if (stats.cacheFolder.empty()) {
+                ImGui::TextUnformatted("off");
+            } else {
+                ImGui::Text("%u from the cache, %u parsed", stats.unitsFromCache, stats.unitsParsed);
+            }
+            uistyle::property("Unit time");
+            ImGui::Text("%.1f s (%.1f s of work)", stats.parseMs / 1000.0, stats.parseCpuMs / 1000.0);
+            uistyle::property("Import, merge");
+            ImGui::Text("%.0f ms, %.0f ms", stats.importMs, stats.mergeMs);
+            uistyle::property("Layout");
+            ImGui::Text("%.0f ms, %u rows", stats.layoutMs, stats.rows);
+            uistyle::endProperties();
+        }
+        for (const auto& failure : stats.failures) {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.45f, 1.0f), "%s: %s", failure.source.c_str(), failure.firstError.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextColored(dimText, "Select a box, a file or a symbol on the canvas. Its edges draw across the canvas: out in blue, in in yellow.");
+        ImGui::PopTextWrapPos();
+        return;
+    }
+
+    auto id = canvas.selected;
+    const auto& node = graph.node(id);
+    ImGui::TextColored(accent, "%s", kindLabel(node).c_str());
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::PushFont(nullptr, ImGui::GetFontSize() * 1.25f);
+    ImGui::TextUnformatted(node.fullName.c_str());
+    ImGui::PopFont();
+    ImGui::PopTextWrapPos();
+    if (ImGui::Button("Frame")) {
+        canvas.frameRequested = true;
+        canvas.frameNode = id;
+    }
+    if (isSymbol(node.kind) || node.kind == NodeKind::File) {
+        ImGui::SameLine();
+        if (ImGui::Button("Show code")) {
+            canvas.drawerOpen = true;
+            canvas.drawerNode = id;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear")) {
+        canvas.selected = rootNode;
+        return;
+    }
+
+    if (uistyle::beginProperties("##node")) {
+        if (node.parent != rootNode) {
+            uistyle::property("In");
+            ImGui::TextUnformatted(graph.node(node.parent).fullName.c_str());
+        }
+        for (const auto& path : node.paths) {
+            uistyle::property("Path");
+            ImGui::TextUnformatted(path.c_str());
+        }
+        if (isSymbol(node.kind)) {
+            uistyle::property("Declared");
+            ImGui::Text("%s:%u", node.declaration.path.c_str(), node.declaration.beginLine);
+            if (node.definition.path != node.declaration.path || node.definition.beginLine != node.declaration.beginLine) {
+                uistyle::property("Defined");
+                ImGui::Text("%s:%u", node.definition.path.c_str(), node.definition.beginLine);
+            }
+        }
+        uistyle::property("Lines");
+        ImGui::Text("%u", node.lines);
+        if (node.vendored) {
+            uistyle::property("Vendored");
+            ImGui::TextUnformatted("yes: files only, symbols not indexed");
+        }
+        if (node.kind == NodeKind::Target) {
+            for (const auto& target : model.build.targets) {
+                if (target.name == node.name) {
+                    uistyle::property("Sources");
+                    ImGui::Text("%zu", target.sources.size());
+                    for (const auto& [resolved, alias] : target.linkAliases) {
+                        uistyle::property("Alias");
+                        ImGui::Text("%s -> %s", alias.c_str(), resolved.c_str());
+                    }
+                }
+            }
+        }
+        uistyle::endProperties();
+    }
+
+    auto section = [&](const char* title, const std::vector<NodeId>& ids, const ImVec4& color, const std::map<NodeId, std::string>& suffixes) {
+        if (ids.empty()) {
+            return;
+        }
+        ImGui::PushStyleColor(ImGuiCol_Text, color);
+        bool open = ImGui::CollapsingHeader(std::format("{} · {}###{}", title, ids.size(), title).c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+        ImGui::PopStyleColor();
+        if (!open) {
+            return;
+        }
+        for (size_t i = 0; i < ids.size() && i < listLimit; i++) {
+            auto it = suffixes.find(ids[i]);
+            nodeRow(model, canvas, ids[i], it != suffixes.end() ? it->second.c_str() : nullptr);
+        }
+        if (ids.size() > listLimit) {
+            ImGui::TextColored(dimText, "+%zu more", ids.size() - listLimit);
+        }
+    };
+    auto collect = [&](EdgeKind kind, Direction direction) {
+        std::vector<NodeId> ids;
+        std::set<NodeId> seen;
+        for (const auto* edge : graph.edgesOf(id, kind, direction)) {
+            auto other = direction == Direction::Out ? edge->to : edge->from;
+            if (seen.insert(other).second) {
+                ids.push_back(other);
+            }
+        }
+        std::ranges::sort(ids, [&](NodeId a, NodeId b) {
+            return graph.node(a).fullName < graph.node(b).fullName;
+        });
+        return ids;
+    };
+    std::map<NodeId, std::string> none;
+
+    if (node.kind == NodeKind::Target || node.kind == NodeKind::HeaderGroup) {
+        section("LINKS", collect(EdgeKind::Links, Direction::Out), accent, none);
+        section("LINKED BY", collect(EdgeKind::Links, Direction::In), incoming, none);
+        std::vector<NodeId> groups;
+        std::vector<NodeId> includers;
+        for (const auto& edge : model.layout.edges) {
+            if (edge.headerOnly && edge.from == id) {
+                groups.push_back(edge.to);
+            }
+            if (edge.headerOnly && edge.to == id) {
+                includers.push_back(edge.from);
+            }
+        }
+        section("INCLUDES HEADERS OF", groups, accent, none);
+        section("HEADERS INCLUDED BY", includers, incoming, none);
+        std::vector<NodeId> files(graph.children(id).begin(), graph.children(id).end());
+        section("FILES", files, ImGui::GetStyleColorVec4(ImGuiCol_Text), none);
+    } else if (node.kind == NodeKind::File) {
+        section("INCLUDES", collect(EdgeKind::Includes, Direction::Out), accent, none);
+        section("INCLUDED BY", collect(EdgeKind::Includes, Direction::In), incoming, none);
+        std::vector<NodeId> symbols(graph.children(id).begin(), graph.children(id).end());
+        section("SYMBOLS", symbols, ImGui::GetStyleColorVec4(ImGuiCol_Text), none);
+    } else {
+        std::vector<NodeId> members(graph.children(id).begin(), graph.children(id).end());
+        section("MEMBERS", members, ImGui::GetStyleColorVec4(ImGuiCol_Text), none);
+        section("BASES", collect(EdgeKind::Inherits, Direction::Out), ImVec4(0.77f, 0.65f, 0.96f, 1.0f), none);
+        section("DERIVED", collect(EdgeKind::Inherits, Direction::In), ImVec4(0.77f, 0.65f, 0.96f, 1.0f), none);
+        section("USES", collect(EdgeKind::References, Direction::Out), accent, none);
+        // Who uses it, with the files the uses are written in.
+        std::map<NodeId, std::set<std::string>> sites;
+        std::set<NodeId> siteFiles;
+        for (const auto* edge : graph.edgesOf(id, EdgeKind::References, Direction::In)) {
+            auto file = edge->site != rootNode ? edge->site : graph.fileOf(edge->from);
+            sites[edge->from].insert(graph.node(file).name);
+            siteFiles.insert(file);
+        }
+        std::map<NodeId, std::string> suffixes;
+        for (const auto& [from, files] : sites) {
+            std::string text;
+            for (const auto& file : files) {
+                text += text.empty() ? "in " : ", ";
+                text += file;
+            }
+            suffixes[from] = text;
+        }
+        auto users = collect(EdgeKind::References, Direction::In);
+        if (!users.empty()) {
+            ImGui::TextColored(dimText, "Used in %zu files", siteFiles.size());
+        }
+        section("USED BY", users, incoming, suffixes);
+    }
+}
+
+// The splitter is the gap between the canvas and the drawer, as in the Hierarchy window: placed over the gap, the drawer starting one gap
+// below the canvas. Dragging it moves the drawer's top edge.
+auto CodeWindow::drawDrawerSplitter(CanvasState& canvas, float gap) -> void {
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - gap);
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    ImGui::InvisibleButton("##drawersplitter", ImVec2(std::max(1.0f, ImGui::GetContentRegionAvail().x), gap));
+    ImGui::PopItemFlag();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - gap);
+    bool hovered = ImGui::IsItemHovered();
+    bool dragged = ImGui::IsItemActive();
+    if (hovered || dragged) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+        auto lineMin = ImGui::GetItemRectMin();
+        auto lineMax = ImGui::GetItemRectMax();
+        float middle = (lineMin.y + lineMax.y) * 0.5f;
+        auto color = ImGui::GetColorU32(dragged ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered);
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(lineMin.x, middle), ImVec2(lineMax.x, middle), color, 2.0f);
+    }
+    if (dragged) {
+        canvas.drawerHeight -= ImGui::GetIO().MouseDelta.y;
+    }
+}
+
+auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, float height) -> void {
+    const auto& graph = model.graph;
+    auto id = canvas.drawerNode;
+    if (id >= graph.nodeCount()) {
+        canvas.drawerOpen = false;
+        return;
+    }
+    if (drawerLoaded != id || drawerLines.empty()) {
+        drawerLoaded = id;
+        const auto& node = graph.node(id);
+        if (isSymbol(node.kind)) {
+            drawerPath = node.definition.path;
+            drawerFocusLine = node.definition.beginLine;
+            drawerFocusEnd = node.definition.endLine;
+        } else {
+            drawerPath = node.paths.empty() ? std::string() : node.paths.front();
+            drawerFocusLine = 1;
+            drawerFocusEnd = 0;
+        }
+        drawerLines.clear();
+        std::ifstream in(model.build.projectRoot + "/" + drawerPath);
+        std::string line;
+        while (std::getline(in, line)) {
+            drawerLines.push_back(line);
+        }
+        drawerScroll = true;
+    }
+    if (uistyle::beginPanel("##drawer", ImVec2(0.0f, height))) {
+        ImGui::TextColored(accent, "CODE");
+        ImGui::SameLine();
+        ImGui::Text("%s:%u", drawerPath.c_str(), drawerFocusLine);
+        ImGui::SameLine();
+        ImGui::TextColored(dimText, "%s", graph.node(id).fullName.c_str());
+        ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - 60.0f);
+        if (ImGui::SmallButton("Close")) {
+            canvas.drawerOpen = false;
+        }
+        ImGui::PushFont(uistyle::monoFont(), 0.0f);
+        if (ImGui::BeginChild("##code", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
+            float lineHeight = ImGui::GetTextLineHeight();
+            if (drawerScroll) {
+                drawerScroll = false;
+                ImGui::SetScrollY(std::max(0.0f, ((float) drawerFocusLine - 4.0f) * lineHeight));
+            }
+            ImGuiListClipper clipper;
+            clipper.Begin((int) drawerLines.size(), lineHeight);
+            while (clipper.Step()) {
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+                    auto number = (uint32_t) i + 1;
+                    bool focused = number >= drawerFocusLine && drawerFocusEnd != 0 && number <= drawerFocusEnd;
+                    auto pos = ImGui::GetCursorScreenPos();
+                    if (focused) {
+                        ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + ImVec2(ImGui::GetWindowWidth() + ImGui::GetScrollX(), lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0x22));
+                    }
+                    ImGui::TextColored(dimText, "%5u", number);
+                    ImGui::SameLine();
+                    drawCodeLine(drawerLines[(size_t) i], IM_COL32(0xcd, 0xcf, 0xd2, 0xff));
+                }
+            }
+        }
+        ImGui::EndChild();
+        ImGui::PopFont();
+    }
+    uistyle::endPanel();
+}
+
+auto CodeWindow::drawStatus(const CodeProject& project, const CanvasState& canvas) -> void {
+    const auto* model = project.model().get();
+    if (model == nullptr) {
+        ImGui::TextColored(dimText, "Reading the build's targets and indexing with libclang...");
+        return;
+    }
+    const auto& stats = model->stats;
+    ImGui::TextColored(dimText,
+                       "%s · build.cpp › ngen-build --dump-targets › libclang (%u units, %u with errors) › layout · %u targets · %u files · %u "
+                       "symbols · zoom %.2f (%s) · %u boxes, %u chips, %u edges on screen · drawn in %.1f ms",
+                       stats.variant.c_str(),
+                       stats.units,
+                       stats.unitsWithErrors,
+                       stats.targets,
+                       stats.files,
+                       stats.symbols,
+                       canvas.zoom,
+                       std::string(detailName(detailFor(canvas.zoom))).c_str(),
+                       canvas.visibleBoxes,
+                       canvas.visibleChips,
+                       canvas.visibleEdges,
+                       canvas.drawMs);
+}

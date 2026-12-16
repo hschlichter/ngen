@@ -1,0 +1,569 @@
+#define IMGUI_DEFINE_MATH_OPERATORS
+#include "codecanvas.h"
+
+#include "uistyle.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <format>
+#include <map>
+#include <set>
+
+namespace {
+
+constexpr ImU32 backgroundColor = IM_COL32(0x16, 0x18, 0x1e, 0xff);
+constexpr ImU32 boxColor = IM_COL32(0x22, 0x26, 0x2e, 0xff);
+constexpr ImU32 boxBorderColor = IM_COL32(0x3a, 0x41, 0x50, 0xff);
+constexpr ImU32 groupBorderColor = IM_COL32(0x6f, 0x63, 0x96, 0xff);
+constexpr ImU32 chipColor = IM_COL32(0x36, 0x3d, 0x4a, 0xff);
+constexpr ImU32 chipVendoredColor = IM_COL32(0x2c, 0x31, 0x3b, 0xff);
+constexpr ImU32 nameBarColor = IM_COL32(0xaa, 0xb1, 0xbd, 0xff);
+constexpr ImU32 textColor = IM_COL32(0xcd, 0xcf, 0xd2, 0xff);
+constexpr ImU32 dimTextColor = IM_COL32(0x8a, 0x91, 0x9d, 0xff);
+constexpr ImU32 titleColor = IM_COL32(0xff, 0xff, 0xff, 0xff);
+constexpr ImU32 accentColor = IM_COL32(0x70, 0xba, 0xfa, 0xff);
+constexpr ImU32 inColor = IM_COL32(0xe8, 0xc4, 0x68, 0xff);
+constexpr ImU32 inheritColor = IM_COL32(0xc5, 0xa5, 0xf5, 0xff);
+constexpr ImU32 linkColor = IM_COL32(0x96, 0xa0, 0xb4, 0x60);
+constexpr ImU32 headerLinkColor = IM_COL32(0xc5, 0xa5, 0xf5, 0x50);
+constexpr ImU32 fanInColor = IM_COL32(0x70, 0xba, 0xfa, 0xc0);
+constexpr ImU32 selectionFill = IM_COL32(0x70, 0xba, 0xfa, 0x40);
+
+struct View {
+    ImVec2 origin;
+    ImVec2 size;
+    float centreX = 0.0f;
+    float centreY = 0.0f;
+    float zoom = 1.0f;
+
+    auto toScreen(float x, float y) const -> ImVec2 {
+        return ImVec2(origin.x + size.x * 0.5f + (x - centreX) * zoom, origin.y + size.y * 0.5f + (y - centreY) * zoom);
+    }
+    auto toWorld(ImVec2 point) const -> ImVec2 {
+        return ImVec2(centreX + (point.x - origin.x - size.x * 0.5f) / zoom, centreY + (point.y - origin.y - size.y * 0.5f) / zoom);
+    }
+    auto visible(float x, float y, float width, float height) const -> bool {
+        auto a = toScreen(x, y);
+        auto b = toScreen(x + width, y + height);
+        return b.x >= origin.x && a.x <= origin.x + size.x && b.y >= origin.y && a.y <= origin.y + size.y;
+    }
+};
+
+auto font() -> ImFont* {
+    return ImGui::GetFont();
+}
+
+auto drawText(ImDrawList* list, float size, ImVec2 pos, ImU32 color, std::string_view text, const ImVec4& clip) -> void {
+    list->AddText(font(), size, pos, color, text.data(), text.data() + text.size(), 0.0f, &clip);
+}
+
+// The chip and bar row a symbol draws in: its own, or its top-level parent's for a member.
+auto topLevelSymbol(const CodeGraph& graph, NodeId id) -> NodeId {
+    while (id != rootNode && graph.node(id).parent != rootNode && graph.node(graph.node(id).parent).kind != NodeKind::File) {
+        id = graph.node(id).parent;
+    }
+    return id;
+}
+
+auto symbolRowRect(const LayoutChip& chip, const LayoutRules& rules, size_t row) -> ImVec4 {
+    float y = chip.y + rules.chipHeader + rules.barRow * (float) row + 2.0f;
+    return ImVec4(chip.x + 10.0f, y, chip.x + chip.width - 10.0f, y + 12.0f);
+}
+
+auto chipCentre(const LayoutChip& chip) -> ImVec2 {
+    return ImVec2(chip.x + chip.width * 0.5f, chip.y + chip.height * 0.5f);
+}
+
+auto drawCurve(ImDrawList* list, const View& view, ImVec2 from, ImVec2 to, ImU32 color, float thickness) -> void {
+    auto a = view.toScreen(from.x, from.y);
+    auto d = view.toScreen(to.x, to.y);
+    float bend = std::max(40.0f, std::abs(d.y - a.y) * 0.4f);
+    float sign = d.y >= a.y ? 1.0f : -1.0f;
+    list->AddBezierCubic(a, ImVec2(a.x, a.y + bend * sign), ImVec2(d.x, d.y - bend * sign), d, color, thickness);
+}
+
+} // namespace
+
+auto kindColorVec(NodeKind kind) -> ImVec4 {
+    return ImGui::ColorConvertU32ToFloat4(kindColor(kind));
+}
+
+auto kindColor(NodeKind kind) -> ImU32 {
+    switch (kind) {
+        case NodeKind::Class:
+            return IM_COL32(0x70, 0xba, 0xfa, 0xff);
+        case NodeKind::Struct:
+            return IM_COL32(0x7f, 0xd1, 0xb9, 0xff);
+        case NodeKind::Union:
+            return IM_COL32(0x9f, 0xd6, 0xe8, 0xff);
+        case NodeKind::Enum:
+            return IM_COL32(0xc5, 0xa5, 0xf5, 0xff);
+        case NodeKind::Function:
+            return IM_COL32(0xf0, 0xa3, 0x5e, 0xff);
+        case NodeKind::Method:
+            return IM_COL32(0xe0, 0xb8, 0x8a, 0xff);
+        case NodeKind::Field:
+        case NodeKind::Variable:
+            return IM_COL32(0x9a, 0xa1, 0xad, 0xff);
+        case NodeKind::TypeAlias:
+            return IM_COL32(0xb8, 0xc2, 0x7a, 0xff);
+        default:
+            return textColor;
+    }
+}
+
+auto CodeCanvas::frameRect(CanvasState& canvas, ImVec2 size, float x, float y, float width, float height, float maxZoom) -> void {
+    float zoomX = size.x * 0.8f / std::max(width, 1.0f);
+    float zoomY = size.y * 0.8f / std::max(height, 1.0f);
+    canvas.zoom = std::clamp(std::min({zoomX, zoomY, maxZoom}), 0.02f, 6.0f);
+    canvas.centreX = x + width * 0.5f;
+    canvas.centreY = y + height * 0.5f;
+}
+
+auto CodeCanvas::applyRequests(const CodeModel& model, CanvasState& canvas, ImVec2 size) -> void {
+    const auto& layout = model.layout;
+    if (canvas.fitRequested) {
+        canvas.fitRequested = false;
+        frameRect(canvas, size, 0.0f, 0.0f, layout.worldWidth, layout.worldHeight, 6.0f);
+        // The whole graph, not 80 % of it: fitting is the overview.
+        canvas.zoom = std::min(size.x / layout.worldWidth, size.y / layout.worldHeight) * 0.97f;
+    }
+    if (!canvas.frameRequested) {
+        return;
+    }
+    canvas.frameRequested = false;
+    const auto& graph = model.graph;
+    auto id = canvas.frameNode;
+    if (id == rootNode) {
+        canvas.fitRequested = true;
+        return;
+    }
+    const auto& node = graph.node(id);
+    if (const auto* box = layout.findBox(id)) {
+        frameRect(canvas, size, box->x, box->y, box->width, box->height, zoomFor(Detail::Files));
+        return;
+    }
+    if (node.kind == NodeKind::File) {
+        if (const auto* chip = layout.findChip(id)) {
+            frameRect(canvas, size, chip->x - 260.0f, chip->y - 120.0f, chip->width + 520.0f, chip->height + 240.0f, 1.6f);
+        }
+        return;
+    }
+    if (isSymbol(node.kind)) {
+        auto top = topLevelSymbol(graph, id);
+        if (const auto* chip = layout.findChip(graph.fileOf(top))) {
+            canvas.zoom = std::max(canvas.zoom, 1.6f);
+            canvas.centreX = chip->x + chip->width * 0.5f;
+            canvas.centreY = chip->y + chip->height * 0.5f;
+        }
+    }
+}
+
+auto CodeCanvas::hitTest(const CodeModel& model, float worldX, float worldY) const -> NodeId {
+    const auto& layout = model.layout;
+    LayoutRules rules;
+    for (const auto& chip : layout.chips) {
+        if (worldX < chip.x || worldX > chip.x + chip.width || worldY < chip.y || worldY > chip.y + chip.height) {
+            continue;
+        }
+        float relative = worldY - chip.y - rules.chipHeader;
+        if (relative >= 0.0f) {
+            auto row = (size_t) (relative / rules.barRow);
+            if (row < chip.bars.size()) {
+                return chip.bars[row].symbol;
+            }
+        }
+        return chip.file;
+    }
+    for (const auto& box : layout.boxes) {
+        if (worldX >= box.x && worldX <= box.x + box.width && worldY >= box.y && worldY <= box.y + box.height) {
+            return box.node;
+        }
+    }
+    return rootNode;
+}
+
+auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) -> void {
+    auto start = std::chrono::steady_clock::now();
+    auto& io = ImGui::GetIO();
+    size.x = std::max(size.x, 64.0f);
+    size.y = std::max(size.y, 64.0f);
+    ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##canvas", size, ImGuiButtonFlags_MouseButtonLeft);
+    bool hovered = ImGui::IsItemHovered();
+    bool active = ImGui::IsItemActive();
+    bool activated = ImGui::IsItemActivated();
+    bool released = ImGui::IsItemDeactivated();
+    auto* list = ImGui::GetWindowDrawList();
+    list->PushClipRect(origin, origin + size, true);
+    list->AddRectFilled(origin, origin + size, backgroundColor);
+    canvas.viewportWidth = size.x;
+    canvas.viewportHeight = size.y;
+    canvas.frame++;
+    canvas.frameMs = io.DeltaTime * 1000.0;
+
+    if (model == nullptr) {
+        const char* text = "Indexing the code...";
+        auto textSize = ImGui::CalcTextSize(text);
+        list->AddText(origin + (size - textSize) * 0.5f, dimTextColor, text);
+        list->PopClipRect();
+        return;
+    }
+    applyRequests(*model, canvas, size);
+    const auto& graph = model->graph;
+    const auto& layout = model->layout;
+    LayoutRules rules;
+
+    // The minimap's rectangle, bottom right; a press there moves the view while held.
+    float miniWidth = 220.0f;
+    float miniHeight = miniWidth * layout.worldHeight / std::max(layout.worldWidth, 1.0f);
+    if (miniHeight > 180.0f) {
+        miniHeight = 180.0f;
+        miniWidth = miniHeight * layout.worldWidth / std::max(layout.worldHeight, 1.0f);
+    }
+    ImVec2 miniMin(origin.x + size.x - miniWidth - 12.0f, origin.y + size.y - miniHeight - 12.0f);
+    ImVec2 miniMax = miniMin + ImVec2(miniWidth, miniHeight);
+    auto inMinimap = [&](ImVec2 point) {
+        return point.x >= miniMin.x && point.x <= miniMax.x && point.y >= miniMin.y && point.y <= miniMax.y;
+    };
+
+    // Input: wheel zooms about the cursor, a drag pans, a click selects, a double-click frames or opens the code.
+    View view{origin, size, canvas.centreX, canvas.centreY, canvas.zoom};
+    if (hovered && io.MouseWheel != 0.0f) {
+        auto before = view.toWorld(io.MousePos);
+        canvas.zoom = std::clamp(canvas.zoom * std::pow(1.15f, io.MouseWheel), 0.02f, 6.0f);
+        canvas.centreX = before.x - (io.MousePos.x - origin.x - size.x * 0.5f) / canvas.zoom;
+        canvas.centreY = before.y - (io.MousePos.y - origin.y - size.y * 0.5f) / canvas.zoom;
+    }
+    if (activated) {
+        dragging = false;
+        dragStart = io.MousePos;
+        dragCentreX = canvas.centreX;
+        dragCentreY = canvas.centreY;
+        minimapHeld = inMinimap(io.MousePos);
+    }
+    if (active && minimapHeld) {
+        float u = std::clamp((io.MousePos.x - miniMin.x) / miniWidth, 0.0f, 1.0f);
+        float v = std::clamp((io.MousePos.y - miniMin.y) / miniHeight, 0.0f, 1.0f);
+        canvas.centreX = u * layout.worldWidth;
+        canvas.centreY = v * layout.worldHeight;
+        dragging = true;
+    } else if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
+        dragging = true;
+        auto delta = io.MousePos - dragStart;
+        canvas.centreX = dragCentreX - delta.x / canvas.zoom;
+        canvas.centreY = dragCentreY - delta.y / canvas.zoom;
+    }
+    view = View{origin, size, canvas.centreX, canvas.centreY, canvas.zoom};
+    if (released && !dragging && !minimapHeld) {
+        auto world = view.toWorld(io.MousePos);
+        canvas.selected = hitTest(*model, world.x, world.y);
+    }
+    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !inMinimap(io.MousePos)) {
+        auto world = view.toWorld(io.MousePos);
+        auto hit = hitTest(*model, world.x, world.y);
+        if (hit != rootNode) {
+            canvas.selected = hit;
+            if (isSymbol(graph.node(hit).kind)) {
+                canvas.drawerOpen = true;
+                canvas.drawerNode = hit;
+            } else {
+                canvas.frameRequested = true;
+                canvas.frameNode = hit;
+            }
+        }
+    }
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F)) {
+        canvas.fitRequested = true;
+    }
+
+    auto detail = detailFor(canvas.zoom);
+    float zoom = canvas.zoom;
+    auto selected = canvas.selected;
+    NodeId selectedOwner = selected != rootNode ? graph.ownerOf(selected) : rootNode;
+    NodeId selectedFile = selected != rootNode ? graph.fileOf(selected) : rootNode;
+    bool selectedIsBox = selected != rootNode && selected == selectedOwner;
+    bool selectedIsFile = selected != rootNode && graph.node(selected).kind == NodeKind::File;
+    bool selectedIsSymbol = selected != rootNode && isSymbol(graph.node(selected).kind);
+    NodeId selectedTop = selectedIsSymbol ? topLevelSymbol(graph, selected) : rootNode;
+    uint32_t visibleBoxes = 0;
+    uint32_t visibleChips = 0;
+    uint32_t visibleEdges = 0;
+
+    // Links between boxes, under everything. Those another path covers wait for a selection.
+    for (const auto& edge : layout.edges) {
+        bool touches = selectedIsBox && (edge.from == selected || edge.to == selected);
+        if (touches) {
+            continue;
+        }
+        if (!edge.drawnByDefault && !canvas.showCoveredLinks) {
+            continue;
+        }
+        auto a = view.toScreen(edge.p0.x, edge.p0.y);
+        auto b = view.toScreen(edge.p1.x, edge.p1.y);
+        auto c = view.toScreen(edge.p2.x, edge.p2.y);
+        auto d = view.toScreen(edge.p3.x, edge.p3.y);
+        float minX = std::min({a.x, b.x, c.x, d.x});
+        float maxX = std::max({a.x, b.x, c.x, d.x});
+        float minY = std::min({a.y, b.y, c.y, d.y});
+        float maxY = std::max({a.y, b.y, c.y, d.y});
+        if (maxX < origin.x || minX > origin.x + size.x || maxY < origin.y || minY > origin.y + size.y) {
+            continue;
+        }
+        float dim = selectedIsBox ? 0.35f : 1.0f;
+        auto color = edge.headerOnly ? headerLinkColor : linkColor;
+        auto faded = ImGui::ColorConvertFloat4ToU32(ImGui::ColorConvertU32ToFloat4(color) * ImVec4(1.0f, 1.0f, 1.0f, dim));
+        list->AddBezierCubic(a, b, c, d, faded, 1.5f);
+        visibleEdges++;
+    }
+
+    // Boxes, then their chips. A box whose header is too small on screen for its name gets a label above it, drawn after everything else.
+    std::vector<uint32_t> labelled;
+    for (uint32_t boxIndex = 0; boxIndex < layout.boxes.size(); boxIndex++) {
+        const auto& box = layout.boxes[boxIndex];
+        if (!view.visible(box.x, box.y, box.width, box.height)) {
+            continue;
+        }
+        visibleBoxes++;
+        const auto& node = graph.node(box.node);
+        auto min = view.toScreen(box.x, box.y);
+        auto max = view.toScreen(box.x + box.width, box.y + box.height);
+        bool group = node.kind == NodeKind::HeaderGroup;
+        list->AddRectFilled(min, max, boxColor, 6.0f * zoom);
+        list->AddRect(min, max, group ? groupBorderColor : boxBorderColor, 6.0f * zoom, 0, box.node == selected ? 0.0f : 1.5f);
+        if (box.node == selected) {
+            list->AddRect(min, max, accentColor, 6.0f * zoom, 0, 3.0f);
+        } else if (box.node == selectedOwner) {
+            list->AddRect(min, max, IM_COL32(0x70, 0xba, 0xfa, 0x80), 6.0f * zoom, 0, 1.5f);
+        }
+        ImVec4 clip(min.x, min.y, max.x, max.y);
+        float titleSize = std::clamp(26.0f * zoom, 12.0f, 40.0f);
+        std::string kind = group ? "headers" : node.targetKind == TargetKind::Program ? "program"
+                                                                                      : "library";
+        if (node.vendored) {
+            kind += ", vendored";
+        }
+        if (rules.boxHeader * zoom < titleSize) {
+            labelled.push_back(boxIndex);
+        } else {
+            drawText(list, titleSize, min + ImVec2(std::max(8.0f, 20.0f * zoom), std::max(4.0f, 12.0f * zoom)), titleColor, node.name, clip);
+        }
+        if (rules.boxHeader * zoom >= titleSize && max.y - min.y > titleSize * 2.6f) {
+            float subSize = std::clamp(15.0f * zoom, 10.0f, 22.0f);
+            auto files = graph.children(box.node).size();
+            auto sub = std::format("{} · {} files · {} lines", kind, files, node.lines);
+            drawText(list, subSize, min + ImVec2(std::max(8.0f, 20.0f * zoom), std::max(4.0f, 12.0f * zoom) + titleSize * 1.15f), dimTextColor, sub, clip);
+        }
+
+        for (auto chipIndex : box.chips) {
+            const auto& chip = layout.chips[chipIndex];
+            if (!view.visible(chip.x, chip.y, chip.width, chip.height)) {
+                continue;
+            }
+            visibleChips++;
+            const auto& file = graph.node(chip.file);
+            auto cmin = view.toScreen(chip.x, chip.y);
+            auto cmax = view.toScreen(chip.x + chip.width, chip.y + chip.height);
+            list->AddRectFilled(cmin, cmax, file.vendored ? chipVendoredColor : chipColor, 3.0f * zoom);
+            if (chip.fanIn > 0) {
+                float edgeWidth = std::min(12.0f, 2.0f + 2.0f * std::log2(1.0f + (float) chip.fanIn));
+                list->AddRectFilled(cmin, view.toScreen(chip.x + edgeWidth, chip.y + chip.height), fanInColor, 3.0f * zoom, ImDrawFlags_RoundCornersLeft);
+            }
+            if (chip.file == selectedFile) {
+                list->AddRect(cmin, cmax, accentColor, 3.0f * zoom, 0, chip.file == selected ? 2.5f : 1.5f);
+            }
+            if (cmax.x - cmin.x < 6.0f) {
+                continue;
+            }
+            ImVec4 chipClip(cmin.x, cmin.y, cmax.x, cmax.y);
+            if (detail == Detail::Targets) {
+                float nameWidth = std::min(chip.width - 24.0f, 8.0f * (float) file.name.size());
+                list->AddRectFilled(view.toScreen(chip.x + 10.0f, chip.y + 12.0f), view.toScreen(chip.x + 10.0f + nameWidth, chip.y + 21.0f), nameBarColor);
+            } else {
+                // Never smaller than reads: at the bottom of Files detail the name is larger than its world size, clipped to the chip.
+                float nameSize = std::max(15.0f * zoom, 10.0f);
+                drawText(list, nameSize, view.toScreen(chip.x + 12.0f, chip.y + 9.0f), titleColor, file.name, chipClip);
+                std::string extensions;
+                for (const auto& path : file.paths) {
+                    auto dot = path.rfind('.');
+                    extensions += dot == std::string::npos ? std::string() : path.substr(dot);
+                    extensions += " ";
+                }
+                auto nameWidth = font()->CalcTextSizeA(nameSize, FLT_MAX, 0.0f, file.name.c_str()).x;
+                drawText(list, std::max(11.0f * zoom, 8.0f), view.toScreen(chip.x + 12.0f, chip.y + 11.0f) + ImVec2(nameWidth + 6.0f * zoom, 2.0f * zoom), dimTextColor, extensions, chipClip);
+            }
+            for (size_t row = 0; row < chip.bars.size(); row++) {
+                const auto& bar = chip.bars[row];
+                auto rect = symbolRowRect(chip, rules, row);
+                if (bar.symbol == selectedTop) {
+                    list->AddRectFilled(view.toScreen(rect.x - 4.0f, rect.y - 2.0f), view.toScreen(rect.z + 4.0f, rect.w + 2.0f), selectionFill, 2.0f);
+                }
+                if (detail == Detail::Symbols) {
+                    const auto& symbol = graph.node(bar.symbol);
+                    list->AddRectFilled(view.toScreen(rect.x, rect.y + 2.0f), view.toScreen(rect.x + 8.0f, rect.y + 10.0f), kindColor(bar.kind), 1.5f);
+                    // Names never smaller than 11 pixels: a bar row is 16 world units, so from zoom 0.8 up they fit in their row.
+                    float nameSize = std::max(11.5f * zoom, 11.0f);
+                    float rowHeight = rules.barRow * zoom;
+                    auto namePos = view.toScreen(rect.x + 13.0f, rect.y) + ImVec2(0.0f, (rowHeight - nameSize) * 0.5f - 2.0f * zoom);
+                    drawText(list, nameSize, namePos, textColor, symbol.name, chipClip);
+                    auto lines = std::format("{}", symbol.lines);
+                    float linesSize = std::max(10.0f * zoom, 9.5f);
+                    auto linesWidth = font()->CalcTextSizeA(linesSize, FLT_MAX, 0.0f, lines.c_str()).x;
+                    drawText(list, linesSize, view.toScreen(rect.z, rect.y) + ImVec2(-linesWidth, (rowHeight - linesSize) * 0.5f - 2.0f * zoom), dimTextColor, lines, chipClip);
+                } else {
+                    list->AddRectFilled(view.toScreen(rect.x, rect.y), view.toScreen(rect.x + bar.width, rect.w), kindColor(bar.kind), 1.0f * zoom);
+                }
+            }
+            if (chip.moreSymbols > 0 && detail != Detail::Targets) {
+                auto rect = symbolRowRect(chip, rules, chip.bars.size());
+                drawText(list, 10.5f * zoom, view.toScreen(rect.x, rect.y), dimTextColor, std::format("+{} more", chip.moreSymbols), chipClip);
+            }
+        }
+    }
+
+    // The selection's edges, over everything.
+    if (selectedIsBox) {
+        for (const auto& edge : layout.edges) {
+            if (edge.from != selected && edge.to != selected) {
+                continue;
+            }
+            auto color = edge.from == selected ? accentColor : inColor;
+            list->AddBezierCubic(view.toScreen(edge.p0.x, edge.p0.y), view.toScreen(edge.p1.x, edge.p1.y), view.toScreen(edge.p2.x, edge.p2.y), view.toScreen(edge.p3.x, edge.p3.y), color, 2.5f);
+            visibleEdges++;
+        }
+    }
+    auto drawChipEdges = [&](const std::set<NodeId>& files, NodeId from, ImU32 color, bool outgoing) {
+        const auto* fromChip = layout.findChip(from);
+        if (fromChip == nullptr) {
+            return;
+        }
+        for (auto file : files) {
+            const auto* chip = layout.findChip(file);
+            if (chip == nullptr || file == from) {
+                continue;
+            }
+            if (outgoing) {
+                drawCurve(list, view, chipCentre(*fromChip), chipCentre(*chip), color, 2.0f);
+            } else {
+                drawCurve(list, view, chipCentre(*chip), chipCentre(*fromChip), color, 2.0f);
+            }
+            auto cmin = view.toScreen(chip->x, chip->y);
+            auto cmax = view.toScreen(chip->x + chip->width, chip->y + chip->height);
+            list->AddRect(cmin, cmax, color, 3.0f * zoom, 0, 1.5f);
+            visibleEdges++;
+        }
+    };
+    if (selectedIsFile) {
+        std::set<NodeId> outs;
+        std::set<NodeId> ins;
+        for (const auto* edge : graph.edgesOf(selected, EdgeKind::Includes, Direction::Out)) {
+            outs.insert(edge->to);
+        }
+        for (const auto* edge : graph.edgesOf(selected, EdgeKind::Includes, Direction::In)) {
+            ins.insert(edge->from);
+        }
+        drawChipEdges(outs, selected, accentColor, true);
+        drawChipEdges(ins, selected, inColor, false);
+    }
+    if (selectedIsSymbol) {
+        std::set<NodeId> outs;
+        std::set<NodeId> ins;
+        std::set<NodeId> bases;
+        for (const auto* edge : graph.edgesOf(selected, EdgeKind::References, Direction::Out)) {
+            outs.insert(graph.fileOf(edge->to));
+        }
+        for (const auto* edge : graph.edgesOf(selected, EdgeKind::References, Direction::In)) {
+            ins.insert(edge->site != rootNode ? edge->site : graph.fileOf(edge->from));
+        }
+        for (const auto* edge : graph.edgesOf(selected, EdgeKind::Inherits, Direction::Out)) {
+            bases.insert(graph.fileOf(edge->to));
+        }
+        auto home = graph.fileOf(selected);
+        drawChipEdges(outs, home, accentColor, true);
+        drawChipEdges(ins, home, inColor, false);
+        drawChipEdges(bases, home, inheritColor, true);
+    }
+
+    // Box labels, above their boxes: the selected box's first, then the larger boxes; one that would cover a drawn label is left out.
+    {
+        std::stable_sort(labelled.begin(), labelled.end(), [&](uint32_t a, uint32_t b) {
+            const auto& boxA = layout.boxes[a];
+            const auto& boxB = layout.boxes[b];
+            if ((boxA.node == selected) != (boxB.node == selected)) {
+                return boxA.node == selected;
+            }
+            return boxA.width * boxA.height > boxB.width * boxB.height;
+        });
+        std::vector<ImVec4> taken;
+        float labelSize = 13.0f;
+        for (auto boxIndex : labelled) {
+            const auto& box = layout.boxes[boxIndex];
+            const auto& node = graph.node(box.node);
+            auto textSize = font()->CalcTextSizeA(labelSize, FLT_MAX, 0.0f, node.name.c_str());
+            auto min = view.toScreen(box.x, box.y);
+            ImVec4 rect(min.x - 3.0f, min.y - textSize.y - 5.0f, min.x + textSize.x + 3.0f, min.y - 1.0f);
+            // A label is wider than its box when zoomed out: one at the canvas's right edge moves left to stay on the canvas.
+            float shift = std::min(0.0f, view.origin.x + view.size.x - 4.0f - rect.z);
+            shift = std::max(shift, view.origin.x + 4.0f - rect.x);
+            rect.x += shift;
+            rect.z += shift;
+            bool covers = false;
+            for (const auto& other : taken) {
+                if (rect.x < other.z && rect.z > other.x && rect.y < other.w && rect.w > other.y) {
+                    covers = true;
+                    break;
+                }
+            }
+            if (covers) {
+                continue;
+            }
+            taken.push_back(rect);
+            list->AddRectFilled(ImVec2(rect.x, rect.y), ImVec2(rect.z, rect.w), IM_COL32(0x17, 0x1a, 0x21, 0xd0), 3.0f);
+            ImU32 color = box.node == selected ? accentColor : titleColor;
+            list->AddText(font(), labelSize, ImVec2(rect.x + 3.0f, rect.y + 2.0f), color, node.name.c_str());
+        }
+    }
+
+    // The breadcrumb, top left: project › owner › file › symbol.
+    {
+        std::vector<NodeId> trail;
+        for (auto id = selected; id != rootNode; id = graph.node(id).parent) {
+            trail.push_back(id);
+        }
+        std::string crumbs = "ngen";
+        for (auto it = trail.rbegin(); it != trail.rend(); ++it) {
+            crumbs += "  ›  ";
+            crumbs += graph.node(*it).name;
+        }
+        auto textSize = ImGui::CalcTextSize(crumbs.c_str());
+        list->AddRectFilled(origin + ImVec2(8.0f, 8.0f), origin + ImVec2(24.0f, 16.0f) + textSize, IM_COL32(0x1e, 0x22, 0x29, 0xe0), 4.0f);
+        list->AddText(origin + ImVec2(16.0f, 12.0f), textColor, crumbs.c_str());
+        auto detailText = std::format("{} · {:.0f} %", detailName(detail), zoom * 100.0f);
+        auto detailSize = ImGui::CalcTextSize(detailText.c_str());
+        ImVec2 detailPos(origin.x + size.x - detailSize.x - 20.0f, origin.y + 12.0f);
+        list->AddRectFilled(detailPos - ImVec2(8.0f, 4.0f), detailPos + detailSize + ImVec2(8.0f, 4.0f), IM_COL32(0x1e, 0x22, 0x29, 0xe0), 4.0f);
+        list->AddText(detailPos, textColor, detailText.c_str());
+    }
+
+    // The minimap: every box, and the view's rectangle.
+    {
+        list->AddRectFilled(miniMin - ImVec2(4.0f, 4.0f), miniMax + ImVec2(4.0f, 4.0f), IM_COL32(0x1e, 0x22, 0x29, 0xf0), 4.0f);
+        float scale = miniWidth / layout.worldWidth;
+        for (const auto& box : layout.boxes) {
+            auto color = box.node == selectedOwner ? accentColor : IM_COL32(0x46, 0x4e, 0x5f, 0xff);
+            list->AddRectFilled(miniMin + ImVec2(box.x, box.y) * scale, miniMin + ImVec2(box.x + box.width, box.y + box.height) * scale, color);
+        }
+        auto topLeft = view.toWorld(origin);
+        auto bottomRight = view.toWorld(origin + size);
+        ImVec2 vmin(std::max(miniMin.x + topLeft.x * scale, miniMin.x), std::max(miniMin.y + topLeft.y * scale, miniMin.y));
+        ImVec2 vmax(std::min(miniMin.x + bottomRight.x * scale, miniMax.x), std::min(miniMin.y + bottomRight.y * scale, miniMax.y));
+        list->AddRect(vmin, vmax, accentColor, 0.0f, 0, 1.5f);
+    }
+
+    list->PopClipRect();
+    canvas.visibleBoxes = visibleBoxes;
+    canvas.visibleChips = visibleChips;
+    canvas.visibleEdges = visibleEdges;
+    canvas.drawMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}

@@ -1,0 +1,539 @@
+#include "codeproject.h"
+
+#include "indexcache.h"
+
+#include "jobsystem.h"
+#include "log.h"
+
+#include <algorithm>
+#include <chrono>
+#include <format>
+#include <fstream>
+#include <map>
+#include <optional>
+#include <set>
+#include <tuple>
+#include <unordered_map>
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+auto msSince(Clock::time_point start) -> double {
+    return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+}
+
+// A file's stem: its path without the extension, so a header and its source are one file node.
+auto stemOf(const std::string& path) -> std::string {
+    auto slash = path.rfind('/');
+    auto dot = path.rfind('.');
+    if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) {
+        return path;
+    }
+    return path.substr(0, dot);
+}
+
+auto folderOf(const std::string& path) -> std::string {
+    auto slash = path.rfind('/');
+    return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
+}
+
+auto baseName(const std::string& path) -> std::string {
+    auto slash = path.rfind('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+auto countLines(const std::string& root, const std::string& path) -> uint32_t {
+    std::ifstream in(root + "/" + path, std::ios::binary);
+    if (!in) {
+        return 0;
+    }
+    uint32_t lines = 0;
+    char buffer[65536];
+    while (in.read(buffer, sizeof(buffer)) || in.gcount() > 0) {
+        lines += (uint32_t) std::count(buffer, buffer + in.gcount(), '\n');
+    }
+    return lines;
+}
+
+struct Unit {
+    std::string target;
+    std::string source;
+    const std::vector<std::string>* arguments = nullptr;
+};
+
+auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& stats) -> std::shared_ptr<CodeModel> {
+    auto model = std::make_shared<CodeModel>();
+    auto& graph = model->graph;
+    const auto& root = build.projectRoot;
+
+    Node project;
+    project.kind = NodeKind::Project;
+    project.name = "ngen";
+    project.fullName = "ngen";
+    graph.addNode(project);
+
+    // Targets.
+    std::map<std::string, NodeId> targetNodes;
+    std::map<std::string, NodeId> stemTargets;
+    for (const auto& target : build.targets) {
+        Node node;
+        node.kind = NodeKind::Target;
+        node.parent = rootNode;
+        node.name = target.name;
+        node.fullName = target.name;
+        node.targetKind = target.kind;
+        node.vendored = target.vendored;
+        auto id = graph.addNode(node);
+        targetNodes[target.name] = id;
+        for (const auto& source : target.sources) {
+            stemTargets.emplace(stemOf(source), id);
+        }
+    }
+
+    // Files: every source a target compiles and every project file a unit read, grouped by stem.
+    std::map<std::string, std::set<std::string>> stems;
+    for (const auto& target : build.targets) {
+        for (const auto& source : target.sources) {
+            stems[stemOf(source)].insert(source);
+        }
+    }
+    for (const auto& result : results) {
+        for (const auto& file : result.files) {
+            stems[stemOf(file)].insert(file);
+        }
+    }
+
+    // A header with no source of its own belongs to the target that compiles the most sources in its folder; a folder no target compiles
+    // anything in is a header group (the RHI's interface, the scene's plain types).
+    std::map<std::string, std::map<std::string, uint32_t>> folderCounts;
+    for (const auto& target : build.targets) {
+        for (const auto& source : target.sources) {
+            folderCounts[folderOf(source)][target.name]++;
+        }
+    }
+    auto folderTarget = [&](const std::string& folder) -> std::optional<NodeId> {
+        auto it = folderCounts.find(folder);
+        if (it == folderCounts.end()) {
+            return std::nullopt;
+        }
+        const std::string* best = nullptr;
+        uint32_t bestCount = 0;
+        for (const auto& [name, count] : it->second) {
+            if (count > bestCount) {
+                best = &name;
+                bestCount = count;
+            }
+        }
+        return targetNodes[*best];
+    };
+    std::map<std::string, NodeId> groupNodes;
+    for (const auto& [stem, paths] : stems) {
+        if (stemTargets.contains(stem) || folderTarget(folderOf(stem))) {
+            continue;
+        }
+        auto folder = folderOf(stem);
+        if (groupNodes.contains(folder)) {
+            continue;
+        }
+        Node node;
+        node.kind = NodeKind::HeaderGroup;
+        node.parent = rootNode;
+        node.name = folder;
+        node.fullName = folder;
+        groupNodes[folder] = graph.addNode(node);
+    }
+
+    std::unordered_map<std::string, NodeId> fileOfPath;
+    for (const auto& [stem, paths] : stems) {
+        Node node;
+        node.kind = NodeKind::File;
+        auto target = stemTargets.find(stem);
+        auto inFolder = folderTarget(folderOf(stem));
+        if (target != stemTargets.end()) {
+            node.parent = target->second;
+        } else if (inFolder) {
+            node.parent = *inFolder;
+        } else {
+            node.parent = groupNodes[folderOf(stem)];
+        }
+        node.vendored = graph.node(node.parent).vendored;
+        node.name = baseName(stem);
+        node.fullName = stem;
+        // Header before source.
+        std::vector<std::string> ordered(paths.begin(), paths.end());
+        std::ranges::sort(ordered, [](const std::string& a, const std::string& b) {
+            bool headerA = a.ends_with(".h") || a.ends_with(".hpp");
+            bool headerB = b.ends_with(".h") || b.ends_with(".hpp");
+            if (headerA != headerB) {
+                return headerA;
+            }
+            return a < b;
+        });
+        node.paths = ordered;
+        for (const auto& path : ordered) {
+            node.lines += countLines(root, path);
+        }
+        graph.editNode(node.parent).lines += node.lines;
+        auto id = graph.addNode(node);
+        for (const auto& path : ordered) {
+            fileOfPath[path] = id;
+        }
+    }
+
+    // Symbols, merged by USR: the first sighting, with the definition from whichever unit had it.
+    std::map<std::string, IndexedSymbol> symbols;
+    for (auto& result : results) {
+        for (auto& symbol : result.symbols) {
+            auto it = symbols.find(symbol.usr);
+            if (it == symbols.end()) {
+                symbols.emplace(symbol.usr, std::move(symbol));
+                continue;
+            }
+            if (symbol.hasDefinition && !it->second.hasDefinition) {
+                it->second.hasDefinition = true;
+                it->second.definitionPath = symbol.definitionPath;
+                it->second.definitionLine = symbol.definitionLine;
+                it->second.definitionEndLine = symbol.definitionEndLine;
+            }
+        }
+    }
+    // A type lives where it is defined: its first declaration can be a forward declaration in another header (`class FrameGraph;`).
+    for (auto& [usr, symbol] : symbols) {
+        if (isType(symbol.kind) && symbol.hasDefinition) {
+            symbol.declarationPath = symbol.definitionPath;
+            symbol.declarationLine = symbol.definitionLine;
+            symbol.declarationEndLine = symbol.definitionEndLine;
+        }
+    }
+    struct Placed {
+        const IndexedSymbol* symbol = nullptr;
+        NodeId file = 0;
+    };
+    std::vector<Placed> placed;
+    for (const auto& [usr, symbol] : symbols) {
+        auto home = fileOfPath.find(symbol.declarationPath);
+        if (home == fileOfPath.end()) {
+            home = fileOfPath.find(symbol.definitionPath);
+        }
+        if (home == fileOfPath.end()) {
+            continue;
+        }
+        placed.push_back(Placed{.symbol = &symbol, .file = home->second});
+    }
+    std::ranges::sort(placed, [&](const Placed& a, const Placed& b) {
+        if (a.file != b.file) {
+            return a.file < b.file;
+        }
+        if (a.symbol->declarationPath != b.symbol->declarationPath) {
+            return a.symbol->declarationPath < b.symbol->declarationPath;
+        }
+        if (a.symbol->declarationLine != b.symbol->declarationLine) {
+            return a.symbol->declarationLine < b.symbol->declarationLine;
+        }
+        return a.symbol->usr < b.symbol->usr;
+    });
+    std::unordered_map<std::string, NodeId> symbolNodes;
+    auto firstSymbol = (NodeId) graph.nodeCount();
+    for (size_t i = 0; i < placed.size(); i++) {
+        symbolNodes[placed[i].symbol->usr] = firstSymbol + (NodeId) i;
+    }
+    for (const auto& entry : placed) {
+        const auto& symbol = *entry.symbol;
+        Node node;
+        node.kind = symbol.kind;
+        node.parent = entry.file;
+        if (!symbol.parentUsr.empty()) {
+            if (auto parent = symbolNodes.find(symbol.parentUsr); parent != symbolNodes.end()) {
+                node.parent = parent->second;
+            }
+        }
+        node.name = symbol.name;
+        node.fullName = symbol.qualifiedName;
+        node.usr = symbol.usr;
+        node.vendored = graph.node(entry.file).vendored;
+        node.declaration = SourceRange{
+            .file = entry.file,
+            .path = symbol.declarationPath,
+            .beginLine = symbol.declarationLine,
+            .endLine = symbol.declarationEndLine,
+        };
+        if (symbol.hasDefinition) {
+            auto definitionFile = fileOfPath.find(symbol.definitionPath);
+            node.definition = SourceRange{
+                .file = definitionFile != fileOfPath.end() ? definitionFile->second : entry.file,
+                .path = symbol.definitionPath,
+                .beginLine = symbol.definitionLine,
+                .endLine = symbol.definitionEndLine,
+            };
+        } else {
+            node.definition = node.declaration;
+        }
+        node.lines = node.definition.endLine >= node.definition.beginLine ? node.definition.endLine - node.definition.beginLine + 1 : 1;
+        graph.addNode(node);
+    }
+
+    // Links between targets.
+    for (const auto& target : build.targets) {
+        auto from = targetNodes[target.name];
+        std::set<NodeId> seen;
+        for (const auto& link : target.links) {
+            auto to = targetNodes.find(link);
+            if (to == targetNodes.end() || !seen.insert(to->second).second) {
+                continue;
+            }
+            graph.addEdge(Edge{.from = from, .to = to->second, .kind = EdgeKind::Links, .site = 0});
+        }
+    }
+
+    // Includes between files, and references and bases between symbols, each once.
+    std::set<std::pair<NodeId, NodeId>> includes;
+    std::set<std::tuple<NodeId, NodeId, NodeId, EdgeKind>> references;
+    for (const auto& result : results) {
+        for (const auto& include : result.includes) {
+            auto from = fileOfPath.find(include.from);
+            auto to = fileOfPath.find(include.to);
+            if (from == fileOfPath.end() || to == fileOfPath.end() || from->second == to->second) {
+                continue;
+            }
+            includes.emplace(from->second, to->second);
+        }
+        for (const auto& reference : result.references) {
+            auto from = symbolNodes.find(reference.fromUsr);
+            auto to = symbolNodes.find(reference.toUsr);
+            if (from == symbolNodes.end() || to == symbolNodes.end() || from->second == to->second) {
+                continue;
+            }
+            NodeId site = 0;
+            if (reference.kind == EdgeKind::References) {
+                auto file = fileOfPath.find(reference.sitePath);
+                site = file != fileOfPath.end() ? file->second : 0;
+            }
+            references.emplace(from->second, to->second, site, reference.kind);
+        }
+    }
+    for (const auto& [from, to] : includes) {
+        graph.addEdge(Edge{.from = from, .to = to, .kind = EdgeKind::Includes, .site = 0});
+    }
+    for (const auto& [from, to, site, kind] : references) {
+        graph.addEdge(Edge{.from = from, .to = to, .kind = kind, .site = site});
+    }
+    graph.finish();
+
+    for (const auto& node : graph.allNodes()) {
+        if (node.kind == NodeKind::Target) {
+            stats.targets++;
+            if (node.vendored) {
+                stats.vendoredTargets++;
+            }
+        } else if (node.kind == NodeKind::HeaderGroup) {
+            stats.headerGroups++;
+        } else if (node.kind == NodeKind::File) {
+            stats.files++;
+        } else if (isSymbol(node.kind)) {
+            stats.symbols++;
+        }
+    }
+    stats.links = (uint32_t) graph.edgeCount(EdgeKind::Links);
+    stats.includes = (uint32_t) graph.edgeCount(EdgeKind::Includes);
+    stats.references = (uint32_t) graph.edgeCount(EdgeKind::References);
+    stats.inherits = (uint32_t) graph.edgeCount(EdgeKind::Inherits);
+    model->build = std::move(build);
+    return model;
+}
+
+} // namespace
+
+auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDone, std::atomic<uint32_t>* unitsTotal)
+    -> std::expected<std::shared_ptr<const CodeModel>, std::string> {
+    auto start = Clock::now();
+    IndexStats stats;
+    stats.libclang = libclangVersion();
+
+    auto build = options.targetsFile.empty() ? importBuild(options.platform, options.config) : importBuildFile(options.targetsFile);
+    if (!build) {
+        LOG_ERROR("Code", "CodeIndexFailed", options.platform + "/" + options.config).text(std::format("code index failed: {}", build.error()));
+        return std::unexpected(build.error());
+    }
+    stats.importMs = msSince(start);
+    stats.variant = build->variant;
+    stats.projectRoot = build->projectRoot;
+
+    std::vector<Unit> units;
+    std::set<std::string> sourcesSeen;
+    for (const auto& target : build->targets) {
+        if (target.vendored) {
+            continue;
+        }
+        for (const auto& [source, arguments] : target.compile) {
+            if (!options.only.empty() && source.find(options.only) == std::string::npos) {
+                continue;
+            }
+            if (!sourcesSeen.insert(source).second) {
+                continue;
+            }
+            units.push_back(Unit{.target = target.name, .source = source, .arguments = &arguments});
+        }
+    }
+    stats.units = (uint32_t) units.size();
+    if (unitsTotal != nullptr) {
+        unitsTotal->store(stats.units);
+    }
+    if (unitsDone != nullptr) {
+        unitsDone->store(0);
+    }
+    LOG_EVENT("Code", "CodeIndexStarted", build->variant)
+        .text(std::format("code index started: {} units of {} targets, {}, on {} workers", units.size(), build->targets.size(), stats.libclang, JobSystem::workerCount()))
+        .field("units", (uint64_t) units.size())
+        .field("workers", JobSystem::workerCount());
+
+    // One background job per unit: the cache's entry when it is current, else a parse, stored for the next index. This thread is not a
+    // frame, so it waits by polling the fences.
+    std::string compiler = units.empty() ? std::string() : resolveOnPath(units.front().arguments->front());
+    std::optional<IndexCache> cache;
+    if (!options.cacheFolder.empty()) {
+        auto variantFolder = build->variant;
+        std::ranges::replace(variantFolder, '/', '-');
+        cache.emplace(std::filesystem::path(options.cacheFolder) / variantFolder, build->projectRoot, compiler, stats.libclang);
+        stats.cacheFolder = cache->folder().string();
+    }
+    auto parseStart = Clock::now();
+    std::vector<UnitResult> results(units.size());
+    std::vector<uint8_t> fromCache(units.size(), 0);
+    std::vector<JobFence> fences;
+    fences.reserve(units.size());
+    const auto root = build->projectRoot;
+    IndexCache* unitCache = cache ? &*cache : nullptr;
+    bool fresh = options.fresh;
+    for (size_t i = 0; i < units.size(); i++) {
+        fences.push_back(JobSystem::submit(
+            [&units, &results, &fromCache, &root, &compiler, unitCache, fresh, i, unitsDone] {
+                std::optional<UnitResult> cached;
+                if (unitCache != nullptr && !fresh) {
+                    cached = unitCache->load(units[i].source, *units[i].arguments);
+                }
+                if (cached) {
+                    results[i] = std::move(*cached);
+                    fromCache[i] = 1;
+                } else {
+                    results[i] = indexUnit(root, units[i].target, units[i].source, *units[i].arguments, compiler);
+                    if (unitCache != nullptr) {
+                        unitCache->store(results[i], *units[i].arguments);
+                    }
+                }
+                if (unitsDone != nullptr) {
+                    unitsDone->fetch_add(1);
+                }
+            },
+            "IndexUnit",
+            JobKind::Background));
+    }
+    for (const auto& fence : fences) {
+        while (!fence.ready()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+    stats.parseMs = msSince(parseStart);
+    stats.unitsFromCache = (uint32_t) std::ranges::count(fromCache, 1);
+    stats.unitsParsed = stats.units - stats.unitsFromCache;
+    if (cache) {
+        stats.cacheStale = cache->stale();
+        stats.cacheBytesRead = cache->bytesRead();
+        stats.cacheBytesWritten = cache->bytesWritten();
+    }
+    for (const auto& result : results) {
+        stats.parseCpuMs += result.ms;
+        if (result.errors > 0) {
+            stats.unitsWithErrors++;
+            stats.failures.push_back(UnitFailure{.source = result.source, .errors = result.errors, .firstError = result.firstError});
+            LOG_WARNING("Code", "CodeUnitFailed", result.source)
+                .text(std::format("{}: {} errors, the first: {}", result.source, result.errors, result.firstError))
+                .field("errors", result.errors);
+        }
+    }
+
+    auto mergeStart = Clock::now();
+    auto model = mergeModel(std::move(*build), results, stats);
+    stats.mergeMs = msSince(mergeStart);
+
+    auto layoutStart = Clock::now();
+    model->layout = layoutGraph(model->graph, LayoutRules{});
+    stats.layoutMs = msSince(layoutStart);
+    stats.rows = model->layout.rows;
+    stats.edgesDrawnByDefault = (uint32_t) std::ranges::count_if(model->layout.edges, [](const LayoutEdge& edge) {
+        return edge.drawnByDefault;
+    });
+    model->stats = stats;
+
+    LOG_EVENT("Code", "CodeIndexFinished", stats.variant)
+        .text(std::format("code index finished: {} targets, {} files, {} symbols; {} includes, {} references; {} units ({} from the cache, {} "
+                          "parsed) in {:.0f} ms ({:.0f} ms of work), {} with errors",
+                          stats.targets,
+                          stats.files,
+                          stats.symbols,
+                          stats.includes,
+                          stats.references,
+                          stats.units,
+                          stats.unitsFromCache,
+                          stats.unitsParsed,
+                          stats.parseMs,
+                          stats.parseCpuMs,
+                          stats.unitsWithErrors))
+        .field("targets", stats.targets)
+        .field("files", stats.files)
+        .field("symbols", stats.symbols)
+        .field("units", stats.units)
+        .field("units_with_errors", stats.unitsWithErrors)
+        .field("units_from_cache", stats.unitsFromCache)
+        .field("units_parsed", stats.unitsParsed)
+        .field("ms", stats.parseMs);
+    LOG_EVENT("Code", "CodeLayoutFinished", stats.variant)
+        .text(std::format("code layout: {} boxes in {} rows, {} chips, {} of {} links drawn by default, in {:.0f} ms", model->layout.boxes.size(), stats.rows, model->layout.chips.size(), stats.edgesDrawnByDefault, model->layout.edges.size(), stats.layoutMs))
+        .field("boxes", (uint64_t) model->layout.boxes.size())
+        .field("rows", stats.rows)
+        .field("ms", stats.layoutMs);
+    return std::shared_ptr<const CodeModel>(std::move(model));
+}
+
+CodeProject::CodeProject(IndexOptions options) : indexOptions(std::move(options)) {
+}
+
+CodeProject::~CodeProject() {
+    if (worker.joinable()) {
+        worker.join();
+    }
+}
+
+auto CodeProject::reindex(bool fresh) -> void {
+    if (running.load()) {
+        return;
+    }
+    if (worker.joinable()) {
+        worker.join();
+    }
+    running = true;
+    worker = std::jthread([this, fresh] {
+        auto options = indexOptions;
+        options.fresh = options.fresh || fresh;
+        auto made = buildCodeModel(options, &done, &total);
+        std::lock_guard lock(resultMutex);
+        result = std::move(made);
+        resultReady = true;
+        running = false;
+    });
+}
+
+auto CodeProject::poll() -> bool {
+    std::lock_guard lock(resultMutex);
+    if (!resultReady) {
+        return false;
+    }
+    resultReady = false;
+    if (!result) {
+        error = result.error();
+        return false;
+    }
+    error.clear();
+    current = *result;
+    return true;
+}
