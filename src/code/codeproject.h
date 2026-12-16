@@ -2,6 +2,7 @@
 
 #include "buildimport.h"
 #include "clangindex.h"
+#include "codeflow.h"
 #include "codegraph.h"
 #include "codelayout.h"
 
@@ -55,12 +56,20 @@ struct IndexStats {
     double layoutMs = 0.0;
     uint32_t rows = 0;
     uint32_t edgesDrawnByDefault = 0;
+    // The flow model: functions with a flow, the calls in them, thread starts, programs with threads, and hand-offs.
+    uint32_t flows = 0;
+    uint32_t calls = 0;
+    uint32_t threadStarts = 0;
+    uint32_t programs = 0;
+    uint32_t handOffs = 0;
+    double flowMs = 0.0;
 };
 
 struct CodeModel {
     BuildModel build;
     CodeGraph graph;
     CodeLayout layout;
+    FlowModel flow;
     IndexStats stats;
 };
 

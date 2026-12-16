@@ -1,6 +1,9 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "codecanvas.h"
 
+#include "canvasview.h"
+#include "flownav.h"
+
 #include "uistyle.h"
 
 #include <algorithm>
@@ -30,40 +33,12 @@ constexpr ImU32 headerLinkColor = IM_COL32(0xc5, 0xa5, 0xf5, 0x50);
 constexpr ImU32 fanInColor = IM_COL32(0x70, 0xba, 0xfa, 0xc0);
 constexpr ImU32 selectionFill = IM_COL32(0x70, 0xba, 0xfa, 0x40);
 
-struct View {
-    ImVec2 origin;
-    ImVec2 size;
-    float centreX = 0.0f;
-    float centreY = 0.0f;
-    float zoom = 1.0f;
-
-    auto toScreen(float x, float y) const -> ImVec2 {
-        return ImVec2(origin.x + size.x * 0.5f + (x - centreX) * zoom, origin.y + size.y * 0.5f + (y - centreY) * zoom);
-    }
-    auto toWorld(ImVec2 point) const -> ImVec2 {
-        return ImVec2(centreX + (point.x - origin.x - size.x * 0.5f) / zoom, centreY + (point.y - origin.y - size.y * 0.5f) / zoom);
-    }
-    auto visible(float x, float y, float width, float height) const -> bool {
-        auto a = toScreen(x, y);
-        auto b = toScreen(x + width, y + height);
-        return b.x >= origin.x && a.x <= origin.x + size.x && b.y >= origin.y && a.y <= origin.y + size.y;
-    }
-};
-
 auto font() -> ImFont* {
     return ImGui::GetFont();
 }
 
 auto drawText(ImDrawList* list, float size, ImVec2 pos, ImU32 color, std::string_view text, const ImVec4& clip) -> void {
     list->AddText(font(), size, pos, color, text.data(), text.data() + text.size(), 0.0f, &clip);
-}
-
-// The chip and bar row a symbol draws in: its own, or its top-level parent's for a member.
-auto topLevelSymbol(const CodeGraph& graph, NodeId id) -> NodeId {
-    while (id != rootNode && graph.node(id).parent != rootNode && graph.node(graph.node(id).parent).kind != NodeKind::File) {
-        id = graph.node(id).parent;
-    }
-    return id;
 }
 
 auto symbolRowRect(const LayoutChip& chip, const LayoutRules& rules, size_t row) -> ImVec4 {
@@ -75,7 +50,7 @@ auto chipCentre(const LayoutChip& chip) -> ImVec2 {
     return ImVec2(chip.x + chip.width * 0.5f, chip.y + chip.height * 0.5f);
 }
 
-auto drawCurve(ImDrawList* list, const View& view, ImVec2 from, ImVec2 to, ImU32 color, float thickness) -> void {
+auto drawCurve(ImDrawList* list, const CanvasView& view, ImVec2 from, ImVec2 to, ImU32 color, float thickness) -> void {
     auto a = view.toScreen(from.x, from.y);
     auto d = view.toScreen(to.x, to.y);
     float bend = std::max(40.0f, std::abs(d.y - a.y) * 0.4f);
@@ -113,6 +88,8 @@ auto kindColor(NodeKind kind) -> ImU32 {
     }
 }
 
+constexpr uint32_t flyFrameCount = 15;
+
 auto CodeCanvas::frameRect(CanvasState& canvas, ImVec2 size, float x, float y, float width, float height, float maxZoom) -> void {
     float zoomX = size.x * 0.8f / std::max(width, 1.0f);
     float zoomY = size.y * 0.8f / std::max(height, 1.0f);
@@ -128,6 +105,29 @@ auto CodeCanvas::applyRequests(const CodeModel& model, CanvasState& canvas, ImVe
         frameRect(canvas, size, 0.0f, 0.0f, layout.worldWidth, layout.worldHeight, 6.0f);
         // The whole graph, not 80 % of it: fitting is the overview.
         canvas.zoom = std::min(size.x / layout.worldWidth, size.y / layout.worldHeight) * 0.97f;
+    }
+    // A flight to a symbol's row (opening a flow, stepping in or back): the same frames every time, so a script's screenshot after it is
+    // the same picture.
+    if (canvas.flyRequested) {
+        canvas.flyRequested = false;
+        if (auto place = rowOf(model.graph, layout, canvas.flySymbol)) {
+            const auto& chip = layout.chips[place->chip];
+            canvas.flyZoom = std::clamp(canvas.zoom, 1.2f, 2.0f);
+            // The chip's right edge where the card's left edge goes, leaving the right of the canvas for the card; never further left than
+            // the chip's left edge 24 pixels in.
+            float chipRight = (size.x - FlowCard::width - 48.0f - size.x * 0.5f) / canvas.flyZoom;
+            float chipLeft = (24.0f - size.x * 0.5f) / canvas.flyZoom;
+            canvas.flyX = std::min(chip.x + chip.width - chipRight, chip.x - chipLeft);
+            canvas.flyY = (place->y0 + place->y1) * 0.5f;
+            canvas.flyFrames = flyFrameCount;
+        }
+    }
+    if (canvas.flyFrames > 0) {
+        float t = 1.0f / (float) canvas.flyFrames;
+        canvas.centreX += (canvas.flyX - canvas.centreX) * t;
+        canvas.centreY += (canvas.flyY - canvas.centreY) * t;
+        canvas.zoom *= std::pow(canvas.flyZoom / canvas.zoom, t);
+        canvas.flyFrames--;
     }
     if (!canvas.frameRequested) {
         return;
@@ -229,8 +229,9 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
     };
 
     // Input: wheel zooms about the cursor, a drag pans, a click selects, a double-click frames or opens the code.
-    View view{origin, size, canvas.centreX, canvas.centreY, canvas.zoom};
+    CanvasView view{origin, size, canvas.centreX, canvas.centreY, canvas.zoom};
     if (hovered && io.MouseWheel != 0.0f) {
+        canvas.flyFrames = 0;
         auto before = view.toWorld(io.MousePos);
         canvas.zoom = std::clamp(canvas.zoom * std::pow(1.15f, io.MouseWheel), 0.02f, 6.0f);
         canvas.centreX = before.x - (io.MousePos.x - origin.x - size.x * 0.5f) / canvas.zoom;
@@ -251,11 +252,12 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         dragging = true;
     } else if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
         dragging = true;
+        canvas.flyFrames = 0;
         auto delta = io.MousePos - dragStart;
         canvas.centreX = dragCentreX - delta.x / canvas.zoom;
         canvas.centreY = dragCentreY - delta.y / canvas.zoom;
     }
-    view = View{origin, size, canvas.centreX, canvas.centreY, canvas.zoom};
+    view = CanvasView{origin, size, canvas.centreX, canvas.centreY, canvas.zoom};
     if (released && !dragging && !minimapHeld) {
         auto world = view.toWorld(io.MousePos);
         canvas.selected = hitTest(*model, world.x, world.y);
@@ -268,6 +270,10 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
             if (isSymbol(graph.node(hit).kind)) {
                 canvas.drawerOpen = true;
                 canvas.drawerNode = hit;
+                // A function with steps opens its flow beside it.
+                if (model->flow.flowOf(hit) != nullptr) {
+                    openFlow(*model, canvas, hit);
+                }
             } else {
                 canvas.frameRequested = true;
                 canvas.frameNode = hit;
@@ -466,7 +472,9 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         drawChipEdges(outs, selected, accentColor, true);
         drawChipEdges(ins, selected, inColor, false);
     }
-    if (selectedIsSymbol) {
+    // A followed function draws its calls; its references would draw the same chips again.
+    bool following = selected != rootNode && (selected == canvas.flowNode || selected == canvas.follow);
+    if (selectedIsSymbol && !following) {
         std::set<NodeId> outs;
         std::set<NodeId> ins;
         std::set<NodeId> bases;
@@ -483,6 +491,12 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         drawChipEdges(outs, home, accentColor, true);
         drawChipEdges(ins, home, inColor, false);
         drawChipEdges(bases, home, inheritColor, true);
+    }
+
+    // The flow and the threads, over the selection's edges.
+    visibleEdges += flowLayer.drawFollow(*model, canvas, view, list);
+    if (canvas.showThreads) {
+        flowLayer.drawThreads(*model, canvas, view, list);
     }
 
     // Box labels, above their boxes: the selected box's first, then the larger boxes; one that would cover a drawn label is left out.
@@ -562,6 +576,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
     }
 
     list->PopClipRect();
+    flowCard.draw(*model, canvas, view);
     canvas.visibleBoxes = visibleBoxes;
     canvas.visibleChips = visibleChips;
     canvas.visibleEdges = visibleEdges;

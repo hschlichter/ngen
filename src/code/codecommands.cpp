@@ -1,6 +1,7 @@
 #include "codecommands.h"
 
 #include "consolecommands.h"
+#include "flownav.h"
 #include "log.h"
 #include "rpcregistry.h"
 
@@ -253,6 +254,260 @@ auto indexJson(const CodeProject* project, const CodeModel* model) -> Json {
     return out;
 }
 
+auto ownerName(const CodeGraph& graph, NodeId id) -> std::string {
+    auto owner = graph.ownerOf(id);
+    return owner != rootNode ? graph.node(owner).name : std::string();
+}
+
+auto stepJson(const CodeGraph& graph, const FlowStep& step, size_t index) -> Json {
+    Json out{{"index", index}, {"kind", flowKindName(step.kind)}, {"parent", step.parent}, {"line", step.line}};
+    if (!step.text.empty()) {
+        out["text"] = step.text;
+    }
+    if (!step.comment.empty()) {
+        out["comment"] = step.comment;
+    }
+    if (step.callee != rootNode) {
+        out["callee"] = graph.node(step.callee).fullName;
+        out["target"] = ownerName(graph, step.callee);
+    }
+    if (step.isVirtual) {
+        out["virtual"] = true;
+        Json targets = Json::array();
+        for (auto target : step.targets) {
+            targets.push_back(graph.node(target).fullName);
+        }
+        out["runs"] = targets;
+        if (step.receiver != rootNode) {
+            out["receiver"] = graph.node(step.receiver).fullName;
+        }
+    }
+    return out;
+}
+
+// The threads of every program that reach a function: "Main", "Render".
+auto threadsReaching(const CodeModel& model, NodeId function) -> Json {
+    Json out = Json::array();
+    for (const auto& program : model.flow.programs) {
+        auto it = program.threadMask.find(function);
+        if (it == program.threadMask.end()) {
+            continue;
+        }
+        for (size_t t = 0; t < program.threads.size(); t++) {
+            if ((it->second & (uint64_t{1} << t)) != 0) {
+                out.push_back(Json{{"program", model.graph.node(program.program).name}, {"thread", program.threads[t].name}});
+            }
+        }
+    }
+    return out;
+}
+
+auto flowJson(const CodeModel& model, NodeId id) -> Json {
+    const auto& graph = model.graph;
+    const auto* flow = model.flow.flowOf(id);
+    Json out{{"function", briefJson(graph, id)}};
+    if (flow == nullptr) {
+        out["steps"] = Json::array();
+        out["folds"] = Json::array();
+        return out;
+    }
+    out["path"] = flow->path;
+    out["line"] = graph.node(id).definition.beginLine;
+    Json folds = Json::array();
+    for (const auto& fold : foldsOf(graph, *flow)) {
+        folds.push_back(Json{{"title", fold.title}, {"comment", fold.comment}, {"step", fold.step}, {"roots", fold.roots}, {"calls", fold.calls}});
+    }
+    out["folds"] = folds;
+    Json steps = Json::array();
+    for (size_t i = 0; i < flow->steps.size(); i++) {
+        steps.push_back(stepJson(graph, flow->steps[i], i));
+    }
+    out["steps"] = steps;
+    Json uses = Json::array();
+    for (const auto& use : flow->uses) {
+        Json locks = Json::array();
+        for (auto lock : use.locks) {
+            locks.push_back(graph.node(lock).fullName);
+        }
+        uses.push_back(Json{{"member", graph.node(use.field).fullName}, {"kind", accessKindName(use.kind)}, {"line", use.line}, {"atomic", use.atomic}, {"locks", locks}});
+    }
+    out["members"] = uses;
+    out["threads"] = threadsReaching(model, id);
+    return out;
+}
+
+auto threadsJson(const CodeModel& model, const ProgramThreads& program) -> Json {
+    const auto& graph = model.graph;
+    Json threads = Json::array();
+    for (size_t t = 0; t < program.threads.size(); t++) {
+        const auto& thread = program.threads[t];
+        std::set<NodeId> files;
+        for (auto function : thread.reached) {
+            files.insert(graph.fileOf(function));
+        }
+        Json entry{{"index", t}, {"name", thread.name}, {"functions", thread.reached.size()}, {"files", files.size()}};
+        if (thread.entry != rootNode) {
+            entry["entry"] = graph.node(thread.entry).fullName;
+        }
+        if (thread.startedIn != rootNode) {
+            entry["started_in"] = graph.node(thread.startedIn).fullName;
+            const auto* flow = model.flow.flowOf(thread.startedIn);
+            if (flow != nullptr && thread.startStep >= 0) {
+                entry["start"] = Json{{"path", flow->path}, {"line", flow->steps[(size_t) thread.startStep].line}, {"step", thread.startStep}};
+            }
+        }
+        threads.push_back(entry);
+    }
+    Json handOffs = Json::array();
+    for (const auto& handOff : program.handOffs) {
+        Json members = Json::array();
+        for (auto member : handOff.members) {
+            members.push_back(graph.node(member).fullName);
+        }
+        Json locks = Json::array();
+        for (auto lock : handOff.locks) {
+            locks.push_back(graph.node(lock).fullName);
+        }
+        handOffs.push_back(Json{
+            {"from", program.threads[handOff.from].name},
+            {"to", program.threads[handOff.to].name},
+            {"writer", graph.node(handOff.writer).fullName},
+            {"reader", graph.node(handOff.reader).fullName},
+            {"members", members},
+            {"locks", locks},
+            {"atomic", handOff.atomic},
+            {"shared", handOff.shared},
+            {"inferred", true},
+        });
+    }
+    return Json{{"program", graph.node(program.program).name}, {"main", graph.node(program.main).fullName}, {"threads", threads}, {"hand_offs", handOffs}};
+}
+
+// A program target by name, or the program whose main a name resolves to.
+auto findProgram(const CodeModel& model, std::string_view name) -> const ProgramThreads* {
+    auto id = resolveNode(model.graph, name);
+    if (!id) {
+        return nullptr;
+    }
+    if (const auto* program = model.flow.programOf(*id)) {
+        return program;
+    }
+    return model.flow.programOf(model.graph.ownerOf(*id));
+}
+
+auto printFlow(const CodeModel& model, NodeId id) -> void {
+    const auto& graph = model.graph;
+    const auto* flow = model.flow.flowOf(id);
+    std::println("{}  {}:{}", graph.node(id).fullName, graph.node(id).definition.path, graph.node(id).definition.beginLine);
+    if (flow == nullptr) {
+        std::println("  no flow: no calls into the project");
+        return;
+    }
+    auto depthOf = [&](size_t index) {
+        int depth = 0;
+        for (auto parent = flow->steps[index].parent; parent >= 0; parent = flow->steps[(size_t) parent].parent) {
+            depth++;
+        }
+        return depth;
+    };
+    for (const auto& fold : foldsOf(graph, *flow)) {
+        std::println("▾ {} · {} steps", fold.title, fold.calls.size());
+        if (!fold.comment.empty()) {
+            std::println("      // {}", fold.comment);
+        }
+        int base = fold.step >= 0 ? depthOf((size_t) fold.step) + 1 : 0;
+        std::set<uint32_t> in;
+        for (size_t i = 0; i < flow->steps.size(); i++) {
+            for (auto root : fold.roots) {
+                bool inside = i == root;
+                for (auto parent = flow->steps[i].parent; parent >= 0 && !inside; parent = flow->steps[(size_t) parent].parent) {
+                    inside = parent == (int32_t) root;
+                }
+                if (inside) {
+                    in.insert((uint32_t) i);
+                }
+            }
+        }
+        for (auto i : in) {
+            const auto& step = flow->steps[i];
+            if (step.kind == FlowKind::Address) {
+                continue;
+            }
+            auto indent = std::string((size_t) (depthOf(i) - base) * 2 + 2, ' ');
+            auto number = std::ranges::find(fold.calls, i);
+            std::string label = number != fold.calls.end() ? std::format("{:>3}", number - fold.calls.begin() + 1) : std::string("   ");
+            std::string detail;
+            if (step.kind == FlowKind::Call || step.kind == FlowKind::ThreadStart || step.kind == FlowKind::Lambda) {
+                for (auto target : step.targets.empty() && step.callee != rootNode ? std::vector<NodeId>{step.callee} : step.targets) {
+                    detail += std::format("  → {} [{}]", graph.node(target).fullName, ownerName(graph, target));
+                }
+            }
+            std::string head;
+            switch (step.kind) {
+                case FlowKind::Block:
+                    head = "// " + step.comment;
+                    break;
+                case FlowKind::ThreadStart:
+                    head = "thread: " + step.text;
+                    break;
+                case FlowKind::Lambda:
+                    head = "lambda";
+                    break;
+                case FlowKind::Indirect:
+                    head = "indirect: " + step.text;
+                    break;
+                default:
+                    head = step.text;
+                    break;
+            }
+            // A loop's or a branch's comment, above it as in the code.
+            bool structured = step.kind == FlowKind::Loop || step.kind == FlowKind::Branch || step.kind == FlowKind::Else;
+            if (structured && !step.comment.empty()) {
+                std::println("    {}      // {}", indent, step.comment);
+            }
+            std::println("{} {}{:<5} {}{}", label, indent, std::format("#{}", i), head, detail);
+        }
+    }
+}
+
+auto printThreads(const CodeModel& model, const ProgramThreads& program) -> void {
+    auto value = threadsJson(model, program);
+    std::println("{}: {} threads, {} hand-offs (inferred)", value["program"].get<std::string>(), value["threads"].size(), value["hand_offs"].size());
+    for (const auto& thread : value["threads"]) {
+        std::println("  {:<28} entry {:<36} {} functions, {} files{}",
+                     thread["name"].get<std::string>(),
+                     thread.value("entry", ""),
+                     thread["functions"].get<size_t>(),
+                     thread["files"].get<size_t>(),
+                     thread.contains("start") ? std::format("  started at {}:{}", thread["start"]["path"].get<std::string>(), thread["start"]["line"].get<uint32_t>()) : std::string());
+    }
+    size_t shared = 0;
+    for (const auto& handOff : value["hand_offs"]) {
+        if (handOff["shared"].get<bool>()) {
+            shared++;
+            continue;
+        }
+        std::string members;
+        for (const auto& member : handOff["members"]) {
+            members += (members.empty() ? "" : ", ") + member.get<std::string>();
+        }
+        std::string locks;
+        for (const auto& lock : handOff["locks"]) {
+            locks += (locks.empty() ? "" : ", ") + lock.get<std::string>();
+        }
+        std::println("  {} → {}: {} → {}  [{}]  {}",
+                     handOff["from"].get<std::string>(),
+                     handOff["to"].get<std::string>(),
+                     handOff["writer"].get<std::string>(),
+                     handOff["reader"].get<std::string>(),
+                     members,
+                     handOff["atomic"].get<bool>() && locks.empty() ? std::string("atomic") : "under " + locks);
+    }
+    if (shared > 0) {
+        std::println("  and {} through functions most threads run (the profiler's, the log's): --json lists them", shared);
+    }
+}
+
 auto round1(float value) -> double {
     return std::round((double) value * 10.0) / 10.0;
 }
@@ -331,6 +586,99 @@ auto selectionJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         return Json{{"selected", nullptr}};
     }
     return Json{{"selected", nodeJson(*model, canvas.selected)}};
+}
+
+// The flow card and Follow: the function open, its folds, the selected step with where it lands and the threads it hands work to, the trail
+// stepped in through.
+auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
+    Json out{{"open", canvas.flowNode != rootNode}};
+    if (model == nullptr) {
+        return out;
+    }
+    const auto& graph = model->graph;
+    out["follow"] = canvas.follow != rootNode ? briefJson(graph, canvas.follow) : Json(nullptr);
+    const auto* flow = canvas.flowNode != rootNode ? model->flow.flowOf(canvas.flowNode) : nullptr;
+    if (flow == nullptr) {
+        return out;
+    }
+    out["function"] = briefJson(graph, canvas.flowNode);
+    out["path"] = flow->path;
+    auto folds = foldsOf(graph, *flow);
+    Json foldsOut = Json::array();
+    for (const auto& fold : folds) {
+        foldsOut.push_back(Json{{"title", fold.title}, {"comment", fold.comment}, {"calls", fold.calls.size()}});
+    }
+    out["folds"] = foldsOut;
+    out["fold"] = canvas.flowFold;
+    const auto* program = threadsProgramFor(*model, canvas, canvas.flowNode);
+    if (program != nullptr) {
+        out["program"] = graph.node(program->program).name;
+        Json runsOn = Json::array();
+        if (auto it = program->threadMask.find(canvas.flowNode); it != program->threadMask.end()) {
+            for (size_t t = 0; t < program->threads.size(); t++) {
+                if ((it->second & (uint64_t{1} << t)) != 0) {
+                    runsOn.push_back(program->threads[t].name);
+                }
+            }
+        }
+        out["runs_on"] = runsOn;
+    }
+    if (canvas.flowStep >= 0 && canvas.flowStep < (int32_t) flow->steps.size()) {
+        const auto& step = flow->steps[(size_t) canvas.flowStep];
+        auto stepOut = stepJson(graph, step, (size_t) canvas.flowStep);
+        stepOut["number"] = flowStepNumber(*model, canvas);
+        Json targets = Json::array();
+        for (auto target : step.targets) {
+            targets.push_back(briefJson(graph, target));
+        }
+        stepOut["targets"] = targets;
+        if (program != nullptr) {
+            Json handsTo = Json::array();
+            for (auto to : stepHandsTo(*model, *program, canvas.flowNode, step)) {
+                handsTo.push_back(program->threads[to].name);
+            }
+            stepOut["hands_to"] = handsTo;
+            stepOut["hands_to_inferred"] = true;
+        }
+        out["step"] = stepOut;
+    } else {
+        out["step"] = nullptr;
+    }
+    Json trail = Json::array();
+    for (const auto& entry : canvas.flowTrail) {
+        trail.push_back(Json{{"function", graph.node(entry.function).fullName}, {"fold", entry.fold}, {"step", entry.step}});
+    }
+    out["trail"] = trail;
+    return out;
+}
+
+// The threads overlay: on or off, the program it shows, its threads and how many hand-offs.
+auto threadsStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
+    Json out{{"show", canvas.showThreads}};
+    if (model == nullptr) {
+        return out;
+    }
+    const auto& graph = model->graph;
+    auto focus = canvas.flowNode != rootNode ? canvas.flowNode : canvas.selected;
+    const auto* program = threadsProgramFor(*model, canvas, focus != rootNode && isSymbol(graph.node(focus).kind) ? focus : rootNode);
+    if (program == nullptr) {
+        out["program"] = nullptr;
+        return out;
+    }
+    out["program"] = graph.node(program->program).name;
+    Json threads = Json::array();
+    for (const auto& thread : program->threads) {
+        threads.push_back(Json{{"name", thread.name}, {"entry", graph.node(thread.entry).fullName}, {"functions", thread.reached.size()}});
+    }
+    out["threads"] = threads;
+    size_t shared = 0;
+    for (const auto& handOff : program->handOffs) {
+        shared += handOff.shared ? 1 : 0;
+    }
+    out["hand_offs"] = program->handOffs.size() - shared;
+    out["hand_offs_shared"] = shared;
+    out["inferred"] = true;
+    return out;
 }
 
 auto enumField(std::string name, std::string description, std::vector<std::string> values) -> RpcField {
@@ -455,6 +803,46 @@ auto viewParser(const std::string& args) -> std::expected<rpc::Json, std::string
     return rpc::Json{{"x", values[0]}, {"y", values[1]}, {"zoom", values[2]}};
 }
 
+// "<n>", "#<index>", "in", or "<n> in"
+auto stepParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto text = trim(args);
+    rpc::Json out = rpc::Json::object();
+    if (text.ends_with(" in") || text == "in") {
+        out["in"] = true;
+        text = trim(text.substr(0, text.size() - 2));
+    }
+    if (text.empty()) {
+        if (out.contains("in")) {
+            return out;
+        }
+        return std::unexpected("step <n> | #<index> | in | <n> in");
+    }
+    bool byIndex = text.starts_with("#");
+    auto digits = byIndex ? std::string_view(text).substr(1) : std::string_view(text);
+    uint32_t value = 0;
+    auto [ptr, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+    if (ec != std::errc() || ptr != digits.data() + digits.size()) {
+        return std::unexpected("step <n> | #<index> | in | <n> in");
+    }
+    out[byIndex ? "index" : "number"] = value;
+    return out;
+}
+
+// "on", "off", "on <program>"
+auto threadsParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto text = trim(args);
+    auto space = text.find(' ');
+    auto word = space == std::string::npos ? text : text.substr(0, space);
+    if (word != "on" && word != "off") {
+        return std::unexpected("threads on [program] | off");
+    }
+    rpc::Json out{{"show", word == "on"}};
+    if (space != std::string::npos) {
+        out["program"] = trim(text.substr(space + 1));
+    }
+    return out;
+}
+
 // "<name> [file]"
 auto recordParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     auto text = trim(args);
@@ -506,6 +894,18 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     (*producers)["code.selection"] = [context] {
         return selectionJson(context->project->model().get(), *context->canvas);
     };
+    (*producers)["code.flow"] = [context] {
+        return flowStateJson(context->project->model().get(), *context->canvas);
+    };
+    (*producers)["code.threads"] = [context] {
+        return threadsStateJson(context->project->model().get(), *context->canvas);
+    };
+    records.add("code.flow", "The flow card and Follow: the function open, its folds, the selected step, where it lands and the threads it hands work to (inferred), the trail stepped in through", [producers](RpcResponder responder) {
+        responder.respond(producers->at("code.flow")());
+    });
+    records.add("code.threads", "The threads overlay: on or off, the program it shows, its threads and the count of hand-offs (inferred)", [producers](RpcResponder responder) {
+        responder.respond(producers->at("code.threads")());
+    });
     records.add("code.index", "The code index: variant, libclang, counts of targets, files, symbols and edges, units with errors, timings", [producers](RpcResponder responder) {
         responder.respond(producers->at("code.index")());
     });
@@ -745,9 +1145,191 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         });
     registry.add(
         {
+            .name = "code.flow",
+            .summary = "A function's flow: its steps in order with what each call lands on, its folds, and the threads that run it",
+            .params = {requiredField("name", RpcType::String, "full name, short name or #id of a function")},
+            .result = "{function, path, folds, steps, uses, threads}",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            auto id = requireNode(*model, params, responder);
+            if (!id) {
+                return;
+            }
+            if (model->flow.flowOf(*id) == nullptr) {
+                responder.fail(rpc::appError, std::format("{} has no flow: not a function defined in the project, or it calls nothing", model->graph.node(*id).fullName));
+                return;
+            }
+            responder.respond(flowJson(*model, *id));
+        });
+    registry.add(
+        {
+            .name = "code.flow.open",
+            .summary = "Open a function's flow card beside its row, follow its calls and fly to it",
+            .params = {requiredField("name", RpcType::String, "full name, short name or #id of a function")},
+            .result = "the code.flow record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            auto id = requireNode(*model, params, responder);
+            if (!id) {
+                return;
+            }
+            if (model->flow.flowOf(*id) == nullptr) {
+                responder.fail(rpc::appError, std::format("{} has no flow", model->graph.node(*id).fullName));
+                return;
+            }
+            openFlow(*model, *context->canvas, *id);
+            responder.respond(flowStateJson(model, *context->canvas));
+        });
+    registry.add(
+        {
+            .name = "code.flow.close",
+            .summary = "Close the flow card",
+            .params = {},
+            .result = "the code.flow record",
+        },
+        [context](const rpc::Json& /*params*/, RpcResponder responder) {
+            closeFlow(*context->canvas);
+            responder.respond(flowStateJson(context->project->model().get(), *context->canvas));
+        });
+    registry.add(
+        {
+            .name = "code.flow.step",
+            .summary = "Select a step of the open flow, by its number in the open fold or its index; with in, step into its callee",
+            .params = {optionalField("number", RpcType::Int, "the step's number in the open fold, from 1"),
+                       optionalField("index", RpcType::Int, "the step's index in the function's steps (#index in the card's terms)"),
+                       optionalField("in", RpcType::Bool, "step into the selected step's callee after selecting")},
+            .result = "the code.flow record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            auto& canvas = *context->canvas;
+            if (canvas.flowNode == rootNode) {
+                responder.fail(rpc::appError, "no flow is open: code.flow.open first");
+                return;
+            }
+            if (params.contains("number") && !selectFlowStep(*model, canvas, params.value("number", 0u))) {
+                responder.fail(rpc::appError, std::format("the open fold has no step {}", params.value("number", 0u)));
+                return;
+            }
+            if (params.contains("index") && !selectFlowStepIndex(*model, canvas, params.value("index", -1))) {
+                responder.fail(rpc::appError, std::format("the flow has no step #{}", params.value("index", -1)));
+                return;
+            }
+            if (params.value("in", false) && !stepIn(*model, canvas)) {
+                responder.fail(rpc::appError, "the selected step calls no project function");
+                return;
+            }
+            responder.respond(flowStateJson(model, canvas));
+        });
+    registry.add(
+        {
+            .name = "code.flow.back",
+            .summary = "Step back out to the function the last step in came from",
+            .params = {},
+            .result = "the code.flow record",
+        },
+        [context](const rpc::Json& /*params*/, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            if (!stepBack(*model, *context->canvas)) {
+                responder.fail(rpc::appError, "nothing to step back to");
+                return;
+            }
+            responder.respond(flowStateJson(model, *context->canvas));
+        });
+    registry.add(
+        {
+            .name = "code.follow",
+            .summary = "Draw a function's calls as edges to where they land, without the card; no name stops following",
+            .params = {optionalField("name", RpcType::String, "full name, short name or #id of a function")},
+            .result = "the code.flow record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            auto& canvas = *context->canvas;
+            if (params.value("name", "").empty()) {
+                canvas.follow = rootNode;
+                responder.respond(flowStateJson(model, canvas));
+                return;
+            }
+            auto id = requireNode(*model, params, responder);
+            if (!id) {
+                return;
+            }
+            if (model->flow.flowOf(*id) == nullptr) {
+                responder.fail(rpc::appError, std::format("{} has no flow", model->graph.node(*id).fullName));
+                return;
+            }
+            canvas.follow = *id;
+            canvas.selected = *id;
+            LOG_EVENT("Code", "CodeFollowed", model->graph.node(*id).fullName).text(std::format("following {}", model->graph.node(*id).fullName));
+            responder.respond(flowStateJson(model, canvas));
+        });
+    registry.add(
+        {
+            .name = "code.threads",
+            .summary = "A program's threads (name, entry, where started, functions reached) and the hand-offs between them, inferred",
+            .params = {requiredField("program", RpcType::String, "a program target, or a function in one")},
+            .result = "{program, main, threads, hand_offs}",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            const auto* program = findProgram(*model, params.value("program", ""));
+            if (program == nullptr) {
+                responder.fail(rpc::appError, std::format("no program with threads named '{}'", params.value("program", "")));
+                return;
+            }
+            responder.respond(threadsJson(*model, *program));
+        });
+    registry.add(
+        {
+            .name = "code.threads.show",
+            .summary = "Turn the threads overlay on or off, and choose the program it shows",
+            .params = {requiredField("show", RpcType::Bool, "true shows the overlay"),
+                       optionalField("program", RpcType::String, "a program target; kept when left out")},
+            .result = "the code.threads record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            auto& canvas = *context->canvas;
+            if (params.contains("program")) {
+                const auto* program = findProgram(*model, params.value("program", ""));
+                if (program == nullptr) {
+                    responder.fail(rpc::appError, std::format("no program with threads named '{}'", params.value("program", "")));
+                    return;
+                }
+                canvas.threadsProgram = program->program;
+            }
+            canvas.showThreads = params.value("show", false);
+            responder.respond(threadsStateJson(model, canvas));
+        });
+    registry.add(
+        {
             .name = "code.record",
             .summary = "Write a record as one JSON line to a file, or into the log",
-            .params = {requiredField("name", RpcType::String, "code.index, code.canvas or code.selection"),
+            .params = {requiredField("name", RpcType::String, "code.index, code.canvas, code.selection, code.flow or code.threads"),
                        optionalField("file", RpcType::String, "a file to append the line to")},
             .result = "the record",
         },
@@ -780,6 +1362,12 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("reindex", "code.reindex", reindexParser);
     console.add("screenshot", "code.screenshot", pathParser);
     console.add("record", "code.record", recordParser);
+    console.add("flow", "code.flow.open", nameParser);
+    console.add("flow-close", "code.flow.close", ConsoleCommands::none);
+    console.add("step", "code.flow.step", stepParser);
+    console.add("back", "code.flow.back", ConsoleCommands::none);
+    console.add("follow", "code.follow", optionalNameParser);
+    console.add("threads", "code.threads.show", threadsParser);
 }
 
 auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, bool json) -> int {
@@ -800,6 +1388,7 @@ auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, 
         }
         const auto& stats = model.stats;
         std::println("{} ({})", stats.variant, stats.libclang);
+        std::println("flow: {} functions, {} calls, {} thread starts; {} programs with threads, {} hand-offs ({:.0f} ms)", stats.flows, stats.calls, stats.threadStarts, stats.programs, stats.handOffs, stats.flowMs);
         std::println("targets {} ({} vendored), header groups {}, files {}, symbols {}", stats.targets, stats.vendoredTargets, stats.headerGroups, stats.files, stats.symbols);
         std::println("edges: links {}, includes {}, references {}, inherits {}", stats.links, stats.includes, stats.references, stats.inherits);
         std::println("units {}, with errors {}; {} from the cache, {} parsed ({} stale entries); units {:.0f} ms wall, {:.0f} ms of work; import {:.0f} ms; merge {:.0f} ms; layout {:.0f} ms, {} rows",
@@ -855,6 +1444,27 @@ auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, 
     }
     if (verb == "node") {
         print(nodeJson(model, *id));
+        return 0;
+    }
+    if (verb == "flow") {
+        if (json) {
+            print(flowJson(model, *id));
+            return 0;
+        }
+        printFlow(model, *id);
+        return 0;
+    }
+    if (verb == "threads") {
+        const auto* program = findProgram(model, args[1]);
+        if (program == nullptr) {
+            std::println(stderr, "ngen-code threads: '{}' is not a program with a main", args[1]);
+            return 1;
+        }
+        if (json) {
+            print(threadsJson(model, *program));
+            return 0;
+        }
+        printThreads(model, *program);
         return 0;
     }
     if (verb == "source") {

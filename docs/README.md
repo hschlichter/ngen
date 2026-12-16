@@ -171,6 +171,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 ## Developer tools
 
 - [plan_code_browser.md](plan_code_browser.md) — `ngen-code`: ngen's C++ as one graph on a canvas you drag and zoom (targets, files, symbols, code), built on a `--dump-targets` build model and libclang; patterns show through one deterministic layout, not a pattern finder (in progress: prototype built)
+- [plan_code_flow.md](plan_code_flow.md) — following a function's flow on `ngen-code`'s canvas: steps in order, stepping into calls, the threads a program starts and the hand-offs between them; graph first, no timings (landed)
 
 ## Generic references (engine-agnostic)
 

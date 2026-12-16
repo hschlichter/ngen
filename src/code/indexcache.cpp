@@ -14,7 +14,7 @@ namespace {
 
 // "NGCU" and the format: a change to the layout below, or to what the walk records, bumps the version and every entry goes stale.
 constexpr uint32_t cacheMagic = 0x5543474e;
-constexpr uint32_t cacheVersion = 1;
+constexpr uint32_t cacheVersion = 4;
 
 // Little-endian fields, strings as a length and bytes. The body's strings go through a table, since USRs and paths repeat.
 class Writer {
@@ -127,6 +127,10 @@ auto writeBody(Writer& out, const UnitResult& result) -> void {
         string(symbol.definitionPath);
         fields.u32(symbol.definitionLine);
         fields.u32(symbol.definitionEndLine);
+        fields.u32((uint32_t) symbol.overrides.size());
+        for (const auto& base : symbol.overrides) {
+            string(base);
+        }
     }
     fields.u32((uint32_t) result.references.size());
     for (const auto& reference : result.references) {
@@ -139,6 +143,34 @@ auto writeBody(Writer& out, const UnitResult& result) -> void {
     for (const auto& include : result.includes) {
         string(include.from);
         string(include.to);
+    }
+    fields.u32((uint32_t) result.flows.size());
+    for (const auto& flow : result.flows) {
+        string(flow.functionUsr);
+        string(flow.path);
+        fields.u32((uint32_t) flow.items.size());
+        for (const auto& item : flow.items) {
+            fields.u8((uint8_t) item.kind);
+            fields.u32((uint32_t) item.parent);
+            fields.u32(item.line);
+            fields.u32(item.endLine);
+            string(item.calleeUsr);
+            string(item.text);
+            string(item.comment);
+            fields.u8(item.isVirtual ? 1 : 0);
+            string(item.receiverUsr);
+        }
+        fields.u32((uint32_t) flow.accesses.size());
+        for (const auto& access : flow.accesses) {
+            string(access.fieldUsr);
+            fields.u8((uint8_t) access.kind);
+            fields.u32(access.line);
+            fields.u8(access.atomic ? 1 : 0);
+            fields.u32((uint32_t) access.locks.size());
+            for (const auto& lock : access.locks) {
+                string(lock);
+            }
+        }
     }
     fields.u32((uint32_t) result.files.size());
     for (const auto& file : result.files) {
@@ -209,6 +241,13 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
         string(symbol.definitionPath);
         symbol.definitionLine = number();
         symbol.definitionEndLine = number();
+        symbol.overrides.resize(number());
+        if (!ok || symbol.overrides.size() > 4096) {
+            return false;
+        }
+        for (auto& base : symbol.overrides) {
+            string(base);
+        }
         if (!ok) {
             return false;
         }
@@ -227,6 +266,46 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
     for (auto& include : result.includes) {
         string(include.from);
         string(include.to);
+    }
+    result.flows.resize(number());
+    for (auto& flow : result.flows) {
+        string(flow.functionUsr);
+        string(flow.path);
+        flow.items.resize(number());
+        if (!ok) {
+            return false;
+        }
+        for (auto& item : flow.items) {
+            item.kind = (FlowKind) byte();
+            item.parent = (int32_t) number();
+            item.line = number();
+            item.endLine = number();
+            string(item.calleeUsr);
+            string(item.text);
+            string(item.comment);
+            item.isVirtual = byte() != 0;
+            string(item.receiverUsr);
+            if (!ok) {
+                return false;
+            }
+        }
+        flow.accesses.resize(number());
+        if (!ok) {
+            return false;
+        }
+        for (auto& access : flow.accesses) {
+            string(access.fieldUsr);
+            access.kind = (AccessKind) byte();
+            access.line = number();
+            access.atomic = byte() != 0;
+            access.locks.resize(number());
+            if (!ok || access.locks.size() > 64) {
+                return false;
+            }
+            for (auto& lock : access.locks) {
+                string(lock);
+            }
+        }
     }
     result.files.resize(number());
     for (auto& file : result.files) {

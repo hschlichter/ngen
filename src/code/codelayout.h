@@ -3,6 +3,7 @@
 #include "codegraph.h"
 
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -93,3 +94,20 @@ struct CodeLayout {
 auto layoutGraph(const CodeGraph& graph, const LayoutRules& rules) -> CodeLayout;
 // The symbols a file's miniature shows, in declaration order: its types and functions, members left out.
 auto miniatureSymbols(const CodeGraph& graph, NodeId file) -> std::vector<NodeId>;
+// The symbol a member draws in: its top-level type or function, the one with a row in its file's chip.
+auto topLevelSymbol(const CodeGraph& graph, NodeId id) -> NodeId;
+
+// A symbol's row in a chip, in world units: its bar's row, or the "+N more" row it unfolds into when its file shows more symbols than
+// bars.
+struct RowPlace {
+    uint32_t chip = 0;
+    uint32_t row = 0;
+    bool unfolded = false;
+    float x0 = 0.0f;
+    float y0 = 0.0f;
+    float x1 = 0.0f;
+    float y1 = 0.0f;
+};
+
+// Where a symbol (a member: its top-level symbol) draws; nothing when its file has no chip or the symbol no row.
+auto rowOf(const CodeGraph& graph, const CodeLayout& layout, NodeId symbol) -> std::optional<RowPlace>;

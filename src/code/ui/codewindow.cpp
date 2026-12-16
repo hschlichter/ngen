@@ -1,6 +1,8 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "codewindow.h"
 
+#include "flowlayer.h"
+#include "flownav.h"
 #include "uistyle.h"
 
 #include <algorithm>
@@ -329,6 +331,37 @@ auto CodeWindow::drawToolbar(CodeProject& project, CanvasState& canvas) -> void 
         ImGui::SetTooltip("Also draw links another path already covers (hidden until a target is selected)");
     }
     ImGui::SameLine();
+    uistyle::checkbox("Threads", &canvas.showThreads);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Paint the code by the threads that run it: the selected function's program, or the one with most threads");
+    }
+    // Follow and the flow card work on a function with steps: the selection, or the one followed.
+    bool hasFlow = model != nullptr && canvas.selected != rootNode && model->flow.flowOf(canvas.selected) != nullptr;
+    ImGui::SameLine();
+    if (canvas.follow != rootNode) {
+        if (ImGui::Button("Unfollow")) {
+            canvas.follow = rootNode;
+        }
+    } else {
+        ImGui::BeginDisabled(!hasFlow);
+        if (ImGui::Button("Follow")) {
+            canvas.follow = canvas.selected;
+        }
+        ImGui::EndDisabled();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Draw the selected function's calls as edges to where they land");
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!hasFlow);
+    if (ImGui::Button("Open flow")) {
+        openFlow(*model, canvas, canvas.selected);
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Open the selected function's steps beside it (or double-click its row)");
+    }
+    ImGui::SameLine();
     ImGui::BeginDisabled(project.indexing());
     if (ImGui::Button("Reindex")) {
         project.reindex();
@@ -386,7 +419,8 @@ auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas) -> voi
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(dimText, "Box: a target or a header group. Chip: a file (header and source). Bar: a type or function; its length "
                                 "grows with its lines. A thick left edge: many files include it. Rows: link layers, programs on top.");
-    ImGui::TextColored(dimText, "Drag to pan, wheel to zoom, click to select, double-click to zoom in or open the code. F fits all.");
+    ImGui::TextColored(dimText, "Drag to pan, wheel to zoom, click to select, double-click to zoom in or open the code; on a function, its flow. F fits "
+                                "all. In a flow: Enter steps in, Backspace steps back, Up and Down move through the steps.");
     ImGui::PopTextWrapPos();
 }
 
@@ -556,6 +590,7 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas) -> v
         }
         section("INCLUDES HEADERS OF", groups, accent, none);
         section("HEADERS INCLUDED BY", includers, incoming, none);
+        drawProgramThreads(model, canvas, id);
         std::vector<NodeId> files(graph.children(id).begin(), graph.children(id).end());
         section("FILES", files, ImGui::GetStyleColorVec4(ImGuiCol_Text), none);
     } else if (node.kind == NodeKind::File) {
@@ -564,6 +599,7 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas) -> v
         std::vector<NodeId> symbols(graph.children(id).begin(), graph.children(id).end());
         section("SYMBOLS", symbols, ImGui::GetStyleColorVec4(ImGuiCol_Text), none);
     } else {
+        drawFlowSections(model, canvas, id);
         std::vector<NodeId> members(graph.children(id).begin(), graph.children(id).end());
         section("MEMBERS", members, ImGui::GetStyleColorVec4(ImGuiCol_Text), none);
         section("BASES", collect(EdgeKind::Inherits, Direction::Out), ImVec4(0.77f, 0.65f, 0.96f, 1.0f), none);
@@ -591,6 +627,198 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas) -> v
             ImGui::TextColored(dimText, "Used in %zu files", siteFiles.size());
         }
         section("USED BY", users, incoming, suffixes);
+    }
+}
+
+auto CodeWindow::drawProgramThreads(const CodeModel& model, CanvasState& canvas, NodeId id) -> void {
+    const auto& graph = model.graph;
+    const auto* program = model.flow.programOf(id);
+    if (program == nullptr) {
+        return;
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, accent);
+    bool open = ImGui::CollapsingHeader(std::format("THREADS · {}###THREADS", program->threads.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+    ImGui::PopStyleColor();
+    if (open) {
+        if (ImGui::SmallButton(canvas.showThreads && canvas.threadsProgram == id ? "Hide on the canvas" : "Show on the canvas")) {
+            bool shown = canvas.showThreads && canvas.threadsProgram == id;
+            canvas.showThreads = !shown;
+            canvas.threadsProgram = id;
+        }
+        for (uint32_t t = 0; t < program->threads.size(); t++) {
+            const auto& thread = program->threads[t];
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(threadColor(t)), "%s", thread.name.c_str());
+            ImGui::SameLine();
+            ImGui::TextColored(dimText, "%zu functions, entry", thread.reached.size());
+            ImGui::SameLine();
+            nodeRow(model, canvas, thread.entry, nullptr);
+        }
+    }
+    size_t shared = 0;
+    for (const auto& handOff : program->handOffs) {
+        shared += handOff.shared ? 1 : 0;
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, incoming);
+    open = ImGui::CollapsingHeader(std::format("HAND-OFFS · {}###PROGRAMHANDOFFS", program->handOffs.size() - shared).c_str());
+    ImGui::PopStyleColor();
+    if (!open) {
+        return;
+    }
+    ImGui::PushTextWrapPos(0.0f);
+    for (const auto& handOff : program->handOffs) {
+        if (handOff.shared) {
+            continue;
+        }
+        std::string members;
+        for (auto member : handOff.members) {
+            members += (members.empty() ? "" : ", ") + graph.node(member).name;
+        }
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(threadColor(handOff.from)), "%s › %s", program->threads[handOff.from].name.c_str(), program->threads[handOff.to].name.c_str());
+        ImGui::SameLine();
+        ImGui::TextColored(dimText, "%s › %s: %s", graph.node(handOff.writer).fullName.c_str(), graph.node(handOff.reader).fullName.c_str(), members.c_str());
+    }
+    ImGui::TextColored(dimText, "%zu more through functions most threads run (the profiler's, the log's). Inferred from the code.", shared);
+    ImGui::PopTextWrapPos();
+}
+
+auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, NodeId id) -> void {
+    const auto& graph = model.graph;
+    const auto* flow = model.flow.flowOf(id);
+    auto header = [](const char* title, size_t count, const ImVec4& color) {
+        ImGui::PushStyleColor(ImGuiCol_Text, color);
+        bool open = ImGui::CollapsingHeader(std::format("{} · {}###{}", title, count, title).c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+        ImGui::PopStyleColor();
+        return open;
+    };
+
+    if (flow != nullptr && header("FLOW", flow->steps.size(), accent)) {
+        auto folds = foldsOf(graph, *flow);
+        for (const auto& fold : folds) {
+            ImGui::TextColored(dimText, "%s", fold.title.c_str());
+            ImGui::SameLine();
+            ImGui::Text("%zu calls", fold.calls.size());
+        }
+        if (canvas.flowNode != id && ImGui::SmallButton("Open flow")) {
+            openFlow(model, canvas, id);
+        }
+        if (canvas.flowNode != id) {
+            ImGui::SameLine();
+        }
+        if (ImGui::SmallButton(canvas.follow == id ? "Unfollow" : "Follow")) {
+            canvas.follow = canvas.follow == id ? rootNode : id;
+        }
+    }
+
+    // The step selected in this function's card: where it is and where it lands.
+    if (flow != nullptr && canvas.flowNode == id && canvas.flowStep >= 0 && canvas.flowStep < (int32_t) flow->steps.size()) {
+        const auto& step = flow->steps[(size_t) canvas.flowStep];
+        if (header("STEP", (size_t) flowStepNumber(model, canvas), accent)) {
+            if (uistyle::beginProperties("##step")) {
+                uistyle::property("Code");
+                ImGui::TextUnformatted(step.text.c_str());
+                uistyle::property("Line");
+                ImGui::Text("%s:%u", flow->path.c_str(), step.line);
+                uistyle::property("Kind");
+                ImGui::Text("%s%s", std::string(flowKindName(step.kind)).c_str(), step.isVirtual ? ", virtual" : "");
+                if (step.receiver != rootNode) {
+                    uistyle::property("Object");
+                    ImGui::TextUnformatted(graph.node(step.receiver).fullName.c_str());
+                }
+                uistyle::endProperties();
+            }
+            ImGui::TextColored(dimText, "Runs");
+            for (auto target : step.targets) {
+                nodeRow(model, canvas, target, nullptr);
+            }
+        }
+    }
+
+    // Who calls it, from the flows: each caller once, with how many of its steps call it.
+    if (calledFromNode != id || calledFromModel != &model) {
+        calledFromNode = id;
+        calledFromModel = &model;
+        calledFrom.clear();
+        std::map<NodeId, uint32_t> counts;
+        for (const auto& [function, other] : model.flow.flows) {
+            for (const auto& step : other.steps) {
+                if (std::ranges::find(step.targets, id) != step.targets.end()) {
+                    counts[function]++;
+                }
+            }
+        }
+        for (const auto& [function, count] : counts) {
+            calledFrom.emplace_back(function, count);
+        }
+        std::ranges::sort(calledFrom, [&](const auto& a, const auto& b) {
+            return graph.node(a.first).fullName < graph.node(b.first).fullName;
+        });
+    }
+    if (!calledFrom.empty() && header("CALLED FROM", calledFrom.size(), incoming)) {
+        for (size_t i = 0; i < calledFrom.size() && i < listLimit; i++) {
+            auto suffix = calledFrom[i].second > 1 ? std::format("{} steps", calledFrom[i].second) : std::string();
+            nodeRow(model, canvas, calledFrom[i].first, suffix.c_str());
+        }
+    }
+
+    // The threads that run it, and the hand-offs it writes or reads, in every program it runs in.
+    std::vector<std::pair<const ProgramThreads*, uint32_t>> runs;
+    std::vector<std::pair<const ProgramThreads*, const HandOff*>> handOffs;
+    for (const auto& program : model.flow.programs) {
+        if (auto it = program.threadMask.find(id); it != program.threadMask.end()) {
+            for (uint32_t t = 0; t < program.threads.size(); t++) {
+                if ((it->second & (uint64_t{1} << t)) != 0) {
+                    runs.emplace_back(&program, t);
+                }
+            }
+        }
+        for (const auto& handOff : program.handOffs) {
+            if (handOff.writer == id || handOff.reader == id) {
+                handOffs.emplace_back(&program, &handOff);
+            }
+        }
+    }
+    if (!runs.empty() && header("RUNS ON", runs.size(), accent)) {
+        const ProgramThreads* last = nullptr;
+        for (const auto& [program, t] : runs) {
+            if (program != last) {
+                if (last != nullptr) {
+                    ImGui::NewLine();
+                }
+                ImGui::TextColored(dimText, "%s", graph.node(program->program).name.c_str());
+                last = program;
+            }
+            ImGui::SameLine();
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(threadColor(t)), "%s", program->threads[t].name.c_str());
+        }
+    }
+    if (!handOffs.empty() && header("HAND-OFFS", handOffs.size(), incoming)) {
+        ImGui::PushTextWrapPos(0.0f);
+        for (const auto& [program, handOff] : handOffs) {
+            std::string members;
+            for (auto member : handOff->members) {
+                members += (members.empty() ? "" : ", ") + graph.node(member).name;
+            }
+            std::string guard = "atomic";
+            if (!handOff->locks.empty()) {
+                guard = "under ";
+                for (auto lock : handOff->locks) {
+                    guard += graph.node(lock).name + " ";
+                }
+            }
+            bool writes = handOff->writer == id;
+            auto other = writes ? handOff->reader : handOff->writer;
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(threadColor(handOff->from)), "%s › %s", program->threads[handOff->from].name.c_str(), program->threads[handOff->to].name.c_str());
+            ImGui::SameLine();
+            ImGui::TextColored(dimText,
+                               "%s %s %s, %s%s",
+                               writes ? "writes" : "reads",
+                               members.c_str(),
+                               writes ? std::format("for {}", graph.node(other).fullName).c_str() : std::format("from {}", graph.node(other).fullName).c_str(),
+                               guard.c_str(),
+                               handOff->shared ? " (shared by most threads)" : "");
+        }
+        ImGui::TextColored(dimText, "Inferred from the code: a member written on one thread and read on another under a common lock or atomically.");
+        ImGui::PopTextWrapPos();
     }
 }
 
@@ -657,9 +885,24 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, float h
         ImGui::PushFont(uistyle::monoFont(), 0.0f);
         if (ImGui::BeginChild("##code", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
             float lineHeight = ImGui::GetTextLineHeight();
+            // The flow card's selected step, when the drawer shows its function.
+            uint32_t stepLine = 0;
+            uint32_t stepEnd = 0;
+            if (canvas.flowNode == id && canvas.flowStep >= 0) {
+                if (const auto* flow = model.flow.flowOf(id); flow != nullptr && canvas.flowStep < (int32_t) flow->steps.size()) {
+                    stepLine = flow->steps[(size_t) canvas.flowStep].line;
+                    stepEnd = std::max(stepLine, flow->steps[(size_t) canvas.flowStep].endLine);
+                }
+            }
+            if (stepLine != drawerStepLine) {
+                drawerStepLine = stepLine;
+                if (stepLine != 0) {
+                    ImGui::SetScrollY(std::max(0.0f, ((float) stepLine - 6.0f) * lineHeight));
+                }
+            }
             if (drawerScroll) {
                 drawerScroll = false;
-                ImGui::SetScrollY(std::max(0.0f, ((float) drawerFocusLine - 4.0f) * lineHeight));
+                ImGui::SetScrollY(std::max(0.0f, ((float) (stepLine != 0 ? stepLine - 2 : drawerFocusLine) - 4.0f) * lineHeight));
             }
             ImGuiListClipper clipper;
             clipper.Begin((int) drawerLines.size(), lineHeight);
@@ -670,6 +913,9 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, float h
                     auto pos = ImGui::GetCursorScreenPos();
                     if (focused) {
                         ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + ImVec2(ImGui::GetWindowWidth() + ImGui::GetScrollX(), lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0x22));
+                    }
+                    if (stepLine != 0 && number >= stepLine && number <= stepEnd) {
+                        ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + ImVec2(ImGui::GetWindowWidth() + ImGui::GetScrollX(), lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0x55));
                     }
                     ImGui::TextColored(dimText, "%5u", number);
                     ImGui::SameLine();
@@ -705,4 +951,27 @@ auto CodeWindow::drawStatus(const CodeProject& project, const CanvasState& canva
                        canvas.visibleChips,
                        canvas.visibleEdges,
                        canvas.drawMs);
+    if (canvas.flowNode != rootNode || canvas.follow != rootNode || canvas.showThreads) {
+        std::string flow;
+        if (canvas.flowNode != rootNode) {
+            flow = std::format("flow {}", model->graph.node(canvas.flowNode).fullName);
+            if (auto number = flowStepNumber(*model, canvas); number > 0) {
+                flow += std::format(", step {}", number);
+            }
+            if (!canvas.flowTrail.empty()) {
+                flow += std::format(", {} deep", canvas.flowTrail.size());
+            }
+        } else if (canvas.follow != rootNode) {
+            flow = std::format("following {}", model->graph.node(canvas.follow).fullName);
+        }
+        if (canvas.showThreads) {
+            auto focus = canvas.flowNode != rootNode ? canvas.flowNode : canvas.selected;
+            const auto* program = threadsProgramFor(*model, canvas, focus != rootNode && isSymbol(model->graph.node(focus).kind) ? focus : rootNode);
+            if (program != nullptr) {
+                flow += std::format("{}threads of {} (inferred hand-offs)", flow.empty() ? "" : " · ", model->graph.node(program->program).name);
+            }
+        }
+        ImGui::SameLine();
+        ImGui::TextColored(accent, "· %s", flow.c_str());
+    }
 }

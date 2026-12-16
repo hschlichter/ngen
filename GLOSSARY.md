@@ -55,11 +55,19 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Config** (build configuration) — `debug`, `release` or `gamerelease`; with the platform it names a variant. `gamerelease` compiles out
   the RPC endpoint (`NGEN_INTROSPECTION`) and Tracy's client.
 - **Detail** (ngen-code) — what the canvas shows at a zoom: *Targets*, *Files* or *Symbols*.
+- **Entry function** (ngen-code) — the function a thread starts in: the program's `main` for the main thread, the callable given to a
+  `std::thread`/`std::jthread`, `JobSystem::workerLoop` for the workers.
+- **Flow** (ngen-code) — what a function does, in order: its *steps*, from the libclang walk. The flow card shows it in *folds* (start-up,
+  the loop, shut-down), the calls numbered; *Follow* draws its calls as edges to where they land.
+- **Hand-off** (ngen-code) — work passed from one thread to another through a member: written in a function only one thread runs, read or
+  taken in one only the other runs, under a common lock or atomically. Inferred from the code, not proven.
 - **Edge** — one command in the IR: a compile, archive, link, tool run or phony.
 - **Extension** (`ExtensionMap`) — how a language module (`build::cxx`) or an auxiliary (`Tool`, `Alias`, `Phony`) attaches to the
   language-agnostic core types.
 - **Fuzzy target matching** — a target name resolves by exact edge name, else by substring of source stems, else by substring of other edges.
 - **Global tool** — a `Tool` that works on the source tree rather than a variant (`format`, `tidy`); runs only when named.
+- **Flow step** (ngen-code) — one item of a flow: a call, a loop or branch, a `return`, a lambda, a thread start, an indirect call, or a
+  comment-led block. Not a `ViewFrame` *step*.
 - **Index cache** (ngen-code) — each unit's libclang result in `.ngen-code/<platform>-<config>/`, used while its arguments and the contents of
   every file it read are unchanged.
 - **IR** — the frozen binary build graph per variant (`build.ngenir`), commands fully baked into shell strings.
@@ -420,6 +428,7 @@ sense of a map; that is a scene.
 | cell, region, tile | test-world streaming areas; *region* is also a copy region of the RHI (a range of a buffer or a texture), *tile* a shadow-atlas cascade tile |
 | component | a future gameplay component; a UI or software component in prose. The World's data beside its prims is its *tables* |
 | content | a World content (stage, prototype, level); "content developers" means the people authoring worlds |
+| flow | where a change sits in the engine's flow (the order its steps run in, in a library README); a function's flow in `ngen-code` (its calls, loops and branches in order) |
 | frame | the main thread's `ViewFrame`; a render frame on a frame context; an RPC frame (length-prefixed message); a script's frame number |
 | graph | the frame graph (passes and resources); the project graph (`build.cpp`) and the IR's build graph; the code graph (`ngen-code`) |
 | group | a LOD group (a LOD root placed, its level picked on the GPU); a profile group (zone colour); a cvar group (name prefix); a workgroup of 256 culling slots (group box) |
@@ -439,6 +448,7 @@ sense of a map; that is a scene.
 | slot | an instance slot; a texture slot; a streaming root's slot (streaming view) |
 | snapshot | `SceneSnapshot` (scene thread → main); `RenderSnapshot` (main → render); a debug snapshot (render tools → main) |
 | state | a resource state (RHI barriers); a streaming state (finest resident level); a tool's state struct |
+| step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function, numbered in its fold) |
 | tag | the LOD tag (normal alpha); a GPU zone's tag (its source location's id) |
 | variant | a build variant (platform/config); a USD variant (of a variant set) |
 | view | ngen-view; the `view` library; a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command) |

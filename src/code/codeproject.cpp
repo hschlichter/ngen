@@ -181,6 +181,33 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
         }
     }
 
+    // A function defined in more than one place under one USR is one node per place: every program's `main` is `c:@F@main#I#**C#`. Each
+    // unit's own definition is the one its references and flow mean; the key is the USR and the definition's path.
+    std::map<std::string, std::set<std::string>> definitionPlaces;
+    for (const auto& result : results) {
+        for (const auto& symbol : result.symbols) {
+            if (symbol.hasDefinition && symbol.kind == NodeKind::Function) {
+                definitionPlaces[symbol.usr].insert(symbol.definitionPath);
+            }
+        }
+    }
+    std::vector<std::unordered_map<std::string, std::string>> unitKeys(results.size());
+    for (size_t i = 0; i < results.size(); i++) {
+        for (auto& symbol : results[i].symbols) {
+            auto places = definitionPlaces.find(symbol.usr);
+            if (!symbol.hasDefinition || places == definitionPlaces.end() || places->second.size() < 2) {
+                continue;
+            }
+            auto key = symbol.usr + "\n" + symbol.definitionPath;
+            unitKeys[i][symbol.usr] = key;
+            symbol.usr = key;
+        }
+    }
+    auto keyIn = [&](size_t unit, const std::string& usr) -> const std::string& {
+        auto it = unitKeys[unit].find(usr);
+        return it != unitKeys[unit].end() ? it->second : usr;
+    };
+
     // Symbols, merged by USR: the first sighting, with the definition from whichever unit had it.
     std::map<std::string, IndexedSymbol> symbols;
     for (auto& result : results) {
@@ -251,6 +278,11 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
         node.name = symbol.name;
         node.fullName = symbol.qualifiedName;
         node.usr = symbol.usr;
+        // One of several definitions under one USR: named with its target, `main · ngen-view`, and keeping the USR clang gave it.
+        if (auto newline = symbol.usr.find('\n'); newline != std::string::npos) {
+            node.usr = symbol.usr.substr(0, newline);
+            node.fullName += " · " + graph.node(graph.node(entry.file).parent).name;
+        }
         node.vendored = graph.node(entry.file).vendored;
         node.declaration = SourceRange{
             .file = entry.file,
@@ -289,7 +321,8 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
     // Includes between files, and references and bases between symbols, each once.
     std::set<std::pair<NodeId, NodeId>> includes;
     std::set<std::tuple<NodeId, NodeId, NodeId, EdgeKind>> references;
-    for (const auto& result : results) {
+    for (size_t unit = 0; unit < results.size(); unit++) {
+        const auto& result = results[unit];
         for (const auto& include : result.includes) {
             auto from = fileOfPath.find(include.from);
             auto to = fileOfPath.find(include.to);
@@ -299,8 +332,8 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
             includes.emplace(from->second, to->second);
         }
         for (const auto& reference : result.references) {
-            auto from = symbolNodes.find(reference.fromUsr);
-            auto to = symbolNodes.find(reference.toUsr);
+            auto from = symbolNodes.find(keyIn(unit, reference.fromUsr));
+            auto to = symbolNodes.find(keyIn(unit, reference.toUsr));
             if (from == symbolNodes.end() || to == symbolNodes.end() || from->second == to->second) {
                 continue;
             }
@@ -334,6 +367,88 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
             stats.symbols++;
         }
     }
+    // Overrides, and each function's flow from the first unit that walked its definition, resolved to nodes.
+    auto nodeOf = [&](size_t unit, const std::string& usr) -> NodeId {
+        if (usr.empty()) {
+            return rootNode;
+        }
+        auto it = symbolNodes.find(keyIn(unit, usr));
+        return it != symbolNodes.end() ? it->second : rootNode;
+    };
+    std::unordered_map<NodeId, std::vector<NodeId>> overriders;
+    for (const auto& [key, symbol] : symbols) {
+        auto method = symbolNodes.find(key);
+        if (method == symbolNodes.end()) {
+            continue;
+        }
+        for (const auto& base : symbol.overrides) {
+            auto baseNode = symbolNodes.find(base);
+            if (baseNode != symbolNodes.end()) {
+                overriders[baseNode->second].push_back(method->second);
+            }
+        }
+    }
+    for (auto& [base, methods] : overriders) {
+        std::ranges::sort(methods);
+        auto [first, last] = std::ranges::unique(methods);
+        methods.erase(first, last);
+    }
+    std::vector<FunctionFlow> flows;
+    std::set<NodeId> flowsSeen;
+    for (size_t unit = 0; unit < results.size(); unit++) {
+        for (const auto& indexed : results[unit].flows) {
+            auto function = nodeOf(unit, indexed.functionUsr);
+            if (function == rootNode || !flowsSeen.insert(function).second) {
+                continue;
+            }
+            FunctionFlow flow;
+            flow.function = function;
+            flow.path = indexed.path;
+            flow.steps.reserve(indexed.items.size());
+            for (const auto& item : indexed.items) {
+                FlowStep step;
+                step.kind = item.kind;
+                step.parent = item.parent;
+                step.line = item.line;
+                step.endLine = item.endLine;
+                step.callee = nodeOf(unit, item.calleeUsr);
+                step.text = item.text;
+                step.comment = item.comment;
+                step.isVirtual = item.isVirtual;
+                step.receiver = nodeOf(unit, item.receiverUsr);
+                flow.steps.push_back(std::move(step));
+            }
+            for (const auto& access : indexed.accesses) {
+                auto field = nodeOf(unit, access.fieldUsr);
+                if (field == rootNode) {
+                    continue;
+                }
+                FieldUse use;
+                use.field = field;
+                use.kind = access.kind;
+                use.line = access.line;
+                use.atomic = access.atomic;
+                for (const auto& lock : access.locks) {
+                    auto lockNode = nodeOf(unit, lock);
+                    if (lockNode != rootNode) {
+                        use.locks.push_back(lockNode);
+                    }
+                }
+                std::ranges::sort(use.locks);
+                flow.uses.push_back(std::move(use));
+            }
+            flows.push_back(std::move(flow));
+        }
+    }
+    auto flowStart = Clock::now();
+    model->flow = buildFlowModel(graph, std::move(flows), std::move(overriders));
+    stats.flowMs = msSince(flowStart);
+    stats.flows = (uint32_t) model->flow.flows.size();
+    stats.calls = model->flow.calls;
+    stats.threadStarts = model->flow.threadStarts;
+    stats.programs = (uint32_t) model->flow.programs.size();
+    stats.handOffs = model->flow.handOffs;
+
     stats.links = (uint32_t) graph.edgeCount(EdgeKind::Links);
     stats.includes = (uint32_t) graph.edgeCount(EdgeKind::Includes);
     stats.references = (uint32_t) graph.edgeCount(EdgeKind::References);
@@ -486,7 +601,22 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
         .field("units_with_errors", stats.unitsWithErrors)
         .field("units_from_cache", stats.unitsFromCache)
         .field("units_parsed", stats.unitsParsed)
-        .field("ms", stats.parseMs);
+        .field("ms", stats.parseMs)
+        .field("flows", stats.flows)
+        .field("calls", stats.calls)
+        .field("thread_starts", stats.threadStarts)
+        .field("handoffs", stats.handOffs);
+    LOG_EVENT("Code", "CodeFlowFinished", stats.variant)
+        .text(std::format("code flow: {} functions with a flow, {} calls, {} thread starts; {} programs with threads, {} hand-offs, in {:.0f} ms",
+                          stats.flows,
+                          stats.calls,
+                          stats.threadStarts,
+                          stats.programs,
+                          stats.handOffs,
+                          stats.flowMs))
+        .field("flows", stats.flows)
+        .field("handoffs", stats.handOffs)
+        .field("ms", stats.flowMs);
     LOG_EVENT("Code", "CodeLayoutFinished", stats.variant)
         .text(std::format("code layout: {} boxes in {} rows, {} chips, {} of {} links drawn by default, in {:.0f} ms", model->layout.boxes.size(), stats.rows, model->layout.chips.size(), stats.edgesDrawnByDefault, model->layout.edges.size(), stats.layoutMs))
         .field("boxes", (uint64_t) model->layout.boxes.size())

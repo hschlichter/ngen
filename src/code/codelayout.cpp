@@ -383,3 +383,45 @@ auto layoutGraph(const CodeGraph& graph, const LayoutRules& rules) -> CodeLayout
     }
     return layout;
 }
+
+auto topLevelSymbol(const CodeGraph& graph, NodeId id) -> NodeId {
+    while (id != rootNode && graph.node(id).parent != rootNode && graph.node(graph.node(id).parent).kind != NodeKind::File) {
+        id = graph.node(id).parent;
+    }
+    return id;
+}
+
+auto rowOf(const CodeGraph& graph, const CodeLayout& layout, NodeId symbol) -> std::optional<RowPlace> {
+    if (symbol == rootNode || !isSymbol(graph.node(symbol).kind)) {
+        return std::nullopt;
+    }
+    auto top = topLevelSymbol(graph, symbol);
+    auto chipIt = layout.chipOf.find(graph.fileOf(top));
+    if (chipIt == layout.chipOf.end()) {
+        return std::nullopt;
+    }
+    LayoutRules rules;
+    const auto& chip = layout.chips[chipIt->second];
+    RowPlace place;
+    place.chip = chipIt->second;
+    bool found = false;
+    for (size_t row = 0; row < chip.bars.size(); row++) {
+        if (chip.bars[row].symbol == top) {
+            place.row = (uint32_t) row;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        if (chip.moreSymbols == 0) {
+            return std::nullopt;
+        }
+        place.row = (uint32_t) chip.bars.size();
+        place.unfolded = true;
+    }
+    place.x0 = chip.x + 10.0f;
+    place.y0 = chip.y + rules.chipHeader + rules.barRow * (float) place.row + 2.0f;
+    place.x1 = chip.x + chip.width - 10.0f;
+    place.y1 = place.y0 + 12.0f;
+    return place;
+}

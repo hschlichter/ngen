@@ -5,9 +5,17 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // What the canvas shows: where it looks, what is selected, the code drawer. A plain struct the program owns: commands write requests into
 // it, the window reads it and writes back what it drew. No ImGui here, so the commands work without a window.
+
+// Where stepping in came from: the function whose flow was open, its open fold and the step taken.
+struct FlowTrailEntry {
+    NodeId function = 0;
+    int32_t fold = -1;
+    int32_t step = -1;
+};
 
 enum class Detail : uint8_t {
     Targets,
@@ -34,6 +42,21 @@ struct CanvasState {
     // Draw every link, not only those no other path covers.
     bool showCoveredLinks = false;
 
+    // Follow: the function whose calls draw as edges to where they land; 0 when off.
+    NodeId follow = 0;
+    // The flow card: the function it shows (0 when closed), its open fold (an index into foldsOf), the selected step (an index into the
+    // function's steps, -1 for none), and the trail of functions stepped in from.
+    NodeId flowNode = 0;
+    int32_t flowFold = -1;
+    int32_t flowStep = -1;
+    std::vector<FlowTrailEntry> flowTrail;
+    // The threads overlay and the program whose threads it shows (0: the one with most threads).
+    bool showThreads = false;
+    NodeId threadsProgram = 0;
+    // A request to move the camera to a symbol's row, done by the canvas over `flyFrames` frames.
+    bool flyRequested = false;
+    NodeId flySymbol = 0;
+
     // Written by the canvas each frame.
     float viewportWidth = 0.0f;
     float viewportHeight = 0.0f;
@@ -43,6 +66,11 @@ struct CanvasState {
     double drawMs = 0.0;
     double frameMs = 0.0;
     uint64_t frame = 0;
+    // The camera's flight: frames left, and where it ends.
+    uint32_t flyFrames = 0;
+    float flyX = 0.0f;
+    float flyY = 0.0f;
+    float flyZoom = 1.0f;
 };
 
 // The level of detail at a zoom: boxes with miniatures below 0.5, file names below 0.8, symbols above. Symbol names are 11.5 world units

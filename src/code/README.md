@@ -15,7 +15,7 @@ ngen-code is a developer tool beside the engine, not part of its frame. It reads
 and nothing at runtime: no process, no asset, no record of another program.
 
 ```
-build.cpp ─▶ ngen-build --dump-targets ─▶ BuildModel ─▶ libclang, one job per unit ─▶ merge ─▶ CodeGraph ─▶ layout ─▶ canvas
+build.cpp ─▶ ngen-build --dump-targets ─▶ BuildModel ─▶ libclang, one job per unit ─▶ merge ─▶ CodeGraph, FlowModel ─▶ layout ─▶ canvas
 ```
 
 1. **Import** (`buildimport.*`): `./_out/ngen-build -p <platform> -c <config> --dump-targets` prints one variant's targets as JSON: kind,
@@ -24,10 +24,10 @@ build.cpp ─▶ ngen-build --dump-targets ─▶ BuildModel ─▶ libclang, on
    indexed.
 2. **Index** (`clangindex.*`): each source of a non-vendored target is parsed once with libclang (`clang_parseTranslationUnit2FullArgv`) with
    its own compile arguments, as one background job (`src/jobs/README.md`). The walk keeps symbols declared in the project (not in
-   `external/` or `_out/`), keyed by USR, and the references, includes and bases that point at them. A unit whose inputs have not changed
-   comes from the index cache instead (below).
+   `external/` or `_out/`), keyed by USR, and the references, includes and bases that point at them, and each function's flow (below). A
+   unit whose inputs have not changed comes from the index cache instead (below).
 3. **Merge** (`codeproject.cpp`): the units' results become one `CodeGraph`: a symbol seen by many units is one node, and an edge seen many
-   times is one edge.
+   times is one edge. The flows are resolved to its nodes, and the threads and hand-offs found from them (`codeflow.*`, the `FlowModel`).
 4. **Layout** (`codelayout.*`): rows, order and sizes, computed once per index.
 5. **Canvas** (`ui/`): the window draws the layout at the zoom's level of detail and the selection's edges.
 
@@ -60,7 +60,10 @@ The rules that decide where a node goes:
 - **A file belongs to the target that compiles it.** A header with no source of its own belongs to the target that compiles the most sources
   in its folder; a folder in which no target compiles anything is a header group.
 - **A type lives where it is defined.** Its first declaration can be a forward declaration in another header; the definition wins.
-- **Locals are not symbols.** Inside a function body only references are kept, attributed to the function.
+- **Locals are not symbols.** Inside a function body only references are kept, attributed to the function, and the function's flow.
+- **One `main` per program.** Every program's `main` has the same USR; a USR defined in more than one place is a node per definition, named
+  after its program (`main · ngen-view`, `main · ngen-code`), its `usr` still the shared one. Each unit's references go to the node of the
+  definition it can see.
 - **The graph is deterministic.** Symbols are sorted by (file, path, line, USR) before they get ids, so the same code gives the same ids,
   the same layout and byte-identical `layout --json`.
 
@@ -86,7 +89,8 @@ has a smallest size (11 pixels for a bar's name, 10 for a chip's), so names read
 an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at the right edge moves left. The toolbar's buttons jump to 0.2,
 0.65 and 1.0.
 
-- Drag pans, the wheel zooms about the cursor, a click selects, a double click frames a box or file or opens a symbol's code, F fits.
+- Drag pans, the wheel zooms about the cursor, a click selects, a double click frames a box or file or opens a symbol's code (and a
+  function's flow card), F fits.
 - The minimap (bottom right) shows every box and the view; drag in it to move.
 - The selection draws its edges: a target's links out in blue and in in yellow; a file's includes; a symbol's references, from and to the
   files they are used in, and its bases in purple.
@@ -95,6 +99,53 @@ an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at th
 - The panels resize: drag the gap between the outline, the canvas and the inspector (a `uistyle::beginSplit` table), or the gap above the
   drawer (a splitter, as in ngen-view's Hierarchy window). The drawer's height is kept while it is closed; the canvas and the drawer keep
   60 pixels each.
+
+## Flow and threads
+
+A function's **flow** is what it does, in order: its **steps**. The walk that finds references also records, per function defined in the
+project, a `FlowItem` for each call to a project function (line, the code of the call, the callee), each loop and branch with its head (`for
+(…)`, `if (…)`, `else if (…)`), each `return` inside one, each lambda (with the function it is passed to), each thread start, each call through
+a function pointer or `std::function` (an *indirect* step), and each `//` comment directly above a statement, as a block the statements up to
+the next blank line belong to (a comment above `{ … }` names that block alone). Calls libclang shows only as a `MemberRefExpr` (a discarded
+result, a call in an `if` condition) are calls; calls a macro makes, and calls in a macro's arguments, are not. Loops, branches and blocks
+with no call in them are left out. A virtual call runs the override the object's class has when the walk knows that class (a local reference
+bound to an object, `ViewHooks& hooks = uiHooks;`, or an object of the class itself), and every override otherwise; overrides come from
+`clang_getOverriddenCursors`.
+
+The card **folds** a flow at its loop: the loop at the top level, or inside comment-led blocks at the top level, with the most calls. `main`'s
+folds are Start-up, the loop, Shut-down; another function's Before the loop, the loop, After the loop; one with no loop has one fold, Steps.
+A fold's calls are numbered from 1, which is what `step <n>` takes.
+
+**Threads** are found from each program's `main`: the main thread reaches every function its calls reach, a thread start's entry and the
+lambda passed to the job system (`JobSystem::submit`, `parallelFor`) are left to their own threads, and every `std::thread` or `std::jthread`
+started (constructed, or put into a container of threads) is a thread of its own, named by the literal given to `profile::registerThread`
+in what it runs, or after its entry function. The job system's workers (`JobSystem::workerLoop`) are one thread, *Workers*, that reaches
+every job. Each function has the set of threads that reach it, as a bit per thread.
+
+A **hand-off** is work passed from one thread to another through a member: a function only thread A reaches writes it (`=`, `+=`, `++`, a
+non-const method, an element assigned), a function only thread B reaches reads or takes it (a lookup such as `find`, `std::move`,
+`std::exchange` leaving nothing, `swap`), and both do so under a lock they share (a `lock_guard`, `unique_lock` or `scoped_lock` declared earlier in the block) or through atomics. Hand-offs are
+inferred, never proven, and say so wherever they are shown. Those through a function most of the program's threads run (the profiler's, the
+log's) are *shared*: counted and listed in the inspector, left off the card and the canvas.
+
+On the canvas (`ui/flowcard.*`, `ui/flowlayer.*`; the state in `CanvasState`, the moves in `flownav.*`):
+
+- **Follow** (toolbar, `follow`) draws the selected function's calls as edges to where they land: at Targets to the target boxes, thicker for
+  more calls; at Files and Symbols to the callees' rows, with the open fold's step numbers beside them. A call made only before or after the
+  loop is dashed. A callee that is under its chip's "+N more" gets a row unfolded below the chip's bars.
+- **The flow card** (a double click on a function's row, *Open flow*, `flow <name>`) shows the steps beside the function's chip: the folds as
+  buttons, the steps with their numbers, the comments, loops and branches, where each call lands, the threads a call hands work to (`to
+  Render`), and the thread a thread start starts. A click selects a step and draws its edge brightest, with a marker at the canvas's edge when
+  its callee is off screen; a double click or Enter steps into the callee and flies there in 15 frames (the same frames every run), Backspace
+  or the back button steps out, Up and Down move through the fold, Escape closes it. The code drawer, when open, follows the function and
+  highlights the step.
+- **Threads** (toolbar, `threads on`) paints the program's threads on the canvas: a band along each chip's bottom with a part per thread that
+  runs its code, ticks left of each row at Symbols, a pill at each thread's entry, a badge with the count of hand-offs on each writer's row,
+  and, for the selection or the open flow, a dashed line from writer to reader. The program is the selected function's, or the one stepped
+  in from, or the one with most threads. A legend names the threads.
+- **The inspector**, for a function: FLOW (its folds, Open flow, Follow), STEP (the step selected in its card), CALLED FROM (the functions
+  whose steps call it), RUNS ON (its threads per program) and HAND-OFFS (each it writes or reads, with the members and the lock); for a
+  program: THREADS (each with its entry, and a button that shows them on the canvas) and HAND-OFFS.
 
 ## The index cache
 
@@ -135,6 +186,8 @@ Every command is an RPC method, and the console commands are the same methods, r
 | `code.index` | variant, libclang's version, counts of targets, header groups, files, symbols and edges by kind, units done and with errors (the first error of each), the index cache (folder, units from it and parsed, stale entries, bytes read and written), timings of import, units (wall and work), merge and layout |
 | `code.canvas` | centre, zoom, detail, viewport, visible boxes, chips and edges, draw and frame time, the drawer's symbol and height |
 | `code.selection` | the selected node, its parent and children, and its edge counts by kind and direction |
+| `code.flow` | the flow card: open or not, the function, its folds and the open one, the program and the threads it runs on, the selected step (its number, code, line, targets and the threads it hands work to, inferred), the trail stepped in through; the function followed |
+| `code.threads` | the threads overlay: on or off, the program it shows, its threads (name, entry, functions reached), the count of hand-offs and of shared ones (inferred) |
 
 | Method | Console command | Does |
 |---|---|---|
@@ -152,12 +205,21 @@ Every command is an RPC method, and the console commands are the same methods, r
 | `code.reindex {fresh?}` | `reindex [fresh]` | Import and index again, through the cache; `fresh` parses every unit |
 | `code.screenshot {path}` | `screenshot <path>` | Write the next frame as PNG |
 | `code.record {name, file?}` | `record <record> [file]` | Append a record to a file as one JSON line, or log it |
+| `code.flow {name}` | — | A function's flow: steps, folds, member uses, the threads that run it |
+| `code.flow.open {name}` | `flow <name>` | Open the card on a function, follow it and fly there |
+| `code.flow.close` | `flow-close` | Close the card |
+| `code.flow.step {number?, index?, in?}` | `step <n>`, `step #<index>`, `step in`, `step <n> in` | Select a step by its number in the open fold or its index, and step into its callee with `in` |
+| `code.flow.back` | `back` | Step back out |
+| `code.follow {name?}` | `follow [name]` | Follow a function's calls without the card; no name stops |
+| `code.threads {program}` | — | A program's threads and hand-offs |
+| `code.threads.show {show, program?}` | `threads on [program]`, `threads off` | The threads overlay |
 
 A name is `#<id>`, a full name (`FrameGraph::addPass`, `src/renderer/framegraph`, `renderer`) or a short one; a short name that several
 nodes share resolves to a target, then a header group, a file, a type, a function, a method, an alias, a variable and a field.
 
 The log category is `Code`: `CodeIndexStarted`, `CodeUnitFailed` (a warning per unit that did not parse), `CodeIndexFinished`,
-`CodeLayoutFinished`, `CodeIndexFailed`, `CodeSelected`, `CodeFound`, `CodeRecord`.
+`CodeLayoutFinished`, `CodeIndexFailed`, `CodeSelected`, `CodeFound`, `CodeRecord`, `CodeFlowFinished` (functions with a flow, calls, thread
+starts, programs with threads, hand-offs), `CodeFlowOpened`, `CodeFlowSteppedIn`, `CodeFollowed`.
 
 ## Command line
 
@@ -173,6 +235,8 @@ Run from the repository root; the variant is the binary's own (`_out/<platform>/
 ./ngen-cli code edges src/renderer/framegraph includes out --json
 ./ngen-cli code source FrameGraph::compile
 ./ngen-cli code layout --json                     # deterministic: two runs are byte-identical
+./ngen-cli code flow "main · ngen-view"           # the steps in folds, numbered, with where each call lands
+./ngen-cli code threads ngen-view                 # the threads, their entries and the hand-offs (inferred)
 SDL_VIDEODRIVER=offscreen ./ngen-cli code --script=canvas.script   # headless, frames counted from when the index is ready
 ```
 
@@ -195,3 +259,17 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli code --script=canvas.script   # headless, f
   milliseconds, the merge under 0.1 s (release). A cold start parses every unit (about 30 s for ngen on 24 threads).
 - Macros, templates' instantiations and code in `external/` are not symbols; a reference from a template is to the template.
 - The code drawer colours keywords, not libclang's tokens.
+- **Flow.** A lambda's calls are steps where the lambda is written, as if it ran there; a callback's are not followed to where it is called.
+  An indirect call has no callee. A call in a macro's arguments is not a step. A loop's or branch's head is its text, not its meaning.
+- **Threads.** A thread named at runtime from a variable is named after its entry function: `RpcServer`'s two threads show as
+  `RpcServer::ioLoop · start` (*RPC I/O* when ngen-view runs) and `RpcServer::ioLoop · startWithoutListening` (*Asset I/O*), and Tracy's
+  and the stall watch's as their entries. The workers are one thread, *Workers*, where ngen-view's profiler has *Worker 0* to *Worker N*.
+  The `GPU` track of the profiler is not a thread.
+- **Hand-offs** don't tell objects apart: two objects of one class are one, so `RpcServer`'s hand-offs on the endpoint's thread also show
+  on the asset client's, and the other way round. Some are incidental rather than work passed: a read for a record, a shut-down the threads'
+  join orders, two consumers of one queue.
+- **Hand-offs** are attributed per function, not per access: a function both threads reach is on neither side, so work passed through a
+  function every thread runs is missed unless it is the writer's or the reader's alone. A lock held by a caller, and a hand-off through a
+  condition variable or a lock-free queue alone, are not seen. A callback is counted on the thread that registers it: `AssetClient` hands
+  `State::onMessage` to its `RpcServer` in a lambda, so it shows on Main, and `Scene › Main: AssetClient::take › State::onMessage` is in fact
+  Scene › Asset I/O. They are inferred and can be wrong; the inspector names the members and the lock for checking by hand.
