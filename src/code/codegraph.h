@@ -134,3 +134,27 @@ auto parseEdgeKind(std::string_view text, EdgeKind& out) -> bool;
 auto isType(NodeKind kind) -> bool;
 // Anything clang declares: a type, a function, a method, a field, a variable or an alias.
 auto isSymbol(NodeKind kind) -> bool;
+
+// A symbol and every member under it (a class's methods, fields and nested types, and theirs), sorted: what selecting a class stands for.
+auto withMembers(const CodeGraph& graph, NodeId id) -> std::vector<NodeId>;
+
+// One node at the other end of a symbol's edges, its members' included, and the symbols (it or its members) whose edges reach it.
+struct MemberEdge {
+    NodeId other = 0;
+    std::vector<NodeId> via;
+};
+
+// A symbol's edges of one kind with its members' rolled up into it, by the node at the other end, sorted by its full name. Edges between
+// two of them (a method calling another of its class) are left out.
+auto edgesWithMembers(const CodeGraph& graph, NodeId id, EdgeKind kind, Direction direction) -> std::vector<MemberEdge>;
+
+// A file a node's code is in, for the code drawer's tabs: the line it opens at and the last line it marks (0: none).
+struct CodeFile {
+    std::string path;
+    uint32_t focusLine = 1;
+    uint32_t focusEnd = 0;
+};
+
+// The files a node's code is in. A file: its header and its source. A symbol: its definition, then its declaration when that is elsewhere,
+// then the files its members are defined in (a class's source), each at the first member defined there.
+auto codeFilesOf(const CodeGraph& graph, NodeId id) -> std::vector<CodeFile>;

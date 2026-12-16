@@ -9,6 +9,7 @@
 #include <array>
 #include <cctype>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <map>
@@ -216,8 +217,7 @@ auto CodeWindow::nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id,
             canvas.frameRequested = true;
             canvas.frameNode = id;
             if (isSymbol(node.kind)) {
-                canvas.drawerOpen = true;
-                canvas.drawerNode = id;
+                canvas.showCode(id);
             }
         }
     }
@@ -508,8 +508,7 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas) -> v
     if (isSymbol(node.kind) || node.kind == NodeKind::File) {
         ImGui::SameLine();
         if (ImGui::Button("Show code")) {
-            canvas.drawerOpen = true;
-            canvas.drawerNode = id;
+            canvas.showCode(id);
         }
     }
     ImGui::SameLine();
@@ -619,6 +618,32 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas) -> v
         section("MEMBERS", members, ImGui::GetStyleColorVec4(ImGuiCol_Text), none);
         section("BASES", collect(EdgeKind::Inherits, Direction::Out), ImVec4(0.77f, 0.65f, 0.96f, 1.0f), none);
         section("DERIVED", collect(EdgeKind::Inherits, Direction::In), ImVec4(0.77f, 0.65f, 0.96f, 1.0f), none);
+        // A class stands for its members: what they use and who uses them, each with the members it goes through. Uses between its own
+        // members are left out.
+        if (!graph.children(id).empty()) {
+            auto rolled = [&](Direction direction) {
+                std::vector<NodeId> ids;
+                std::map<NodeId, std::string> via;
+                for (const auto& edge : edgesWithMembers(graph, id, EdgeKind::References, direction)) {
+                    ids.push_back(edge.other);
+                    std::string text;
+                    for (size_t i = 0; i < edge.via.size() && i < 3; i++) {
+                        text += (text.empty() ? "via " : ", ") + (edge.via[i] == id ? std::string("itself") : graph.node(edge.via[i]).name);
+                    }
+                    if (edge.via.size() > 3) {
+                        text += std::format(" +{}", edge.via.size() - 3);
+                    }
+                    via[edge.other] = text;
+                }
+                return std::pair{ids, via};
+            };
+            auto [uses, usesVia] = rolled(Direction::Out);
+            auto [users, usersVia] = rolled(Direction::In);
+            ImGui::TextColored(dimText, "With its members: what they use and who uses them.");
+            section("USES", uses, accent, usesVia);
+            section("USED BY", users, incoming, usersVia);
+            return;
+        }
         section("USES", collect(EdgeKind::References, Direction::Out), accent, none);
         // Who uses it, with the files the uses are written in.
         std::map<NodeId, std::set<std::string>> sites;
@@ -875,18 +900,13 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, float h
         canvas.drawerOpen = false;
         return;
     }
-    if (drawerLoaded != id || drawerLines.empty()) {
+    auto files = codeFilesOf(graph, id);
+    auto file = drawerCodeFile(graph, canvas);
+    if (drawerLoaded != id || drawerPath != file.path || drawerLines.empty()) {
         drawerLoaded = id;
-        const auto& node = graph.node(id);
-        if (isSymbol(node.kind)) {
-            drawerPath = node.definition.path;
-            drawerFocusLine = node.definition.beginLine;
-            drawerFocusEnd = node.definition.endLine;
-        } else {
-            drawerPath = node.paths.empty() ? std::string() : node.paths.front();
-            drawerFocusLine = 1;
-            drawerFocusEnd = 0;
-        }
+        drawerPath = file.path;
+        drawerFocusLine = file.focusLine;
+        drawerFocusEnd = file.focusEnd;
         drawerLines.clear();
         std::ifstream in(model.build.projectRoot + "/" + drawerPath);
         std::string line;
@@ -897,8 +917,23 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, float h
     }
     if (uistyle::beginPanel("##drawer", ImVec2(0.0f, height))) {
         ImGui::TextColored(accent, "CODE");
+        // A tab per file the node's code is in: a file's header and source, a class's header and the source its members are defined in.
+        for (const auto& each : files) {
+            ImGui::SameLine();
+            bool on = each.path == drawerPath;
+            if (on) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+            }
+            auto name = std::filesystem::path(each.path).filename().string();
+            if (ImGui::SmallButton(std::format("{}##file{}", name, each.path).c_str())) {
+                canvas.drawerFile = each.path;
+            }
+            if (on) {
+                ImGui::PopStyleColor();
+            }
+        }
         ImGui::SameLine();
-        ImGui::Text("%s:%u", drawerPath.c_str(), drawerFocusLine);
+        ImGui::TextColored(dimText, "%s:%u", drawerPath.c_str(), drawerFocusLine);
         ImGui::SameLine();
         ImGui::TextColored(dimText, "%s", graph.node(id).fullName.c_str());
         ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - 60.0f);

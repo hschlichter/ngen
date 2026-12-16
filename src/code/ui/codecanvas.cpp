@@ -32,6 +32,7 @@ constexpr ImU32 linkColor = IM_COL32(0x96, 0xa0, 0xb4, 0x60);
 constexpr ImU32 headerLinkColor = IM_COL32(0xc5, 0xa5, 0xf5, 0x50);
 constexpr ImU32 fanInColor = IM_COL32(0x70, 0xba, 0xfa, 0xc0);
 constexpr ImU32 selectionFill = IM_COL32(0x70, 0xba, 0xfa, 0x40);
+constexpr ImU32 memberPanelColor = IM_COL32(0x2a, 0x30, 0x3b, 0xf8);
 
 auto font() -> ImFont* {
     return ImGui::GetFont();
@@ -182,6 +183,53 @@ auto CodeCanvas::hitTest(const CodeModel& model, float worldX, float worldY) con
     return rootNode;
 }
 
+auto CodeCanvas::updateMemberPanel(const CodeModel& model, const CanvasState& canvas) -> void {
+    const auto& graph = model.graph;
+    memberPanel = MemberPanel{};
+    auto selected = canvas.selected;
+    if (selected == rootNode || !isSymbol(graph.node(selected).kind) || detailFor(canvas.zoom) != Detail::Symbols) {
+        return;
+    }
+    auto top = topLevelSymbol(graph, selected);
+    std::vector<NodeId> members;
+    for (auto child : graph.children(top)) {
+        if (isSymbol(graph.node(child).kind)) {
+            members.push_back(child);
+        }
+    }
+    auto place = rowOf(graph, model.layout, top);
+    if (members.empty() || !place) {
+        return;
+    }
+    std::ranges::stable_sort(members, [&](NodeId a, NodeId b) {
+        return graph.node(a).declaration.beginLine < graph.node(b).declaration.beginLine;
+    });
+    constexpr size_t mostRows = 40;
+    LayoutRules rules;
+    memberPanel.owner = top;
+    memberPanel.ownerRow = place->unfolded;
+    if (memberPanel.ownerRow) {
+        memberPanel.rows.push_back(top);
+    }
+    for (size_t i = 0; i < members.size() && i < mostRows; i++) {
+        memberPanel.rows.push_back(members[i]);
+    }
+    memberPanel.more = members.size() > mostRows ? (uint32_t) (members.size() - mostRows) : 0;
+    memberPanel.x0 = place->x0 + 8.0f;
+    memberPanel.x1 = place->x1 + 4.0f;
+    memberPanel.y0 = memberPanel.ownerRow ? place->y0 - 2.0f : place->y1 + 3.0f;
+    memberPanel.rowHeight = rules.barRow;
+}
+
+auto CodeCanvas::memberAt(float worldX, float worldY) const -> NodeId {
+    if (memberPanel.owner == rootNode || worldX < memberPanel.x0 || worldX > memberPanel.x1 || worldY < memberPanel.y0 ||
+        worldY > memberPanel.bottom()) {
+        return rootNode;
+    }
+    auto row = (size_t) std::max(0.0f, (worldY - memberPanel.y0 - 2.0f) / memberPanel.rowHeight);
+    return row < memberPanel.rows.size() ? memberPanel.rows[row] : memberPanel.owner;
+}
+
 auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) -> void {
     auto start = std::chrono::steady_clock::now();
     auto& io = ImGui::GetIO();
@@ -256,18 +304,23 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         canvas.centreY = dragCentreY - delta.y / canvas.zoom;
     }
     view = CanvasView{origin, size, canvas.centreX, canvas.centreY, canvas.zoom};
+    // The member panel drawn last frame is over the chips: a click there picks a member.
+    updateMemberPanel(*model, canvas);
+    auto pick = [&](ImVec2 world) {
+        auto member = memberAt(world.x, world.y);
+        return member != rootNode ? member : hitTest(*model, world.x, world.y);
+    };
     if (released && !dragging && !minimapHeld) {
         auto world = view.toWorld(io.MousePos);
-        canvas.selected = hitTest(*model, world.x, world.y);
+        canvas.selected = pick(world);
     }
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !inMinimap(io.MousePos)) {
         auto world = view.toWorld(io.MousePos);
-        auto hit = hitTest(*model, world.x, world.y);
+        auto hit = pick(world);
         if (hit != rootNode) {
             canvas.selected = hit;
             if (isSymbol(graph.node(hit).kind)) {
-                canvas.drawerOpen = true;
-                canvas.drawerNode = hit;
+                canvas.showCode(hit);
                 // A function with steps opens its flow beside it.
                 if (model->flow.flowOf(hit) != nullptr) {
                     openFlow(*model, canvas, hit);
@@ -476,11 +529,21 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         std::set<NodeId> outs;
         std::set<NodeId> ins;
         std::set<NodeId> bases;
-        for (const auto* edge : graph.edgesOf(selected, EdgeKind::References, Direction::Out)) {
-            outs.insert(graph.fileOf(edge->to));
-        }
-        for (const auto* edge : graph.edgesOf(selected, EdgeKind::References, Direction::In)) {
-            ins.insert(edge->site != rootNode ? edge->site : graph.fileOf(edge->from));
+        if (!graph.children(selected).empty()) {
+            // A class stands for its members: their uses and users, those between them left out.
+            for (const auto& edge : edgesWithMembers(graph, selected, EdgeKind::References, Direction::Out)) {
+                outs.insert(graph.fileOf(edge.other));
+            }
+            for (const auto& edge : edgesWithMembers(graph, selected, EdgeKind::References, Direction::In)) {
+                ins.insert(graph.fileOf(edge.other));
+            }
+        } else {
+            for (const auto* edge : graph.edgesOf(selected, EdgeKind::References, Direction::Out)) {
+                outs.insert(graph.fileOf(edge->to));
+            }
+            for (const auto* edge : graph.edgesOf(selected, EdgeKind::References, Direction::In)) {
+                ins.insert(edge->site != rootNode ? edge->site : graph.fileOf(edge->from));
+            }
         }
         for (const auto* edge : graph.edgesOf(selected, EdgeKind::Inherits, Direction::Out)) {
             bases.insert(graph.fileOf(edge->to));
@@ -495,6 +558,44 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
     visibleEdges += flowLayer.drawFollow(*model, canvas, view, list);
     if (canvas.showThreads) {
         flowLayer.drawThreads(*model, canvas, view, list);
+    }
+
+    // The selected class's members, unfolded under its row, over the chips and the edges.
+    updateMemberPanel(*model, canvas);
+    canvas.unfoldedClass = memberPanel.owner;
+    canvas.unfoldedMembers = (uint32_t) memberPanel.rows.size() - (memberPanel.ownerRow ? 1u : 0u) + memberPanel.more;
+    if (memberPanel.owner != rootNode) {
+        const auto& panel = memberPanel;
+        auto min = view.toScreen(panel.x0 - 4.0f, panel.y0);
+        auto max = view.toScreen(panel.x1, panel.bottom());
+        list->AddRectFilled(min, max, memberPanelColor, 3.0f * zoom);
+        list->AddRect(min, max, accentColor, 3.0f * zoom, 0, 1.2f);
+        ImVec4 clip(min.x, min.y, max.x, max.y);
+        float nameSize = std::max(11.5f * zoom, 11.0f);
+        float rowHeight = panel.rowHeight * zoom;
+        for (size_t i = 0; i < panel.rows.size(); i++) {
+            auto id = panel.rows[i];
+            const auto& member = graph.node(id);
+            float y = panel.y0 + 2.0f + panel.rowHeight * (float) i;
+            bool owner = panel.ownerRow && i == 0;
+            float x = owner ? panel.x0 : panel.x0 + 8.0f;
+            if (id == selected) {
+                list->AddRectFilled(view.toScreen(panel.x0 - 2.0f, y), view.toScreen(panel.x1 - 2.0f, y + panel.rowHeight), selectionFill, 2.0f);
+            }
+            list->AddRectFilled(view.toScreen(x, y + 4.0f), view.toScreen(x + 7.0f, y + 11.0f), kindColor(member.kind), 1.5f);
+            auto namePos = view.toScreen(x + 12.0f, y) + ImVec2(0.0f, (rowHeight - nameSize) * 0.5f);
+            drawText(list, nameSize, namePos, owner ? titleColor : textColor, member.name, clip);
+            if (member.lines > 1) {
+                auto lines = std::format("{}", member.lines);
+                float linesSize = std::max(10.0f * zoom, 9.5f);
+                auto linesWidth = font()->CalcTextSizeA(linesSize, FLT_MAX, 0.0f, lines.c_str()).x;
+                drawText(list, linesSize, view.toScreen(panel.x1 - 6.0f, y) + ImVec2(-linesWidth, (rowHeight - linesSize) * 0.5f), dimTextColor, lines, clip);
+            }
+        }
+        if (panel.more > 0) {
+            float y = panel.y0 + 2.0f + panel.rowHeight * (float) panel.rows.size();
+            drawText(list, std::max(10.5f * zoom, 10.0f), view.toScreen(panel.x0 + 8.0f, y), dimTextColor, std::format("+{} more members", panel.more), clip);
+        }
     }
 
     // Box labels, above their boxes: the selected box's first, then the larger boxes; one that would cover a drawn label is left out.

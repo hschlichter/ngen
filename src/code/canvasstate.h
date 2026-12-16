@@ -38,6 +38,8 @@ struct CanvasState {
     NodeId selected = rootNode;
     bool drawerOpen = false;
     NodeId drawerNode = rootNode;
+    // The drawer's tab: one of codeFilesOf(drawerNode)'s paths; empty or not among them, the first.
+    std::string drawerFile;
     // The drawer's height in pixels, dragged by the splitter above it; the window keeps the canvas and the drawer at least 60 pixels each.
     float drawerHeight = 320.0f;
     // Draw every link, not only those no other path covers.
@@ -64,6 +66,9 @@ struct CanvasState {
     uint32_t visibleBoxes = 0;
     uint32_t visibleChips = 0;
     uint32_t visibleEdges = 0;
+    // The class whose members are unfolded under its row (the selection's, at Symbols), and how many; 0 for none.
+    NodeId unfoldedClass = 0;
+    uint32_t unfoldedMembers = 0;
     double drawMs = 0.0;
     double frameMs = 0.0;
     uint64_t frame = 0;
@@ -72,6 +77,13 @@ struct CanvasState {
     float flyX = 0.0f;
     float flyY = 0.0f;
     float flyZoom = 1.0f;
+
+    // Opens the code drawer on a node, at one of its files (empty: the first).
+    auto showCode(NodeId node, std::string file = {}) -> void {
+        drawerOpen = true;
+        drawerNode = node;
+        drawerFile = std::move(file);
+    }
 
     // The focused flow column, or null when the pane is closed.
     auto focusedFlow() -> FlowColumn* {
@@ -86,6 +98,17 @@ struct CanvasState {
         return column != nullptr ? column->function : rootNode;
     }
 };
+
+// The file the drawer shows: drawerFile when it is one of the drawer's node's files, else its first.
+inline auto drawerCodeFile(const CodeGraph& graph, const CanvasState& canvas) -> CodeFile {
+    auto files = codeFilesOf(graph, canvas.drawerNode);
+    for (const auto& file : files) {
+        if (file.path == canvas.drawerFile) {
+            return file;
+        }
+    }
+    return files.empty() ? CodeFile{} : files.front();
+}
 
 // The level of detail at a zoom: boxes with miniatures below 0.5, file names below 0.8, symbols above. Symbol names are 11.5 world units
 // tall, so at 0.8 they are 9 pixels: the smallest that reads.

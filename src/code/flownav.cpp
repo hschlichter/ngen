@@ -15,7 +15,7 @@ auto show(const CodeModel& model, CanvasState& canvas, NodeId function) -> void 
     canvas.flySymbol = function;
     canvas.follow = function;
     if (canvas.drawerOpen) {
-        canvas.drawerNode = function;
+        canvas.showCode(function);
     }
 }
 

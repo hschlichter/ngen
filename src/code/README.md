@@ -93,9 +93,16 @@ an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at th
   function's flow pane), F fits.
 - The minimap (bottom right) shows every box and the view; drag in it to move.
 - The selection draws its edges: a target's links out in blue and in in yellow; a file's includes; a symbol's references, from and to the
-  files they are used in, and its bases in purple.
+  files they are used in, and its bases in purple. A class stands for its members: selecting it draws its own references and every member's
+  (`edgesWithMembers`), those between its members left out, and the inspector's USES and USED BY list them with the members they go
+  through ("via addPass").
+- The canvas draws a file's types and free functions, not their members. At Symbols, the selected class's members unfold under its row, in
+  the order they are declared (at most 40, then "+N more members"); a click on one selects it, a double click opens its code and its flow.
+  They stay unfolded while a member is selected. A class under its chip's "+N more" unfolds with its own row first.
 - The outline (left) lists find results and the targets by row; the inspector (right) shows the selection's properties and every edge as a
-  list to click through; the code drawer under the canvas shows a symbol's source with its lines highlighted.
+  list to click through; the code drawer under the canvas shows a node's code, a tab per file it is in (`codeFilesOf`): a file's header and source; a
+  symbol's definition, its declaration when that is elsewhere, and the files its members are defined in, so a class opens at its header with
+  its source a tab away. A symbol's lines are highlighted.
 - The panels resize: drag the gap between the outline, the canvas and the inspector (a `uistyle::beginSplit` table), or the gap above the
   drawer (a splitter, as in ngen-view's Hierarchy window). The drawer's height is kept while it is closed; the canvas and the drawer keep
   60 pixels each.
@@ -129,11 +136,11 @@ started (constructed, or put into a container of threads) is a thread of its own
 in what it runs, or after its entry function. The job system's workers (`JobSystem::workerLoop`) are one thread, *Workers*, that reaches
 every job. Each function has the set of threads that reach it, as a bit per thread.
 
-A **hand-off** is work passed from one thread to another through a member: a function only thread A reaches writes it (`=`, `+=`, `++`, a
-non-const method, an element assigned), a function only thread B reaches reads or takes it (a lookup such as `find`, `std::move`,
-`std::exchange` leaving nothing, `swap`), and both do so under a lock they share (a `lock_guard`, `unique_lock` or `scoped_lock` declared earlier in the block) or through atomics. Hand-offs are
-inferred, never proven, and say so wherever they are shown. Those through a function most of the program's threads run (the profiler's, the
-log's) are *shared*: counted and listed in the inspector, left off the flow pane and the canvas.
+A **hand-off** is work passed from one thread to another through a member: a function only thread A reaches writes it (`=`, `+=`, `++`, a non-const
+method, an element assigned), a function only thread B reaches reads or takes it (a lookup such as `find`, `std::move`, `std::exchange` leaving
+nothing, `swap`), and both do so under a lock they share (a `lock_guard`, `unique_lock` or `scoped_lock` declared earlier in the block) or through
+atomics. Hand-offs are inferred, never proven, and say so wherever they are shown. Those through a function most of the program's threads run (the
+profiler's, the log's) are *shared*: counted and listed in the inspector, left off the flow pane and the canvas.
 
 On the canvas and under it (`ui/flowpane.*`, `ui/flowlayer.*`; the state in `CanvasState`, the moves in `flownav.*`):
 
@@ -196,8 +203,8 @@ Every command is an RPC method, and the console commands are the same methods, r
 | Record | Holds |
 |---|---|
 | `code.index` | variant, libclang's version, counts of targets, header groups, files, symbols and edges by kind, units done and with errors (the first error of each), the index cache (folder, units from it and parsed, stale entries, bytes read and written), timings of import, units (wall and work), merge and layout |
-| `code.canvas` | centre, zoom, detail, viewport, visible boxes, chips and edges, draw and frame time, the drawer's symbol and height |
-| `code.selection` | the selected node, its parent and children, and its edge counts by kind and direction |
+| `code.canvas` | centre, zoom, detail, viewport, visible boxes, chips and edges, draw and frame time, the drawer's node, height, file and files, the class whose members are unfolded and how many |
+| `code.selection` | the selected node, its parent and children, its edge counts by kind and direction, a class's counts with its members' rolled up (`with_members`), and its code files |
 | `code.flow` | the flow pane: open or not, its columns left to right (function, selected step) and the focused one; for the focused column the function, its calls, its groups (row, heading, kind, calls, the calls in its head, open or not), the program and the threads it runs on, the selected step (its number, code, line, targets and the threads it hands work to, inferred); the function followed |
 | `code.threads` | the threads overlay: on or off, the program it shows, its threads (name, entry, functions reached), the count of hand-offs and of shared ones (inferred) |
 
@@ -205,13 +212,14 @@ Every command is an RPC method, and the console commands are the same methods, r
 |---|---|---|
 | `code.find {query, limit?}` | `find <query>` | Nodes whose full name contains the query, best first |
 | `code.node {name}` | — | One node: kind, parent, paths, lines, declaration and definition |
-| `code.edges {name, kind, direction}` | — | A node's edges of one kind, with the files and their owners |
+| `code.edges {name, kind, direction, members?}` | — | A node's edges of one kind, with the files and their owners; with `members`, a class's members' edges rolled up, each with the members it goes through |
 | `code.source {name}` | — | A symbol's source lines |
 | `code.layout` | — | The layout: boxes, chips, edges and which are drawn by default |
 | `code.select {name?}` | `select [name]` | Select a node; no name or an empty one clears |
 | `code.canvas.set {x?, y?, zoom?}` | `zoom targets\|files\|symbols\|<n>`, `look x,y,zoom` | Move the view |
 | `code.canvas.frame {name?}` | `frame [name]` | Frame a node, or everything |
-| `code.drawer.open {name, height?}` | `drawer <name>` | Open the code drawer on a symbol, at a height in pixels |
+| `code.drawer.open {name, file?, height?}` | `drawer <name>` | Open the code drawer on a symbol or a file, at one of its files (a path or a file name), at a height in pixels |
+| `code.drawer.file {file}` | `drawer-file <file>` | Show another of the drawer's files: a class's source, a file's header |
 | `code.drawer.close` | `drawer-close` | Close it |
 | `code.links.covered {show}` | — | The *All links* switch |
 | `code.reindex {fresh?}` | `reindex [fresh]` | Import and index again, through the cache; `fresh` parses every unit |
@@ -246,6 +254,7 @@ Run from the repository root; the variant is the binary's own (`_out/<platform>/
 ./ngen-cli code find addPass
 ./ngen-cli code node FrameGraph
 ./ngen-cli code edges FrameGraph::addPass references in
+./ngen-cli code edges GeometryPass references out members   # a class with its members' uses, each via the members
 ./ngen-cli code edges src/renderer/framegraph includes out --json
 ./ngen-cli code source FrameGraph::compile
 ./ngen-cli code layout --json                     # deterministic: two runs are byte-identical

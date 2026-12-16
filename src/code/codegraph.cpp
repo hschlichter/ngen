@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 
 auto CodeGraph::addNode(Node node) -> NodeId {
     node.id = (NodeId) nodes.size();
@@ -193,4 +194,89 @@ auto isType(NodeKind kind) -> bool {
 auto isSymbol(NodeKind kind) -> bool {
     return isType(kind) || kind == NodeKind::Function || kind == NodeKind::Method || kind == NodeKind::Field || kind == NodeKind::Variable ||
            kind == NodeKind::TypeAlias;
+}
+
+auto withMembers(const CodeGraph& graph, NodeId id) -> std::vector<NodeId> {
+    std::vector<NodeId> out{id};
+    for (size_t i = 0; i < out.size(); i++) {
+        for (auto child : graph.children(out[i])) {
+            if (isSymbol(graph.node(child).kind)) {
+                out.push_back(child);
+            }
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+auto edgesWithMembers(const CodeGraph& graph, NodeId id, EdgeKind kind, Direction direction) -> std::vector<MemberEdge> {
+    auto members = withMembers(graph, id);
+    std::map<NodeId, std::vector<NodeId>> by;
+    for (auto member : members) {
+        for (const auto* edge : graph.edgesOf(member, kind, direction)) {
+            auto other = direction == Direction::Out ? edge->to : edge->from;
+            if (std::ranges::binary_search(members, other)) {
+                continue;
+            }
+            auto& via = by[other];
+            if (via.empty() || via.back() != member) {
+                via.push_back(member);
+            }
+        }
+    }
+    std::vector<MemberEdge> out;
+    out.reserve(by.size());
+    for (auto& [other, via] : by) {
+        out.push_back(MemberEdge{.other = other, .via = std::move(via)});
+    }
+    std::ranges::sort(out, [&](const MemberEdge& a, const MemberEdge& b) {
+        return graph.node(a.other).fullName < graph.node(b.other).fullName;
+    });
+    return out;
+}
+
+auto codeFilesOf(const CodeGraph& graph, NodeId id) -> std::vector<CodeFile> {
+    const auto& node = graph.node(id);
+    std::vector<CodeFile> out;
+    if (!isSymbol(node.kind)) {
+        for (const auto& path : node.paths) {
+            out.push_back(CodeFile{.path = path, .focusLine = 1, .focusEnd = 0});
+        }
+        return out;
+    }
+    auto add = [&](const SourceRange& range) {
+        if (range.path.empty()) {
+            return;
+        }
+        for (const auto& file : out) {
+            if (file.path == range.path) {
+                return;
+            }
+        }
+        out.push_back(CodeFile{.path = range.path, .focusLine = std::max(range.beginLine, 1u), .focusEnd = range.endLine});
+    };
+    add(node.definition);
+    add(node.declaration);
+    // The files the members are defined in, each opened at the first member there.
+    std::map<std::string, uint32_t> memberFiles;
+    for (auto member : withMembers(graph, id)) {
+        const auto& range = graph.node(member).definition;
+        if (member == id || range.path.empty()) {
+            continue;
+        }
+        auto [it, added] = memberFiles.emplace(range.path, range.beginLine);
+        if (!added) {
+            it->second = std::min(it->second, range.beginLine);
+        }
+    }
+    for (const auto& [path, line] : memberFiles) {
+        bool listed = false;
+        for (const auto& file : out) {
+            listed = listed || file.path == path;
+        }
+        if (!listed) {
+            out.push_back(CodeFile{.path = path, .focusLine = std::max(line, 1u), .focusEnd = 0});
+        }
+    }
+    return out;
 }

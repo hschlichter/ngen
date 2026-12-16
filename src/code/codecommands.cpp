@@ -128,14 +128,61 @@ auto nodeJson(const CodeModel& model, NodeId id) -> Json {
         }
     }
     out["edges"] = edges;
+    // A class's edges with its members' rolled up, as selecting it draws them.
+    if (isSymbol(node.kind) && !graph.children(id).empty()) {
+        Json rolled = Json::object();
+        for (auto kind : {EdgeKind::References, EdgeKind::Inherits}) {
+            auto outCount = edgesWithMembers(graph, id, kind, Direction::Out).size();
+            auto inCount = edgesWithMembers(graph, id, kind, Direction::In).size();
+            if (outCount + inCount > 0) {
+                rolled[std::string(edgeKindName(kind))] = Json{{"out", outCount}, {"in", inCount}};
+            }
+        }
+        out["with_members"] = rolled;
+    }
+    Json files = Json::array();
+    for (const auto& file : codeFilesOf(graph, id)) {
+        files.push_back(Json{{"path", file.path}, {"line", file.focusLine}});
+    }
+    out["code_files"] = files;
     return out;
 }
 
-auto edgesJson(const CodeGraph& graph, NodeId id, EdgeKind kind, Direction direction) -> Json {
+// `members`: a symbol's members' edges rolled up into it, each with the members it comes through (`via`), edges between them left out.
+// One of a node's code files by its path or its file name; an empty name is the first (an empty path when it has none). Nothing when no
+// file matches.
+auto codeFileNamed(const CodeGraph& graph, NodeId id, const std::string& name) -> std::optional<std::string> {
+    if (name.empty()) {
+        return std::string();
+    }
+    for (const auto& file : codeFilesOf(graph, id)) {
+        if (file.path == name || file.path.ends_with("/" + name)) {
+            return file.path;
+        }
+    }
+    return std::nullopt;
+}
+
+auto edgesJson(const CodeGraph& graph, NodeId id, EdgeKind kind, Direction direction, bool members) -> Json {
     Json list = Json::array();
     std::set<NodeId> files;
     std::set<NodeId> owners;
-    if (kind == EdgeKind::Contains) {
+    if (members && kind != EdgeKind::Contains) {
+        for (const auto& edge : edgesWithMembers(graph, id, kind, direction)) {
+            Json entry = briefJson(graph, edge.other);
+            Json via = Json::array();
+            for (auto member : edge.via) {
+                via.push_back(graph.node(member).fullName);
+            }
+            entry["via"] = via;
+            auto file = graph.fileOf(edge.other);
+            if (file != rootNode) {
+                files.insert(file);
+                owners.insert(graph.ownerOf(file));
+            }
+            list.push_back(entry);
+        }
+    } else if (kind == EdgeKind::Contains) {
         auto ids = direction == Direction::Out ? std::vector<NodeId>(graph.children(id).begin(), graph.children(id).end())
                                                : std::vector<NodeId>{graph.node(id).parent};
         for (auto other : ids) {
@@ -590,6 +637,16 @@ auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     };
     if (model != nullptr && canvas.drawerOpen) {
         out["drawer"] = briefJson(model->graph, canvas.drawerNode);
+        auto file = drawerCodeFile(model->graph, canvas);
+        out["drawer_file"] = Json{{"path", file.path}, {"line", file.focusLine}};
+        Json files = Json::array();
+        for (const auto& each : codeFilesOf(model->graph, canvas.drawerNode)) {
+            files.push_back(each.path);
+        }
+        out["drawer_files"] = files;
+    }
+    if (model != nullptr && canvas.unfoldedClass != rootNode) {
+        out["unfolded"] = Json{{"class", briefJson(model->graph, canvas.unfoldedClass)}, {"members", canvas.unfoldedMembers}};
     }
     return out;
 }
@@ -747,6 +804,14 @@ auto nameParser(const std::string& args) -> std::expected<rpc::Json, std::string
         return std::unexpected("needs a name");
     }
     return rpc::Json{{"name", name}};
+}
+
+auto fileParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto file = trim(args);
+    if (file.empty()) {
+        return std::unexpected("drawer-file <path or file name>");
+    }
+    return rpc::Json{{"file", file}};
 }
 
 auto optionalNameParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
@@ -1003,10 +1068,11 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "code.edges",
-            .summary = "A node's edges of one kind, out or in, with the files they come from",
+            .summary = "A node's edges of one kind, out or in, with the files they come from; with members, a class's members' edges rolled up",
             .params = {requiredField("name", RpcType::String, "full name, short name or #id"),
                        enumField("kind", "edge kind", {"contains", "links", "includes", "references", "inherits"}),
-                       enumField("direction", "out or in", {"out", "in"})},
+                       enumField("direction", "out or in", {"out", "in"}),
+                       optionalField("members", RpcType::Bool, "roll a symbol's members' edges up into it, each with the members it comes through")},
             .result = "{node, kind, direction, count, edges, files, files_by_owner}",
         },
         [context](const rpc::Json& params, RpcResponder responder) {
@@ -1021,7 +1087,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             EdgeKind kind = EdgeKind::References;
             parseEdgeKind(params.value("kind", ""), kind);
             auto direction = params.value("direction", "") == "in" ? Direction::In : Direction::Out;
-            responder.respond(edgesJson(model->graph, *id, kind, direction));
+            responder.respond(edgesJson(model->graph, *id, kind, direction, params.value("members", false)));
         });
     registry.add(
         {
@@ -1124,8 +1190,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "code.drawer.open",
-            .summary = "Open the code drawer on a symbol or a file, and select it",
+            .summary = "Open the code drawer on a symbol or a file, and select it; file picks one of its files (a path or a file name)",
             .params = {requiredField("name", RpcType::String, "full name, short name or #id"),
+                       optionalField("file", RpcType::String, "one of the node's code files: a path, or a file name such as geometrypass.cpp"),
                        optionalField("height", RpcType::Float, "the drawer's height in pixels; kept as it is when left out")},
             .result = "the node",
         },
@@ -1138,11 +1205,36 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             if (!id) {
                 return;
             }
-            context->canvas->drawerOpen = true;
-            context->canvas->drawerNode = *id;
+            auto file = codeFileNamed(model->graph, *id, params.value("file", ""));
+            if (!file) {
+                responder.fail(rpc::appError, std::format("{} has no code file {}", model->graph.node(*id).fullName, params.value("file", "")));
+                return;
+            }
+            context->canvas->showCode(*id, *file);
             context->canvas->drawerHeight = params.value("height", context->canvas->drawerHeight);
             context->canvas->selected = *id;
             responder.respond(briefJson(model->graph, *id));
+        });
+    registry.add(
+        {
+            .name = "code.drawer.file",
+            .summary = "Show another of the drawer's node's files (a path or a file name): a class's header or source",
+            .params = {requiredField("file", RpcType::String, "a path, or a file name such as geometrypass.cpp")},
+            .result = "the code.canvas record",
+        },
+        [context, producers](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            auto& canvas = *context->canvas;
+            auto file = canvas.drawerOpen ? codeFileNamed(model->graph, canvas.drawerNode, params.value("file", "")) : std::nullopt;
+            if (!file || file->empty()) {
+                responder.fail(rpc::appError, std::format("the drawer has no file {}", params.value("file", "")));
+                return;
+            }
+            canvas.drawerFile = *file;
+            responder.respond(producers->at("code.canvas")());
         });
     registry.add(
         {
@@ -1451,6 +1543,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("look", "code.canvas.set", viewParser);
     console.add("drawer", "code.drawer.open", nameParser);
     console.add("drawer-close", "code.drawer.close", ConsoleCommands::none);
+    console.add("drawer-file", "code.drawer.file", fileParser);
     console.add("reindex", "code.reindex", reindexParser);
     console.add("screenshot", "code.screenshot", pathParser);
     console.add("record", "code.record", recordParser);
@@ -1586,7 +1679,8 @@ auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, 
             return 2;
         }
         auto direction = args[3] == "in" ? Direction::In : Direction::Out;
-        auto value = edgesJson(graph, *id, kind, direction);
+        bool members = args.size() > 4 && args[4] == "members";
+        auto value = edgesJson(graph, *id, kind, direction, members);
         if (json) {
             print(value);
             return 0;
