@@ -188,7 +188,7 @@ On the canvas and under it (`ui/flowpane.*`, `ui/flowlayer.*`; the state in `Can
 - **Threads** (toolbar, `threads on`) paints the program's threads on the canvas: a band along each chip's bottom with a part per thread that
   runs its code, ticks left of each row at Symbols, a pill at each thread's entry, a badge with the count of hand-offs on each writer's row,
   and, for the selection or the open flow, a dashed line from writer to reader. The program is the selected function's, or the one stepped
-  in from, or the one with most threads. A legend names the threads.
+  in from, or the one with most threads. A legend names the threads, top right; a box label it would cover is left out.
 
   ![The threads of ngen-view on the canvas at Targets detail: a pill at each thread's entry (Main, Scene, Render, Workers, Log I/O, the RPC threads, the profiler's) and the legend](../../screenshots/code_threads.png)
 - **The inspector**, for a function: FLOW (its calls and groups, its main loop, Open flow, Follow), STEP (the step selected in its flow pane column),

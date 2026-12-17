@@ -815,7 +815,14 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         }
     }
 
-    // Box labels, above their boxes: the selected box's first, then the larger boxes; one that would cover a drawn label is left out.
+    // The threads' legend, over the member panel.
+    std::optional<ImVec4> legend;
+    if (canvas.showThreads) {
+        legend = flowLayer.drawThreadLegend(*model, canvas, view, list);
+    }
+
+    // Box labels, above their boxes: the selected box's first, then the larger boxes; one that would cover a drawn label or the threads'
+    // legend is left out.
     {
         std::stable_sort(labelled.begin(), labelled.end(), [&](uint32_t a, uint32_t b) {
             const auto& boxA = layout.boxes[a];
@@ -826,6 +833,9 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             return boxA.width * boxA.height > boxB.width * boxB.height;
         });
         std::vector<ImVec4> taken;
+        if (legend) {
+            taken.push_back(*legend);
+        }
         float labelSize = 13.0f;
         for (auto boxIndex : labelled) {
             const auto& box = layout.boxes[boxIndex];

@@ -270,10 +270,15 @@ auto FlowLayer::updateMasks(const CodeModel& model, const ProgramThreads& progra
     }
 }
 
-auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> void {
+auto FlowLayer::overlayProgram(const CodeModel& model, const CanvasState& canvas) -> const ProgramThreads* {
     const auto& graph = model.graph;
     auto focus = canvas.flowFunction() != rootNode ? canvas.flowFunction() : canvas.selected;
-    const auto* program = threadsProgramFor(model, canvas, focus != rootNode && isSymbol(graph.node(focus).kind) ? focus : rootNode);
+    return threadsProgramFor(model, canvas, focus != rootNode && isSymbol(graph.node(focus).kind) ? focus : rootNode);
+}
+
+auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> void {
+    const auto& graph = model.graph;
+    const auto* program = overlayProgram(model, canvas);
     if (program == nullptr) {
         return;
     }
@@ -407,8 +412,14 @@ auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, c
             list->AddText(at - ImVec2(textSize.x + 3.0f, 0.0f), threadColor(badge.second), text.c_str());
         }
     }
+}
 
-    // The legend, top right under the level of detail: the program and its threads.
+auto FlowLayer::drawThreadLegend(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> std::optional<ImVec4> {
+    const auto& graph = model.graph;
+    const auto* program = overlayProgram(model, canvas);
+    if (program == nullptr) {
+        return std::nullopt;
+    }
     auto* font = ImGui::GetFont();
     float lineHeight = 17.0f;
     float width = 0.0f;
@@ -426,4 +437,5 @@ auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, c
         list->AddRectFilled(row + ImVec2(0.0f, 3.0f), row + ImVec2(10.0f, 13.0f), threadColor(t), 2.0f);
         list->AddText(font, 13.0f, row + ImVec2(16.0f, 0.0f), textColor, program->threads[t].name.c_str());
     }
+    return ImVec4(pos.x, pos.y, max.x, max.y);
 }
