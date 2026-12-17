@@ -27,7 +27,7 @@ public:
 
 private:
     auto drawToolbar(CodeProject& project, CanvasState& canvas) -> void;
-    auto drawOutline(const CodeModel& model, CanvasState& canvas) -> void;
+    auto drawOutline(const CodeModel& model, CanvasState& canvas, const ChangeSet* marks) -> void;
     auto drawInspector(const CodeModel& model, CanvasState& canvas, const ChangeSet* changes) -> void;
     // The selected node's change against the base: lines per path, changed and removed members, edges and calls added and removed, and
     // whether what uses it changed too.
@@ -61,7 +61,9 @@ private:
     // The panes' buttons at the toolbar's right end.
     auto drawPaneButtons(CodeProject& project, CanvasState& canvas, bool hasFlow) -> void;
     // A row naming a node: click selects it, double-click opens it (openNode).
-    auto nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id, const char* suffix) -> void;
+    // A row naming a node: a click selects it, a double click opens it. With `marks`, a changed node has its glyph before its name and its
+    // line counts after it.
+    auto nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id, const char* suffix, const ChangeSet* marks = nullptr) -> void;
 
     CodeCanvas canvasView;
     // The dockspace's layout is built on the first frame; then each pane by name, whether it was open last frame and whether it was docked

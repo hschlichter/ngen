@@ -106,7 +106,8 @@ an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at th
 - The canvas draws a file's types and free functions, not their members. At Symbols, the selected class's members unfold under its row, in
   the order they are declared (at most 40, then "+N more members"); a click on one selects it, a double click opens it.
   They stay unfolded while a member is selected. A class under its chip's "+N more" unfolds with its own row first.
-- The outline (left) lists find results and the targets by row; the inspector (right) shows the selection's properties and every edge as a
+- The outline (left) lists find results and the targets by row (against a base, the changed targets first, under CHANGED, and every
+  changed row with its glyph, its change's colour and its line counts); the inspector (right) shows the selection's properties and every edge as a
   list to click through; the code drawer under the canvas shows a node's code, a tab per file it is in (`codeFilesOf`): a file's header and source; a
   symbol's definition, its declaration when that is elsewhere, and the files its members are defined in, so a class opens at its header with
   its source a tab away. A symbol's lines are highlighted.
@@ -264,8 +265,8 @@ Everything shows on the head's layout, which does not change with the base; what
   (by target, then folder, file and symbol with line counts: a file named by its files that changed, `flownav.h, flownav.cpp`, under its
   folder, each path's counts in its tooltip; removed symbols struck out; files outside the graph) or *Structure* (nodes by kind, links,
   includes and bases one by one, files added and removed, submodules moved, flows, threads, hand-offs, new reaches). A target's row is on a
-  dark band, a file's on a light one, and a symbol's has a square in its kind's colour, as on the canvas. A row selects and flies; a double
-  click opens, as in the outline.
+  dark band, a file's on a light one, and a symbol's has a square in its kind's colour, as on the canvas. A row selects and flies, and turns
+  the code drawer to Diff mode, so the open drawer shows the node's change; a double click opens, as in the outline.
 - **The code drawer's Diff mode**: *Current* or *Diff*, each file tab with its `+N −M`. Diff shows the whole file with its changes in place
   (`git diff` with context longer than the file, one hunk): removed lines between the others, added and removed lines tinted, the node's own
   lines faintly blue. Each stretch of added and removed lines is a change; the drawer opens at the node's first, a few lines above it, and `n`

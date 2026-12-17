@@ -195,6 +195,8 @@ auto ChangesPane::nodeRow(const ChangeSet& changes, CanvasState& canvas, NodeId 
     auto size = ImGui::CalcTextSize(label);
     if (ImGui::Selectable(label, canvas.selected == id, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap, ImVec2(size.x, 0.0f))) {
         selectAndFly(graph, canvas, id);
+        // A change is read as a diff: the code drawer, which follows the selection, shows it in Diff mode, at the node's first change.
+        canvas.drawerMode = DrawerMode::Diff;
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
             openNode(*changes.head, canvas, id);
         }

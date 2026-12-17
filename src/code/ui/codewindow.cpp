@@ -209,9 +209,16 @@ auto drawCodeLine(std::string_view line, ImU32 baseColor) -> void {
 
 } // namespace
 
-auto CodeWindow::nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id, const char* suffix) -> void {
+auto CodeWindow::nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id, const char* suffix, const ChangeSet* marks) -> void {
     const auto& node = model.graph.node(id);
     ImGui::PushID((int) id);
+    // Its change: the glyph in its colour, or a space so the names line up.
+    const NodeChange* change = marks != nullptr ? nodeChangeOf(*marks, id) : nullptr;
+    if (marks != nullptr) {
+        auto kind = change != nullptr ? change->change : Change::None;
+        ImGui::TextColored(changeColorVec(kind), "%s", kind == Change::None ? " " : changeGlyph(kind));
+        ImGui::SameLine();
+    }
     if (isSymbol(node.kind)) {
         auto pos = ImGui::GetCursorScreenPos();
         float h = ImGui::GetTextLineHeight();
@@ -220,10 +227,23 @@ auto CodeWindow::nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id,
         ImGui::SameLine();
     }
     auto label = suffix != nullptr && suffix[0] != 0 ? std::format("{}  {}", node.fullName, suffix) : node.fullName;
-    if (ImGui::Selectable(label.c_str(), canvas.selected == id, ImGuiSelectableFlags_AllowDoubleClick)) {
+    if (change != nullptr) {
+        ImGui::PushStyleColor(ImGuiCol_Text, changeColorVec(change->change));
+    }
+    if (ImGui::Selectable(label.c_str(), canvas.selected == id, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap)) {
         canvas.selected = id;
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
             openNode(model, canvas, id);
+        }
+    }
+    if (change != nullptr) {
+        ImGui::PopStyleColor();
+        // The line counts after the name, over the row's selectable.
+        if (change->linesAdded > 0 || change->linesRemoved > 0) {
+            auto rowMin = ImGui::GetItemRectMin();
+            ImGui::SameLine();
+            ImGui::SetCursorScreenPos(ImVec2(rowMin.x + ImGui::CalcTextSize(label.c_str()).x, rowMin.y));
+            lineCounts(change->linesAdded, change->linesRemoved);
         }
     }
     ImGui::PopID();
@@ -269,7 +289,7 @@ auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
     if (canvas.outlineOpen) {
         if (beginPane("Outline", &canvas.outlineOpen, paneFlags, canvas)) {
             if (uistyle::beginPanel("##outline") && model != nullptr) {
-                drawOutline(*model, canvas);
+                drawOutline(*model, canvas, marks);
             }
             uistyle::endPanel();
         }
@@ -676,14 +696,30 @@ auto CodeWindow::drawPaneButtons(CodeProject& project, CanvasState& canvas, bool
     }
 }
 
-auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas) -> void {
+auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas, const ChangeSet* marks) -> void {
     const auto& graph = model.graph;
     if (!findText.empty()) {
         ImGui::TextColored(accent, "FIND");
         ImGui::SameLine();
         ImGui::TextColored(dimText, "%zu results", findResults.size());
         for (auto id : findResults) {
-            nodeRow(model, canvas, id, kindLabel(graph.node(id)).c_str());
+            nodeRow(model, canvas, id, kindLabel(graph.node(id)).c_str(), marks);
+        }
+        ImGui::Separator();
+    }
+    // Against a base, the targets and header groups the change touched come first, where they are seen without scrolling.
+    if (marks != nullptr) {
+        std::vector<NodeId> changed;
+        for (const auto& box : model.layout.boxes) {
+            if (nodeChangeOf(*marks, box.node) != nullptr) {
+                changed.push_back(box.node);
+            }
+        }
+        ImGui::TextColored(accent, "CHANGED");
+        ImGui::SameLine();
+        ImGui::TextColored(dimText, "%zu %s against %s", changed.size(), changed.size() == 1 ? "target" : "targets", marks->tree.label.c_str());
+        for (auto id : changed) {
+            nodeRow(model, canvas, id, nullptr, marks);
         }
         ImGui::Separator();
     }
@@ -699,7 +735,7 @@ auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas) -> voi
         ImGui::TextColored(dimText, "Row %u", row + 1);
         ImGui::Indent(8.0f);
         for (const auto* box : boxes) {
-            nodeRow(model, canvas, box->node, nullptr);
+            nodeRow(model, canvas, box->node, nullptr, marks);
         }
         ImGui::Unindent(8.0f);
     }
