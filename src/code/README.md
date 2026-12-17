@@ -19,8 +19,8 @@ flowchart TD
     build["build.cpp"] -->|"ngen-build --dump-targets"| model["BuildModel (buildimport.*)"]
     model -->|"one job per unit"| index["Index: libclang or the index cache (clangindex.*, indexcache.*)"]
     index --> merge["Merge (codeproject.cpp)"]
-    merge --> graph["CodeGraph and FlowModel (codegraph.*, codeflow.*)"]
-    graph --> layout["layoutGraph (codelayout.*)"]
+    merge --> codeGraph["CodeGraph and FlowModel (codegraph.*, codeflow.*)"]
+    codeGraph --> layout["layoutGraph (codelayout.*)"]
     layout --> canvas["Canvas and panes (ui/)"]
 ```
 
