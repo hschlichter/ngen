@@ -14,14 +14,60 @@ line for agents.
 `ngen-code` is a developer tool beside the engine, not part of its frame. It reads the build's description of the project and the sources.
 It reads nothing at runtime: no process, no asset, no record of another program.
 
-```mermaid
-flowchart TD
-    build["build.cpp"] -->|"ngen-build --dump-targets"| model["BuildModel (buildimport.*)"]
-    model -->|"one job per unit"| index["Index: libclang or the index cache (clangindex.*, indexcache.*)"]
-    index --> merge["Merge (codeproject.cpp)"]
-    merge --> codeGraph["CodeGraph and FlowModel (codegraph.*, codeflow.*)"]
-    codeGraph --> layout["layoutGraph (codelayout.*)"]
-    layout --> canvas["Canvas and panes (ui/)"]
+```
+┌─────────────────────────────────────────────────────────────┐
+│                                                             │
+│                          build.cpp                          │
+│                                                             │
+└──────────────────────────────┬──────────────────────────────┘
+                   ngen-build --dump-targets
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                                                             │
+│                   BuildModel (buildimport)                  │
+│                                                             │
+└──────────────────────────────┬──────────────────────────────┘
+                       one job per unit
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                                                             │
+│ Index: libclang or the index cache (clangindex, indexcache) │
+│                                                             │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                                                             │
+│                     Merge (codeproject)                     │
+│                                                             │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                                                             │
+│        CodeGraph and FlowModel (codegraph, codeflow)        │
+│                                                             │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                                                             │
+│                   layoutGraph (codelayout)                  │
+│                                                             │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+                               │
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                                                             │
+│                    Canvas and panes (ui/)                   │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 1. **Import** (`buildimport.*`). `ngen-build -p <platform> -c <config> --dump-targets` prints one variant's targets as JSON: kind, sources,
@@ -42,15 +88,44 @@ new model when the thread is done.
 
 `CodeGraph` (`codegraph.h`) holds nodes and edges only. Each node except the project has one parent. *Contains* is that parent, not an edge.
 
-```mermaid
-flowchart TD
-    project["Project (ngen)"] --> target["Target"]
-    project --> group["HeaderGroup"]
-    target --> file["File"]
-    group --> file
-    file --> type["Class, Struct, Union, Enum"]
-    file --> free["Function, Variable, TypeAlias"]
-    type --> member["Method, Field, TypeAlias, nested type"]
+```
+┌───────────────────────────────────────┐
+│                                       │
+│             Project (ngen)            │
+│                                       │
+└───────────────────────────────────────┘
+                    │
+                    ├───────────────────────────────────────┐
+                    ▼                                       ▼
+┌───────────────────────────────────────┐   ┌───────────────────────────────┐
+│                                       │   │                               │
+│                 Target                │   │          HeaderGroup          │
+│                                       │   │                               │
+└───────────────────┬───────────────────┘   └───────────────┬───────────────┘
+                    │                                       │
+                    ├───────────────────────────────────────┘
+                    ▼
+┌───────────────────────────────────────┐
+│                                       │
+│                  File                 │
+│                                       │
+└───────────────────────────────────────┘
+                    │
+                    ├───────────────────────────────────────┐
+                    ▼                                       ▼
+┌───────────────────────────────────────┐   ┌───────────────────────────────┐
+│                                       │   │                               │
+│       Class, Struct, Union, Enum      │   │ Function, Variable, TypeAlias │
+│                                       │   │                               │
+└───────────────────┬───────────────────┘   └───────────────────────────────┘
+                    │
+                    │
+                    ▼
+┌───────────────────────────────────────┐
+│                                       │
+│ Method, Field, TypeAlias, nested type │
+│                                       │
+└───────────────────────────────────────┘
 ```
 
 | Node | Is |
@@ -163,16 +238,36 @@ Each pane except the canvas closes by its tab's close button. The buttons at the
 **Following the selection.** Once a frame, `followSelection` updates the open flow pane and code pane to a new selection. A selection made in
 the flow pane does not count. The camera does not move.
 
-```mermaid
-flowchart TD
-    sel["New selection"] --> flow{"Flow pane open, and the node has a flow?"}
-    flow -->|"no"| code{"Code pane open, and the node has code?"}
-    flow -->|"a column shows it"| focus["Focus that column"]
-    flow -->|"no column shows it"| open["openFlow: one column"]
-    focus --> code
-    open --> code
-    code -->|"yes"| show["showCode"]
-    code -->|"no"| keep["Code pane stays"]
+```
+┌───────────────────────────────────────────────┐
+│                                               │
+│                 New selection                 │
+│                                               │
+└───────────────────────┬───────────────────────┘
+                        │
+                        │
+                        ▼
+◇───────────────────────────────────────────────◇
+│                                               │
+│    Flow pane open, and the node has a flow?   ├──────────────────────────┐
+│                                               │                          │
+◇───────────────────────┬───────────────────────◇                         no
+                       yes                                                 │
+                        │                                                  │
+                        ▼                                                  ▼
+┌───────────────────────────────────────────────┐     ◇────────────────────────────────────────◇
+│                                               │     │                                        │
+│ Focus the column that shows it, else openFlow ├────►│ Code pane open, and the node has code? │
+│                                               │     │                                        │
+└───────────────────────────────────────────────┘     ◇────────────────────┬───────────────────◇
+                                                                           │
+                                                                           │
+                                                                           │
+┌───────────────────────────────────────────────┐                          │
+│                                               │                          │
+│                    showCode                   │◄──────────yes────────────┘
+│                                               │
+└───────────────────────────────────────────────┘
 ```
 
 Focusing an existing column keeps the columns stepped into. The code pane also follows the flow pane's focused column.
@@ -216,23 +311,50 @@ through the whole function; `step <n>` takes that number. The code stays in the 
 
 **Threads** are found from each program's `main`:
 
-```mermaid
-flowchart TD
-    main["main"] -->|"calls"| mainThread["Main thread: every function its calls reach"]
-    main -->|"reaches a std::thread or std::jthread start"| own["A thread of its own, named by profile::registerThread or its entry"]
-    main -->|"reaches JobSystem::submit or parallelFor"| workers["Workers (JobSystem::workerLoop): every job"]
+```
+┌───────────────────────────────┐
+│                               │
+│        A program's main       │
+│                               │
+└───────────────────────────────┘
+                │
+                ▼─────────────────────────────────────────────────▼────────────────────────────────────────────────▼
+┌───────────────────────────────┐   ┌──────────────────────────────────────────────────────────┐   ┌──────────────────────────────┐
+│                               │   │                                                          │   │                              │
+│ Main: what main's calls reach │   │ One thread per std::thread start: what its entry reaches │   │ Workers: what the jobs reach │
+│                               │   │                                                          │   │                              │
+└───────────────────────────────┘   └──────────────────────────────────────────────────────────┘   └──────────────────────────────┘
 ```
 
 A thread start is a `std::thread` or `std::jthread` that is constructed or put into a container of threads. Its entry and the functions it
-reaches belong to the new thread, not to the thread that started it. The same holds for a lambda passed to the job system. Each function
-holds the set of threads that reach it, as a bit per thread.
+reaches belong to the new thread, not to the thread that started it. The literal given to `profile::registerThread` in what it runs names
+the thread; without one, its entry function does. The job system's workers (`JobSystem::workerLoop`) are one thread, *Workers*, that reaches
+every lambda passed to `JobSystem::submit` or `parallelFor`. Each function holds the set of threads that reach it, as a bit per thread.
 
 A **hand-off** is work passed from one thread to another through a member:
 
-```mermaid
-flowchart TD
-    writer["A function only thread A reaches"] -->|"writes: =, +=, ++, a non-const method, an element"| member["The member"]
-    member -->|"reads or takes: find, std::move, std::exchange, swap"| reader["A function only thread B reaches"]
+```
+┌──────────────────────────────────────────────────────┐
+│                                                      │
+│           A function only thread A reaches           │
+│                                                      │
+└───────────────────────────┬──────────────────────────┘
+    writes: =, +=, ++, a non-const method, an element
+                            │
+                            ▼
+┌──────────────────────────────────────────────────────┐
+│                                                      │
+│                      The member                      │
+│                                                      │
+└───────────────────────────┬──────────────────────────┘
+  reads or takes: find, std::move, std::exchange, swap
+                            │
+                            ▼
+┌──────────────────────────────────────────────────────┐
+│                                                      │
+│           A function only thread B reaches           │
+│                                                      │
+└──────────────────────────────────────────────────────┘
 ```
 
 Both functions must use the member under a lock they share (a `lock_guard`, `unique_lock` or `scoped_lock` declared earlier in the block),
@@ -296,18 +418,52 @@ The program is the selected function's, else the one stepped in from, else the o
 Parsing every unit takes about 30 s; reading them back takes well under a second. `indexcache.*` keeps each unit's result in
 `.ngen-code/<platform>-<config>/` in the working directory, one binary file per unit, named by the hash of its source path.
 
-```mermaid
-flowchart TD
-    unit["A unit to index"] --> key{"Entry's key equal?"}
-    key -->|"yes"| deps{"Every dependency's hash equal?"}
-    key -->|"no"| seed{"Seed folder has a current entry?"}
-    deps -->|"yes"| load["IndexCache::load"]
-    deps -->|"no"| seed
-    seed -->|"yes"| load
-    seed -->|"no"| parse["indexUnit: libclang"]
-    parse --> errors{"Unit has errors?"}
-    errors -->|"no"| store["IndexCache::store"]
-    errors -->|"yes"| skip["Not stored"]
+```
+┌───────────────────────────────────────────────────────────┐
+│                                                           │
+│                      A unit to index                      │
+│                                                           │
+└─────────────────────────────┬─────────────────────────────┘
+                              │
+                              │
+                              ▼
+◇───────────────────────────────────────────────────────────◇
+│                                                           │
+│ Own entry current: key and every dependency's hash equal? ├───────────────┐
+│                                                           │               │
+◇─────────────────────────────┬─────────────────────────────◇              yes
+                             no                                             │
+                              │                                             │
+                              ▼                                             ▼
+◇───────────────────────────────────────────────────────────◇     ┌──────────────────┐
+│                                                           │     │                  │
+│              Seed folder has a current entry?             ├─yes►│ IndexCache::load │
+│                                                           │     │                  │
+◇─────────────────────────────┬─────────────────────────────◇     └──────────────────┘
+                             no
+                              │
+                              ▼
+┌───────────────────────────────────────────────────────────┐
+│                                                           │
+│                    indexUnit: libclang                    │
+│                                                           │
+└─────────────────────────────┬─────────────────────────────┘
+                              │
+                              │
+                              ▼
+◇───────────────────────────────────────────────────────────◇
+│                                                           │
+│                      Unit has errors?                     │
+│                                                           │
+◇─────────────────────────────┬─────────────────────────────◇
+                             no
+                              │
+                              ▼
+┌───────────────────────────────────────────────────────────┐
+│                                                           │
+│                     IndexCache::store                     │
+│                                                           │
+└───────────────────────────────────────────────────────────┘
 ```
 
 - **The key** is the cache format's version, libclang's version, the compiler's path, the source and every compile argument. Paths are
@@ -318,8 +474,8 @@ flowchart TD
   `touch` or a checkout that leaves a file as it was parses nothing. Each file is hashed once per index.
 - **A seed** is another tree's cache folder, read-only. A base's cache is seeded by the working tree's (see Changes).
 
-Two `ngen-code` processes can share the folder, because each entry is written to a temporary file and then renamed. Nothing is deleted;
-you can remove the folder at any time.
+A unit with errors is not stored, so the cache never serves a failure. Two `ngen-code` processes can share the folder, because each entry
+is written to a temporary file and then renamed. Nothing is deleted; you can remove the folder at any time.
 
 Headers outside the project root (the system's, the compiler's) are not checked; libclang's version stands for them. If a system update
 changes them without changing libclang, `--fresh` (or `reindex fresh`) parses every unit and stores them again. *Reindex* in the window
@@ -333,29 +489,71 @@ targets, files and symbols added, changed and removed, their edges, each functio
 
 ![Changes against an earlier commit: the Changes pane by target, folder, file and symbol; changed chips and rows marked on the canvas with the rest dimmed; the flow pane's added call tinted; the code pane in Diff mode at CodeWindow::drawOutline's changed signature; its CHANGE in the inspector](../../screenshots/code_changes.png)
 
-```mermaid
-flowchart TD
-    rev["resolveBase: a commit"] --> tree["prepareBaseTree: .ngen-code/base/tree"]
-    tree --> base["The base's model: dump-targets and index there, seeded cache"]
-    diff["git diff -M -U0 base: files and hunks"] --> compare["compareModels (codediff.*)"]
-    base --> compare
-    head["The head's model"] --> compare
-    compare --> set["ChangeSet"]
-    set --> panes["Canvas and panes"]
+```
+┌──────────────────────────────────────────────────────────────┐   ┌───────────────────────────────────────┐   ┌──────────────────┐
+│                                                              │   │                                       │   │                  │
+│                    resolveBase: a commit                     │   │ git diff -M -U0 base: files and hunks │   │ The head's model │
+│                                                              │   │                                       │   │                  │
+└───────────────────────────────┬──────────────────────────────┘   └───────────────────┬───────────────────┘   └─────────┬────────┘
+                                │                                                      │                                 │
+                                │                                                      │                                 │
+                                ▼                                                      │                                 │
+┌──────────────────────────────────────────────────────────────┐                       │                                 │
+│                                                              │                       │                                 │
+│            prepareBaseTree: .ngen-code/base/tree             │                       │                                 │
+│                                                              │                       │                                 │
+└───────────────────────────────┬──────────────────────────────┘                       │                                 │
+                                │                                                      │                                 │
+                                │                                                      │                                 │
+                                ▼                                                      │                                 │
+┌──────────────────────────────────────────────────────────────┐                       │                                 │
+│                                                              │                       │                                 │
+│ The base's model: dump-targets and index there, seeded cache │                       │                                 │
+│                                                              │                       │                                 │
+└───────────────────────────────┬──────────────────────────────┘                       │                                 │
+                                │                                                      │                                 │
+                                ├──────────────────────────────────────────────────────┴─────────────────────────────────┘
+                                ▼
+┌──────────────────────────────────────────────────────────────┐
+│                                                              │
+│                   compareModels (codediff)                   │
+│                                                              │
+└───────────────────────────────┬──────────────────────────────┘
+                                │
+                                │
+                                ▼
+┌──────────────────────────────────────────────────────────────┐
+│                                                              │
+│                 ChangeSet: canvas and panes                  │
+│                                                              │
+└──────────────────────────────────────────────────────────────┘
 ```
 
 The comparison runs after the head's index and before the canvas draws:
 
-```mermaid
-sequenceDiagram
-    participant Window
-    participant CodeProject
-    participant DiffThread as Diff thread
-    Window->>CodeProject: poll()
-    CodeProject--)DiffThread: startDiff: buildChangeSet(head, BaseCache)
-    DiffThread--)CodeProject: ChangeSet
-    Window->>CodeProject: poll()
-    CodeProject-->>Window: draw with the ChangeSet from this frame
+```
+┌────────┐                            ┌─────────────┐                ┌─────────────┐
+│ Window │                            │ CodeProject │                │ Diff thread │
+└────┬───┘                            └──────┬──────┘                └──────┬──────┘
+     │                                       │                              │
+     │        poll: a new head model         │                              │
+     │───────────────────────────────────────▶                              │
+     │                                       │                              │
+     │                                       │  startDiff: buildChangeSet   │
+     │                                       │╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌▷
+     │                                       │                              │
+     │                                       │          ChangeSet           │
+     │                                       ◁╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│
+     │                                       │                              │
+     │       poll: takes the ChangeSet       │                              │
+     │───────────────────────────────────────▶                              │
+     │                                       │                              │
+     │  panes draw with it from this frame   │                              │
+     ◀╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│                              │
+     │                                       │                              │
+┌────┴───┐                            ┌──────┴──────┐                ┌──────┴──────┐
+│ Window │                            │ CodeProject │                │ Diff thread │
+└────────┘                            └─────────────┘                └─────────────┘
 ```
 
 `BaseCache` keeps the base's model, so a new head model is compared again without indexing the base again. `--script`'s frame count waits
@@ -419,17 +617,33 @@ Colours are `uistyle`'s: added `#73c991`, changed `#e2c08d`, removed `#f2777a`. 
 
 `ngen-code` runs `ngen-build` through a **spawner** (`spawner.*`), a child process forked first in `main`.
 
-```mermaid
-sequenceDiagram
-    participant Main as ngen-code main
-    participant Spawner
-    participant Build as ngen-build
-    Main->>Spawner: startSpawner (fork, before any thread or GPU device)
-    Main->>Main: open the SDL renderer (GPU device)
-    Main->>Spawner: run a command
-    Spawner->>Build: fork and exec
-    Build-->>Spawner: output
-    Spawner-->>Main: output
+```
+┌────────────────┐                                           ┌─────────┐      ┌────────────┐
+│ ngen-code main │                                           │ Spawner │      │ ngen-build │
+└────────┬───────┘                                           └────┬────┘      └──────┬─────┘
+         │                                                        │                  │
+         │  startSpawner: fork, before any thread or GPU device   │                  │
+         │────────────────────────────────────────────────────────▶                  │
+         │                                                        │                  │
+         ├───┐                                                    │                  │
+         │   │ open the SDL renderer and its GPU device           │                  │
+         ◀───┘                                                    │                  │
+         │                                                        │                  │
+         │                   a command to run                     │                  │
+         │────────────────────────────────────────────────────────▶                  │
+         │                                                        │                  │
+         │                                                        │  fork and exec   │
+         │                                                        │──────────────────▶
+         │                                                        │                  │
+         │                                                        │     output       │
+         │                                                        ◀╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│
+         │                                                        │                  │
+         │                        output                          │                  │
+         ◀╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│                  │
+         │                                                        │                  │
+┌────────┴───────┐                                           ┌────┴────┐      ┌──────┴─────┐
+│ ngen-code main │                                           │ Spawner │      │ ngen-build │
+└────────────────┘                                           └─────────┘      └────────────┘
 ```
 
 A child forked from the window closes the GPU's device file when it execs. The kernel driver blocks that close until the GPU queue is empty,
