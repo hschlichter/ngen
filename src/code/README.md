@@ -89,6 +89,8 @@ chips as miniatures); below 0.8 **Files** (chip names and extensions, bars as co
 has a smallest size (11 pixels for a bar's name, 10 for a chip's), so names read from the bottom of their level up; 0.8 is the zoom at which
 an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at the right edge moves left.
 
+![ngen-code at Symbols detail: codeui's files as chips, the class CodeCanvas selected with its members unfolded under its row and its references drawn, its members in the inspector, and the code pane at its header](../../screenshots/code_symbols.png)
+
 - A drag with the right button pans, the wheel zooms about the cursor, a click selects, F fits, C opens the selection's code, Escape clears the selection.
 - A double click opens what it is on, one pane at a time (`openNode`): a function with steps its flow pane, another symbol its code, a target
   or a file is framed. A function's code opens with C, *Show code* or the toolbar's *Code*.
@@ -166,6 +168,8 @@ profiler's, the log's) are *shared*: counted and listed in the inspector, left o
 
 On the canvas and under it (`ui/flowpane.*`, `ui/flowlayer.*`; the state in `CanvasState`, the moves in `flownav.*`):
 
+![The flow pane stepped from RenderThread::threadLoop into Renderer::render and then Renderer::renderFrame: two columns of calls in groups, renderFrame's hand-offs to Main, Workers and the RPC threads, and Follow's edges on the canvas to where renderFrame's calls land](../../screenshots/code_flow.png)
+
 - **Follow** (toolbar, `follow`) draws the selected function's calls as edges to where they land: at Targets to the target boxes, thicker for
   more calls; at Files and Symbols to the callees' rows, with the calls' numbers beside them. A call made only before or after the
   main loop is dashed. A callee that is under its chip's "+N more" gets a row unfolded below the chip's bars.
@@ -185,6 +189,8 @@ On the canvas and under it (`ui/flowpane.*`, `ui/flowlayer.*`; the state in `Can
   runs its code, ticks left of each row at Symbols, a pill at each thread's entry, a badge with the count of hand-offs on each writer's row,
   and, for the selection or the open flow, a dashed line from writer to reader. The program is the selected function's, or the one stepped
   in from, or the one with most threads. A legend names the threads.
+
+  ![The threads of ngen-view on the canvas at Targets detail: a pill at each thread's entry (Main, Scene, Render, Workers, Log I/O, the RPC threads, the profiler's) and the legend](../../screenshots/code_threads.png)
 - **The inspector**, for a function: FLOW (its calls and groups, its main loop, Open flow, Follow), STEP (the step selected in its flow pane column),
   CALLED FROM (the functions whose steps call it), RUNS ON (its threads per program) and HAND-OFFS (each it writes or reads, with the members and the
   lock); for a program: THREADS (each with its entry, and a button that shows them on the canvas) and HAND-OFFS.
@@ -218,6 +224,8 @@ Reindex in the window uses the cache too, so after an edit it parses only the un
 The window and the command line compare the working tree (the *head*, the model on screen) with a *base*: `HEAD` (what is not committed),
 `HEAD~1` (`last`), the merge base with `main` (`branch`) or any revision. What is compared is the two graphs, not only the lines: the
 targets, files and symbols added, changed and removed, their edges, each function's calls, the threads and the hand-offs.
+
+![Changes against an earlier commit: the Changes pane by target, folder, file and symbol; changed chips and rows marked on the canvas with the rest dimmed; the flow pane's added call tinted; the code pane in Diff mode at CodeWindow::drawOutline's changed signature; its CHANGE in the inspector](../../screenshots/code_changes.png)
 
 ```
 git rev-parse ─▶ worktree ─▶ ngen-build --dump-targets ─▶ libclang, seeded cache ─▶ base model ─┐
