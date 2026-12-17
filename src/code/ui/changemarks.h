@@ -9,6 +9,10 @@
 // How the panes mark a change against a base: its colour (uistyle's added, changed and removed) and its glyph, drawn together so a change is
 // never told by colour alone.
 
+// A changed row's background, between min and max: tinted in its change's colour with a bar at its left edge. Strong for a row that changed
+// itself, weak for one that holds a change (a group).
+auto changeRowFill(ImVec2 min, ImVec2 max, Change change, bool strong = true) -> void;
+
 auto changeColorVec(Change change) -> ImVec4;
 auto changeColor(Change change, float alpha = 1.0f) -> ImU32;
 // The glyph in its colour, then the cursor on the same line after it.

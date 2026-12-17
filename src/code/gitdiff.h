@@ -35,9 +35,9 @@ struct FileDiff {
 // Every file that differs between `revision` and the working tree, sorted by path.
 auto readLineDiff(const std::string& revision) -> std::expected<std::vector<FileDiff>, std::string>;
 
-// One file's unified diff against `revision`, three lines of context: what the code pane shows in its Diff mode. An untracked file reads
-// as all added.
-auto readFileDiff(const std::string& revision, const FileDiff& file) -> std::expected<std::string, std::string>;
+// One file's unified diff against `revision`: what the code pane shows in its Diff mode. Three lines of context, or with wholeFile every
+// line, the file as one hunk with its changes in place. An untracked file reads as all added.
+auto readFileDiff(const std::string& revision, const FileDiff& file, bool wholeFile = false) -> std::expected<std::string, std::string>;
 
 // Parses `git diff -U<n>` output into files; what readLineDiff does with git's output.
 auto parseGitDiff(const std::string& text) -> std::vector<FileDiff>;

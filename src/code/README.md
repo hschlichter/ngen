@@ -91,7 +91,11 @@ an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at th
 
 - A drag with the right button pans, the wheel zooms about the cursor, a click selects, F fits, C opens the selection's code, Escape clears the selection.
 - A double click opens what it is on, one pane at a time (`openNode`): a function with steps its flow pane, another symbol its code, a target
-  or a file is framed. A function's code opens with C, *Show code* or the toolbar's *Code*; the drawer, once open, follows the flow.
+  or a file is framed. A function's code opens with C, *Show code* or the toolbar's *Code*.
+- The open flow pane and drawer follow the selection, wherever it is made but in the flow pane (`followSelection`, once a frame): a function
+  with calls opens in the flow pane, or is focused when a column already shows it, so the columns stepped into stay; a node with code opens in
+  the drawer. A selection with neither leaves them as they are, and the camera stays where it is. The drawer also follows the flow pane's
+  focused column.
 - Back and forward go through what was selected, as a browser through pages (`selectionhistory.*`, kept in `CanvasState::history`): the
   toolbar's arrows, the mouse's back and forward buttons, Alt+Left and Alt+Right. A new selection drops what was ahead; 200 are kept.
 - The minimap (bottom right) shows every box and the view; drag in it to move.
@@ -159,7 +163,7 @@ On the canvas and under it (`ui/flowpane.*`, `ui/flowlayer.*`; the state in `Can
 - **Follow** (toolbar, `follow`) draws the selected function's calls as edges to where they land: at Targets to the target boxes, thicker for
   more calls; at Files and Symbols to the callees' rows, with the calls' numbers beside them. A call made only before or after the
   main loop is dashed. A callee that is under its chip's "+N more" gets a row unfolded below the chip's bars.
-- **The flow pane** (a double click on a function, *Open flow*, `flow <name>`), docked under the canvas and over the code drawer, shows a function's
+- **The flow pane** (a double click on a function, *Open flow*, `flow <name>`, or selecting a function while it is open), docked under the canvas and over the code drawer, shows a function's
   flow in columns, one per call level. The first column is the function opened; stepping into a call (a click on it; Enter or Right for the selected
   step; `step in`) opens its callee in a column to the right, in place of any columns there, joined to the call by a line, and flies the canvas to the
   callee's row in 15 frames (the same frames every run). Each column shows its function, where it is defined, its library and the threads it runs on,
@@ -255,10 +259,14 @@ Everything shows on the head's layout, which does not change with the base; what
   (by target, file and symbol with line counts, removed symbols struck out, files outside the graph) or *Structure* (nodes by kind, links,
   includes and bases one by one, files added and removed, submodules moved, flows, threads, hand-offs, new reaches). A row selects and flies;
   a double click opens, as in the outline.
-- **The code drawer's Diff mode**: *Current* or *Diff*, each file tab with its `+N −M`. Diff is `git diff -U3 <base> -- <path>`, read once
-  per file and base, opened at the node's first hunk; `n` and `p` (or the arrows) step through the hunks.
-- **The flow pane**: calls and groups the change added or changed have their glyph, a moved call says which call it was at the base, the
-  calls it removed are struck out where they were, and the column counts them; *Changed only* leaves out the rest.
+- **The code drawer's Diff mode**: *Current* or *Diff*, each file tab with its `+N −M`. Diff shows the whole file with its changes in place
+  (`git diff` with context longer than the file, one hunk): removed lines between the others, added and removed lines tinted, the node's own
+  lines faintly blue. Each stretch of added and removed lines is a change; the drawer opens at the node's first, a few lines above it, and `n`
+  and `p` (or the arrows) step through them. *Changes only* shows git's hunks instead (`git diff -U3`), each with its head, and steps through
+  those. Read once per file, base and mode.
+- **The flow pane**: calls and groups the change added or changed have their glyph and a tinted row with a bar at its left edge (a group
+  that only holds changes, faintly), and an added or moved call's name takes its change's colour; a moved call says which call it was at the
+  base, the calls it removed are struck out on a tinted row where they were, and the column counts them; *Changed only* leaves out the rest.
 - **The inspector**: a CHANGE section with the node's lines per path (and a *Diff* button each), its changed and removed members, its edges
   and calls added and removed, and how many of what uses it changed too.
 - **The toolbar**: *Changes* opens the pane, where the base is chosen; its *Marks* hides the marks and keeps the base. The status line
@@ -283,7 +291,7 @@ Every command is an RPC method, and the console commands are the same methods, r
 |---|---|
 | `code.index` | variant, libclang's version, counts of targets, header groups, files, symbols and edges by kind, units done and with errors (the first error of each), the index cache (folder, units from it and parsed, stale entries, bytes read and written), timings of import, units (wall and work), merge and layout |
 | `code.canvas` | centre, zoom, detail, viewport, visible boxes, chips and edges, draw and frame time, the drawer's node, file and files, the class whose members are unfolded and how many, the panes as drawn (name, docked, width, height) and whether the outline, the inspector, the Changes pane and the flow pane are open, the
-layout file and whether this run's came from it, whether the change marks show, the drawer's mode and, in Diff mode, its hunk and how many, the history (where in it, how long, what back and forward would select) |
+layout file and whether this run's came from it, whether the change marks show, the drawer's mode and, in Diff mode, whether it shows only the changes, and its change or hunk and how many, the history (where in it, how long, what back and forward would select) |
 | `code.selection` | the selected node, its parent and children, its edge counts by kind and direction, a class's counts with its members' rolled up (`with_members`), and its code files; against a base, its change (as `code.change`) |
 | `code.flow` | the flow pane: open or not, its columns left to right (function, selected step) and the focused one; for the focused column the function, its calls, its groups (row, heading, kind, calls, the calls in its head, open or not), the program and the threads it runs on, the selected step (its number, code, line, targets and the threads it hands work to, inferred); the function followed; against a base, each column's calls added, removed and moved, the focused one's changed steps and rows and removed calls, and *Changed only* |
 | `code.threads` | the threads overlay: on or off, the program it shows, its threads (name, entry, functions reached), the count of hand-offs and of shared ones (inferred) |
@@ -324,8 +332,8 @@ layout file and whether this run's came from it, whether the change marks show, 
 | `code.changes.show {show}` | `changes on\|off` | Show or hide the change marks, keeping the base |
 | `code.changes.view {view}` | `changes-view lines\|structure` | The Changes pane's view |
 | `code.change {name}` | — | One node's change: status, lines, the hunks that touch it, members, edges and calls added and removed, its users; a node only the base has by name |
-| `code.drawer.mode {mode}` | `drawer-mode current\|diff` | The code drawer's mode |
-| `code.drawer.hunk {step?, index?}` | `hunk next\|prev\|<n>` | Step through the drawer's hunks in Diff mode, or go to one |
+| `code.drawer.mode {mode, changes_only?}` | `drawer-mode current\|diff [whole\|changes]` | The code drawer's mode; in Diff mode the whole file, or only the changes (git's hunks) |
+| `code.drawer.hunk {step?, index?}` | `hunk next\|prev\|<n>` | Step through the drawer's changes (or hunks, with Changes only) in Diff mode, or go to one |
 | `code.flow.changed {only}` | `flow-changed on\|off` | The flow pane's *Changed only* |
 
 A name is `#<id>`, a full name (`FrameGraph::addPass`, `src/renderer/framegraph`, `renderer`) or a short one; a short name that several

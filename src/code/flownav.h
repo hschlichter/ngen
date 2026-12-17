@@ -10,9 +10,13 @@
 // clicks and keys and the commands do, on CanvasState alone (no ImGui). The calls act on the focused column. See src/code/README.md, "Flow
 // and threads".
 
-// Opens the pane on a function, its only column, selects it, and flies the camera to its row. With a main loop, the groups before and
-// after it start closed.
-auto openFlow(const CodeModel& model, CanvasState& canvas, NodeId function) -> void;
+// Opens the pane on a function, its only column, selects it, and flies the camera to its row (fly false: the camera stays). With a main
+// loop, the groups before and after it start closed.
+auto openFlow(const CodeModel& model, CanvasState& canvas, NodeId function, bool fly = true) -> void;
+// The open flow pane and drawer follow a selection made anywhere but the flow pane (the canvas, the outline, the inspector, back and forward,
+// a command), once a frame: a function with calls opens in the flow pane (focused, if a column already shows it), a node with code in the
+// drawer. A selection with neither leaves them as they are.
+auto followSelection(const CodeModel& model, CanvasState& canvas) -> void;
 // Closes the flow pane, and the flow in it.
 auto closeFlow(CanvasState& canvas) -> void;
 // Takes the flow out of the pane and leaves the pane open, empty.

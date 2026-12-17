@@ -670,6 +670,8 @@ auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         out["drawer_files"] = files;
         out["drawer_mode"] = canvas.drawerMode == DrawerMode::Diff ? "diff" : "current";
         if (canvas.drawerMode == DrawerMode::Diff) {
+            // The hunks are the changes in the whole file, or git's hunks with Changes only.
+            out["drawer_changes_only"] = canvas.drawerChangesOnly;
             out["drawer_hunk"] = canvas.drawerHunk >= 0 ? Json(canvas.drawerHunk + 1) : Json(nullptr);
             out["drawer_hunks"] = canvas.drawerHunks;
         }
@@ -1139,11 +1141,18 @@ auto changesViewParser(const std::string& args) -> std::expected<rpc::Json, std:
 }
 
 auto drawerModeParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
-    auto word = trim(args);
-    if (word != "current" && word != "diff") {
-        return std::unexpected("drawer-mode current|diff");
+    auto text = trim(args);
+    auto space = text.find(' ');
+    auto word = text.substr(0, space);
+    auto rest = space == std::string::npos ? std::string() : trim(text.substr(space + 1));
+    if ((word != "current" && word != "diff") || (!rest.empty() && (word != "diff" || (rest != "changes" && rest != "whole")))) {
+        return std::unexpected("drawer-mode current|diff [whole|changes]");
     }
-    return rpc::Json{{"mode", word}};
+    rpc::Json out{{"mode", word}};
+    if (!rest.empty()) {
+        out["changes_only"] = rest == "changes";
+    }
+    return out;
 }
 
 // "next", "prev" or "<n>", from 1.
@@ -1909,8 +1918,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "code.drawer.mode",
-            .summary = "The code drawer's mode: current (the file as it is) or diff (its unified diff against the base, at the drawer's node's first hunk)",
-            .params = {enumField("mode", "the mode", {"current", "diff"})},
+            .summary = "The code drawer's mode: current (the file as it is) or diff (the file against the base, its changes in place, at the drawer's node's first change)",
+            .params = {enumField("mode", "the mode", {"current", "diff"}),
+                       optionalField("changes_only", RpcType::Bool, "in diff mode, only the changes with three lines around them (git's hunks)")},
             .result = "the code.canvas record",
         },
         [context, producers](const rpc::Json& params, RpcResponder responder) {
@@ -1920,6 +1930,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 return;
             }
             context->canvas->drawerMode = mode == "diff" ? DrawerMode::Diff : DrawerMode::Current;
+            if (params.contains("changes_only")) {
+                context->canvas->drawerChangesOnly = params.value("changes_only", false);
+            }
             responder.respond(producers->at("code.canvas")());
         });
     registry.add(

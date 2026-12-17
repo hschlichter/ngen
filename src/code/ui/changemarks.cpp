@@ -30,6 +30,15 @@ auto changeMark(Change change) -> void {
     ImGui::SameLine();
 }
 
+auto changeRowFill(ImVec2 min, ImVec2 max, Change change, bool strong) -> void {
+    if (change == Change::None) {
+        return;
+    }
+    auto* list = ImGui::GetWindowDrawList();
+    list->AddRectFilled(min, max, changeColor(change, strong ? 0.2f : 0.08f));
+    list->AddRectFilled(min, ImVec2(min.x + 3.0f, max.y), changeColor(change, strong ? 1.0f : 0.5f));
+}
+
 auto struckText(const ImVec4& color, std::string_view text) -> void {
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     ImGui::TextUnformatted(text.data(), text.data() + text.size());

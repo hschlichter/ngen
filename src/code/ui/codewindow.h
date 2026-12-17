@@ -73,8 +73,8 @@ private:
     uint32_t drawerFocusEnd = 0;
     bool drawerScroll = false;
     uint32_t drawerStepLine = 0;
-    // The drawer's Diff mode: its lines, parsed from git's unified diff, the hunks' first lines among them, and the file and base they are
-    // of.
+    // The drawer's Diff mode: its lines, parsed from git's unified diff (the whole file, or its hunks with Changes only), the first lines of
+    // the changes or hunks among them, and the file, base and mode they are of.
     struct DiffLine {
         // ' ' context, '+' added, '-' removed, '@' a hunk's head, '\\' git's "no newline" note.
         char kind = ' ';
@@ -89,6 +89,7 @@ private:
     std::string diffPath;
     std::string diffRevision;
     std::string diffError;
+    bool diffWhole = false;
     NodeId diffNode = 0;
     int32_t diffScrollTo = -1;
     // The project's changes this frame, and the inspector's change of the selected node, worked out once per node and change set (held,

@@ -295,6 +295,10 @@ auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
         canvasView.draw(model, canvas, ImGui::GetContentRegionAvail(), marks);
     }
     ImGui::End();
+    // The canvas, drawn above, and the outline select: the flow pane and the drawer show what they selected.
+    if (model != nullptr) {
+        followSelection(*model, canvas);
+    }
     if (canvas.flowOpen) {
         bool open = true;
         if (beginPane("Flow", &open, paneFlags | ImGuiWindowFlags_NoScrollbar, canvas)) {
@@ -1275,11 +1279,6 @@ auto CodeWindow::drawChangeSection(const ChangeSet& changes, CanvasState& canvas
 
 auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const ChangeSet* changes) -> void {
     const auto& graph = model.graph;
-    // An empty drawer shows the selection's code once something with code is selected.
-    if (canvas.drawerNode == rootNode && canvas.selected != rootNode && canvas.selected < graph.nodeCount() &&
-        !codeFilesOf(graph, canvas.selected).empty()) {
-        canvas.showCode(canvas.selected);
-    }
     auto id = canvas.drawerNode;
     if (id >= graph.nodeCount()) {
         canvas.showCode(rootNode);
@@ -1411,16 +1410,18 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
         ImGui::TextColored(dimText, "%s is the same as at the base.", drawerPath.c_str());
         return;
     }
-    // Read and parse git's diff once per file and base.
-    if (diffPath != drawerPath || diffRevision != changes.tree.revision) {
+    // Read and parse git's diff once per file, base and mode.
+    bool whole = !canvas.drawerChangesOnly;
+    if (diffPath != drawerPath || diffRevision != changes.tree.revision || diffWhole != whole) {
         diffPath = drawerPath;
         diffRevision = changes.tree.revision;
+        diffWhole = whole;
         diffLines.clear();
         diffHunks.clear();
         diffHunkSpans.clear();
         diffError.clear();
         diffNode = rootNode;
-        auto text = readFileDiff(changes.tree.revision, *file);
+        auto text = readFileDiff(changes.tree.revision, *file, whole);
         if (!text) {
             diffError = text.error();
         } else {
@@ -1454,9 +1455,12 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
                     }
                     oldLine = oldStart;
                     newLine = newStart;
-                    diffHunks.push_back((uint32_t) diffLines.size());
-                    diffHunkSpans.emplace_back(newStart, newCount);
-                    diffLines.push_back(DiffLine{.kind = '@', .oldLine = 0, .newLine = 0, .text = std::string(line)});
+                    // The whole file is one hunk: its head says nothing, and the changes in it are what n and p step through.
+                    if (!whole) {
+                        diffHunks.push_back((uint32_t) diffLines.size());
+                        diffHunkSpans.emplace_back(newStart, newCount);
+                        diffLines.push_back(DiffLine{.kind = '@', .oldLine = 0, .newLine = 0, .text = std::string(line)});
+                    }
                     continue;
                 }
                 if (!inHunks || line.empty()) {
@@ -1472,6 +1476,31 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
                     entry.newLine = newLine++;
                 }
                 diffLines.push_back(std::move(entry));
+            }
+            if (whole) {
+                // Each stretch of added and removed lines is a change: where it starts, and its lines in the working tree's file (a
+                // removal alone, the line after it).
+                for (size_t i = 0; i < diffLines.size(); i++) {
+                    bool changed = diffLines[i].kind == '+' || diffLines[i].kind == '-';
+                    bool before = i > 0 && (diffLines[i - 1].kind == '+' || diffLines[i - 1].kind == '-');
+                    if (!changed || before) {
+                        continue;
+                    }
+                    uint32_t first = 0;
+                    uint32_t count = 0;
+                    size_t end = i;
+                    for (; end < diffLines.size() && (diffLines[end].kind == '+' || diffLines[end].kind == '-'); end++) {
+                        if (diffLines[end].kind == '+') {
+                            first = first == 0 ? diffLines[end].newLine : first;
+                            count++;
+                        }
+                    }
+                    if (first == 0) {
+                        first = end < diffLines.size() ? diffLines[end].newLine : diffLines[i].oldLine;
+                    }
+                    diffHunks.push_back((uint32_t) i);
+                    diffHunkSpans.emplace_back(first, count);
+                }
             }
         }
     }
@@ -1534,21 +1563,37 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::TextColored(dimText, "hunk %d of %d · n and p step · against %s", canvas.drawerHunk + 1, hunkCount, changes.tree.label.c_str());
+    ImGui::TextColored(dimText, "%s %d of %d · n and p step · against %s", whole ? "change" : "hunk", canvas.drawerHunk + 1, hunkCount, changes.tree.label.c_str());
     lineCounts(file->added, file->removed);
+    ImGui::SameLine();
+    uistyle::checkbox("Changes only", &canvas.drawerChangesOnly);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Only the changes, with three lines around each (git's hunks); off, the whole file with the changes in place");
+    }
     ImGui::PushFont(uistyle::monoFont(), 0.0f);
     if (ImGui::BeginChild("##diff", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
         // Rows with no spacing between them, as in Current mode.
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
         float lineHeight = ImGui::GetTextLineHeight();
+        // A change in the whole file shows a few lines above it; a hunk starts with its head.
         if (diffScrollTo >= 0 && diffScrollTo < hunkCount) {
-            ImGui::SetScrollY(std::max(0.0f, ((float) diffHunks[(size_t) diffScrollTo] - 1.0f) * lineHeight));
+            float above = whole ? 6.0f : 1.0f;
+            ImGui::SetScrollY(std::max(0.0f, ((float) diffHunks[(size_t) diffScrollTo] - above) * lineHeight));
             diffScrollTo = -1;
         }
         const ImU32 addedFill = changeColor(Change::Added, 0.16f);
         const ImU32 removedFill = changeColor(Change::Removed, 0.16f);
         const ImU32 hunkFill = IM_COL32(0x70, 0xba, 0xfa, 0x22);
+        // The hunk or change shown: a bar along its lines.
         uint32_t shownHead = canvas.drawerHunk >= 0 && canvas.drawerHunk < hunkCount ? diffHunks[(size_t) canvas.drawerHunk] : UINT32_MAX;
+        uint32_t shownEnd = shownHead;
+        if (shownHead != UINT32_MAX) {
+            shownEnd = shownHead + 1;
+            while (shownEnd < diffLines.size() && (whole ? diffLines[shownEnd].kind == '+' || diffLines[shownEnd].kind == '-' : diffLines[shownEnd].kind != '@')) {
+                shownEnd++;
+            }
+        }
+        const ImU32 nodeFill = IM_COL32(0x70, 0xba, 0xfa, 0x14);
         ImGuiListClipper clipper;
         clipper.Begin((int) diffLines.size(), lineHeight);
         while (clipper.Step()) {
@@ -1560,8 +1605,11 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
                     ImU32 fill = line.kind == '+' ? addedFill : line.kind == '-' ? removedFill
                                                                                  : hunkFill;
                     ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, fill);
+                } else if (line.kind == ' ' && drawerFocusEnd != 0 && line.newLine >= drawerFocusLine && line.newLine <= drawerFocusEnd) {
+                    // The drawer's node's own lines, faintly, as in Current mode.
+                    ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, nodeFill);
                 }
-                if ((uint32_t) i == shownHead) {
+                if ((uint32_t) i >= shownHead && (uint32_t) i < shownEnd) {
                     ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + ImVec2(3.0f, lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0xff));
                 }
                 if (line.kind == '@') {

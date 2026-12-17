@@ -8,10 +8,12 @@
 
 namespace {
 
-// Selects a column's function, follows it, flies to its row and points the drawer at it.
-auto show(const CodeModel& model, CanvasState& canvas, NodeId function) -> void {
+// Selects a column's function, follows it, flies to its row (unless the selection was made on the graph, where it is already in sight) and
+// points the drawer at it. The selection is the panes' own: followSelection leaves it.
+auto show(const CodeModel& model, CanvasState& canvas, NodeId function, bool fly = true) -> void {
     canvas.selected = function;
-    canvas.flyRequested = true;
+    canvas.panesFollowed = function;
+    canvas.flyRequested = fly;
     canvas.flySymbol = function;
     canvas.follow = function;
     if (canvas.drawerOpen) {
@@ -51,12 +53,12 @@ auto chooseStep(CanvasState& canvas, int32_t index) -> void {
 
 } // namespace
 
-auto openFlow(const CodeModel& model, CanvasState& canvas, NodeId function) -> void {
+auto openFlow(const CodeModel& model, CanvasState& canvas, NodeId function, bool fly) -> void {
     canvas.flowOpen = true;
     canvas.flowColumns.clear();
     canvas.flowColumns.push_back(columnFor(model, function));
     canvas.flowFocus = 0;
-    show(model, canvas, function);
+    show(model, canvas, function, fly);
     const auto* flow = model.flow.flowOf(function);
     LOG_EVENT("Code", "CodeFlowOpened", model.graph.node(function).fullName)
         .text(std::format("flow opened: {}, {} steps", model.graph.node(function).fullName, flow != nullptr ? flow->steps.size() : 0))
@@ -78,6 +80,30 @@ auto openNode(const CodeModel& model, CanvasState& canvas, NodeId id) -> void {
     canvas.flyRequested = true;
     canvas.flySymbol = id;
 }
+auto followSelection(const CodeModel& model, CanvasState& canvas) -> void {
+    if (canvas.selected == canvas.panesFollowed) {
+        return;
+    }
+    canvas.panesFollowed = canvas.selected;
+    auto id = canvas.selected;
+    if (id == rootNode || id >= model.graph.nodeCount()) {
+        return;
+    }
+    if (canvas.flowOpen && model.flow.flowOf(id) != nullptr) {
+        // A function already in a column is focused there, so the columns stepped into stay; another opens in the pane's place.
+        auto column = std::ranges::find(canvas.flowColumns, id, &FlowColumn::function);
+        if (column != canvas.flowColumns.end()) {
+            canvas.flowFocus = (uint32_t) (column - canvas.flowColumns.begin());
+            canvas.follow = id;
+        } else {
+            openFlow(model, canvas, id, false);
+        }
+    }
+    if (canvas.drawerOpen && canvas.drawerNode != id && !codeFilesOf(model.graph, id).empty()) {
+        canvas.showCode(id);
+    }
+}
+
 auto closeFlow(CanvasState& canvas) -> void {
     clearFlow(canvas);
     canvas.flowOpen = false;

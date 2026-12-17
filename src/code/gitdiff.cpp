@@ -190,7 +190,7 @@ auto readLineDiff(const std::string& revision) -> std::expected<std::vector<File
     return files;
 }
 
-auto readFileDiff(const std::string& revision, const FileDiff& file) -> std::expected<std::string, std::string> {
+auto readFileDiff(const std::string& revision, const FileDiff& file, bool wholeFile) -> std::expected<std::string, std::string> {
     if (file.untracked) {
         std::string text;
         if (!readText(file.path, text)) {
@@ -215,5 +215,7 @@ auto readFileDiff(const std::string& revision, const FileDiff& file) -> std::exp
     if (file.oldPath != file.path) {
         paths = shellQuoted(file.oldPath) + " " + paths;
     }
-    return runGit(std::format("git diff -M -U3 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ {} -- {}", shellQuoted(revision), paths));
+    // Context longer than any file: git writes the whole file as one hunk.
+    int context = wholeFile ? 100000000 : 3;
+    return runGit(std::format("git diff -M -U{} --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ {} -- {}", context, shellQuoted(revision), paths));
 }

@@ -64,6 +64,8 @@ struct CanvasState {
     // The focused column is the one the keys, the Follow edges and the commands act on.
     bool flowOpen = false;
     std::vector<FlowColumn> flowColumns;
+    // The selection the flow pane and the drawer last followed (followSelection), or set themselves.
+    NodeId panesFollowed = rootNode;
     uint32_t flowFocus = 0;
     // The flow pane's least height in pixels when it docks under the canvas (it takes half the canvas's column when that is more); after
     // that its dock node's.
@@ -98,6 +100,9 @@ struct CanvasState {
     // The code drawer's mode, a request to step through its file's hunks in Diff mode (+1 next, -1 previous) or go to one (from 0, -1 for
     // none), and the hunk shown and how many the file has, written by the drawer.
     DrawerMode drawerMode = DrawerMode::Current;
+    // Diff mode shows the whole file with the changes in place, each a stretch of added and removed lines; Changes only, git's hunks with
+    // three lines around them.
+    bool drawerChangesOnly = false;
     int32_t drawerHunkStep = 0;
     int32_t drawerHunkGoTo = -1;
     int32_t drawerHunk = -1;

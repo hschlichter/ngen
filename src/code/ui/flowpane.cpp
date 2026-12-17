@@ -134,6 +134,8 @@ auto FlowPane::drawRemoved(const Column& column, const ChangeSet& changes, int32
         return;
     }
     for (auto step : it->second) {
+        auto rowMin = ImGui::GetCursorScreenPos();
+        changeRowFill(rowMin, rowMin + ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetTextLineHeight()), Change::Removed);
         ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + 16.0f * (float) depth);
         changeMark(Change::Removed);
         ImGui::TextColored(dimText, "   ");
@@ -209,10 +211,15 @@ auto FlowPane::drawGroup(const CodeModel& model, const CanvasState& canvas, uint
         column.scrollToRow = -1;
         ImGui::SetScrollHereY(0.0f);
     }
+    // A group the change added is tinted as an added call is; one that holds changes, faintly.
+    auto change = Change::None;
+    if (column.change != nullptr) {
+        change = rowIndex < column.change->rowChange.size() ? column.change->rowChange[rowIndex] : Change::None;
+        changeRowFill(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), change, change == Change::Added);
+    }
     ImGui::SameLine(0.0f, 0.0f);
     ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + indent);
     if (column.change != nullptr) {
-        auto change = rowIndex < column.change->rowChange.size() ? column.change->rowChange[rowIndex] : Change::None;
         ImGui::TextColored(changeColorVec(change), "%s", change == Change::None ? " " : changeGlyph(change));
         ImGui::SameLine();
     }
@@ -306,16 +313,20 @@ auto FlowPane::drawCall(const CodeModel& model, const CanvasState& canvas, uint3
             ImGui::SetScrollHereY(0.4f);
         }
     }
-    ImGui::SameLine(0.0f, 0.0f);
-    ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + indent);
-    // Its change: added, or moved from where the base called it.
+    // Its change: added, or moved from where the base called it; the row is tinted and the callee's name coloured.
     bool moved = false;
+    auto change = Change::None;
     if (column.change != nullptr) {
-        auto change = row.step < column.change->stepChange.size() ? column.change->stepChange[row.step] : Change::None;
+        change = row.step < column.change->stepChange.size() ? column.change->stepChange[row.step] : Change::None;
         moved = row.step < column.change->stepMoved.size() && column.change->stepMoved[row.step] != 0;
         if (moved) {
             change = Change::Changed;
         }
+        changeRowFill(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), change);
+    }
+    ImGui::SameLine(0.0f, 0.0f);
+    ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + indent);
+    if (column.change != nullptr) {
         ImGui::TextColored(changeColorVec(change), "%s", change == Change::None ? " " : changeGlyph(change));
         ImGui::SameLine();
     }
@@ -329,7 +340,12 @@ auto FlowPane::drawCall(const CodeModel& model, const CanvasState& canvas, uint3
         const auto& node = graph.node(target);
         auto scope = node.fullName.size() > node.name.size() + 2 ? node.fullName.substr(0, node.fullName.size() - node.name.size() - 2) : std::string();
         bool constructor = !scope.empty() && scope.ends_with(node.name);
-        ImGui::TextUnformatted(constructor ? ("new " + node.name).c_str() : node.name.c_str());
+        auto name = constructor ? "new " + node.name : node.name;
+        if (change != Change::None) {
+            ImGui::TextColored(changeColorVec(change), "%s", name.c_str());
+        } else {
+            ImGui::TextUnformatted(name.c_str());
+        }
         ImGui::SameLine();
         auto library = graph.node(graph.ownerOf(target)).name;
         std::string where = constructor || scope == library ? std::string() : scope;
