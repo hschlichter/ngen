@@ -24,6 +24,8 @@ private:
     auto drawStructure(const ChangeSet& changes, CanvasState& canvas) -> void;
     // A row naming a head node with its change: a click selects it and flies to it, a double click opens it.
     auto nodeRow(const ChangeSet& changes, CanvasState& canvas, NodeId id, const char* label) -> void;
+    // Whether the last nodeRow's name is under the mouse.
+    bool rowHovered = false;
     auto update(const std::shared_ptr<const ChangeSet>& changes) -> void;
 
     std::array<char, 128> revision{};
@@ -33,6 +35,11 @@ private:
         NodeId id = 0;
         std::vector<NodeId> symbols;
         std::vector<NodeId> removed;
+        // Its files by name, those that changed ("basetree.cpp, basetree.h"), the folder they are in, and each changed path with its
+        // line counts, for the tooltip.
+        std::string label;
+        std::string folder;
+        std::vector<const FileDiff*> paths;
     };
     struct Owner {
         NodeId id = 0;

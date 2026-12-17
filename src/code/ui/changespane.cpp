@@ -2,6 +2,7 @@
 #include "changespane.h"
 
 #include "changemarks.h"
+#include "codecanvas.h"
 #include "diffjson.h"
 #include "flownav.h"
 #include "uistyle.h"
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <map>
 #include <string>
@@ -37,6 +39,15 @@ auto selectAndFly(const CodeGraph& graph, CanvasState& canvas, NodeId id) -> voi
     }
     canvas.frameRequested = true;
     canvas.frameNode = id;
+}
+
+// A symbol's kind as a small square in its colour, before its name.
+auto kindSwatch(NodeKind kind) -> void {
+    auto pos = ImGui::GetCursorScreenPos();
+    float h = ImGui::GetTextLineHeight();
+    ImGui::GetWindowDrawList()->AddRectFilled(pos + ImVec2(0.0f, h * 0.3f), pos + ImVec2(7.0f, h * 0.3f + 7.0f), kindColor(kind), 1.5f);
+    ImGui::Dummy(ImVec2(7.0f, h));
+    ImGui::SameLine();
 }
 
 auto header(const char* title, size_t count, bool open = true) -> bool {
@@ -115,6 +126,26 @@ auto ChangesPane::update(const std::shared_ptr<const ChangeSet>& made) -> void {
         for (auto& [file, each] : files) {
             std::ranges::sort(each.symbols, declared(head));
             std::ranges::sort(each.removed, declared(base));
+            // Named by its files that changed (all of them when none did: a file only its includes changed), in its folder.
+            auto code = codeFilesOf(head, file);
+            for (const auto& path : code) {
+                if (const auto* diff = fileDiffOf(changes, path.path)) {
+                    each.paths.push_back(diff);
+                }
+            }
+            for (const auto& path : code) {
+                if (!each.paths.empty() && fileDiffOf(changes, path.path) == nullptr) {
+                    continue;
+                }
+                auto name = std::filesystem::path(path.path).filename().string();
+                each.label += (each.label.empty() ? "" : ", ") + name;
+                if (each.folder.empty()) {
+                    each.folder = std::filesystem::path(path.path).parent_path().string() + "/";
+                }
+            }
+            if (each.label.empty()) {
+                each.label = head.node(file).name;
+            }
             entry.files.push_back(std::move(each));
         }
         std::ranges::sort(entry.files, [&head](const File& a, const File& b) {
@@ -139,8 +170,28 @@ auto ChangesPane::update(const std::shared_ptr<const ChangeSet>& made) -> void {
 auto ChangesPane::nodeRow(const ChangeSet& changes, CanvasState& canvas, NodeId id, const char* label) -> void {
     const auto& graph = changes.head->graph;
     const auto* change = nodeChangeOf(changes, id);
+    const auto kind = graph.node(id).kind;
     ImGui::PushID((int) id);
+    // Each level its own look: a target on a dark band, as its box is darker than the panel on the canvas; a file on a band lighter than
+    // the panel, as its chip is lighter than its box; a symbol with its kind's colour, as its bar has.
+    bool owner = kind == NodeKind::Target || kind == NodeKind::HeaderGroup;
+    bool file = kind == NodeKind::File;
+    if (owner || file) {
+        auto min = ImGui::GetCursorScreenPos() - ImVec2(4.0f, 1.0f);
+        auto max = ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x, min.y + ImGui::GetTextLineHeight() + 2.0f);
+        auto* list = ImGui::GetWindowDrawList();
+        list->AddRectFilled(min, max, owner ? IM_COL32(0x22, 0x26, 0x2e, 0xff) : IM_COL32(0x45, 0x4e, 0x5e, 0xff), 3.0f);
+        if (owner) {
+            list->AddRect(min, max, IM_COL32(0x3a, 0x41, 0x50, 0xff), 3.0f);
+        }
+    }
     changeMark(change != nullptr ? change->change : Change::None);
+    if (isSymbol(kind)) {
+        kindSwatch(kind);
+    }
+    if (owner || file) {
+        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0xff, 0xff, 0xff, 0xff));
+    }
     auto size = ImGui::CalcTextSize(label);
     if (ImGui::Selectable(label, canvas.selected == id, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap, ImVec2(size.x, 0.0f))) {
         selectAndFly(graph, canvas, id);
@@ -148,6 +199,10 @@ auto ChangesPane::nodeRow(const ChangeSet& changes, CanvasState& canvas, NodeId 
             openNode(*changes.head, canvas, id);
         }
     }
+    if (owner || file) {
+        ImGui::PopStyleColor();
+    }
+    rowHovered = ImGui::IsItemHovered();
     if (change != nullptr && (change->linesAdded > 0 || change->linesRemoved > 0)) {
         lineCounts(change->linesAdded, change->linesRemoved);
     }
@@ -285,12 +340,28 @@ auto ChangesPane::drawLines(const ChangeSet& changes, CanvasState& canvas) -> vo
         ImGui::TextColored(dimText, "Nothing changed against the base.");
         return;
     }
+    // Each target, then its folders as headings, each file under its folder by the names of its files that changed, then its symbols.
     for (const auto& owner : owners) {
         ImGui::Spacing();
         nodeRow(changes, canvas, owner.id, head.node(owner.id).fullName.c_str());
+        ImGui::SameLine();
+        ImGui::TextColored(dimText, "%s", std::string(nodeKindName(head.node(owner.id).kind)).c_str());
         ImGui::Indent(14.0f);
+        std::string folder;
         for (const auto& file : owner.files) {
-            nodeRow(changes, canvas, file.id, head.node(file.id).name.c_str());
+            if (file.folder != folder) {
+                folder = file.folder;
+                ImGui::TextColored(dimText, "%s", folder.c_str());
+            }
+            nodeRow(changes, canvas, file.id, file.label.c_str());
+            if (rowHovered && !file.paths.empty()) {
+                ImGui::BeginTooltip();
+                for (const auto* path : file.paths) {
+                    ImGui::TextUnformatted(path->path.c_str());
+                    lineCounts(path->added, path->removed);
+                }
+                ImGui::EndTooltip();
+            }
             ImGui::Indent(14.0f);
             for (size_t i = 0; i < file.symbols.size() && i < listLimit; i++) {
                 auto id = file.symbols[i];
@@ -299,6 +370,7 @@ auto ChangesPane::drawLines(const ChangeSet& changes, CanvasState& canvas) -> vo
             }
             for (auto id : file.removed) {
                 changeMark(Change::Removed);
+                kindSwatch(base.node(id).kind);
                 struckText(uistyle::removedColor, std::format("{}  {}", base.node(id).fullName, nodeKindName(base.node(id).kind)));
             }
             ImGui::Unindent(14.0f);

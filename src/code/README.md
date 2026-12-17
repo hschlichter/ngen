@@ -256,9 +256,11 @@ Everything shows on the head's layout, which does not change with the base; what
   edges the change added are dashed in the added colour and those it removed in the removed colour, with a glyph at the far end: a box's
   links, a file's includes, a symbol's references and bases. The minimap colours changed boxes.
 - **The Changes pane** (`ui/changespane.*`), a tab with the outline: the base to compare with and how far the comparison is, then *Lines*
-  (by target, file and symbol with line counts, removed symbols struck out, files outside the graph) or *Structure* (nodes by kind, links,
-  includes and bases one by one, files added and removed, submodules moved, flows, threads, hand-offs, new reaches). A row selects and flies;
-  a double click opens, as in the outline.
+  (by target, then folder, file and symbol with line counts: a file named by its files that changed, `flownav.h, flownav.cpp`, under its
+  folder, each path's counts in its tooltip; removed symbols struck out; files outside the graph) or *Structure* (nodes by kind, links,
+  includes and bases one by one, files added and removed, submodules moved, flows, threads, hand-offs, new reaches). A target's row is on a
+  dark band, a file's on a light one, and a symbol's has a square in its kind's colour, as on the canvas. A row selects and flies; a double
+  click opens, as in the outline.
 - **The code drawer's Diff mode**: *Current* or *Diff*, each file tab with its `+N −M`. Diff shows the whole file with its changes in place
   (`git diff` with context longer than the file, one hunk): removed lines between the others, added and removed lines tinted, the node's own
   lines faintly blue. Each stretch of added and removed lines is a change; the drawer opens at the node's first, a few lines above it, and `n`
