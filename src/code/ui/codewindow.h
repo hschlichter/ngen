@@ -45,6 +45,19 @@ private:
     // Docks a pane that opens again where it starts, when it was docked as it closed.
     auto dockClosedPanes(ImGuiID dockspace, CanvasState& canvas, const CodeModel* model) -> void;
     auto drawStatus(const CodeProject& project, const CanvasState& canvas) -> void;
+    // Line selection in the drawer's code, called in its child after the rows: a press on a row starts it, a drag or a Shift press extends
+    // it, Escape clears it; Ctrl+C or the context menu asks for a copy. `view` names what the rows are (a new one clears the selection),
+    // `originY` is the first row's top on screen.
+    enum class CopyRequest {
+        None,
+        WithLocation,
+        Location,
+    };
+    auto selectLines(CanvasState& canvas, const std::string& view, float originY, float lineHeight, uint32_t rows) -> CopyRequest;
+    // Puts the selection's excerpt, or its location alone, on the clipboard.
+    auto copySelection(const CanvasState& canvas, CopyRequest request) -> void;
+    // The selection's header line in the drawer: how many lines, and a Copy button.
+    auto drawSelectionBar(CanvasState& canvas) -> void;
     // The panes' buttons at the toolbar's right end.
     auto drawPaneButtons(CodeProject& project, CanvasState& canvas, bool hasFlow) -> void;
     // A row naming a node: click selects it, double-click opens it (openNode).
@@ -90,6 +103,14 @@ private:
     std::string diffRevision;
     std::string diffError;
     bool diffWhole = false;
+    // The drawer's line selection: what its rows are, the row it started at (from 1, -1 for none), whether a drag extends it, and what
+    // the excerpt was made from.
+    std::string selectionView;
+    int32_t selectionAnchor = -1;
+    bool selectionDragging = false;
+    std::string excerptView;
+    uint32_t excerptFirst = 0;
+    uint32_t excerptLast = 0;
     NodeId diffNode = 0;
     int32_t diffScrollTo = -1;
     // The project's changes this frame, and the inspector's change of the selected node, worked out once per node and change set (held,

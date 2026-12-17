@@ -103,6 +103,12 @@ struct CanvasState {
     // Diff mode shows the whole file with the changes in place, each a stretch of added and removed lines; Changes only, git's hunks with
     // three lines around them.
     bool drawerChangesOnly = false;
+    // The lines selected in the drawer, from 1, in the rows it shows (the file's lines, or the diff's rows in Diff mode); 0 for none. A new
+    // file or mode clears them. The selection as it is copied, its location and its lines in a fenced block, written by the drawer when
+    // the selection changes.
+    uint32_t drawerSelectFirst = 0;
+    uint32_t drawerSelectLast = 0;
+    std::string drawerExcerpt;
     int32_t drawerHunkStep = 0;
     int32_t drawerHunkGoTo = -1;
     int32_t drawerHunk = -1;

@@ -669,6 +669,12 @@ auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         }
         out["drawer_files"] = files;
         out["drawer_mode"] = canvas.drawerMode == DrawerMode::Diff ? "diff" : "current";
+        // The lines selected, and where they are as a copy names them.
+        if (canvas.drawerSelectFirst != 0) {
+            out["drawer_selection"] = Json{{"first", canvas.drawerSelectFirst},
+                                           {"last", canvas.drawerSelectLast},
+                                           {"location", canvas.drawerExcerpt.substr(0, canvas.drawerExcerpt.find('\n'))}};
+        }
         if (canvas.drawerMode == DrawerMode::Diff) {
             // The hunks are the changes in the whole file, or git's hunks with Changes only.
             out["drawer_changes_only"] = canvas.drawerChangesOnly;
@@ -932,6 +938,31 @@ auto fileParser(const std::string& args) -> std::expected<rpc::Json, std::string
         return std::unexpected("drawer-file <path or file name>");
     }
     return rpc::Json{{"file", file}};
+}
+
+// "<first>[-<last>]", or nothing to clear the selection.
+auto selectLinesParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto text = trim(args);
+    if (text.empty()) {
+        return rpc::Json::object();
+    }
+    auto dash = text.find('-');
+    uint32_t first = 0;
+    uint32_t last = 0;
+    auto firstText = text.substr(0, dash);
+    auto [ptr, ec] = std::from_chars(firstText.data(), firstText.data() + firstText.size(), first);
+    if (ec != std::errc() || ptr != firstText.data() + firstText.size() || first == 0) {
+        return std::unexpected("drawer-select <first>[-<last>]");
+    }
+    last = first;
+    if (dash != std::string::npos) {
+        auto lastText = text.substr(dash + 1);
+        auto [end, error] = std::from_chars(lastText.data(), lastText.data() + lastText.size(), last);
+        if (error != std::errc() || end != lastText.data() + lastText.size() || last < first) {
+            return std::unexpected("drawer-select <first>[-<last>]");
+        }
+    }
+    return rpc::Json{{"first", first}, {"last", last}};
 }
 
 auto optionalNameParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
@@ -1458,6 +1489,45 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         });
     registry.add(
         {
+            .name = "code.drawer.select",
+            .summary = "Select lines in the code drawer, from 1, in the rows it shows (the file's lines, or the diff's rows in Diff mode); no first clears the selection",
+            .params = {optionalField("first", RpcType::Int, "the first line"), optionalField("last", RpcType::Int, "the last line; no last: the first alone")},
+            .result = "{first, last}",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            auto& canvas = *context->canvas;
+            if (!canvas.drawerOpen) {
+                responder.fail(rpc::appError, "the drawer is not open: code.drawer.open first");
+                return;
+            }
+            auto first = params.value("first", 0u);
+            auto last = params.value("last", first);
+            if (first != 0 && last < first) {
+                responder.fail(rpc::appError, "last comes before first");
+                return;
+            }
+            canvas.drawerSelectFirst = first;
+            canvas.drawerSelectLast = first != 0 ? last : 0;
+            responder.respond(Json{{"first", canvas.drawerSelectFirst}, {"last", canvas.drawerSelectLast}});
+        });
+    registry.add(
+        {
+            .name = "code.drawer.copy",
+            .summary = "The drawer's selected lines as Ctrl+C copies them: the location, then the lines in a fenced block (a diff block in Diff mode); made at the frame after a selection",
+            .params = {},
+            .result = "{location, text}",
+        },
+        [context](const rpc::Json& /*params*/, RpcResponder responder) {
+            const auto& excerpt = context->canvas->drawerExcerpt;
+            if (excerpt.empty()) {
+                responder.fail(rpc::appError, "no lines are selected in the drawer: code.drawer.select first");
+                return;
+            }
+            LOG_EVENT("Code", "CodeCopied", excerpt.substr(0, excerpt.find('\n'))).text(std::format("copied {}", excerpt.substr(0, excerpt.find('\n'))));
+            responder.respond(Json{{"location", excerpt.substr(0, excerpt.find('\n'))}, {"text", excerpt}});
+        });
+    registry.add(
+        {
             .name = "code.links.covered",
             .summary = "Draw every link, or only those no other path covers",
             .params = {requiredField("show", RpcType::Bool, "true draws every link")},
@@ -1981,6 +2051,8 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("drawer", "code.drawer.open", nameParser);
     console.add("drawer-close", "code.drawer.close", ConsoleCommands::none);
     console.add("drawer-file", "code.drawer.file", fileParser);
+    console.add("drawer-select", "code.drawer.select", selectLinesParser);
+    console.add("drawer-copy", "code.drawer.copy", ConsoleCommands::none);
     console.add("reindex", "code.reindex", reindexParser);
     console.add("screenshot", "code.screenshot", pathParser);
     console.add("record", "code.record", recordParser);

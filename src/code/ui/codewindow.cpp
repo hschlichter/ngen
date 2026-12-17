@@ -2,10 +2,12 @@
 #include "codewindow.h"
 
 #include "changemarks.h"
+#include "codeexcerpt.h"
 #include "diffjson.h"
 #include "flowlayer.h"
 #include "flownav.h"
 #include "layoutsettings.h"
+#include "log.h"
 #include "selectionhistory.h"
 #include "uistyle.h"
 
@@ -1350,6 +1352,7 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const C
         }
         canvas.drawerHunk = -1;
         canvas.drawerHunks = 0;
+        drawSelectionBar(canvas);
         ImGui::PushFont(uistyle::monoFont(), 0.0f);
         if (ImGui::BeginChild("##code", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
             // Rows with no spacing between them, so each is exactly the height the clipper is given: a row taller than that makes the
@@ -1376,6 +1379,8 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const C
                 drawerScroll = false;
                 ImGui::SetScrollY(std::max(0.0f, ((float) (stepLine != 0 ? stepLine - 2 : drawerFocusLine) - 4.0f) * lineHeight));
             }
+            float originY = ImGui::GetCursorScreenPos().y;
+            const ImU32 selectedFill = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
             ImGuiListClipper clipper;
             clipper.Begin((int) drawerLines.size(), lineHeight);
             while (clipper.Step()) {
@@ -1383,17 +1388,34 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const C
                     auto number = (uint32_t) i + 1;
                     bool focused = number >= drawerFocusLine && drawerFocusEnd != 0 && number <= drawerFocusEnd;
                     auto pos = ImGui::GetCursorScreenPos();
+                    ImVec2 rowEnd = pos + ImVec2(ImGui::GetWindowWidth() + ImGui::GetScrollX(), lineHeight);
                     if (focused) {
-                        ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + ImVec2(ImGui::GetWindowWidth() + ImGui::GetScrollX(), lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0x22));
+                        ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, IM_COL32(0x70, 0xba, 0xfa, 0x22));
                     }
                     if (stepLine != 0 && number >= stepLine && number <= stepEnd) {
-                        ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + ImVec2(ImGui::GetWindowWidth() + ImGui::GetScrollX(), lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0x55));
+                        ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, IM_COL32(0x70, 0xba, 0xfa, 0x55));
+                    }
+                    if (number >= canvas.drawerSelectFirst && number <= canvas.drawerSelectLast) {
+                        ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, selectedFill);
                     }
                     ImGui::TextColored(dimText, "%5u", number);
                     ImGui::SameLine();
                     drawCodeLine(drawerLines[(size_t) i], IM_COL32(0xcd, 0xcf, 0xd2, 0xff));
                 }
             }
+            auto view = "current " + drawerPath;
+            auto request = selectLines(canvas, view, originY, lineHeight, (uint32_t) drawerLines.size());
+            if (view != excerptView || canvas.drawerSelectFirst != excerptFirst || canvas.drawerSelectLast != excerptLast) {
+                excerptView = view;
+                excerptFirst = canvas.drawerSelectFirst;
+                excerptLast = canvas.drawerSelectLast;
+                std::vector<std::string_view> lines;
+                for (auto number = excerptFirst; number != 0 && number <= excerptLast && number <= drawerLines.size(); number++) {
+                    lines.push_back(drawerLines[number - 1]);
+                }
+                canvas.drawerExcerpt = codeExcerpt(drawerPath, excerptFirst, lines);
+            }
+            copySelection(canvas, request);
             ImGui::PopStyleVar();
         }
         ImGui::EndChild();
@@ -1567,6 +1589,7 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
     lineCounts(file->added, file->removed);
     ImGui::SameLine();
     uistyle::checkbox("Changes only", &canvas.drawerChangesOnly);
+    drawSelectionBar(canvas);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Only the changes, with three lines around each (git's hunks); off, the whole file with the changes in place");
     }
@@ -1594,6 +1617,8 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
             }
         }
         const ImU32 nodeFill = IM_COL32(0x70, 0xba, 0xfa, 0x14);
+        const ImU32 selectedFill = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
+        float originY = ImGui::GetCursorScreenPos().y;
         ImGuiListClipper clipper;
         clipper.Begin((int) diffLines.size(), lineHeight);
         while (clipper.Step()) {
@@ -1608,6 +1633,9 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
                 } else if (line.kind == ' ' && drawerFocusEnd != 0 && line.newLine >= drawerFocusLine && line.newLine <= drawerFocusEnd) {
                     // The drawer's node's own lines, faintly, as in Current mode.
                     ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, nodeFill);
+                }
+                if ((uint32_t) i + 1 >= canvas.drawerSelectFirst && (uint32_t) i + 1 <= canvas.drawerSelectLast) {
+                    ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, selectedFill);
                 }
                 if ((uint32_t) i >= shownHead && (uint32_t) i < shownEnd) {
                     ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + ImVec2(3.0f, lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0xff));
@@ -1636,10 +1664,137 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
                 }
             }
         }
+        auto view = std::format("diff {} {} {}", drawerPath, changes.tree.revision, whole ? "whole" : "changes");
+        auto request = selectLines(canvas, view, originY, lineHeight, (uint32_t) diffLines.size());
+        if (view != excerptView || canvas.drawerSelectFirst != excerptFirst || canvas.drawerSelectLast != excerptLast) {
+            excerptView = view;
+            excerptFirst = canvas.drawerSelectFirst;
+            excerptLast = canvas.drawerSelectLast;
+            std::vector<ExcerptDiffLine> rows;
+            for (auto row = excerptFirst; row != 0 && row <= excerptLast && row <= diffLines.size(); row++) {
+                const auto& line = diffLines[row - 1];
+                rows.push_back(ExcerptDiffLine{.kind = line.kind, .oldLine = line.oldLine, .newLine = line.newLine, .text = line.text});
+            }
+            canvas.drawerExcerpt = diffExcerpt(drawerPath, std::format("{} ({})", changes.tree.label, changes.tree.revision.substr(0, 10)), rows);
+        }
+        copySelection(canvas, request);
         ImGui::PopStyleVar();
     }
     ImGui::EndChild();
     ImGui::PopFont();
+}
+
+auto CodeWindow::selectLines(CanvasState& canvas, const std::string& view, float originY, float lineHeight, uint32_t rows) -> CopyRequest {
+    if (view != selectionView) {
+        selectionView = view;
+        canvas.drawerSelectFirst = 0;
+        canvas.drawerSelectLast = 0;
+        selectionAnchor = -1;
+        selectionDragging = false;
+    }
+    if (rows == 0) {
+        return CopyRequest::None;
+    }
+    // A selection a command made starts at its first row.
+    if (canvas.drawerSelectFirst != 0 && selectionAnchor < 0) {
+        selectionAnchor = (int32_t) canvas.drawerSelectFirst;
+    }
+    auto& io = ImGui::GetIO();
+    auto rowAt = [&](float y) {
+        return (int32_t) std::clamp((y - originY) / lineHeight, 0.0f, (float) rows - 1.0f) + 1;
+    };
+    auto select = [&](int32_t from, int32_t to) {
+        canvas.drawerSelectFirst = (uint32_t) std::min(from, to);
+        canvas.drawerSelectLast = (uint32_t) std::max(from, to);
+    };
+    // Over the rows, not the scrollbars.
+    bool hovered = ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive();
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        auto row = rowAt(io.MousePos.y);
+        if (!io.KeyShift || selectionAnchor < 0) {
+            selectionAnchor = row;
+        }
+        select(selectionAnchor, row);
+        selectionDragging = true;
+    }
+    if (selectionDragging) {
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            select(selectionAnchor, rowAt(io.MousePos.y));
+            // Past the view's top or bottom, it scrolls a line a frame.
+            float top = ImGui::GetWindowPos().y;
+            float bottom = top + ImGui::GetWindowHeight();
+            if (io.MousePos.y < top) {
+                ImGui::SetScrollY(ImGui::GetScrollY() - lineHeight);
+            } else if (io.MousePos.y > bottom) {
+                ImGui::SetScrollY(ImGui::GetScrollY() + lineHeight);
+            }
+        } else {
+            selectionDragging = false;
+        }
+    }
+    auto request = CopyRequest::None;
+    if (ImGui::IsWindowFocused() && canvas.drawerSelectFirst != 0) {
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) {
+            request = CopyRequest::WithLocation;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            canvas.drawerSelectFirst = 0;
+            canvas.drawerSelectLast = 0;
+            selectionAnchor = -1;
+        }
+    }
+    // A right click copies: on a row outside the selection, it selects that row first.
+    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
+        auto row = (uint32_t) rowAt(io.MousePos.y);
+        if (row < canvas.drawerSelectFirst || row > canvas.drawerSelectLast) {
+            selectionAnchor = (int32_t) row;
+            select((int32_t) row, (int32_t) row);
+        }
+        ImGui::OpenPopup("##copylines");
+    }
+    if (ImGui::BeginPopup("##copylines")) {
+        ImGui::PushFont(nullptr, 0.0f);
+        if (ImGui::MenuItem("Copy with location", "Ctrl+C")) {
+            request = CopyRequest::WithLocation;
+        }
+        if (ImGui::MenuItem("Copy location")) {
+            request = CopyRequest::Location;
+        }
+        ImGui::PopFont();
+        ImGui::EndPopup();
+    }
+    return request;
+}
+
+auto CodeWindow::copySelection(const CanvasState& canvas, CopyRequest request) -> void {
+    if (request == CopyRequest::None || canvas.drawerExcerpt.empty()) {
+        return;
+    }
+    // The excerpt's first line is its location.
+    auto location = canvas.drawerExcerpt.substr(0, canvas.drawerExcerpt.find('\n'));
+    if (request == CopyRequest::Location) {
+        ImGui::SetClipboardText(location.c_str());
+    } else {
+        ImGui::SetClipboardText(canvas.drawerExcerpt.c_str());
+    }
+    LOG_EVENT("Code", "CodeCopied", location).text(std::format("copied {}{}", location, request == CopyRequest::Location ? " (the location)" : ""));
+}
+
+auto CodeWindow::drawSelectionBar(CanvasState& canvas) -> void {
+    ImGui::SameLine();
+    if (canvas.drawerSelectFirst == 0) {
+        ImGui::TextColored(dimText, "· drag over lines to select, Ctrl+C copies them with their location");
+        return;
+    }
+    auto count = canvas.drawerSelectLast - canvas.drawerSelectFirst + 1;
+    ImGui::TextColored(dimText, "· %u %s selected", count, count == 1 ? "line" : "lines");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Copy")) {
+        copySelection(canvas, CopyRequest::WithLocation);
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Copy the lines with their file and line numbers, in a fenced block, to paste into a chat (Ctrl+C)");
+    }
 }
 
 auto CodeWindow::drawStatus(const CodeProject& project, const CanvasState& canvas) -> void {

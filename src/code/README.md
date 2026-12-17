@@ -110,6 +110,11 @@ an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at th
   list to click through; the code drawer under the canvas shows a node's code, a tab per file it is in (`codeFilesOf`): a file's header and source; a
   symbol's definition, its declaration when that is elsewhere, and the files its members are defined in, so a class opens at its header with
   its source a tab away. A symbol's lines are highlighted.
+- The drawer's lines are selected whole: a drag over them (the view scrolls past its edges), or a click and a Shift click; Escape clears
+  them. Ctrl+C, *Copy* or the right-click menu copies them with where they are, ready to paste into a chat (`codeexcerpt.*`): the path and
+  lines, `src/code/ui/codewindow.cpp:230-234`, then the lines in a fenced block named by the language. In Diff mode the block is a `diff`, its
+  rows with their `+`, `-` or space, under the working tree's lines they span and the base they are against. *Copy location* copies the first
+  line alone.
 - The panes are windows in a Dear ImGui dockspace (the `docking` branch): Outline, Changes, Canvas, Flow, Code and Inspector. Dragged by its tab a pane
   docks elsewhere, beside another or as a tab with it, or floats; the gaps between them resize. Every pane but the canvas closes by its tab's
   close button, and the buttons at the toolbar's right end show or hide each one (lit while shown) and *Reset* puts them back. The window
@@ -293,7 +298,7 @@ Every command is an RPC method, and the console commands are the same methods, r
 |---|---|
 | `code.index` | variant, libclang's version, counts of targets, header groups, files, symbols and edges by kind, units done and with errors (the first error of each), the index cache (folder, units from it and parsed, stale entries, bytes read and written), timings of import, units (wall and work), merge and layout |
 | `code.canvas` | centre, zoom, detail, viewport, visible boxes, chips and edges, draw and frame time, the drawer's node, file and files, the class whose members are unfolded and how many, the panes as drawn (name, docked, width, height) and whether the outline, the inspector, the Changes pane and the flow pane are open, the
-layout file and whether this run's came from it, whether the change marks show, the drawer's mode and, in Diff mode, whether it shows only the changes, and its change or hunk and how many, the history (where in it, how long, what back and forward would select) |
+layout file and whether this run's came from it, whether the change marks show, the lines selected in the drawer and their location, the drawer's mode and, in Diff mode, whether it shows only the changes, and its change or hunk and how many, the history (where in it, how long, what back and forward would select) |
 | `code.selection` | the selected node, its parent and children, its edge counts by kind and direction, a class's counts with its members' rolled up (`with_members`), and its code files; against a base, its change (as `code.change`) |
 | `code.flow` | the flow pane: open or not, its columns left to right (function, selected step) and the focused one; for the focused column the function, its calls, its groups (row, heading, kind, calls, the calls in its head, open or not), the program and the threads it runs on, the selected step (its number, code, line, targets and the threads it hands work to, inferred); the function followed; against a base, each column's calls added, removed and moved, the focused one's changed steps and rows and removed calls, and *Changed only* |
 | `code.threads` | the threads overlay: on or off, the program it shows, its threads (name, entry, functions reached), the count of hand-offs and of shared ones (inferred) |
@@ -311,6 +316,8 @@ layout file and whether this run's came from it, whether the change marks show, 
 | `code.canvas.frame {name?}` | `frame [name]` | Frame a node, or everything |
 | `code.drawer.open {name, file?}` | `drawer <name>` | Open the code drawer on a symbol or a file, at one of its files (a path or a file name) |
 | `code.drawer.file {file}` | `drawer-file <file>` | Show another of the drawer's files: a class's source, a file's header |
+| `code.drawer.select {first?, last?}` | `drawer-select <first>[-<last>]` | Select lines in the drawer, in the rows it shows (the diff's rows in Diff mode); none clears |
+| `code.drawer.copy` | `drawer-copy` | The selected lines as Ctrl+C copies them: `{location, text}`, made the frame after a selection |
 | `code.drawer.close` | `drawer-close` | Close it |
 | `code.links.covered {show}` | — | The *All links* switch |
 | `code.history.back`, `code.history.forward` | `go-back`, `go-forward` | Select what was selected before or after the one shown, and fly to it |
@@ -346,7 +353,7 @@ The log category is `Code`: `CodeIndexStarted`, `CodeUnitFailed` (a warning per 
 starts, programs with threads, hand-offs), `CodeFlowOpened`, `CodeFlowSteppedIn`, `CodeFollowed`, `CodeDiffStarted`, `CodeBasePrepared` (the
 worktree made or moved, submodules linked, checked out and missing), `CodeBaseSubmoduleMissing` (a warning), `CodeBuildModelRebased`,
 `CodeDiffFinished` (counts of changes, the base's units from its cache, the seed and parsed), `CodeDiffFailed`, `CodeLayoutRestored`,
-`CodeLayoutSaved`.
+`CodeLayoutSaved`, `CodeCopied` (the location of lines copied from the drawer).
 
 ## Command line
 
