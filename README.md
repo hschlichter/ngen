@@ -156,7 +156,7 @@ is in [`docs/adr/`](docs/adr/README.md).
 | [Vulkan SDK](https://vulkan.lunarg.com/) | GPU API + glslc shader compiler |
 | [GLM](https://github.com/g-truc/glm) | Math (vectors, matrices, quaternions) |
 | [stb](https://github.com/nothings/stb) | Image decoding when packing, PNG writing |
-| [Dear ImGui](https://github.com/ocornut/imgui) | The windows |
+| [Dear ImGui](https://github.com/ocornut/imgui) | The windows; its `docking` branch, for ngen-code's docked panes |
 | [OpenUSD](https://github.com/PixarAnimationStudios/OpenUSD) | Reading USD when packing (`ngen-packer-usd`) and in `ngen-worldcheck` / `ngen-usdcheck`; `ngen-view` doesn't link it |
 | [nlohmann/json](https://github.com/nlohmann/json) | JSON for RPC, records and packs |
 | [tinyexr](https://github.com/syoyo/tinyexr) | Reading OpenEXR in `ngen-packer-exr` (a dome light's HDR sky) |

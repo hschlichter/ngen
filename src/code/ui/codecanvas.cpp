@@ -318,21 +318,20 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         auto world = view.toWorld(io.MousePos);
         auto hit = pick(world);
         if (hit != rootNode) {
-            canvas.selected = hit;
-            if (isSymbol(graph.node(hit).kind)) {
-                canvas.showCode(hit);
-                // A function with steps opens its flow beside it.
-                if (model->flow.flowOf(hit) != nullptr) {
-                    openFlow(*model, canvas, hit);
-                }
-            } else {
-                canvas.frameRequested = true;
-                canvas.frameNode = hit;
-            }
+            openNode(*model, canvas, hit);
         }
     }
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F)) {
-        canvas.fitRequested = true;
+    // Keys while the canvas is focused: F fits, C opens the selection's code, Escape clears the selection.
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !io.WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_F)) {
+            canvas.fitRequested = true;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_C) && canvas.selected != rootNode && isSymbol(graph.node(canvas.selected).kind)) {
+            canvas.showCode(canvas.selected);
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            canvas.selected = rootNode;
+        }
     }
 
     auto detail = detailFor(canvas.zoom);

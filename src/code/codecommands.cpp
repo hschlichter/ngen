@@ -4,6 +4,7 @@
 #include "flownav.h"
 #include "log.h"
 #include "rpcregistry.h"
+#include "selectionhistory.h"
 
 #include <nlohmann/json.hpp>
 
@@ -633,8 +634,24 @@ auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         {"frame", canvas.frame},
         {"show_covered_links", canvas.showCoveredLinks},
         {"drawer_open", canvas.drawerOpen},
-        {"drawer_height", canvas.drawerHeight},
     };
+    // The panes as the window drew them last frame, and which can be opened.
+    Json panes = Json::array();
+    for (const auto& pane : canvas.panesDrawn) {
+        panes.push_back(Json{{"name", pane.name}, {"docked", pane.docked}, {"width", round1(pane.width)}, {"height", round1(pane.height)}});
+    }
+    out["panes"] = panes;
+    out["outline_open"] = canvas.outlineOpen;
+    out["inspector_open"] = canvas.inspectorOpen;
+    // Back and forward through the selections.
+    Json history{{"at", canvas.historyAt}, {"count", canvas.history.size()}};
+    if (model != nullptr) {
+        auto back = backNode(canvas);
+        auto forward = forwardNode(canvas);
+        history["back"] = back != rootNode ? briefJson(model->graph, back) : Json(nullptr);
+        history["forward"] = forward != rootNode ? briefJson(model->graph, forward) : Json(nullptr);
+    }
+    out["history"] = history;
     if (model != nullptr && canvas.drawerOpen) {
         out["drawer"] = briefJson(model->graph, canvas.drawerNode);
         auto file = drawerCodeFile(model->graph, canvas);
@@ -910,6 +927,25 @@ auto stepParser(const std::string& args) -> std::expected<rpc::Json, std::string
 }
 
 // "<n>": a flow pane column, from 1.
+// "<name>", "<name> open", "<name> close": the outline or the inspector.
+auto paneParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto text = trim(args);
+    rpc::Json out = rpc::Json::object();
+    auto space = text.find(' ');
+    out["name"] = text.substr(0, space);
+    if (space != std::string::npos) {
+        auto state = trim(text.substr(space + 1));
+        if (state != "open" && state != "close") {
+            return std::unexpected("pane outline|inspector [open|close]");
+        }
+        out["open"] = state == "open";
+    }
+    if (out["name"].get<std::string>().empty()) {
+        return std::unexpected("pane outline|inspector [open|close]");
+    }
+    return out;
+}
+
 auto columnParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     auto text = trim(args);
     uint32_t value = 0;
@@ -1192,8 +1228,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             .name = "code.drawer.open",
             .summary = "Open the code drawer on a symbol or a file, and select it; file picks one of its files (a path or a file name)",
             .params = {requiredField("name", RpcType::String, "full name, short name or #id"),
-                       optionalField("file", RpcType::String, "one of the node's code files: a path, or a file name such as geometrypass.cpp"),
-                       optionalField("height", RpcType::Float, "the drawer's height in pixels; kept as it is when left out")},
+                       optionalField("file", RpcType::String, "one of the node's code files: a path, or a file name such as geometrypass.cpp")},
             .result = "the node",
         },
         [context](const rpc::Json& params, RpcResponder responder) {
@@ -1211,7 +1246,6 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 return;
             }
             context->canvas->showCode(*id, *file);
-            context->canvas->drawerHeight = params.value("height", context->canvas->drawerHeight);
             context->canvas->selected = *id;
             responder.respond(briefJson(model->graph, *id));
         });
@@ -1391,6 +1425,72 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         });
     registry.add(
         {
+            .name = "code.history.back",
+            .summary = "Select what was selected before the one shown, and fly to it (the toolbar's back arrow, Alt+Left)",
+            .params = {},
+            .result = "the code.canvas record",
+        },
+        [context, producers](const rpc::Json& /*params*/, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            if (!goBack(*model, *context->canvas)) {
+                responder.fail(rpc::appError, "nothing to go back to");
+                return;
+            }
+            responder.respond(producers->at("code.canvas")());
+        });
+    registry.add(
+        {
+            .name = "code.history.forward",
+            .summary = "Select what was selected after the one shown, and fly to it (the toolbar's forward arrow, Alt+Right)",
+            .params = {},
+            .result = "the code.canvas record",
+        },
+        [context, producers](const rpc::Json& /*params*/, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            if (!goForward(*model, *context->canvas)) {
+                responder.fail(rpc::appError, "nothing to go forward to");
+                return;
+            }
+            responder.respond(producers->at("code.canvas")());
+        });
+    registry.add(
+        {
+            .name = "code.pane",
+            .summary = "Show or hide the outline or the inspector; the flow pane and the drawer open and close with code.flow and code.drawer",
+            .params = {enumField("name", "the pane", {"outline", "inspector"}), optionalField("open", RpcType::Bool, "show or hide it; no open toggles it")},
+            .result = "the code.canvas record",
+        },
+        [context, producers](const rpc::Json& params, RpcResponder responder) {
+            auto& canvas = *context->canvas;
+            auto name = params.value("name", "");
+            bool* open = name == "outline" ? &canvas.outlineOpen : name == "inspector" ? &canvas.inspectorOpen
+                                                                                       : nullptr;
+            if (open == nullptr) {
+                responder.fail(rpc::appError, std::format("no pane {}: outline or inspector", name));
+                return;
+            }
+            *open = params.value("open", !*open);
+            responder.respond(producers->at("code.canvas")());
+        });
+    registry.add(
+        {
+            .name = "code.layout.reset",
+            .summary = "Put every pane back where it starts: the outline left, the inspector right, the flow pane and the drawer under the canvas",
+            .params = {},
+            .result = "{}",
+        },
+        [context](const rpc::Json& /*params*/, RpcResponder responder) {
+            context->canvas->layoutResetRequested = true;
+            responder.respond(Json::object());
+        });
+    registry.add(
+        {
             .name = "code.flow.focus",
             .summary = "Focus a column of the flow pane, counting from 1 at the left; the keys and code.flow.step act on it",
             .params = {requiredField("column", RpcType::Int, "the column, from 1")},
@@ -1552,6 +1652,10 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("step", "code.flow.step", stepParser);
     console.add("back", "code.flow.back", ConsoleCommands::none);
     console.add("column", "code.flow.focus", columnParser);
+    console.add("go-back", "code.history.back", ConsoleCommands::none);
+    console.add("go-forward", "code.history.forward", ConsoleCommands::none);
+    console.add("pane", "code.pane", paneParser);
+    console.add("layout-reset", "code.layout.reset", ConsoleCommands::none);
     console.add("group", "code.flow.group", groupParser);
     console.add("follow", "code.follow", optionalNameParser);
     console.add("threads", "code.threads.show", threadsParser);

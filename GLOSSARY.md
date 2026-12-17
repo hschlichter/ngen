@@ -60,6 +60,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Flow** (ngen-code) — what a function does, in order: its *steps*, from the libclang walk. The flow pane shows it as its *flow outline*:
   calls by name in groups headed in words (loops, branches, comment-led blocks), numbered through the function, a column per call level as
   calls are stepped into; *Follow* draws its calls as edges to where they land.
+- **Pane** (ngen-code) — one of the window's docked windows: Outline, Canvas, Flow (the flow pane), Code (the code drawer) and Inspector.
+  Dragged by its tab it docks elsewhere or floats; all but the canvas close.
 - **Hand-off** (ngen-code) — work passed from one thread to another through a member: written in a function only one thread runs, read or
   taken in one only the other runs, under a common lock or atomically. Inferred from the code, not proven.
 - **Edge** — one command in the IR: a compile, archive, link, tool run or phony.
@@ -452,7 +454,7 @@ sense of a map; that is a scene.
 | slot | an instance slot; a texture slot; a streaming root's slot (streaming view) |
 | snapshot | `SceneSnapshot` (scene thread → main); `RenderSnapshot` (main → render); a debug snapshot (render tools → main) |
 | state | a resource state (RHI barriers); a streaming state (finest resident level); a tool's state struct |
-| outline | ngen-code's left panel, the targets by row; a function's flow outline in `ngen-code`'s flow pane |
+| outline | ngen-code's Outline pane, the targets by row; a function's flow outline in `ngen-code`'s flow pane |
 | step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function; its calls numbered through the function) |
 | tag | the LOD tag (normal alpha); a GPU zone's tag (its source location's id) |
 | variant | a build variant (platform/config); a USD variant (of a variant set) |

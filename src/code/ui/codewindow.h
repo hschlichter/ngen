@@ -5,13 +5,15 @@
 #include "codeproject.h"
 #include "flowpane.h"
 
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
-// ngen-code's window: a toolbar (find, level of detail, fit, all links, threads, follow, open flow, reindex), the outline of targets by row,
-// the canvas, the flow pane and the code drawer under it, the inspector of the selection, and a status line saying where the data
-// comes from.
+// ngen-code's window: a toolbar (back and forward, find, level of detail, fit, all links, threads, follow, open flow, the panes, reindex), the
+// panes docked under it (the outline of targets by row, the canvas, the flow pane and the code drawer under it, the inspector of the
+// selection), and a status line saying where the data comes from. Each pane is a window in a dockspace: dragged by its tab it docks
+// elsewhere or floats; the outline, the inspector, the flow pane and the drawer close.
 
 class CodeWindow {
 public:
@@ -26,14 +28,22 @@ private:
     auto drawFlowSections(const CodeModel& model, CanvasState& canvas, NodeId id) -> void;
     // A program's threads with their entries, and its hand-offs.
     auto drawProgramThreads(const CodeModel& model, CanvasState& canvas, NodeId id) -> void;
-    // A splitter over the gap above a panel; dragging it moves the panel's top edge, changing `height`.
-    auto drawSplitter(const char* id, float& height, float gap) -> void;
-    auto drawDrawer(const CodeModel& model, CanvasState& canvas, float height) -> void;
+    auto drawDrawer(const CodeModel& model, CanvasState& canvas) -> void;
+    // Begins a pane's window (end it with ImGui::End) and notes how it is drawn in canvas.panesDrawn.
+    auto beginPane(const char* name, bool* open, ImGuiWindowFlags flags, CanvasState& canvas) -> bool;
+    auto buildLayout(ImGuiID dockspace, ImVec2 size, CanvasState& canvas) -> void;
+    // Docks a pane that opens again where it starts, when it was docked as it closed.
+    auto dockClosedPanes(ImGuiID dockspace, CanvasState& canvas, const CodeModel* model) -> void;
     auto drawStatus(const CodeProject& project, const CanvasState& canvas) -> void;
-    // A row naming a node: click selects it, double-click frames it.
+    // A row naming a node: click selects it, double-click opens it (openNode).
     auto nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id, const char* suffix) -> void;
 
     CodeCanvas canvasView;
+    // The dockspace's layout is built on the first frame; then each pane by name, whether it was open last frame and whether it was docked
+    // when last drawn.
+    bool layoutBuilt = false;
+    std::map<std::string, bool> paneShown;
+    std::map<std::string, bool> paneDocked;
     FlowPane flowPane;
     std::string findText;
     std::vector<NodeId> findResults;

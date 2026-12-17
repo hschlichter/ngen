@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-// What the canvas shows: where it looks, what is selected, the code drawer. A plain struct the program owns: commands write requests into
+// What the canvas shows: where it looks, what is selected, the code drawer, the window's panes. A plain struct the program owns: commands write requests into
 // it, the window reads it and writes back what it drew. No ImGui here, so the commands work without a window.
 
 // One column of the flow pane: a function, its selected step (an index into its steps, -1 for none) and its closed groups (rows of its
@@ -40,7 +40,7 @@ struct CanvasState {
     NodeId drawerNode = rootNode;
     // The drawer's tab: one of codeFilesOf(drawerNode)'s paths; empty or not among them, the first.
     std::string drawerFile;
-    // The drawer's height in pixels, dragged by the splitter above it; the window keeps the canvas and the drawer at least 60 pixels each.
+    // The drawer's height in pixels when it docks under the canvas; after that its dock node's.
     float drawerHeight = 320.0f;
     // Draw every link, not only those no other path covers.
     bool showCoveredLinks = false;
@@ -51,7 +51,7 @@ struct CanvasState {
     // selected in the one before (empty when closed). The focused column is the one the keys, the Follow edges and the commands act on.
     std::vector<FlowColumn> flowColumns;
     uint32_t flowFocus = 0;
-    // The pane's height in pixels, dragged by the splitter above it.
+    // The flow pane's height in pixels when it docks under the canvas; after that its dock node's.
     float flowPaneHeight = 340.0f;
     // The threads overlay and the program whose threads it shows (0: the one with most threads).
     bool showThreads = false;
@@ -59,6 +59,25 @@ struct CanvasState {
     // A request to move the camera to a symbol's row, done by the canvas over `flyFrames` frames.
     bool flyRequested = false;
     NodeId flySymbol = 0;
+
+    // Back and forward through what was selected: every node selected, oldest first, and the one shown (an index into it). Written by
+    // noteSelection() once a frame.
+    std::vector<NodeId> history;
+    size_t historyAt = 0;
+
+    // The window's panes, each a docked window: the outline and the inspector, open until closed (the flow pane and the code drawer are
+    // open while a flow and the drawer are), and a request to put every pane back where it starts.
+    bool outlineOpen = true;
+    bool inspectorOpen = true;
+    bool layoutResetRequested = false;
+    // Each pane as the window drew it last frame.
+    struct PaneDrawn {
+        std::string name;
+        bool docked = false;
+        float width = 0.0f;
+        float height = 0.0f;
+    };
+    std::vector<PaneDrawn> panesDrawn;
 
     // Written by the canvas each frame.
     float viewportWidth = 0.0f;

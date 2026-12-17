@@ -320,7 +320,8 @@ auto FlowPane::drawColumn(const CodeModel& model, const CanvasState& canvas, uin
 
 auto FlowPane::handleKeys(const CodeModel& model, CanvasState& canvas) -> bool {
     auto* column = canvas.focusedFlow();
-    if (column == nullptr) {
+    // With Alt held the arrows go back and forward through the selections (the window's toolbar).
+    if (column == nullptr || ImGui::GetIO().KeyAlt) {
         return true;
     }
     const auto* flow = model.flow.flowOf(column->function);
@@ -398,18 +399,14 @@ auto FlowPane::draw(const CodeModel& model, CanvasState& canvas) -> void {
         }
     }
     const char* hint = "Click or Enter steps in · Left, Backspace back · Up, Down: calls · hand-offs inferred";
-    float closeWidth = ImGui::CalcTextSize("Close").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-    float hintX = ImGui::GetContentRegionMax().x - closeWidth - ImGui::GetStyle().ItemSpacing.x - ImGui::CalcTextSize(hint).x;
+    // The pane closes by its tab's close button, or Escape.
+    float hintX = ImGui::GetContentRegionMax().x - ImGui::CalcTextSize(hint).x;
     ImGui::SameLine();
     if (ImGui::GetCursorPosX() < hintX) {
         ImGui::SetCursorPosX(hintX);
         ImGui::TextColored(dimText, "%s", hint);
-        ImGui::SameLine();
-    }
-    ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - closeWidth);
-    if (ImGui::SmallButton("Close")) {
-        closeFlow(canvas);
-        return;
+    } else {
+        ImGui::NewLine();
     }
 
     // The columns, side by side, scrolled sideways to keep the focused one in sight. Two fit the pane: the focused column and its caller.

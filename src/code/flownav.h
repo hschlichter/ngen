@@ -14,6 +14,9 @@
 // after it start closed.
 auto openFlow(const CodeModel& model, CanvasState& canvas, NodeId function) -> void;
 auto closeFlow(CanvasState& canvas) -> void;
+// What a double click does to a node: a function with steps opens its flow, another symbol its code in the drawer (flying to it), a target
+// or a file is framed. A function's code opens with Show code or the C key, so the drawer and the flow pane open one at a time.
+auto openNode(const CodeModel& model, CanvasState& canvas, NodeId id) -> void;
 // Focuses a column, selects its function and flies to its row; false when there is no such column.
 auto focusFlowColumn(const CodeModel& model, CanvasState& canvas, uint32_t column) -> bool;
 // Selects a call by its number, counting from 1 through the function, opening the groups it is in; false when there is no such call. A

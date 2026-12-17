@@ -4,7 +4,7 @@ Date: 2026-12-16
 
 ## Status
 
-Accepted
+Accepted; its place under the canvas, with a splitter, superseded by [ADR 93](0093_code_panes_dock_on_imgui_docking_branch.md)
 
 Supersedes [ADR 89](0089_code_flow_from_the_index.md) in one part: the flow card beside the function's row.
 

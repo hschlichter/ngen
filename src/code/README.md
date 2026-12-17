@@ -89,23 +89,29 @@ has a smallest size (11 pixels for a bar's name, 10 for a chip's), so names read
 an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at the right edge moves left. The toolbar's buttons jump to 0.2,
 0.65 and 1.0.
 
-- Drag pans, the wheel zooms about the cursor, a click selects, a double click frames a box or file or opens a symbol's code (and a
-  function's flow pane), F fits.
+- Drag pans, the wheel zooms about the cursor, a click selects, F fits, C opens the selection's code, Escape clears the selection.
+- A double click opens what it is on, one pane at a time (`openNode`): a function with steps its flow pane, another symbol its code, a target
+  or a file is framed. A function's code opens with C, *Show code* or the View menu; the drawer, once open, follows the flow.
+- Back and forward go through what was selected, as a browser through pages (`selectionhistory.*`, kept in `CanvasState::history`): the
+  toolbar's arrows, the mouse's back and forward buttons, Alt+Left and Alt+Right. A new selection drops what was ahead; 200 are kept.
 - The minimap (bottom right) shows every box and the view; drag in it to move.
 - The selection draws its edges: a target's links out in blue and in in yellow; a file's includes; a symbol's references, from and to the
   files they are used in, and its bases in purple. A class stands for its members: selecting it draws its own references and every member's
   (`edgesWithMembers`), those between its members left out, and the inspector's USES and USED BY list them with the members they go
   through ("via addPass").
 - The canvas draws a file's types and free functions, not their members. At Symbols, the selected class's members unfold under its row, in
-  the order they are declared (at most 40, then "+N more members"); a click on one selects it, a double click opens its code and its flow.
+  the order they are declared (at most 40, then "+N more members"); a click on one selects it, a double click opens it.
   They stay unfolded while a member is selected. A class under its chip's "+N more" unfolds with its own row first.
 - The outline (left) lists find results and the targets by row; the inspector (right) shows the selection's properties and every edge as a
   list to click through; the code drawer under the canvas shows a node's code, a tab per file it is in (`codeFilesOf`): a file's header and source; a
   symbol's definition, its declaration when that is elsewhere, and the files its members are defined in, so a class opens at its header with
   its source a tab away. A symbol's lines are highlighted.
-- The panels resize: drag the gap between the outline, the canvas and the inspector (a `uistyle::beginSplit` table), or the gap above the
-  drawer (a splitter, as in ngen-view's Hierarchy window). The drawer's height is kept while it is closed; the canvas and the drawer keep
-  60 pixels each.
+- The panes are windows in a Dear ImGui dockspace (the `docking` branch): Outline, Canvas, Flow, Code and Inspector. Dragged by its tab a pane
+  docks elsewhere, beside another or as a tab with it, or floats; the gaps between them resize. Every pane but the canvas closes by its tab's
+  close button, and the toolbar's *View* shows or hides each one and resets the layout. The window starts with the outline left, the
+  inspector right and the canvas between them; the flow pane (340 pixels) and the drawer (320) dock under the canvas as they open, the
+  drawer lowest. ImGui drops a dock node whose only window closes, so a pane docked when it closed docks there again when it opens
+  (`CodeWindow::dockClosedPanes`); one that floated floats again. The layout is not kept between runs.
 
 ## Flow and threads
 
@@ -147,17 +153,18 @@ On the canvas and under it (`ui/flowpane.*`, `ui/flowlayer.*`; the state in `Can
 - **Follow** (toolbar, `follow`) draws the selected function's calls as edges to where they land: at Targets to the target boxes, thicker for
   more calls; at Files and Symbols to the callees' rows, with the calls' numbers beside them. A call made only before or after the
   main loop is dashed. A callee that is under its chip's "+N more" gets a row unfolded below the chip's bars.
-- **The flow pane** (a double click on a function's row, *Open flow*, `flow <name>`), under the canvas and over the code drawer, its height dragged by the
-  splitter above it, shows a function's flow in columns, one per call level. The first column is the function opened; stepping into a call (a click on it;
-  Enter or Right for the selected step; `step in`) opens its callee in a column to the right, in place of any columns there, joined to the call by a line, and
-  flies the canvas to the callee's row in 15 frames (the same frames every run). Each column shows its function, where it is defined, its library and the
-  threads it runs on, its flow outline: the groups, each opened or closed by a click, and the calls with their numbers, the callee's name with its class and
-  library, the threads a call hands work to (`to Render`) and the thread a thread start starts. Two columns fit side by side, the pane scrolling sideways to
-  keep the focused one in sight; a drag sideways anywhere in the columns scrolls them. The trail above the columns names each one; a click on it, on a column,
-  or Left (`column <n>`) focuses a column, and the keys, the canvas's Follow edges and the commands act on the focused column. Choosing another step in a
-  column closes the columns right of it, as they showed the old step's callee. Backspace (`back`) closes the last column, Up and Down move through the calls,
-  Escape closes the pane. A selected step draws its edge brightest on the canvas, with a marker at the canvas's edge when its callee is off screen. The code
-  drawer, when open, follows the focused column's function and highlights the step.
+- **The flow pane** (a double click on a function, *Open flow*, `flow <name>`), docked under the canvas and over the code drawer, shows a function's
+  flow in columns, one per call level. The first column is the function opened; stepping into a call (a click on it; Enter or Right for the selected
+  step; `step in`) opens its callee in a column to the right, in place of any columns there, joined to the call by a line, and flies the canvas to the
+  callee's row in 15 frames (the same frames every run). Each column shows its function, where it is defined, its library and the threads it runs on,
+  its flow outline: the groups, each opened or closed by a click, and the calls with their numbers, the callee's name with its class and library, the
+  threads a call hands work to (`to Render`) and the thread a thread start starts. Two columns fit side by side, the pane scrolling sideways to keep the
+  focused one in sight; a drag sideways anywhere in the columns scrolls them. The trail above the columns names each one; a click on it, on a column, or
+  Left (`column <n>`) focuses a column, and the keys, the canvas's Follow edges and the commands act on the focused column. Choosing another step in a
+  column closes the columns right of it, as they showed the old step's callee. Backspace (`back`) closes the last column, Up and Down move through the
+  calls, Escape or its tab's close button closes the pane; with Alt held the arrows go back and forward instead. A selected step draws its edge
+  brightest on the canvas, with a marker at the canvas's edge when its callee is off screen. The code drawer, when open, follows the focused column's
+  function and highlights the step.
 - **Threads** (toolbar, `threads on`) paints the program's threads on the canvas: a band along each chip's bottom with a part per thread that
   runs its code, ticks left of each row at Symbols, a pill at each thread's entry, a badge with the count of hand-offs on each writer's row,
   and, for the selection or the open flow, a dashed line from writer to reader. The program is the selected function's, or the one stepped
@@ -203,7 +210,7 @@ Every command is an RPC method, and the console commands are the same methods, r
 | Record | Holds |
 |---|---|
 | `code.index` | variant, libclang's version, counts of targets, header groups, files, symbols and edges by kind, units done and with errors (the first error of each), the index cache (folder, units from it and parsed, stale entries, bytes read and written), timings of import, units (wall and work), merge and layout |
-| `code.canvas` | centre, zoom, detail, viewport, visible boxes, chips and edges, draw and frame time, the drawer's node, height, file and files, the class whose members are unfolded and how many |
+| `code.canvas` | centre, zoom, detail, viewport, visible boxes, chips and edges, draw and frame time, the drawer's node, file and files, the class whose members are unfolded and how many, the panes as drawn (name, docked, width, height) and whether the outline and the inspector are open, the history (where in it, how long, what back and forward would select) |
 | `code.selection` | the selected node, its parent and children, its edge counts by kind and direction, a class's counts with its members' rolled up (`with_members`), and its code files |
 | `code.flow` | the flow pane: open or not, its columns left to right (function, selected step) and the focused one; for the focused column the function, its calls, its groups (row, heading, kind, calls, the calls in its head, open or not), the program and the threads it runs on, the selected step (its number, code, line, targets and the threads it hands work to, inferred); the function followed |
 | `code.threads` | the threads overlay: on or off, the program it shows, its threads (name, entry, functions reached), the count of hand-offs and of shared ones (inferred) |
@@ -218,10 +225,13 @@ Every command is an RPC method, and the console commands are the same methods, r
 | `code.select {name?}` | `select [name]` | Select a node; no name or an empty one clears |
 | `code.canvas.set {x?, y?, zoom?}` | `zoom targets\|files\|symbols\|<n>`, `look x,y,zoom` | Move the view |
 | `code.canvas.frame {name?}` | `frame [name]` | Frame a node, or everything |
-| `code.drawer.open {name, file?, height?}` | `drawer <name>` | Open the code drawer on a symbol or a file, at one of its files (a path or a file name), at a height in pixels |
+| `code.drawer.open {name, file?}` | `drawer <name>` | Open the code drawer on a symbol or a file, at one of its files (a path or a file name) |
 | `code.drawer.file {file}` | `drawer-file <file>` | Show another of the drawer's files: a class's source, a file's header |
 | `code.drawer.close` | `drawer-close` | Close it |
 | `code.links.covered {show}` | — | The *All links* switch |
+| `code.history.back`, `code.history.forward` | `go-back`, `go-forward` | Select what was selected before or after the one shown, and fly to it |
+| `code.pane {name, open?}` | `pane outline\|inspector [open\|close]` | Show or hide the outline or the inspector; without `open`, toggle it |
+| `code.layout.reset` | `layout-reset` | Put every pane back where it starts |
 | `code.reindex {fresh?}` | `reindex [fresh]` | Import and index again, through the cache; `fresh` parses every unit |
 | `code.screenshot {path}` | `screenshot <path>` | Write the next frame as PNG |
 | `code.record {name, file?}` | `record <record> [file]` | Append a record to a file as one JSON line, or log it |
@@ -240,7 +250,7 @@ A name is `#<id>`, a full name (`FrameGraph::addPass`, `src/renderer/framegraph`
 nodes share resolves to a target, then a header group, a file, a type, a function, a method, an alias, a variable and a field.
 
 The log category is `Code`: `CodeIndexStarted`, `CodeUnitFailed` (a warning per unit that did not parse), `CodeIndexFinished`,
-`CodeLayoutFinished`, `CodeIndexFailed`, `CodeSelected`, `CodeFound`, `CodeRecord`, `CodeFlowFinished` (functions with a flow, calls, thread
+`CodeLayoutFinished`, `CodeIndexFailed`, `CodeSelected`, `CodeFound`, `CodeRecord`, `CodeHistoryMoved`, `CodeFlowFinished` (functions with a flow, calls, thread
 starts, programs with threads, hand-offs), `CodeFlowOpened`, `CodeFlowSteppedIn`, `CodeFollowed`.
 
 ## Command line

@@ -62,6 +62,21 @@ auto openFlow(const CodeModel& model, CanvasState& canvas, NodeId function) -> v
         .field("steps", (uint64_t) (flow != nullptr ? flow->steps.size() : 0));
 }
 
+auto openNode(const CodeModel& model, CanvasState& canvas, NodeId id) -> void {
+    canvas.selected = id;
+    if (!isSymbol(model.graph.node(id).kind)) {
+        canvas.frameRequested = true;
+        canvas.frameNode = id;
+        return;
+    }
+    if (model.flow.flowOf(id) != nullptr) {
+        openFlow(model, canvas, id);
+        return;
+    }
+    canvas.showCode(id);
+    canvas.flyRequested = true;
+    canvas.flySymbol = id;
+}
 auto closeFlow(CanvasState& canvas) -> void {
     canvas.flowColumns.clear();
     canvas.flowFocus = 0;

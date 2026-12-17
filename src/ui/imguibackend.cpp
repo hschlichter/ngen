@@ -49,7 +49,8 @@ ImGuiFrameSnapshot::ImGuiFrameSnapshot(ImGuiFrameSnapshot&& other) noexcept
     , framebufferScaleY(other.framebufferScaleY)
     , cmdLists(std::move(other.cmdLists))
     , textures(other.textures)
-    , texturesChanged(other.texturesChanged) {
+    , texturesChanged(other.texturesChanged)
+    , ownerViewport(other.ownerViewport) {
     other.valid = false;
     other.textures = nullptr;
 }
@@ -71,6 +72,7 @@ ImGuiFrameSnapshot& ImGuiFrameSnapshot::operator=(ImGuiFrameSnapshot&& other) no
         cmdLists = std::move(other.cmdLists);
         textures = other.textures;
         texturesChanged = other.texturesChanged;
+        ownerViewport = other.ownerViewport;
         other.valid = false;
         other.textures = nullptr;
     }
@@ -103,6 +105,7 @@ void ImGuiFrameSnapshot::cloneFrom(const ImDrawData* drawData, bool linearizeCol
     displaySizeY = drawData->DisplaySize.y;
     framebufferScaleX = drawData->FramebufferScale.x;
     framebufferScaleY = drawData->FramebufferScale.y;
+    ownerViewport = drawData->OwnerViewport;
 
     textures = drawData->Textures;
     texturesChanged = false;
@@ -135,7 +138,7 @@ void ImGuiFrameSnapshot::fillDrawData(ImDrawData& out) const {
     out.DisplayPos = ImVec2(displayPosX, displayPosY);
     out.DisplaySize = ImVec2(displaySizeX, displaySizeY);
     out.FramebufferScale = ImVec2(framebufferScaleX, framebufferScaleY);
-    out.OwnerViewport = nullptr;
+    out.OwnerViewport = ownerViewport;
     // The backend applies texture changes itself, under the atlas lock (ImGuiBackendVulkan::renderDrawData).
     out.Textures = nullptr;
 }

@@ -104,9 +104,10 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [87](0087_industry_terms_for_engine_concepts.md) | 2026-11-15 | The engine takes the game engine industry's word where one exists | Accepted |
 | [88](0088_session_opinions_on_composition.md) | 2026-12-08 | Variant selections and payload load rules are session opinions the composer applies; the main thread reads the World through queries | Accepted |
 | [89](0089_code_flow_from_the_index.md) | 2026-12-16 | ngen-code shows a function's flow on the graph, extracted in the index pass; threads and hand-offs are inferred from the code | Accepted; the flow card superseded by 90, the folds by 91 |
-| [90](0090_flow_pane_columns_per_call_level.md) | 2026-12-16 | ngen-code's flow is read in a pane under the canvas, one column per call level | Accepted |
+| [90](0090_flow_pane_columns_per_call_level.md) | 2026-12-16 | ngen-code's flow is read in a pane under the canvas, one column per call level | Accepted; its place under the canvas superseded by 93 |
 | [91](0091_flow_reads_as_named_calls_in_groups.md) | 2026-12-17 | ngen-code's flow pane shows calls by name in groups headed in words; the code stays in the code drawer | Accepted |
 | [92](0092_a_class_stands_for_its_members.md) | 2026-12-17 | ngen-code: a selected class stands for its members, unfolds them on the canvas, and opens in its header and its source | Accepted |
+| [93](0093_code_panes_dock_on_imgui_docking_branch.md) | 2026-12-17 | ngen-code's panes dock, on Dear ImGui's docking branch; a double click opens one pane | Accepted |
 
 ## By area
 
@@ -114,7 +115,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 - **RHI:** 2, 19, 20, 21, 25, 64
 - **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79
 - **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88
-- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92
+- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73
 - **Observability, configuration and layering:** 10, 23, 24, 31, 46, 47, 48, 62, 63, 74, 75, 76, 78, 81, 82, 83, 84, 85
 

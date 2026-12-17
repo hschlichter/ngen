@@ -20,6 +20,7 @@
 #include "profile.h"
 #include "rpcendpoint.h"
 #include "rpcregistry.h"
+#include "selectionhistory.h"
 #include "sessionscript.h"
 #include "spawner.h"
 #include "uistyle.h"
@@ -172,7 +173,8 @@ auto runWindow(const Options& options) -> int {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     auto& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
+    // The panes' layout is built at start-up, not kept between runs.
     io.IniFilename = nullptr;
     uistyle::apply();
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
@@ -243,6 +245,7 @@ auto runWindow(const Options& options) -> int {
             ImGui_ImplSDL3_NewFrame();
             ImGui::NewFrame();
             codeWindow.draw(project, canvas);
+            noteSelection(canvas);
             ImGui::Render();
             SDL_SetRenderScale(renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
             SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
