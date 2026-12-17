@@ -87,7 +87,8 @@ The layout is computed, never authored; each rule is there so a pattern shows:
 The zoom chooses what a box, chip and bar show. Below 0.5 it is **Targets** (boxes with their name above them when the header is too small,
 chips as miniatures); below 0.8 **Files** (chip names and extensions, bars as colour); from 0.8 **Symbols** (bar names and line counts). Text
 has a smallest size (11 pixels for a bar's name, 10 for a chip's), so names read from the bottom of their level up; 0.8 is the zoom at which
-an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at the right edge moves left.
+an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at the right edge moves left, and one that would cover another
+label, the breadcrumb, the level of detail or the threads' legend is left out.
 
 ![ngen-code at Symbols detail: codeui's files as chips, the class CodeCanvas selected with its members unfolded under its row and its references drawn, its members in the inspector, and the code pane at its header](../../screenshots/code_symbols.png)
 

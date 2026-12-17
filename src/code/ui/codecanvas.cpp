@@ -815,14 +815,41 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         }
     }
 
-    // The threads' legend, over the member panel.
-    std::optional<ImVec4> legend;
+    // What the canvas draws over its top corners (the breadcrumb, the level of detail, the threads' legend), over the member panel. Box
+    // labels stay out of it.
+    std::vector<ImVec4> covered;
     if (canvas.showThreads) {
-        legend = flowLayer.drawThreadLegend(*model, canvas, view, list);
+        auto legend = flowLayer.drawThreadLegend(*model, canvas, view, list);
+        if (legend) {
+            covered.push_back(*legend);
+        }
     }
 
-    // Box labels, above their boxes: the selected box's first, then the larger boxes; one that would cover a drawn label or the threads'
-    // legend is left out.
+    // The breadcrumb, top left: project › owner › file › symbol.
+    {
+        std::vector<NodeId> trail;
+        for (auto id = selected; id != rootNode; id = graph.node(id).parent) {
+            trail.push_back(id);
+        }
+        std::string crumbs = "ngen";
+        for (auto it = trail.rbegin(); it != trail.rend(); ++it) {
+            crumbs += "  ›  ";
+            crumbs += graph.node(*it).name;
+        }
+        auto textSize = ImGui::CalcTextSize(crumbs.c_str());
+        list->AddRectFilled(origin + ImVec2(8.0f, 8.0f), origin + ImVec2(24.0f, 16.0f) + textSize, IM_COL32(0x1e, 0x22, 0x29, 0xe0), 4.0f);
+        covered.emplace_back(origin.x + 8.0f, origin.y + 8.0f, origin.x + 24.0f + textSize.x, origin.y + 16.0f + textSize.y);
+        list->AddText(origin + ImVec2(16.0f, 12.0f), textColor, crumbs.c_str());
+        auto detailText = std::format("{} · {:.0f} %", detailName(detail), zoom * 100.0f);
+        auto detailSize = ImGui::CalcTextSize(detailText.c_str());
+        ImVec2 detailPos(origin.x + size.x - detailSize.x - 20.0f, origin.y + 12.0f);
+        list->AddRectFilled(detailPos - ImVec2(8.0f, 4.0f), detailPos + detailSize + ImVec2(8.0f, 4.0f), IM_COL32(0x1e, 0x22, 0x29, 0xe0), 4.0f);
+        covered.emplace_back(detailPos.x - 8.0f, detailPos.y - 4.0f, detailPos.x + detailSize.x + 8.0f, detailPos.y + detailSize.y + 4.0f);
+        list->AddText(detailPos, textColor, detailText.c_str());
+    }
+
+    // Box labels, above their boxes: the selected box's first, then the larger boxes; one that would cover a drawn label, the breadcrumb, the
+    // level of detail or the threads' legend is left out.
     {
         std::stable_sort(labelled.begin(), labelled.end(), [&](uint32_t a, uint32_t b) {
             const auto& boxA = layout.boxes[a];
@@ -832,10 +859,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             }
             return boxA.width * boxA.height > boxB.width * boxB.height;
         });
-        std::vector<ImVec4> taken;
-        if (legend) {
-            taken.push_back(*legend);
-        }
+        std::vector<ImVec4> taken = covered;
         float labelSize = 13.0f;
         for (auto boxIndex : labelled) {
             const auto& box = layout.boxes[boxIndex];
@@ -863,27 +887,6 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             ImU32 color = box.node == selected ? accentColor : titleColor;
             list->AddText(font(), labelSize, ImVec2(rect.x + 3.0f, rect.y + 2.0f), color, node.name.c_str());
         }
-    }
-
-    // The breadcrumb, top left: project › owner › file › symbol.
-    {
-        std::vector<NodeId> trail;
-        for (auto id = selected; id != rootNode; id = graph.node(id).parent) {
-            trail.push_back(id);
-        }
-        std::string crumbs = "ngen";
-        for (auto it = trail.rbegin(); it != trail.rend(); ++it) {
-            crumbs += "  ›  ";
-            crumbs += graph.node(*it).name;
-        }
-        auto textSize = ImGui::CalcTextSize(crumbs.c_str());
-        list->AddRectFilled(origin + ImVec2(8.0f, 8.0f), origin + ImVec2(24.0f, 16.0f) + textSize, IM_COL32(0x1e, 0x22, 0x29, 0xe0), 4.0f);
-        list->AddText(origin + ImVec2(16.0f, 12.0f), textColor, crumbs.c_str());
-        auto detailText = std::format("{} · {:.0f} %", detailName(detail), zoom * 100.0f);
-        auto detailSize = ImGui::CalcTextSize(detailText.c_str());
-        ImVec2 detailPos(origin.x + size.x - detailSize.x - 20.0f, origin.y + 12.0f);
-        list->AddRectFilled(detailPos - ImVec2(8.0f, 4.0f), detailPos + detailSize + ImVec2(8.0f, 4.0f), IM_COL32(0x1e, 0x22, 0x29, 0xe0), 4.0f);
-        list->AddText(detailPos, textColor, detailText.c_str());
     }
 
     // The minimap: every box, and the view's rectangle.
