@@ -18,6 +18,18 @@ struct FlowColumn {
     std::vector<uint32_t> closed;
 };
 
+// The Changes pane's view: the change by target, file and symbol with line counts, or what it did to the graph.
+enum class ChangesView : uint8_t {
+    Lines,
+    Structure,
+};
+
+// The code drawer's mode: the file as it is, or its diff against the base.
+enum class DrawerMode : uint8_t {
+    Current,
+    Diff,
+};
+
 enum class Detail : uint8_t {
     Targets,
     Files,
@@ -47,11 +59,14 @@ struct CanvasState {
 
     // Follow: the function whose calls draw as edges to where they land; 0 when off.
     NodeId follow = 0;
-    // The flow pane, under the canvas: one column per call level, the first the function opened, each next one the callee of the step
-    // selected in the one before (empty when closed). The focused column is the one the keys, the Follow edges and the commands act on.
+    // The flow pane, under the canvas, open until closed: one column per call level, the first the function opened, each next one the
+    // callee of the step selected in the one before (empty when it shows no flow).
+    // The focused column is the one the keys, the Follow edges and the commands act on.
+    bool flowOpen = false;
     std::vector<FlowColumn> flowColumns;
     uint32_t flowFocus = 0;
-    // The flow pane's height in pixels when it docks under the canvas; after that its dock node's.
+    // The flow pane's least height in pixels when it docks under the canvas (it takes half the canvas's column when that is more); after
+    // that its dock node's.
     float flowPaneHeight = 340.0f;
     // The threads overlay and the program whose threads it shows (0: the one with most threads).
     bool showThreads = false;
@@ -65,11 +80,29 @@ struct CanvasState {
     std::vector<NodeId> history;
     size_t historyAt = 0;
 
-    // The window's panes, each a docked window: the outline and the inspector, open until closed (the flow pane and the code drawer are
-    // open while a flow and the drawer are), and a request to put every pane back where it starts.
+    // The window's panes, each a docked window open until closed (the flow pane and the code drawer above, empty until they show something),
+    // and a request to put every pane back where it starts.
     bool outlineOpen = true;
     bool inspectorOpen = true;
     bool layoutResetRequested = false;
+    // The file the panes' layout is kept in between runs (empty: not kept), and whether this run's came from it.
+    std::string layoutFile;
+    bool layoutRestored = false;
+    // Changes against a base (CodeProject::setBase): whether the canvas, the flow pane and the inspector mark them, the Changes pane
+    // (open from when a base is set until closed) and its view, and the flow pane's Changed only, which leaves out calls and groups the
+    // change did not touch.
+    bool showChanges = true;
+    bool changesOpen = false;
+    ChangesView changesView = ChangesView::Lines;
+    bool flowChangedOnly = false;
+    // The code drawer's mode, a request to step through its file's hunks in Diff mode (+1 next, -1 previous) or go to one (from 0, -1 for
+    // none), and the hunk shown and how many the file has, written by the drawer.
+    DrawerMode drawerMode = DrawerMode::Current;
+    int32_t drawerHunkStep = 0;
+    int32_t drawerHunkGoTo = -1;
+    int32_t drawerHunk = -1;
+    uint32_t drawerHunks = 0;
+
     // Each pane as the window drew it last frame.
     struct PaneDrawn {
         std::string name;

@@ -1,6 +1,8 @@
 #include "codecommands.h"
 
+#include "codediff.h"
 #include "consolecommands.h"
+#include "diffjson.h"
 #include "flownav.h"
 #include "log.h"
 #include "rpcregistry.h"
@@ -643,6 +645,11 @@ auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     out["panes"] = panes;
     out["outline_open"] = canvas.outlineOpen;
     out["inspector_open"] = canvas.inspectorOpen;
+    out["changes_open"] = canvas.changesOpen;
+    out["flow_open"] = canvas.flowOpen;
+    out["show_changes"] = canvas.showChanges;
+    // Where the panes' layout is kept between runs (null: not kept, as in a scripted run), and whether this run's came from there.
+    out["layout"] = Json{{"file", canvas.layoutFile.empty() ? Json(nullptr) : Json(canvas.layoutFile)}, {"restored", canvas.layoutRestored}};
     // Back and forward through the selections.
     Json history{{"at", canvas.historyAt}, {"count", canvas.history.size()}};
     if (model != nullptr) {
@@ -661,6 +668,11 @@ auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
             files.push_back(each.path);
         }
         out["drawer_files"] = files;
+        out["drawer_mode"] = canvas.drawerMode == DrawerMode::Diff ? "diff" : "current";
+        if (canvas.drawerMode == DrawerMode::Diff) {
+            out["drawer_hunk"] = canvas.drawerHunk >= 0 ? Json(canvas.drawerHunk + 1) : Json(nullptr);
+            out["drawer_hunks"] = canvas.drawerHunks;
+        }
     }
     if (model != nullptr && canvas.unfoldedClass != rootNode) {
         out["unfolded"] = Json{{"class", briefJson(model->graph, canvas.unfoldedClass)}, {"members", canvas.unfoldedMembers}};
@@ -668,20 +680,76 @@ auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     return out;
 }
 
-auto selectionJson(const CodeModel* model, const CanvasState& canvas) -> Json {
+// The selection, and its change when there are changes against a base.
+auto selectionJson(const CodeModel* model, const CanvasState& canvas, const ChangeSet* changes) -> Json {
     if (model == nullptr || canvas.selected == rootNode) {
         return Json{{"selected", nullptr}};
     }
-    return Json{{"selected", nodeJson(*model, canvas.selected)}};
+    Json out{{"selected", nodeJson(*model, canvas.selected)}};
+    if (changes != nullptr) {
+        out["change"] = nodeChangeJson(*changes, canvas.selected, rootNode);
+    }
+    return out;
+}
+
+// A flow's change: its calls added, removed and moved, by name; with `detail`, the change of each step and outline row of the head's flow.
+auto flowChangeJson(const ChangeSet& changes, const FlowChange& change, bool detail) -> Json {
+    const auto& head = changes.head->graph;
+    const auto& base = changes.base->graph;
+    const auto* headFlow = changes.head->flow.flowOf(change.function);
+    const auto* baseFlow = changes.base->flow.flowOf(change.baseFunction);
+    Json out{
+        {"calls_added", change.added},
+        {"calls_removed", change.removed},
+        {"calls_moved", change.moved},
+        {"groups_added", change.groupsAdded},
+        {"groups_removed", change.groupsRemoved},
+    };
+    if (!detail) {
+        return out;
+    }
+    Json steps = Json::array();
+    for (size_t i = 0; i < change.stepChange.size(); i++) {
+        if (change.stepChange[i] == Change::None && change.stepMoved[i] == 0) {
+            continue;
+        }
+        steps.push_back(Json{{"index", i}, {"call", callName(head, headFlow->steps[i])}, {"change", changeName(change.stepChange[i])}, {"moved", change.stepMoved[i] != 0}});
+    }
+    out["steps"] = steps;
+    Json removed = Json::array();
+    for (const auto& call : change.calls) {
+        if (call.change == Change::Removed && !call.moved && baseFlow != nullptr) {
+            removed.push_back(callName(base, baseFlow->steps[(size_t) call.baseStep]));
+        }
+    }
+    out["removed"] = removed;
+    Json rows = Json::array();
+    for (size_t r = 0; r < change.rowChange.size(); r++) {
+        if (change.rowChange[r] != Change::None) {
+            rows.push_back(Json{{"row", r}, {"change", changeName(change.rowChange[r])}});
+        }
+    }
+    out["rows"] = rows;
+    return out;
 }
 
 // The flow pane and Follow: the focused column's function, its groups and which are open, the selected step with where it lands and the threads it hands work
 // to, and every column, left to right.
-auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
-    Json out{{"open", !canvas.flowColumns.empty()}};
+auto flowStateJson(const CodeModel* model, const CanvasState& canvas, const ChangeSet* changes) -> Json {
+    Json out{{"open", canvas.flowOpen}};
     if (model == nullptr) {
         return out;
     }
+    if (changes != nullptr) {
+        out["changed_only"] = canvas.flowChangedOnly;
+    }
+    auto changeOfFlow = [changes](NodeId function) -> const FlowChange* {
+        if (changes == nullptr) {
+            return nullptr;
+        }
+        auto it = changes->flows.find(function);
+        return it != changes->flows.end() ? &it->second : nullptr;
+    };
     const auto& graph = model->graph;
     out["follow"] = canvas.follow != rootNode ? briefJson(graph, canvas.follow) : Json(nullptr);
     const auto* column = canvas.focusedFlow();
@@ -697,6 +765,9 @@ auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         if (eachFlow != nullptr && each.step >= 0 && each.step < (int32_t) eachFlow->steps.size()) {
             entry["step_text"] = eachFlow->steps[(size_t) each.step].text;
         }
+        if (const auto* change = changeOfFlow(each.function)) {
+            entry["change"] = flowChangeJson(*changes, *change, false);
+        }
         columns.push_back(entry);
     }
     out["columns"] = columns;
@@ -705,6 +776,11 @@ auto flowStateJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     auto outline = outlineOf(graph, *flow);
     out["calls"] = outline.calls.size();
     out["groups"] = groupsJson(graph, *flow, outline, &column->closed);
+    if (const auto* change = changeOfFlow(column->function)) {
+        out["change"] = flowChangeJson(*changes, *change, true);
+    } else if (changes != nullptr) {
+        out["change"] = nullptr;
+    }
     const auto* program = threadsProgramFor(*model, canvas, column->function);
     if (program != nullptr) {
         out["program"] = graph.node(program->program).name;
@@ -768,6 +844,31 @@ auto threadsStateJson(const CodeModel* model, const CanvasState& canvas) -> Json
     out["hand_offs"] = program->handOffs.size() - shared;
     out["hand_offs_shared"] = shared;
     out["inferred"] = true;
+    return out;
+}
+
+// Changes against a base: whether they show, the base asked for and how far its changes are, and the changes themselves.
+auto changesStateJson(const CodeProject& project, const CanvasState& canvas) -> Json {
+    Json out{
+        {"shown", canvas.showChanges},
+        {"pane_open", canvas.changesOpen},
+        {"view", canvas.changesView == ChangesView::Lines ? "lines" : "structure"},
+        {"asked", project.baseAsked().empty() ? Json(nullptr) : Json(project.baseAsked())},
+        {"pending", project.diffPending()},
+        {"stage", diffStageName(project.diffStage())},
+    };
+    if (project.diffing()) {
+        out["base_units"] = Json{{"done", project.baseUnitsDone()}, {"total", project.baseUnitsTotal()}};
+    }
+    if (!project.diffError().empty()) {
+        out["error"] = project.diffError();
+    }
+    auto changes = project.changes();
+    if (changes == nullptr) {
+        out["changes"] = nullptr;
+        return out;
+    }
+    out["changes"] = changesJson(*changes, true);
     return out;
 }
 
@@ -927,7 +1028,7 @@ auto stepParser(const std::string& args) -> std::expected<rpc::Json, std::string
 }
 
 // "<n>": a flow pane column, from 1.
-// "<name>", "<name> open", "<name> close": the outline or the inspector.
+// "<name>", "<name> open", "<name> close": the outline, the inspector or the Changes pane.
 auto paneParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     auto text = trim(args);
     rpc::Json out = rpc::Json::object();
@@ -936,12 +1037,12 @@ auto paneParser(const std::string& args) -> std::expected<rpc::Json, std::string
     if (space != std::string::npos) {
         auto state = trim(text.substr(space + 1));
         if (state != "open" && state != "close") {
-            return std::unexpected("pane outline|inspector [open|close]");
+            return std::unexpected("pane outline|inspector|changes|flow|code [open|close]");
         }
         out["open"] = state == "open";
     }
     if (out["name"].get<std::string>().empty()) {
-        return std::unexpected("pane outline|inspector [open|close]");
+        return std::unexpected("pane outline|inspector|changes|flow|code [open|close]");
     }
     return out;
 }
@@ -1003,6 +1104,65 @@ auto recordParser(const std::string& args) -> std::expected<rpc::Json, std::stri
     return rpc::Json{{"name", text.substr(0, space)}, {"file", trim(text.substr(space + 1))}};
 }
 
+// "<revision>", "head", "last", "branch" or "off"
+auto diffParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto word = trim(args);
+    if (word.empty()) {
+        return std::unexpected("diff <revision>|head|last|branch|off");
+    }
+    return rpc::Json{{"base", word}};
+}
+
+// "on" or "off", as {key: bool}.
+auto onOff(const std::string& args, const char* key, const char* usage) -> std::expected<rpc::Json, std::string> {
+    auto word = trim(args);
+    if (word != "on" && word != "off") {
+        return std::unexpected(usage);
+    }
+    return rpc::Json{{key, word == "on"}};
+}
+
+auto changesParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    return onOff(args, "show", "changes on|off");
+}
+
+auto flowChangedParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    return onOff(args, "only", "flow-changed on|off");
+}
+
+auto changesViewParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto word = trim(args);
+    if (word != "lines" && word != "structure") {
+        return std::unexpected("changes-view lines|structure");
+    }
+    return rpc::Json{{"view", word}};
+}
+
+auto drawerModeParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto word = trim(args);
+    if (word != "current" && word != "diff") {
+        return std::unexpected("drawer-mode current|diff");
+    }
+    return rpc::Json{{"mode", word}};
+}
+
+// "next", "prev" or "<n>", from 1.
+auto hunkParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto word = trim(args);
+    if (word == "next") {
+        return rpc::Json{{"step", 1}};
+    }
+    if (word == "prev") {
+        return rpc::Json{{"step", -1}};
+    }
+    uint32_t value = 0;
+    auto [ptr, ec] = std::from_chars(word.data(), word.data() + word.size(), value);
+    if (word.empty() || ec != std::errc() || ptr != word.data() + word.size() || value == 0) {
+        return std::unexpected("hunk next|prev|<n>");
+    }
+    return rpc::Json{{"index", value}};
+}
+
 } // namespace
 
 auto resolveNode(const CodeGraph& graph, std::string_view name) -> std::optional<NodeId> {
@@ -1039,10 +1199,13 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         return canvasJson(context->project->model().get(), *context->canvas);
     };
     (*producers)["code.selection"] = [context] {
-        return selectionJson(context->project->model().get(), *context->canvas);
+        return selectionJson(context->project->model().get(), *context->canvas, context->project->changes().get());
     };
     (*producers)["code.flow"] = [context] {
-        return flowStateJson(context->project->model().get(), *context->canvas);
+        return flowStateJson(context->project->model().get(), *context->canvas, context->project->changes().get());
+    };
+    (*producers)["code.changes"] = [context] {
+        return changesStateJson(*context->project, *context->canvas);
     };
     (*producers)["code.threads"] = [context] {
         return threadsStateJson(context->project->model().get(), *context->canvas);
@@ -1052,6 +1215,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     });
     records.add("code.threads", "The threads overlay: on or off, the program it shows, its threads and the count of hand-offs (inferred)", [producers](RpcResponder responder) {
         responder.respond(producers->at("code.threads")());
+    });
+    records.add("code.changes", "Changes against a base: shown or not, the base asked for, its revision and worktree, how its model was built and indexed, files and lines, nodes, edges, flows, threads and hand-offs added, changed and removed, new reaches", [producers](RpcResponder responder) {
+        responder.respond(producers->at("code.changes")());
     });
     records.add("code.index", "The code index: variant, libclang, counts of targets, files, symbols and edges, units with errors, timings", [producers](RpcResponder responder) {
         responder.respond(producers->at("code.index")());
@@ -1358,7 +1524,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 return;
             }
             openFlow(*model, *context->canvas, *id);
-            responder.respond(flowStateJson(model, *context->canvas));
+            responder.respond(flowStateJson(model, *context->canvas, context->project->changes().get()));
         });
     registry.add(
         {
@@ -1369,7 +1535,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         },
         [context](const rpc::Json& /*params*/, RpcResponder responder) {
             closeFlow(*context->canvas);
-            responder.respond(flowStateJson(context->project->model().get(), *context->canvas));
+            responder.respond(flowStateJson(context->project->model().get(), *context->canvas, context->project->changes().get()));
         });
     registry.add(
         {
@@ -1403,7 +1569,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 responder.fail(rpc::appError, "the selected step calls no project function");
                 return;
             }
-            responder.respond(flowStateJson(model, canvas));
+            responder.respond(flowStateJson(model, canvas, context->project->changes().get()));
         });
     registry.add(
         {
@@ -1421,7 +1587,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 responder.fail(rpc::appError, "nothing to step back to");
                 return;
             }
-            responder.respond(flowStateJson(model, *context->canvas));
+            responder.respond(flowStateJson(model, *context->canvas, context->project->changes().get()));
         });
     registry.add(
         {
@@ -1462,20 +1628,40 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "code.pane",
-            .summary = "Show or hide the outline or the inspector; the flow pane and the drawer open and close with code.flow and code.drawer",
-            .params = {enumField("name", "the pane", {"outline", "inspector"}), optionalField("open", RpcType::Bool, "show or hide it; no open toggles it")},
+            .summary = "Show or hide a pane; the flow pane opens on the selected function's flow and the drawer on the selection's code, or empty",
+            .params = {enumField("name", "the pane", {"outline", "inspector", "changes", "flow", "code"}), optionalField("open", RpcType::Bool, "show or hide it; no open toggles it")},
             .result = "the code.canvas record",
         },
         [context, producers](const rpc::Json& params, RpcResponder responder) {
             auto& canvas = *context->canvas;
             auto name = params.value("name", "");
-            bool* open = name == "outline" ? &canvas.outlineOpen : name == "inspector" ? &canvas.inspectorOpen
-                                                                                       : nullptr;
+            bool* open = nullptr;
+            if (name == "outline") {
+                open = &canvas.outlineOpen;
+            } else if (name == "inspector") {
+                open = &canvas.inspectorOpen;
+            } else if (name == "changes") {
+                open = &canvas.changesOpen;
+            } else if (name == "flow") {
+                open = &canvas.flowOpen;
+            } else if (name == "code") {
+                open = &canvas.drawerOpen;
+            }
             if (open == nullptr) {
-                responder.fail(rpc::appError, std::format("no pane {}: outline or inspector", name));
+                responder.fail(rpc::appError, std::format("no pane {}: outline, inspector, changes, flow or code", name));
                 return;
             }
-            *open = params.value("open", !*open);
+            bool wanted = params.value("open", !*open);
+            const auto* model = context->project->model().get();
+            if (name == "flow" && !wanted) {
+                closeFlow(canvas);
+            } else if (name == "flow" && !*open && model != nullptr && canvas.selected != rootNode && model->flow.flowOf(canvas.selected) != nullptr) {
+                openFlow(*model, canvas, canvas.selected);
+            } else if (name == "code" && wanted && !*open) {
+                canvas.showCode(canvas.selected);
+            } else {
+                *open = wanted;
+            }
             responder.respond(producers->at("code.canvas")());
         });
     registry.add(
@@ -1506,7 +1692,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 responder.fail(rpc::appError, std::format("the flow pane has no column {}", column));
                 return;
             }
-            responder.respond(flowStateJson(model, *context->canvas));
+            responder.respond(flowStateJson(model, *context->canvas, context->project->changes().get()));
         });
     registry.add(
         {
@@ -1532,7 +1718,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 responder.fail(rpc::appError, std::format("row {} is not a group", row));
                 return;
             }
-            responder.respond(flowStateJson(model, canvas));
+            responder.respond(flowStateJson(model, canvas, context->project->changes().get()));
         });
     registry.add(
         {
@@ -1549,7 +1735,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             auto& canvas = *context->canvas;
             if (params.value("name", "").empty()) {
                 canvas.follow = rootNode;
-                responder.respond(flowStateJson(model, canvas));
+                responder.respond(flowStateJson(model, canvas, context->project->changes().get()));
                 return;
             }
             auto id = requireNode(*model, params, responder);
@@ -1563,7 +1749,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             canvas.follow = *id;
             canvas.selected = *id;
             LOG_EVENT("Code", "CodeFollowed", model->graph.node(*id).fullName).text(std::format("following {}", model->graph.node(*id).fullName));
-            responder.respond(flowStateJson(model, canvas));
+            responder.respond(flowStateJson(model, canvas, context->project->changes().get()));
         });
     registry.add(
         {
@@ -1613,7 +1799,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         {
             .name = "code.record",
             .summary = "Write a record as one JSON line to a file, or into the log",
-            .params = {requiredField("name", RpcType::String, "code.index, code.canvas, code.selection, code.flow or code.threads"),
+            .params = {requiredField("name", RpcType::String, "code.index, code.canvas, code.selection, code.flow, code.threads or code.changes"),
                        optionalField("file", RpcType::String, "a file to append the line to")},
             .result = "the record",
         },
@@ -1634,6 +1820,144 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 LOG_EVENT("Code", "CodeRecordWritten", file).text(std::format("record {} written to {}", name, file));
             }
             responder.respond(value);
+        });
+    registry.add(
+        {
+            .name = "code.diff",
+            .summary = "Compare the working tree with a base: a revision, head (HEAD), last (HEAD~1) or branch (the merge base with main); off drops "
+                       "it. The base is checked out in a worktree under .ngen-code/base and indexed there, on a thread of its own; the "
+                       "code.changes record says when the changes are made",
+            .params = {requiredField("base", RpcType::String, "a revision, head, last, branch, or off")},
+            .result = "the code.changes record",
+        },
+        [context, producers](const rpc::Json& params, RpcResponder responder) {
+            auto base = params.value("base", "");
+            if (base.empty() || base == "off") {
+                context->project->clearBase();
+            } else {
+                context->project->setBase(base);
+                context->canvas->changesOpen = true;
+                context->canvas->showChanges = true;
+            }
+            responder.respond(producers->at("code.changes")());
+        });
+    registry.add(
+        {
+            .name = "code.diff.clear",
+            .summary = "Drop the base and its changes",
+            .params = {},
+            .result = "the code.changes record",
+        },
+        [context, producers](const rpc::Json& /*params*/, RpcResponder responder) {
+            context->project->clearBase();
+            responder.respond(producers->at("code.changes")());
+        });
+    registry.add(
+        {
+            .name = "code.changes.show",
+            .summary = "Show or hide the change marks on the canvas, the flow pane and the inspector, keeping the base",
+            .params = {requiredField("show", RpcType::Bool, "true shows the marks")},
+            .result = "{show}",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            context->canvas->showChanges = params.value("show", true);
+            responder.respond(Json{{"show", context->canvas->showChanges}});
+        });
+    registry.add(
+        {
+            .name = "code.changes.view",
+            .summary = "The Changes pane's view: lines (by target, file and symbol, with line counts) or structure (what the change did to the graph)",
+            .params = {enumField("view", "the view", {"lines", "structure"})},
+            .result = "{view}",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            auto view = params.value("view", "");
+            if (view != "lines" && view != "structure") {
+                responder.fail(rpc::appError, std::format("no view {}: lines or structure", view));
+                return;
+            }
+            context->canvas->changesView = view == "lines" ? ChangesView::Lines : ChangesView::Structure;
+            context->canvas->changesOpen = true;
+            responder.respond(Json{{"view", view}});
+        });
+    registry.add(
+        {
+            .name = "code.change",
+            .summary = "One node's change against the base: its status, lines, the hunks that touch it, its members, edges and calls added and removed, "
+                       "and what uses it; a node only the base has is found by name too",
+            .params = {requiredField("name", RpcType::String, "full name, short name or #id (of the working tree's graph)")},
+            .result = "{node, change, lines_added, lines_removed, paths, members, removed_members, edges, calls, used_by}",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            auto changes = context->project->changes();
+            if (changes == nullptr) {
+                responder.fail(rpc::appError, "no changes: code.diff first, and wait for the code.changes record's changes");
+                return;
+            }
+            auto name = params.value("name", "");
+            auto head = resolveNode(changes->head->graph, name);
+            std::optional<NodeId> base;
+            if (!head) {
+                base = resolveNode(changes->base->graph, name);
+            }
+            if (!head && !base) {
+                responder.fail(rpc::appError, std::format("no node named '{}' in the working tree or the base", name));
+                return;
+            }
+            responder.respond(nodeChangeJson(*changes, head.value_or(rootNode), base.value_or(rootNode)));
+        });
+    registry.add(
+        {
+            .name = "code.drawer.mode",
+            .summary = "The code drawer's mode: current (the file as it is) or diff (its unified diff against the base, at the drawer's node's first hunk)",
+            .params = {enumField("mode", "the mode", {"current", "diff"})},
+            .result = "the code.canvas record",
+        },
+        [context, producers](const rpc::Json& params, RpcResponder responder) {
+            auto mode = params.value("mode", "");
+            if (mode != "current" && mode != "diff") {
+                responder.fail(rpc::appError, std::format("no mode {}: current or diff", mode));
+                return;
+            }
+            context->canvas->drawerMode = mode == "diff" ? DrawerMode::Diff : DrawerMode::Current;
+            responder.respond(producers->at("code.canvas")());
+        });
+    registry.add(
+        {
+            .name = "code.drawer.hunk",
+            .summary = "Step through the drawer's file's hunks in Diff mode, or go to one (n and p in the drawer); taken at the next frame",
+            .params = {optionalField("step", RpcType::Int, "1 for the next hunk, -1 for the one before"),
+                       optionalField("index", RpcType::Int, "the hunk, from 1")},
+            .result = "{step, index}",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            auto& canvas = *context->canvas;
+            if (canvas.drawerMode != DrawerMode::Diff || !canvas.drawerOpen) {
+                responder.fail(rpc::appError, "the drawer is not open in Diff mode: code.drawer.mode diff first");
+                return;
+            }
+            if (params.contains("index")) {
+                auto index = params.value("index", 0);
+                if (index <= 0) {
+                    responder.fail(rpc::appError, "hunks count from 1");
+                    return;
+                }
+                canvas.drawerHunkGoTo = index - 1;
+            } else {
+                canvas.drawerHunkStep = params.value("step", 1) < 0 ? -1 : 1;
+            }
+            responder.respond(Json{{"step", canvas.drawerHunkStep}, {"index", canvas.drawerHunkGoTo >= 0 ? Json(canvas.drawerHunkGoTo + 1) : Json(nullptr)}});
+        });
+    registry.add(
+        {
+            .name = "code.flow.changed",
+            .summary = "The flow pane's Changed only: show only the calls and groups the change touched, and the calls it removed",
+            .params = {requiredField("only", RpcType::Bool, "true shows only what changed")},
+            .result = "the code.flow record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            context->canvas->flowChangedOnly = params.value("only", false);
+            responder.respond(flowStateJson(context->project->model().get(), *context->canvas, context->project->changes().get()));
         });
 
     console.add("find", "code.find", queryParser);
@@ -1659,6 +1983,12 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("group", "code.flow.group", groupParser);
     console.add("follow", "code.follow", optionalNameParser);
     console.add("threads", "code.threads.show", threadsParser);
+    console.add("diff", "code.diff", diffParser);
+    console.add("changes", "code.changes.show", changesParser);
+    console.add("changes-view", "code.changes.view", changesViewParser);
+    console.add("drawer-mode", "code.drawer.mode", drawerModeParser);
+    console.add("hunk", "code.drawer.hunk", hunkParser);
+    console.add("flow-changed", "code.flow.changed", flowChangedParser);
 }
 
 auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, bool json) -> int {
@@ -1800,4 +2130,31 @@ auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, 
     }
     std::println(stderr, "ngen-code: unknown query '{}'", verb);
     return 2;
+}
+
+auto runDiffQuery(const ChangeSet& changes, const std::vector<std::string>& args, bool json) -> int {
+    if (args.size() < 3) {
+        if (json) {
+            std::println("{}", changesJson(changes, false).dump(2));
+        } else {
+            printChanges(changes);
+        }
+        return 0;
+    }
+    auto head = resolveNode(changes.head->graph, args[2]);
+    std::optional<NodeId> base;
+    if (!head) {
+        base = resolveNode(changes.base->graph, args[2]);
+    }
+    if (!head && !base) {
+        std::println(stderr, "ngen-code diff: no node named '{}' in the working tree or the base", args[2]);
+        return 1;
+    }
+    auto value = nodeChangeJson(changes, head.value_or(rootNode), base.value_or(rootNode));
+    if (json) {
+        std::println("{}", value.dump(2));
+    } else {
+        printNodeChange(value);
+    }
+    return 0;
 }

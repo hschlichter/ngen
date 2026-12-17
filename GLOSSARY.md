@@ -48,6 +48,12 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 
 - **Bootstrap / seed** — the one `c++` command that compiles `src/build/bootstrap.cpp` into `_out/ngen-build`. Re-run when the bootstrap or
   the IR format changes.
+- **Base** (ngen-code) — the commit the working tree is compared with: HEAD, HEAD~1, the merge base with main or any revision. Checked out
+  in a git worktree under `.ngen-code/base/tree` and indexed there; not a class's base.
+- **Change** (ngen-code) — what a change did against the base: a node, edge, call, thread or hand-off *added*, *changed* or *removed*,
+  marked in its colour with its glyph (`+`, `~`, `−`). A symbol changed when its lines meet a hunk; a class, file or target when a member did.
+- **Changes pane** (ngen-code) — the pane that chooses the base and lists the changes, by target, file and symbol (*Lines*) or by what they
+  did to the graph (*Structure*); a tab with the Outline.
 - **Build log** — the runner's record of each edge's inputs and outputs by content hash; `_out/<platform>/<config>/.ngen-buildlog` (project)
   and `_out/.system/.ngen-buildlog` (self-build).
 - **Code graph** — `ngen-code`'s `CodeGraph`: targets, header groups, files (one per *stem*: `.h` and `.cpp` together) and symbols as nodes;
@@ -60,8 +66,10 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Flow** (ngen-code) — what a function does, in order: its *steps*, from the libclang walk. The flow pane shows it as its *flow outline*:
   calls by name in groups headed in words (loops, branches, comment-led blocks), numbered through the function, a column per call level as
   calls are stepped into; *Follow* draws its calls as edges to where they land.
-- **Pane** (ngen-code) — one of the window's docked windows: Outline, Canvas, Flow (the flow pane), Code (the code drawer) and Inspector.
-  Dragged by its tab it docks elsewhere or floats; all but the canvas close.
+- **Pane** (ngen-code) — one of the window's docked windows: Outline, Changes, Canvas, Flow (the flow pane), Code (the code drawer) and
+  Inspector.
+  Dragged by its tab it docks elsewhere or floats; all but the canvas close. Open until closed, empty or not; where they are is kept between
+  runs in `.ngen-code/layout.ini`.
 - **Hand-off** (ngen-code) — work passed from one thread to another through a member: written in a function only one thread runs, read or
   taken in one only the other runs, under a common lock or atomically. Inferred from the code, not proven.
 - **Edge** — one command in the IR: a compile, archive, link, tool run or phony.
@@ -75,7 +83,7 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Flow step** (ngen-code) — one item of a flow: a call, a loop or branch, a `return`, a lambda, a thread start, an indirect call, or a
   comment-led block. Not a `ViewFrame` *step*.
 - **Index cache** (ngen-code) — each unit's libclang result in `.ngen-code/<platform>-<config>/`, used while its arguments and the contents of
-  every file it read are unchanged.
+  every file it read are unchanged. The base's has its own folder and reads the working tree's as a *seed*.
 - **IR** — the frozen binary build graph per variant (`build.ngenir`), commands fully baked into shell strings.
 - **ObjectFile** — one translation unit as its own graph node (`cxx::ObjectFile`).
 - **Platform** — a toolchain and OS target, `linux-vulkan`.
@@ -429,6 +437,7 @@ sense of a map; that is a scene.
 
 | Word | Meanings |
 |---|---|
+| base | a class's base (an *inherits* edge); the base a change is compared with in `ngen-code` |
 | batch | an upload batch (`UploadBatch`); a batch of events on the log stream. The scene thread's round is a *scene update* |
 | bucket | a culling bucket (single/double-sided × opaque/cutout); nothing else |
 | cell, region, tile | test-world streaming areas; *region* is also a copy region of the RHI (a range of a buffer or a texture), *tile* a shadow-atlas cascade tile |

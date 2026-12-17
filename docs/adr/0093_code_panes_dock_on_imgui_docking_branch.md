@@ -4,7 +4,7 @@ Date: 2026-12-17
 
 ## Status
 
-Accepted
+Accepted; the layout built at start-up and not saved superseded by [ADR 95](0095_code_layout_kept_between_runs.md)
 
 Supersedes [ADR 90](0090_flow_pane_columns_per_call_level.md) in one part: the flow pane's place under the canvas, with a splitter.
 
@@ -25,11 +25,12 @@ recommendations taken.
   (a Metal fix, an `InputTextMultiline` fix, the version bump) are dropped; ngen uses neither. Docking is enabled in ngen-code only; with
   `ImGuiConfigFlags_DockingEnable` off, ngen-view and ngen-introspect behave as before.
 - **Each pane is a window in a dockspace** (Outline, Canvas, Flow, Code, Inspector): dragged by its tab it docks elsewhere or floats. All but
-  the canvas close by their tab, and *View* shows them again or resets the layout. The layout is built at start-up and not saved (no
+  the canvas close by their tab, and *View* shows them again or resets the layout (since replaced by a button per pane and *Reset* at the
+  toolbar's right end). The layout is built at start-up and not saved (no
   `imgui.ini`, as before). A pane docked when it closed docks where it starts when it opens again, because ImGui drops the dock node of a
   window that closes alone and would float it.
 - **A double click opens one pane**: a function with steps its flow, another symbol its code, a target or file is framed. A function's code
-  opens with C, *Show code* or *View*.
+  opens with C, *Show code* or the toolbar's *Code*.
 - **Back and forward** go through the selections, as a browser through pages, kept in `CanvasState` so the commands reach them.
 - **Escape on the canvas clears the selection.**
 
@@ -54,7 +55,7 @@ Rejected:
 
 - `external/imgui` at `v1.92.7-docking` (`b1bcb12a6`); `src/apps/code.cpp` sets `ImGuiConfigFlags_DockingEnable`.
 - `src/code/ui/codewindow.*`: `draw` (the dockspace, the panes), `beginPane`, `buildLayout`, `dockClosedPanes`; the toolbar's arrows and
-  *View*.
+  its pane buttons (`drawPaneButtons`).
 - `src/code/selectionhistory.*`: `noteSelection`, `goBack`, `goForward`. `src/code/flownav.*`: `openNode`.
 - `src/code/ui/codecanvas.cpp`: the double click through `openNode`; C, F and Escape.
 - `src/code/codecommands.cpp`: `code.history.back` / `forward` (`go-back`, `go-forward`), `code.pane` (`pane`), `code.layout.reset`

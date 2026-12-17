@@ -29,7 +29,8 @@ build.cpp ─▶ ngen-build --dump-targets ─▶ BuildModel ─▶ libclang, on
 3. **Merge** (`codeproject.cpp`): the units' results become one `CodeGraph`: a symbol seen by many units is one node, and an edge seen many
    times is one edge. The flows are resolved to its nodes, and the threads and hand-offs found from them (`codeflow.*`, the `FlowModel`).
 4. **Layout** (`codelayout.*`): rows, order and sizes, computed once per index.
-5. **Canvas** (`ui/`): the window draws the layout at the zoom's level of detail and the selection's edges.
+5. **Canvas** (`ui/`): the window draws the layout at the zoom's level of detail and the selection's edges, and against a base the changes
+   (Changes, below).
 
 The index runs on a thread of its own (`CodeProject::reindex`); the window keeps drawing and shows progress, and takes the new model when the
 thread is done.
@@ -86,12 +87,11 @@ The layout is computed, never authored; each rule is there so a pattern shows:
 The zoom chooses what a box, chip and bar show. Below 0.5 it is **Targets** (boxes with their name above them when the header is too small,
 chips as miniatures); below 0.8 **Files** (chip names and extensions, bars as colour); from 0.8 **Symbols** (bar names and line counts). Text
 has a smallest size (11 pixels for a bar's name, 10 for a chip's), so names read from the bottom of their level up; 0.8 is the zoom at which
-an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at the right edge moves left. The toolbar's buttons jump to 0.2,
-0.65 and 1.0.
+an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at the right edge moves left.
 
-- Drag pans, the wheel zooms about the cursor, a click selects, F fits, C opens the selection's code, Escape clears the selection.
+- A drag with the right button pans, the wheel zooms about the cursor, a click selects, F fits, C opens the selection's code, Escape clears the selection.
 - A double click opens what it is on, one pane at a time (`openNode`): a function with steps its flow pane, another symbol its code, a target
-  or a file is framed. A function's code opens with C, *Show code* or the View menu; the drawer, once open, follows the flow.
+  or a file is framed. A function's code opens with C, *Show code* or the toolbar's *Code*; the drawer, once open, follows the flow.
 - Back and forward go through what was selected, as a browser through pages (`selectionhistory.*`, kept in `CanvasState::history`): the
   toolbar's arrows, the mouse's back and forward buttons, Alt+Left and Alt+Right. A new selection drops what was ahead; 200 are kept.
 - The minimap (bottom right) shows every box and the view; drag in it to move.
@@ -106,12 +106,18 @@ an 11-pixel name fits in its bar's row. Box labels stay on the canvas: one at th
   list to click through; the code drawer under the canvas shows a node's code, a tab per file it is in (`codeFilesOf`): a file's header and source; a
   symbol's definition, its declaration when that is elsewhere, and the files its members are defined in, so a class opens at its header with
   its source a tab away. A symbol's lines are highlighted.
-- The panes are windows in a Dear ImGui dockspace (the `docking` branch): Outline, Canvas, Flow, Code and Inspector. Dragged by its tab a pane
+- The panes are windows in a Dear ImGui dockspace (the `docking` branch): Outline, Changes, Canvas, Flow, Code and Inspector. Dragged by its tab a pane
   docks elsewhere, beside another or as a tab with it, or floats; the gaps between them resize. Every pane but the canvas closes by its tab's
-  close button, and the toolbar's *View* shows or hides each one and resets the layout. The window starts with the outline left, the
-  inspector right and the canvas between them; the flow pane (340 pixels) and the drawer (320) dock under the canvas as they open, the
-  drawer lowest. ImGui drops a dock node whose only window closes, so a pane docked when it closed docks there again when it opens
-  (`CodeWindow::dockClosedPanes`); one that floated floats again. The layout is not kept between runs.
+  close button, and the buttons at the toolbar's right end show or hide each one (lit while shown) and *Reset* puts them back. The window
+  starts with the outline left (the Changes pane a tab beside it), the inspector right and the canvas between them; the flow pane (half the
+  canvas's column, at least 340 pixels) and the drawer (320) dock under the canvas as they open, the drawer lowest. A pane that opens before
+  the canvas is laid out docks on the next frame; a drawer under the flow pane leaves the canvas and the flow pane half each of what is
+  above it. ImGui drops a dock node whose only window closes, so a pane docked when it closed docks there again when it opens
+  (`CodeWindow::dockClosedPanes`); one that floated floats again. Every pane is open until closed, the flow pane and the drawer too: empty,
+  each says what fills it, the flow pane offers the selected function's flow and the drawer shows the selection's code.
+- The layout is kept between runs in `.ngen-code/layout.ini` (`layoutsettings.*`): Dear ImGui's ini file, its windows and dock nodes, and a
+  `[NgenCode][Panes]` section with which panes are open. A run restores it instead of building the starting one; *Reset* builds that again. A
+  run with `--script` or `--frames` keeps none unless `--layout=PATH` names a file, so it starts from the same layout every time.
 
 ## Flow and threads
 
@@ -162,7 +168,7 @@ On the canvas and under it (`ui/flowpane.*`, `ui/flowlayer.*`; the state in `Can
   focused one in sight; a drag sideways anywhere in the columns scrolls them. The trail above the columns names each one; a click on it, on a column, or
   Left (`column <n>`) focuses a column, and the keys, the canvas's Follow edges and the commands act on the focused column. Choosing another step in a
   column closes the columns right of it, as they showed the old step's callee. Backspace (`back`) closes the last column, Up and Down move through the
-  calls, Escape or its tab's close button closes the pane; with Alt held the arrows go back and forward instead. A selected step draws its edge
+  calls, Escape empties the pane and its tab's close button closes it; with Alt held the arrows go back and forward instead. A selected step draws its edge
   brightest on the canvas, with a marker at the canvas's edge when its callee is off screen. The code drawer, when open, follows the focused column's
   function and highlights the step.
 - **Threads** (toolbar, `threads on`) paints the program's threads on the canvas: a band along each chip's bottom with a part per thread that
@@ -179,11 +185,14 @@ Parsing every unit takes about 30 s; reading them back takes well under a second
 in the working directory (`indexcache.*`), one binary file per unit named by the hash of its source path, and each index uses an entry only
 when it is current:
 
-- **The key** is the cache format's version, libclang's version, the compiler's path, the project root, the source and every compile
-  argument. A changed flag, define or include path in `build.cpp` changes it.
+- **The key** is the cache format's version, libclang's version, the compiler's path, the source and every compile argument, all relative
+  to the project root and not the root itself, so a unit of another tree (a base's worktree) has the same key. A changed flag, define or
+  include path in `build.cpp` changes it.
 - **The dependencies** are every file under the project root the unit read (its source, the project's headers, `external/`'s headers), each
-  with the FNV-1a hash of its contents (`src/asset/assethash.h`). An entry is stale when any of them changed or went away. Contents, not
-  times: a `touch` or a checkout that leaves a file as it was parses nothing.
+  with the FNV-1a hash of its contents (`src/asset/assethash.h`) in the tree being indexed. An entry is stale when any of them changed or went
+  away. Contents, not times: a `touch` or a checkout that leaves a file as it was parses nothing.
+- **A seed** is another tree's folder, read-only, read when the cache's own folder has no current entry: a base's cache is seeded by the
+  working tree's, so a unit that reads the same files in both comes from it (Changes, below).
 
 Each file is hashed once per index, whichever unit asks first. A unit with errors is not stored, so a failure is never served from the
 cache. Entries are written to a temporary file and renamed, so two ngen-code processes can share the folder. A stale entry is overwritten;
@@ -193,6 +202,69 @@ Headers outside the project root (the system's, the compiler's) are not checked:
 update that changes them without changing libclang, `--fresh` (or `reindex fresh`) parses every unit and stores them again.
 
 Reindex in the window uses the cache too, so after an edit it parses only the units that read the changed files.
+
+## Changes
+
+The window and the command line compare the working tree (the *head*, the model on screen) with a *base*: `HEAD` (what is not committed),
+`HEAD~1` (`last`), the merge base with `main` (`branch`) or any revision. What is compared is the two graphs, not only the lines: the
+targets, files and symbols added, changed and removed, their edges, each function's calls, the threads and the hand-offs.
+
+```
+git rev-parse ─▶ worktree ─▶ ngen-build --dump-targets ─▶ libclang, seeded cache ─▶ base model ─┐
+git diff -M -U0 <base> ─▶ files and hunks ───────────────────────────────────────────────────────┼─▶ compareModels ─▶ ChangeSet ─▶ panes
+the head's model ────────────────────────────────────────────────────────────────────────────────┘
+```
+
+It sits after the head's index and before the canvas draws. `CodeProject::poll` takes a new head model and starts the comparison on a thread
+of its own (`startDiff`, `buildChangeSet`); a later `poll` takes the `ChangeSet`, and the panes draw with it from that frame. A new head is
+compared again with the kept base model (`BaseCache`) without indexing the base again. `--script`'s clock waits while a comparison runs.
+
+1. **The base's tree** (`basetree.*`). `resolveBase` turns `head`, `last`, `branch` or a revision into a commit; `prepareBaseTree` makes or
+   moves a detached git worktree at `.ngen-code/base/tree` in the working directory. In its `external/`, a submodule at the head's commit
+   and an untracked folder (`openusd_build`) are symlinks to the head's; a submodule at another commit is a worktree of the submodule's
+   repository at that commit; a commit that repository lacks is linked with a warning (`CodeBaseSubmoduleMissing`). git refuses to check
+   out over a symlinked submodule, so the links are removed before a checkout and made again after (`CodeBasePrepared`).
+2. **The base's model**: the same index as the head's, rooted at the base tree (`IndexOptions::root`; libclang gets `-working-directory`),
+   without the layout. Its targets come from the base's own `ngen-build --dump-targets`, run there. A base whose build cannot list them
+   (older than `--dump-targets`) takes the head's targets, kept to the sources the base has, with the base's sources the head deleted given
+   to the target in their folder (`rebaseBuildModel`, `CodeBuildModelRebased`). The build's globs do not follow the symlinked `external/`
+   folders, so those folders' sources and arguments are the head's.
+3. **The base's cache** is `.ngen-code/base/cache/<variant>`, seeded by the head's: a unit that reads the same files in both trees is not
+   parsed. Against the last commit of a change to ngen-code's window, 40 of 191 units are parsed, each of them one that reads a changed file.
+4. **Lines** (`gitdiff.*`): `git diff -M -U0 <base>` against the working tree, and every untracked file that is not ignored as all added.
+   Line counts and hunks are git's, so they equal `git diff --numstat`.
+5. **The comparison** (`codediff.*`, `compareModels`), pure over the two models and the lines:
+   - Nodes match by what names them across commits: targets and header groups by name, files by full name with git's renames followed,
+     symbols by USR and their owner's name (so each program's `main` is its own).
+   - A symbol **changed** when its definition or declaration meets a hunk on its side: the head's lines against the hunks' new lines, the
+     base's against their old ones. Lines that only moved are not a change. A removed and an added symbol with the same full name, kind and
+     owner are one whose **signature** changed. A class, a file and a target changed when a member did.
+   - Edges match by kind and their matched ends. A changed link marks its target.
+   - A flow's calls align by callee (longest common subsequence); a removed and an added call to the same callee are one call that
+     **moved**. Groups align by kind and heading. Threads match by name, hand-offs by program, threads, writer and reader.
+   - A **new reach** is a file a target includes that none of its files included at the base.
+
+Everything shows on the head's layout, which does not change with the base; what only the base had shows where it has a place:
+
+- **The canvas.** A changed box or chip has a stripe in its change's colour along its top, a chip its glyph and `+N −M`; a changed symbol's
+  row is tinted and has its glyph (below Symbols detail its bar takes the colour); boxes and chips the change did not touch are dimmed. An
+  unfolded class marks its members and shows those only the base had as struck-out rows after the member they followed. The selection's
+  edges the change added are dashed in the added colour and those it removed in the removed colour, with a glyph at the far end: a box's
+  links, a file's includes, a symbol's references and bases. The minimap colours changed boxes.
+- **The Changes pane** (`ui/changespane.*`), a tab with the outline: the base to compare with and how far the comparison is, then *Lines*
+  (by target, file and symbol with line counts, removed symbols struck out, files outside the graph) or *Structure* (nodes by kind, links,
+  includes and bases one by one, files added and removed, submodules moved, flows, threads, hand-offs, new reaches). A row selects and flies;
+  a double click opens, as in the outline.
+- **The code drawer's Diff mode**: *Current* or *Diff*, each file tab with its `+N −M`. Diff is `git diff -U3 <base> -- <path>`, read once
+  per file and base, opened at the node's first hunk; `n` and `p` (or the arrows) step through the hunks.
+- **The flow pane**: calls and groups the change added or changed have their glyph, a moved call says which call it was at the base, the
+  calls it removed are struck out where they were, and the column counts them; *Changed only* leaves out the rest.
+- **The inspector**: a CHANGE section with the node's lines per path (and a *Diff* button each), its changed and removed members, its edges
+  and calls added and removed, and how many of what uses it changed too.
+- **The toolbar**: *Changes* opens the pane, where the base is chosen; its *Marks* hides the marks and keeps the base. The status line
+  names the base and its line counts.
+
+Colours are `uistyle`'s (added `#73c991`, changed `#e2c08d`, removed `#f2777a`), always with the glyph.
 
 ## Spawning commands
 
@@ -210,10 +282,12 @@ Every command is an RPC method, and the console commands are the same methods, r
 | Record | Holds |
 |---|---|
 | `code.index` | variant, libclang's version, counts of targets, header groups, files, symbols and edges by kind, units done and with errors (the first error of each), the index cache (folder, units from it and parsed, stale entries, bytes read and written), timings of import, units (wall and work), merge and layout |
-| `code.canvas` | centre, zoom, detail, viewport, visible boxes, chips and edges, draw and frame time, the drawer's node, file and files, the class whose members are unfolded and how many, the panes as drawn (name, docked, width, height) and whether the outline and the inspector are open, the history (where in it, how long, what back and forward would select) |
-| `code.selection` | the selected node, its parent and children, its edge counts by kind and direction, a class's counts with its members' rolled up (`with_members`), and its code files |
-| `code.flow` | the flow pane: open or not, its columns left to right (function, selected step) and the focused one; for the focused column the function, its calls, its groups (row, heading, kind, calls, the calls in its head, open or not), the program and the threads it runs on, the selected step (its number, code, line, targets and the threads it hands work to, inferred); the function followed |
+| `code.canvas` | centre, zoom, detail, viewport, visible boxes, chips and edges, draw and frame time, the drawer's node, file and files, the class whose members are unfolded and how many, the panes as drawn (name, docked, width, height) and whether the outline, the inspector, the Changes pane and the flow pane are open, the
+layout file and whether this run's came from it, whether the change marks show, the drawer's mode and, in Diff mode, its hunk and how many, the history (where in it, how long, what back and forward would select) |
+| `code.selection` | the selected node, its parent and children, its edge counts by kind and direction, a class's counts with its members' rolled up (`with_members`), and its code files; against a base, its change (as `code.change`) |
+| `code.flow` | the flow pane: open or not, its columns left to right (function, selected step) and the focused one; for the focused column the function, its calls, its groups (row, heading, kind, calls, the calls in its head, open or not), the program and the threads it runs on, the selected step (its number, code, line, targets and the threads it hands work to, inferred); the function followed; against a base, each column's calls added, removed and moved, the focused one's changed steps and rows and removed calls, and *Changed only* |
 | `code.threads` | the threads overlay: on or off, the program it shows, its threads (name, entry, functions reached), the count of hand-offs and of shared ones (inferred) |
+| `code.changes` | changes against a base: marks shown or not, the pane open and its view, the base asked for, whether its changes are pending, the stage (preparing, indexing, comparing) and the base's units done, an error; then the changes: the base (revision, label, worktree, submodules linked, checked out and missing, its build model), the base's index (units from its cache, from the seed and parsed, which were parsed), the files with their lines and hunks and which are outside the graph, nodes by change and kind, the targets' files' symbols changed and removed, edges by kind (links, includes and bases one by one), flows (calls added, removed and moved), threads, hand-offs (inferred) and new reaches |
 
 | Method | Console command | Does |
 |---|---|---|
@@ -230,7 +304,7 @@ Every command is an RPC method, and the console commands are the same methods, r
 | `code.drawer.close` | `drawer-close` | Close it |
 | `code.links.covered {show}` | — | The *All links* switch |
 | `code.history.back`, `code.history.forward` | `go-back`, `go-forward` | Select what was selected before or after the one shown, and fly to it |
-| `code.pane {name, open?}` | `pane outline\|inspector [open\|close]` | Show or hide the outline or the inspector; without `open`, toggle it |
+| `code.pane {name, open?}` | `pane outline\|inspector\|changes\|flow\|code [open\|close]` | Show or hide a pane; without `open`, toggle it. The flow pane opens on the selected function's flow, the drawer on the selection's code, or empty |
 | `code.layout.reset` | `layout-reset` | Put every pane back where it starts |
 | `code.reindex {fresh?}` | `reindex [fresh]` | Import and index again, through the cache; `fresh` parses every unit |
 | `code.screenshot {path}` | `screenshot <path>` | Write the next frame as PNG |
@@ -245,13 +319,24 @@ Every command is an RPC method, and the console commands are the same methods, r
 | `code.follow {name?}` | `follow [name]` | Follow a function's calls without the flow pane; no name stops |
 | `code.threads {program}` | — | A program's threads and hand-offs |
 | `code.threads.show {show, program?}` | `threads on [program]`, `threads off` | The threads overlay |
+| `code.diff {base}` | `diff <revision>\|head\|last\|branch\|off` | Compare with a base, made on a thread of its own (the `code.changes` record says when); `off` drops it |
+| `code.diff.clear` | — | Drop the base and its changes |
+| `code.changes.show {show}` | `changes on\|off` | Show or hide the change marks, keeping the base |
+| `code.changes.view {view}` | `changes-view lines\|structure` | The Changes pane's view |
+| `code.change {name}` | — | One node's change: status, lines, the hunks that touch it, members, edges and calls added and removed, its users; a node only the base has by name |
+| `code.drawer.mode {mode}` | `drawer-mode current\|diff` | The code drawer's mode |
+| `code.drawer.hunk {step?, index?}` | `hunk next\|prev\|<n>` | Step through the drawer's hunks in Diff mode, or go to one |
+| `code.flow.changed {only}` | `flow-changed on\|off` | The flow pane's *Changed only* |
 
 A name is `#<id>`, a full name (`FrameGraph::addPass`, `src/renderer/framegraph`, `renderer`) or a short one; a short name that several
 nodes share resolves to a target, then a header group, a file, a type, a function, a method, an alias, a variable and a field.
 
 The log category is `Code`: `CodeIndexStarted`, `CodeUnitFailed` (a warning per unit that did not parse), `CodeIndexFinished`,
 `CodeLayoutFinished`, `CodeIndexFailed`, `CodeSelected`, `CodeFound`, `CodeRecord`, `CodeHistoryMoved`, `CodeFlowFinished` (functions with a flow, calls, thread
-starts, programs with threads, hand-offs), `CodeFlowOpened`, `CodeFlowSteppedIn`, `CodeFollowed`.
+starts, programs with threads, hand-offs), `CodeFlowOpened`, `CodeFlowSteppedIn`, `CodeFollowed`, `CodeDiffStarted`, `CodeBasePrepared` (the
+worktree made or moved, submodules linked, checked out and missing), `CodeBaseSubmoduleMissing` (a warning), `CodeBuildModelRebased`,
+`CodeDiffFinished` (counts of changes, the base's units from its cache, the seed and parsed), `CodeDiffFailed`, `CodeLayoutRestored`,
+`CodeLayoutSaved`.
 
 ## Command line
 
@@ -270,6 +355,9 @@ Run from the repository root; the variant is the binary's own (`_out/<platform>/
 ./ngen-cli code layout --json                     # deterministic: two runs are byte-identical
 ./ngen-cli code flow "main · ngen-view"           # the outline: groups and numbered calls, with where each lands and the code
 ./ngen-cli code threads ngen-view                 # the threads, their entries and the hand-offs (inferred)
+./ngen-cli code diff last                         # the changes against HEAD~1: files, targets, files and symbols, edges, flows
+./ngen-cli code diff branch --json                # against the merge base with main; deterministic: two runs are byte-identical
+./ngen-cli code diff head CodeWindow::draw        # one node's change against HEAD
 SDL_VIDEODRIVER=offscreen ./ngen-cli code --script=canvas.script   # headless, frames counted from when the index is ready
 ```
 
@@ -282,8 +370,9 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli code --script=canvas.script   # headless, f
 | `--no-cache` | Neither read nor write `.ngen-code/` |
 | `--frames=N` | Quit N frames after the index is ready |
 | `--screenshot=PATH` | Write the last frame as PNG |
-| `--script=FILE` | Run console commands at frames counted from when the index is ready; `quit` ends the run |
+| `--script=FILE` | Run console commands at frames counted from when the index is ready (the count waits while a comparison runs); `quit` ends the run |
 | `--select=NAME` | Select a node when the index is ready |
+| `--layout=PATH` | Keep the panes' layout in this file (default `.ngen-code/layout.ini`; none with `--script` or `--frames`) |
 
 ## Limits
 
@@ -301,6 +390,10 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli code --script=canvas.script   # headless, f
 - **Hand-offs** don't tell objects apart: two objects of one class are one, so `RpcServer`'s hand-offs on the endpoint's thread also show
   on the asset client's, and the other way round. Some are incidental rather than work passed: a read for a record, a shut-down the threads'
   join orders, two consumers of one queue.
+- **Changes** compare the working tree with one commit, not two commits with each other. Only the head's graph is laid out: files and
+  targets only the base had are listed, not drawn. A renamed symbol is one removed and one added. Includes of `external/` headers are not
+  edges, so a target that newly includes one is not a new reach. A submodule moved is listed outside the graph; its symbols are not
+  indexed. The first comparison with a base that moved the worktree runs `ngen-build` there (its project graph, about 10 s).
 - **Hand-offs** are attributed per function, not per access: a function both threads reach is on neither side, so work passed through a
   function every thread runs is missed unless it is the writer's or the reader's alone. A lock held by a caller, and a hand-off through a
   condition variable or a lock-free queue alone, are not seen. A callback is counted on the thread that registers it: `AssetClient` hands

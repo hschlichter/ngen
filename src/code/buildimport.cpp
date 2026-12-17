@@ -4,8 +4,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <sstream>
@@ -88,8 +90,16 @@ auto parseBuildModel(const std::string& text) -> std::expected<BuildModel, std::
     return model;
 }
 
-auto importBuild(const std::string& platform, const std::string& config) -> std::expected<BuildModel, std::string> {
-    auto command = std::format("./_out/ngen-build -p '{}' -c '{}' --dump-targets 2>&1", platform, config);
+auto importBuild(const std::string& platform, const std::string& config, const std::string& root) -> std::expected<BuildModel, std::string> {
+    std::string command;
+    if (root.empty()) {
+        command = std::format("./_out/ngen-build -p '{}' -c '{}' --dump-targets 2>&1", platform, config);
+    } else {
+        // The build system writes its graph stage and runner into the tree's _out/, and needs the folder to exist.
+        std::error_code error;
+        auto buildSystem = std::filesystem::absolute("_out/ngen-build", error).string();
+        command = std::format("cd '{}' && mkdir -p _out && '{}' -p '{}' -c '{}' --dump-targets 2>&1", root, buildSystem, platform, config);
+    }
     auto result = runCommand(command);
     if (!result) {
         return std::unexpected("cannot run ./_out/ngen-build");
@@ -98,6 +108,53 @@ auto importBuild(const std::string& platform, const std::string& config) -> std:
         return std::unexpected(std::format("./_out/ngen-build --dump-targets failed: {}", result->output.substr(0, 400)));
     }
     return parseBuildModel(result->output);
+}
+
+auto rebaseBuildModel(const BuildModel& model, const std::string& root, const std::vector<std::string>& extraSources) -> BuildModel {
+    BuildModel out;
+    out.variant = model.variant;
+    out.projectRoot = root;
+    for (const auto& target : model.targets) {
+        BuildTarget rebased = target;
+        rebased.sources.clear();
+        rebased.compile.clear();
+        for (const auto& source : target.sources) {
+            std::error_code error;
+            if (!std::filesystem::exists(std::filesystem::path(root) / source, error)) {
+                continue;
+            }
+            rebased.sources.push_back(source);
+            if (auto arguments = target.compile.find(source); arguments != target.compile.end()) {
+                rebased.compile[source] = arguments->second;
+            }
+        }
+        // A target none of whose sources the tree has is not in it.
+        if (!target.sources.empty() && rebased.sources.empty()) {
+            continue;
+        }
+        out.targets.push_back(std::move(rebased));
+    }
+    // A source only the other tree has: the target that compiles sources in its folder takes it, compiled as that target's first source.
+    for (const auto& source : extraSources) {
+        auto folder = std::filesystem::path(source).parent_path().string();
+        for (const auto& target : model.targets) {
+            bool inFolder = std::ranges::any_of(target.sources, [&folder](const std::string& each) {
+                return std::filesystem::path(each).parent_path().string() == folder;
+            });
+            auto rebased = std::ranges::find_if(out.targets, [&target](const BuildTarget& each) {
+                return each.name == target.name;
+            });
+            if (!inFolder || target.compile.empty() || rebased == out.targets.end()) {
+                continue;
+            }
+            rebased->sources.push_back(source);
+            auto arguments = target.compile.begin()->second;
+            arguments.back() = source;
+            rebased->compile[source] = std::move(arguments);
+            break;
+        }
+    }
+    return out;
 }
 
 auto importBuildFile(const std::string& path) -> std::expected<BuildModel, std::string> {

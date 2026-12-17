@@ -14,7 +14,7 @@ namespace {
 
 // "NGCU" and the format: a change to the layout below, or to what the walk records, bumps the version and every entry goes stale.
 constexpr uint32_t cacheMagic = 0x5543474e;
-constexpr uint32_t cacheVersion = 5;
+constexpr uint32_t cacheVersion = 6;
 
 // Little-endian fields, strings as a length and bytes. The body's strings go through a table, since USRs and paths repeat.
 class Writer {
@@ -323,8 +323,8 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
 
 } // namespace
 
-IndexCache::IndexCache(std::filesystem::path folder, std::string projectRoot, std::string compiler, std::string libclang)
-    : entries(std::move(folder)), root(std::move(projectRoot)), compilerPath(std::move(compiler)), libclangVersion(std::move(libclang)) {
+IndexCache::IndexCache(std::filesystem::path folder, std::filesystem::path seed, std::string projectRoot, std::string compiler, std::string libclang)
+    : entries(std::move(folder)), seedEntries(std::move(seed)), root(std::move(projectRoot)), compilerPath(std::move(compiler)), libclangVersion(std::move(libclang)) {
 }
 
 auto IndexCache::keyOf(const std::string& source, const std::vector<std::string>& arguments) const -> uint64_t {
@@ -336,7 +336,6 @@ auto IndexCache::keyOf(const std::string& source, const std::vector<std::string>
     add(std::to_string(cacheVersion));
     add(libclangVersion);
     add(compilerPath);
-    add(root);
     add(source);
     for (const auto& argument : arguments) {
         add(argument);
@@ -363,11 +362,11 @@ auto IndexCache::fileHash(const std::string& relative) -> uint64_t {
     return hash;
 }
 
-auto IndexCache::load(const std::string& source, const std::vector<std::string>& arguments) -> std::optional<UnitResult> {
-    auto start = std::chrono::steady_clock::now();
+auto IndexCache::readEntry(const std::filesystem::path& path, const std::string& source, const std::vector<std::string>& arguments, Outcome& outcome)
+    -> std::optional<UnitResult> {
     std::string bytes;
-    if (!readFile(entryPath(source), bytes)) {
-        missingCount++;
+    if (!readFile(path, bytes)) {
+        outcome = Outcome::Missing;
         return std::nullopt;
     }
     Reader in(bytes.data(), bytes.size());
@@ -377,25 +376,50 @@ auto IndexCache::load(const std::string& source, const std::vector<std::string>&
     uint32_t dependencies = 0;
     bool header = in.u32(magic) && in.u32(version) && in.u64(key) && in.u32(dependencies);
     if (!header || magic != cacheMagic || version != cacheVersion || key != keyOf(source, arguments)) {
-        staleCount++;
+        outcome = Outcome::Stale;
         return std::nullopt;
     }
     for (uint32_t i = 0; i < dependencies; i++) {
-        std::string path;
+        std::string dependency;
         uint64_t hash = 0;
-        if (!in.text(path) || !in.u64(hash) || hash != fileHash(path)) {
-            staleCount++;
+        if (!in.text(dependency) || !in.u64(hash) || hash != fileHash(dependency)) {
+            outcome = Outcome::Stale;
             return std::nullopt;
         }
     }
     UnitResult result;
     if (!readBody(in, result)) {
-        staleCount++;
+        outcome = Outcome::Stale;
+        return std::nullopt;
+    }
+    outcome = Outcome::Hit;
+    readBytes += bytes.size();
+    return result;
+}
+
+auto IndexCache::load(const std::string& source, const std::vector<std::string>& arguments) -> std::optional<UnitResult> {
+    auto start = std::chrono::steady_clock::now();
+    Outcome outcome = Outcome::Missing;
+    auto result = readEntry(entryPath(source), source, arguments, outcome);
+    // The seed's entry for the same unit holds when every file it read is the same in this tree: its dependencies are checked here.
+    if (!result && !seedEntries.empty()) {
+        Outcome seeded = Outcome::Missing;
+        result = readEntry(seedEntries / entryPath(source).filename(), source, arguments, seeded);
+        if (result) {
+            seedHitCount++;
+            outcome = Outcome::Hit;
+        }
+    }
+    if (!result) {
+        if (outcome == Outcome::Stale) {
+            staleCount++;
+        } else {
+            missingCount++;
+        }
         return std::nullopt;
     }
     hitCount++;
-    readBytes += bytes.size();
-    result.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    result->ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     return result;
 }
 

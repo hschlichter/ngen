@@ -1,6 +1,7 @@
 #pragma once
 
 #include "canvasstate.h"
+#include "codediff.h"
 #include "codeproject.h"
 #include "flowlayer.h"
 
@@ -10,25 +11,29 @@
 
 // The canvas: the whole code graph drawn with ImGui's draw lists, dragged and zoomed. What it draws follows the zoom (CanvasState's
 // detail): boxes with file miniatures, then file names, then symbols. A selection draws its edges across the canvas. Draws only what is
-// on screen.
+// on screen. With changes against a base, it marks them: a stripe and line counts on each changed chip, the changed symbols' rows, the
+// unchanged dimmed, a class's removed members struck out where they were, and the selection's edges the change added or removed dashed.
 
 auto kindColor(NodeKind kind) -> ImU32;
 auto kindColorVec(NodeKind kind) -> ImVec4;
 
 class CodeCanvas {
 public:
-    // Draws into the current window's remaining area `size` and handles its input. `model` may be null while the first index runs.
-    auto draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) -> void;
+    // Draws into the current window's remaining area `size` and handles its input. `model` may be null while the first index runs;
+    // `changes`, when not null, are the model's changes against a base, marked.
+    auto draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, const ChangeSet* changes) -> void;
 
 private:
     auto applyRequests(const CodeModel& model, CanvasState& canvas, ImVec2 size) -> void;
     auto hitTest(const CodeModel& model, float worldX, float worldY) const -> NodeId;
 
     // The selected class's members, unfolded under its row at Symbols detail: one row each, in the order they are declared. When the class
-    // is under its chip's "+N more", the class's own row comes first.
+    // is under its chip's "+N more", the class's own row comes first. With changes, the members only the base had are rows too, each
+    // after the member it followed at the base: 0 in `rows`, the base's node in `removed`.
     struct MemberPanel {
         NodeId owner = 0;
         std::vector<NodeId> rows;
+        std::vector<NodeId> removed;
         uint32_t more = 0;
         bool ownerRow = false;
         float x0 = 0.0f;
@@ -44,9 +49,13 @@ private:
     auto memberAt(float worldX, float worldY) const -> NodeId;
     auto frameRect(CanvasState& canvas, ImVec2 size, float x, float y, float width, float height, float maxZoom) -> void;
 
+    // The changes drawn this frame, or null.
+    const ChangeSet* marked = nullptr;
     FlowLayer flowLayer;
     MemberPanel memberPanel;
     bool dragging = false;
+    // The press is the right button's: a drag pans, a release selects nothing.
+    bool panHeld = false;
     // The press started on the minimap: the view follows the mouse until release.
     bool minimapHeld = false;
     ImVec2 dragStart;

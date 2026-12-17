@@ -1,5 +1,7 @@
 #include "codeproject.h"
 
+#include "codediff.h"
+#include "gitdiff.h"
 #include "indexcache.h"
 
 #include "jobsystem.h"
@@ -7,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <map>
@@ -466,7 +469,37 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
     IndexStats stats;
     stats.libclang = libclangVersion();
 
-    auto build = options.targetsFile.empty() ? importBuild(options.platform, options.config) : importBuildFile(options.targetsFile);
+    auto build = options.targetsFile.empty() ? importBuild(options.platform, options.config, options.root) : importBuildFile(options.targetsFile);
+    stats.buildModelFrom = options.targetsFile.empty() ? "build" : "file";
+    if (!build && !options.root.empty() && options.fallbackBuild != nullptr) {
+        LOG_EVENT("Code", "CodeBuildModelRebased", options.root)
+            .text(std::format("{} cannot describe its targets ({}); its build model is the working directory's", options.root, build.error().substr(0, 200)));
+        build = rebaseBuildModel(*options.fallbackBuild, options.root, options.fallbackExtraSources);
+        stats.buildModelFrom = "head";
+    }
+    if (build && !options.linkedFolders.empty() && options.fallbackBuild != nullptr) {
+        for (auto& target : build->targets) {
+            auto other = std::ranges::find_if(options.fallbackBuild->targets, [&target](const BuildTarget& each) {
+                return each.name == target.name;
+            });
+            if (other == options.fallbackBuild->targets.end()) {
+                continue;
+            }
+            for (const auto& source : other->sources) {
+                bool linked = std::ranges::any_of(options.linkedFolders, [&source](const std::string& folder) {
+                    return source.starts_with(folder + "/");
+                });
+                if (!linked || std::ranges::find(target.sources, source) != target.sources.end()) {
+                    continue;
+                }
+                target.sources.push_back(source);
+                if (auto arguments = other->compile.find(source); arguments != other->compile.end()) {
+                    target.compile[source] = arguments->second;
+                }
+            }
+            target.vendored = other->vendored;
+        }
+    }
     if (!build) {
         LOG_ERROR("Code", "CodeIndexFailed", options.platform + "/" + options.config).text(std::format("code index failed: {}", build.error()));
         return std::unexpected(build.error());
@@ -510,7 +543,8 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
     if (!options.cacheFolder.empty()) {
         auto variantFolder = build->variant;
         std::ranges::replace(variantFolder, '/', '-');
-        cache.emplace(std::filesystem::path(options.cacheFolder) / variantFolder, build->projectRoot, compiler, stats.libclang);
+        auto seed = options.cacheSeed.empty() ? std::filesystem::path() : std::filesystem::path(options.cacheSeed) / variantFolder;
+        cache.emplace(std::filesystem::path(options.cacheFolder) / variantFolder, seed, build->projectRoot, compiler, stats.libclang);
         stats.cacheFolder = cache->folder().string();
     }
     auto parseStart = Clock::now();
@@ -552,7 +586,14 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
     stats.parseMs = msSince(parseStart);
     stats.unitsFromCache = (uint32_t) std::ranges::count(fromCache, 1);
     stats.unitsParsed = stats.units - stats.unitsFromCache;
+    for (size_t i = 0; i < units.size(); i++) {
+        if (fromCache[i] == 0) {
+            stats.parsedSources.push_back(units[i].source);
+        }
+    }
+    std::ranges::sort(stats.parsedSources);
     if (cache) {
+        stats.unitsFromSeed = cache->seedHits();
         stats.cacheStale = cache->stale();
         stats.cacheBytesRead = cache->bytesRead();
         stats.cacheBytesWritten = cache->bytesWritten();
@@ -573,7 +614,9 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
     stats.mergeMs = msSince(mergeStart);
 
     auto layoutStart = Clock::now();
-    model->layout = layoutGraph(model->graph, LayoutRules{});
+    if (options.layout) {
+        model->layout = layoutGraph(model->graph, LayoutRules{});
+    }
     stats.layoutMs = msSince(layoutStart);
     stats.rows = model->layout.rows;
     stats.edgesDrawnByDefault = (uint32_t) std::ranges::count_if(model->layout.edges, [](const LayoutEdge& edge) {
@@ -618,12 +661,132 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
         .field("flows", stats.flows)
         .field("handoffs", stats.handOffs)
         .field("ms", stats.flowMs);
-    LOG_EVENT("Code", "CodeLayoutFinished", stats.variant)
-        .text(std::format("code layout: {} boxes in {} rows, {} chips, {} of {} links drawn by default, in {:.0f} ms", model->layout.boxes.size(), stats.rows, model->layout.chips.size(), stats.edgesDrawnByDefault, model->layout.edges.size(), stats.layoutMs))
-        .field("boxes", (uint64_t) model->layout.boxes.size())
-        .field("rows", stats.rows)
-        .field("ms", stats.layoutMs);
+    if (options.layout) {
+        LOG_EVENT("Code", "CodeLayoutFinished", stats.variant)
+            .text(std::format("code layout: {} boxes in {} rows, {} chips, {} of {} links drawn by default, in {:.0f} ms", model->layout.boxes.size(), stats.rows, model->layout.chips.size(), stats.edgesDrawnByDefault, model->layout.edges.size(), stats.layoutMs))
+            .field("boxes", (uint64_t) model->layout.boxes.size())
+            .field("rows", stats.rows)
+            .field("ms", stats.layoutMs);
+    }
     return std::shared_ptr<const CodeModel>(std::move(model));
+}
+
+auto diffStageName(DiffStage stage) -> std::string_view {
+    switch (stage) {
+        case DiffStage::Idle:
+            return "idle";
+        case DiffStage::Preparing:
+            return "preparing";
+        case DiffStage::Indexing:
+            return "indexing";
+        case DiffStage::Comparing:
+            return "comparing";
+    }
+    return "idle";
+}
+
+auto buildChangeSet(const IndexOptions& options, std::shared_ptr<const CodeModel> head, const std::string& asked, BaseCache& cache, std::atomic<uint8_t>* stage, std::atomic<uint32_t>* unitsDone, std::atomic<uint32_t>* unitsTotal)
+    -> std::expected<std::shared_ptr<const ChangeSet>, std::string> {
+    auto setStage = [stage](DiffStage value) {
+        if (stage != nullptr) {
+            stage->store((uint8_t) value);
+        }
+    };
+    auto fail = [&](const std::string& why) -> std::unexpected<std::string> {
+        setStage(DiffStage::Idle);
+        LOG_ERROR("Code", "CodeDiffFailed", asked).text(std::format("changes against {} failed: {}", asked, why));
+        return std::unexpected(why);
+    };
+    LOG_EVENT("Code", "CodeDiffStarted", asked).text(std::format("changes against {}", asked));
+    setStage(DiffStage::Preparing);
+    auto resolved = resolveBase(asked);
+    if (!resolved) {
+        return fail(resolved.error());
+    }
+    // The base folder sits next to the index cache's own: .ngen-code/base.
+    auto folder = std::filesystem::path(options.cacheFolder.empty() ? ".ngen-code" : options.cacheFolder) / "base";
+    auto lines = readLineDiff(resolved->revision);
+    if (!lines) {
+        return fail(lines.error());
+    }
+    if (cache.model == nullptr || cache.revision != resolved->revision) {
+        auto tree = prepareBaseTree(folder, asked);
+        if (!tree) {
+            return fail(tree.error());
+        }
+        setStage(DiffStage::Indexing);
+        IndexOptions baseOptions;
+        baseOptions.platform = options.platform;
+        baseOptions.config = options.config;
+        baseOptions.only = options.only;
+        baseOptions.root = tree->root.string();
+        baseOptions.layout = false;
+        baseOptions.fallbackBuild = &head->build;
+        for (const auto& name : tree->linked) {
+            baseOptions.linkedFolders.push_back("external/" + name);
+        }
+        for (const auto& name : tree->missing) {
+            baseOptions.linkedFolders.push_back("external/" + name);
+        }
+        if (!options.cacheFolder.empty()) {
+            baseOptions.cacheFolder = (folder / "cache").string();
+            baseOptions.cacheSeed = options.cacheFolder;
+        } else {
+            baseOptions.cacheFolder.clear();
+        }
+        // A source deleted since the base: the base compiles it, the working directory's build no longer says how.
+        for (const auto& file : *lines) {
+            bool source = file.path.ends_with(".cpp") || file.path.ends_with(".c") || file.path.ends_with(".cc");
+            if (file.deleted && source) {
+                baseOptions.fallbackExtraSources.push_back(file.path);
+            }
+        }
+        auto model = buildCodeModel(baseOptions, unitsDone, unitsTotal);
+        if (!model) {
+            return fail(model.error());
+        }
+        cache.revision = tree->revision;
+        cache.model = *model;
+        cache.tree = *tree;
+    } else {
+        cache.tree.asked = resolved->asked;
+        cache.tree.label = resolved->label;
+    }
+    setStage(DiffStage::Comparing);
+    auto changes = std::make_shared<ChangeSet>(compareModels(cache.model, head, std::move(*lines), cache.tree));
+    setStage(DiffStage::Idle);
+    uint32_t added = 0;
+    uint32_t changed = 0;
+    for (const auto& [id, change] : changes->changed) {
+        added += change.change == Change::Added ? 1 : 0;
+        changed += change.change == Change::Changed ? 1 : 0;
+    }
+    const auto& stats = cache.model->stats;
+    LOG_EVENT("Code", "CodeDiffFinished", asked)
+        .text(std::format("changes against {} ({}): {} files, {} nodes added, {} changed, {} removed, {} edges, {} flows; the base's {} units: {} from its cache, {} "
+                          "from the working directory's, {} parsed; compared in {:.0f} ms",
+                          changes->tree.revision.substr(0, 10),
+                          changes->tree.label,
+                          changes->lines.size(),
+                          added,
+                          changed,
+                          changes->removed.size(),
+                          changes->edges.size(),
+                          changes->flows.size(),
+                          stats.units,
+                          stats.unitsFromCache - stats.unitsFromSeed,
+                          stats.unitsFromSeed,
+                          stats.unitsParsed,
+                          changes->compareMs))
+        .field("files", (uint64_t) changes->lines.size())
+        .field("added", added)
+        .field("changed", changed)
+        .field("removed", (uint64_t) changes->removed.size())
+        .field("edges", (uint64_t) changes->edges.size())
+        .field("flows", (uint64_t) changes->flows.size())
+        .field("base_units_parsed", stats.unitsParsed)
+        .field("base_units_from_seed", stats.unitsFromSeed);
+    return std::shared_ptr<const ChangeSet>(std::move(changes));
 }
 
 CodeProject::CodeProject(IndexOptions options) : indexOptions(std::move(options)) {
@@ -633,6 +796,55 @@ CodeProject::~CodeProject() {
     if (worker.joinable()) {
         worker.join();
     }
+    if (diffWorker.joinable()) {
+        diffWorker.join();
+    }
+}
+
+auto CodeProject::setBase(const std::string& asked) -> void {
+    wantedBase = asked;
+    changesError.clear();
+    failedBase.clear();
+    failedHead = nullptr;
+    startDiff();
+}
+
+auto CodeProject::clearBase() -> void {
+    wantedBase.clear();
+    currentChanges = nullptr;
+    changesError.clear();
+}
+
+auto CodeProject::changes() const -> std::shared_ptr<const ChangeSet> {
+    if (currentChanges == nullptr || currentChanges->head != current || currentChanges->tree.asked != wantedBase) {
+        return nullptr;
+    }
+    return currentChanges;
+}
+
+auto CodeProject::startDiff() -> void {
+    if (wantedBase.empty() || current == nullptr || diffRunning.load()) {
+        return;
+    }
+    if (currentChanges != nullptr && currentChanges->head == current && currentChanges->tree.asked == wantedBase) {
+        return;
+    }
+    if (failedBase == wantedBase && failedHead == current) {
+        return;
+    }
+    if (diffWorker.joinable()) {
+        diffWorker.join();
+    }
+    diffRunning = true;
+    diffAsked = wantedBase;
+    diffHead = current;
+    diffWorker = std::jthread([this, asked = wantedBase, head = current] {
+        auto made = buildChangeSet(indexOptions, head, asked, baseCache, &stage, &baseDone, &baseTotal);
+        std::lock_guard lock(diffMutex);
+        diffResult = std::move(made);
+        diffReady = true;
+        diffRunning = false;
+    });
 }
 
 auto CodeProject::reindex(bool fresh) -> void {
@@ -655,6 +867,24 @@ auto CodeProject::reindex(bool fresh) -> void {
 }
 
 auto CodeProject::poll() -> bool {
+    {
+        std::lock_guard lock(diffMutex);
+        if (diffReady) {
+            diffReady = false;
+            if (diffResult) {
+                currentChanges = *diffResult;
+                changesError.clear();
+            } else {
+                // A failure for a base asked for before the one wanted now is not this base's.
+                if (diffAsked == wantedBase) {
+                    changesError = diffResult.error();
+                }
+                failedBase = diffAsked;
+                failedHead = diffHead;
+            }
+        }
+    }
+    startDiff();
     std::lock_guard lock(resultMutex);
     if (!resultReady) {
         return false;
@@ -666,5 +896,6 @@ auto CodeProject::poll() -> bool {
     }
     error.clear();
     current = *result;
+    startDiff();
     return true;
 }

@@ -1,21 +1,27 @@
 // ngen-code: ngen's code as one graph on a canvas you drag and zoom (src/code/README.md). The build's targets are its foundation
 // (`ngen-build --dump-targets`), libclang indexes every unit, and one layout places targets, files and symbols.
 //
-//   ngen-code [--frames=N] [--screenshot=PATH] [--script=PATH] [--select=NAME]
-//       the window; --script lines run console commands at frames counted from when the index is ready, --frames stops after N such
-//       frames, --screenshot writes the last frame as a PNG, --select selects a node once the index is ready
+//   ngen-code [--frames=N] [--screenshot=PATH] [--script=PATH] [--select=NAME] [--layout=PATH]
+//       the window; --script lines run console commands at frames counted from when the index is ready (the count waits while changes
+//       against a base are made), --frames stops after N such frames, --screenshot writes the last frame as a PNG, --select selects a node once the index is ready,
+//       --layout keeps the panes' layout in a file between runs (by default .ngen-code/layout.ini; a run with --script or --frames keeps none
+//       unless given one, so it starts from the same layout every time)
 //   ngen-code index | find <text> | node <name> | edges <name> <kind> in|out | source <name> | layout   [--json]
 //       the command line, for agents and scripts: indexes, answers, exits (no window)
+//   ngen-code diff <base> [name]   [--json]
+//       the changes against a base (a revision, head, last or branch): a summary, or one node's change
 //
 // Both take --targets=FILE (a file `ngen-build --dump-targets` wrote, read instead of running the build), --only=TEXT (index only the
 // units whose path contains the text), --fresh (parse every unit past the index cache, and store them again) and --no-cache (neither
 // read nor write .ngen-code/). The variant is the binary's own: _out/<platform>/<config>/ngen-code.
 
 #include "codecommands.h"
+#include "codediff.h"
 #include "codeproject.h"
 #include "codewindow.h"
 #include "consolecommands.h"
 #include "jobsystem.h"
+#include "layoutsettings.h"
 #include "log.h"
 #include "profile.h"
 #include "rpcendpoint.h"
@@ -53,6 +59,7 @@ struct Options {
     std::string screenshot;
     std::string script;
     std::string select;
+    std::string layout;
 };
 
 auto flagValue(std::string_view arg, std::string_view flag) -> std::string {
@@ -94,6 +101,8 @@ auto parseOptions(int argc, char** argv) -> std::expected<Options, std::string> 
             options.screenshot = flagValue(arg, "--screenshot=");
         } else if (arg.starts_with("--script=")) {
             options.script = flagValue(arg, "--script=");
+        } else if (arg.starts_with("--layout=")) {
+            options.layout = flagValue(arg, "--layout=");
         } else if (arg.starts_with("--select=")) {
             options.select = flagValue(arg, "--select=");
         } else if (arg.starts_with("--")) {
@@ -127,12 +136,30 @@ auto runQuery(const Options& options) -> int {
     int answer = dup(STDOUT_FILENO);
     dup2(STDERR_FILENO, STDOUT_FILENO);
     auto model = buildCodeModel(options.index);
+    // `diff <base> [name]`: the base indexed and compared too, still with the log off stdout.
+    std::expected<std::shared_ptr<const ChangeSet>, std::string> changes = std::unexpected(std::string());
+    bool diff = !options.query.empty() && options.query[0] == "diff";
+    if (model && diff && options.query.size() > 1) {
+        BaseCache cache;
+        changes = buildChangeSet(options.index, *model, options.query[1], cache);
+    }
     std::fflush(stdout);
     dup2(answer, STDOUT_FILENO);
     close(answer);
     if (!model) {
         std::println(stderr, "ngen-code: {}", model.error());
         return 1;
+    }
+    if (diff) {
+        if (options.query.size() < 2) {
+            std::println(stderr, "ngen-code diff: needs a base: a revision, head, last or branch");
+            return 2;
+        }
+        if (!changes) {
+            std::println(stderr, "ngen-code diff: {}", changes.error());
+            return 1;
+        }
+        return runDiffQuery(**changes, options.query, options.json);
     }
     return runCodeQuery(**model, options.query, options.json);
 }
@@ -174,8 +201,20 @@ auto runWindow(const Options& options) -> int {
     ImGui::CreateContext();
     auto& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
-    // The panes' layout is built at start-up, not kept between runs.
+    // The panes' layout is kept in a file between runs, for a person's run; a scripted one starts from the layout the window builds.
+    std::string layoutFile = options.layout;
+    if (layoutFile.empty() && options.script.empty() && options.frames == 0) {
+        layoutFile = ".ngen-code/layout.ini";
+    }
     io.IniFilename = nullptr;
+    if (!layoutFile.empty()) {
+        std::error_code ec;
+        auto folder = std::filesystem::path(layoutFile).parent_path();
+        if (!folder.empty()) {
+            std::filesystem::create_directories(folder, ec);
+        }
+        io.IniFilename = layoutFile.c_str();
+    }
     uistyle::apply();
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer3_Init(renderer);
@@ -184,6 +223,8 @@ auto runWindow(const Options& options) -> int {
     {
         CodeProject project(options.index);
         CanvasState canvas;
+        canvas.layoutFile = layoutFile;
+        registerLayoutSettings(canvas);
         CodeWindow codeWindow;
         RpcRegistry registry;
         registerRpcBuiltins(registry, "code");
@@ -244,7 +285,11 @@ auto runWindow(const Options& options) -> int {
             ImGui_ImplSDLRenderer3_NewFrame();
             ImGui_ImplSDL3_NewFrame();
             ImGui::NewFrame();
+            bool restoredBefore = canvas.layoutRestored;
             codeWindow.draw(project, canvas);
+            if (canvas.layoutRestored && !restoredBefore) {
+                LOG_EVENT("Code", "CodeLayoutRestored", layoutFile).text(std::format("layout restored from {}", layoutFile));
+            }
             noteSelection(canvas);
             ImGui::Render();
             SDL_SetRenderScale(renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
@@ -270,12 +315,19 @@ auto runWindow(const Options& options) -> int {
                 }
             }
             SDL_RenderPresent(renderer);
-            if (ready) {
+            // The clock also waits while changes against a base are made, so a script's commands after `diff` see them.
+            if (ready && !project.diffPending()) {
                 readyFrame++;
             }
             if (last) {
                 quit = true;
             }
+        }
+        // The layout is written while the canvas its settings read is alive; not again when the context goes.
+        if (io.IniFilename != nullptr) {
+            ImGui::SaveIniSettingsToDisk(io.IniFilename);
+            io.IniFilename = nullptr;
+            LOG_EVENT("Code", "CodeLayoutSaved", layoutFile).text(std::format("layout saved to {}", layoutFile));
         }
         endpoint.finishLog(std::chrono::seconds(1));
         endpoint.stop();

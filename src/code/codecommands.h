@@ -24,3 +24,8 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
 // The command line without a window: `index`, `find <text>`, `node <name>`, `edges <name> <kind> in|out`, `source <name>`, `layout`. Prints
 // JSON with `--json`, text otherwise. Returns the process's exit code.
 auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, bool json) -> int;
+
+struct ChangeSet;
+
+// `diff <base>` (the summary) and `diff <base> <name>` (one node's change: a node of the working tree, else one only the base has).
+auto runDiffQuery(const ChangeSet& changes, const std::vector<std::string>& args, bool json) -> int;

@@ -1,8 +1,11 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "codewindow.h"
 
+#include "changemarks.h"
+#include "diffjson.h"
 #include "flowlayer.h"
 #include "flownav.h"
+#include "layoutsettings.h"
 #include "selectionhistory.h"
 #include "uistyle.h"
 
@@ -11,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -231,11 +235,23 @@ auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
                  ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking;
     uistyle::beginWindow("ngen-code", nullptr, flags);
     const auto* model = project.model().get();
+    // The changes against the base, for the drawer's Diff mode; the marks on the canvas, the flow pane and the inspector unless hidden.
+    auto changesHeld = project.changes();
+    const auto* changes = changesHeld.get();
+    changesShown = changesHeld;
+    const auto* marks = shownChanges(changes, canvas.showChanges);
 
     drawToolbar(project, canvas);
     float statusHeight = ImGui::GetFrameHeightWithSpacing();
     ImVec2 dockSize(ImGui::GetContentRegionAvail().x, std::max(120.0f, ImGui::GetContentRegionAvail().y - statusHeight));
     auto dockspace = ImGui::GetID("##panes");
+    // The layout kept from the last run (the ini file's dock nodes, read before the first frame): the panes that were open dock where they
+    // were, so they are not docked again where they start.
+    if (!layoutBuilt && !canvas.layoutResetRequested && ImGui::DockBuilderGetNode(dockspace) != nullptr) {
+        canvas.layoutRestored = true;
+        layoutBuilt = true;
+        restoring = true;
+    }
     if (!layoutBuilt || canvas.layoutResetRequested) {
         buildLayout(dockspace, dockSize, canvas);
     }
@@ -244,6 +260,7 @@ auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
     ImGui::DockSpace(dockspace, dockSize, ImGuiDockNodeFlags_NoCloseButton | ImGuiDockNodeFlags_NoWindowMenuButton);
     drawStatus(project, canvas);
     ImGui::End();
+    noteLayoutChanges(canvas);
 
     canvas.panesDrawn.clear();
     auto paneFlags = ImGuiWindowFlags_NoCollapse;
@@ -256,19 +273,34 @@ auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
         }
         ImGui::End();
     }
+    if (canvas.changesOpen) {
+        // A tab with the outline: it comes to the front when it opens.
+        if (!changesWasOpen) {
+            ImGui::SetNextWindowFocus();
+        }
+        if (beginPane("Changes", &canvas.changesOpen, paneFlags, canvas)) {
+            if (uistyle::beginPanel("##changes")) {
+                changesPane.draw(project, canvas);
+            }
+            uistyle::endPanel();
+        }
+        ImGui::End();
+    }
+    changesWasOpen = canvas.changesOpen;
     // The canvas has no close button: the panes are around it. It fills its window, drawing its own background.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     bool canvasShown = beginPane("Canvas", nullptr, paneFlags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse, canvas);
     ImGui::PopStyleVar();
     if (canvasShown) {
-        canvasView.draw(model, canvas, ImGui::GetContentRegionAvail());
+        canvasView.draw(model, canvas, ImGui::GetContentRegionAvail(), marks);
     }
     ImGui::End();
-    if (!canvas.flowColumns.empty() && model != nullptr) {
+    if (canvas.flowOpen) {
         bool open = true;
         if (beginPane("Flow", &open, paneFlags | ImGuiWindowFlags_NoScrollbar, canvas)) {
-            if (uistyle::beginPanel("##flowpane", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-                flowPane.draw(*model, canvas);
+            if (uistyle::beginPanel("##flowpane", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse) &&
+                model != nullptr) {
+                flowPane.draw(*model, canvas, marks);
             }
             uistyle::endPanel();
         }
@@ -277,16 +309,16 @@ auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
             closeFlow(canvas);
         }
     }
-    if (canvas.drawerOpen && model != nullptr) {
-        if (beginPane("Code", &canvas.drawerOpen, paneFlags | ImGuiWindowFlags_NoScrollbar, canvas)) {
-            drawDrawer(*model, canvas);
+    if (canvas.drawerOpen) {
+        if (beginPane("Code", &canvas.drawerOpen, paneFlags | ImGuiWindowFlags_NoScrollbar, canvas) && model != nullptr) {
+            drawDrawer(*model, canvas, changes);
         }
         ImGui::End();
     }
     if (canvas.inspectorOpen) {
         if (beginPane("Inspector", &canvas.inspectorOpen, paneFlags, canvas)) {
             if (uistyle::beginPanel("##inspector") && model != nullptr) {
-                drawInspector(*model, canvas);
+                drawInspector(*model, canvas, marks);
             }
             uistyle::endPanel();
         }
@@ -303,7 +335,8 @@ auto CodeWindow::beginPane(const char* name, bool* open, ImGuiWindowFlags flags,
     return shown;
 }
 
-// The layout the window starts with: the outline on the left, the inspector on the right, the canvas between them. The flow pane and
+// The layout the window starts with: the outline on the left (the Changes pane a tab beside it), the inspector on the right, the canvas
+// between them. The flow pane and
 // the code drawer dock under the canvas when they open (dockClosedPanes).
 auto CodeWindow::buildLayout(ImGuiID dockspace, ImVec2 size, CanvasState& canvas) -> void {
     ImGui::DockBuilderRemoveNode(dockspace);
@@ -316,44 +349,58 @@ auto CodeWindow::buildLayout(ImGuiID dockspace, ImVec2 size, CanvasState& canvas
     ImGuiID centre = 0;
     ImGui::DockBuilderSplitNode(rest, ImGuiDir_Right, 340.0f / std::max(1.0f, size.x - 250.0f), &right, &centre);
     ImGui::DockBuilderDockWindow("Outline", left);
+    ImGui::DockBuilderDockWindow("Changes", left);
     ImGui::DockBuilderDockWindow("Canvas", centre);
     ImGui::DockBuilderDockWindow("Inspector", right);
     ImGui::DockBuilderFinish(dockspace);
     canvas.outlineOpen = true;
     canvas.inspectorOpen = true;
     canvas.layoutResetRequested = false;
-    // Every pane docks where it starts when it next opens.
+    // Every pane docks where it starts when it next opens; those docked here are, though their windows are made only when drawn.
     paneDocked.clear();
     paneShown.clear();
+    dockPending.clear();
+    paneShown["Outline"] = canvas.outlineOpen;
+    paneShown["Changes"] = canvas.changesOpen;
+    paneShown["Inspector"] = canvas.inspectorOpen;
     layoutBuilt = true;
 }
 
 // ImGui drops a dock node whose only window closes, and a window that opens again with no node floats. A pane that was docked when it
-// closed docks again where it starts: the outline and the inspector at the dockspace's left and right, the flow pane and the code drawer
-// under the canvas, the flow pane above the drawer. One that floated when it closed floats again.
+// closed docks again where it starts: the outline and the inspector at the dockspace's left and right (the Changes pane a tab with the
+// outline), the flow pane and the code drawer under the canvas, the flow pane above the drawer. One that floated when it closed floats again.
 auto CodeWindow::dockClosedPanes(ImGuiID dockspace, CanvasState& canvas, const CodeModel* model) -> void {
     struct Pane {
         const char* name;
         bool open;
     };
-    std::array<Pane, 4> panes{{
+    std::array<Pane, 5> panes{{
         {"Outline", canvas.outlineOpen},
+        {"Changes", canvas.changesOpen},
         {"Inspector", canvas.inspectorOpen},
-        {"Flow", !canvas.flowColumns.empty() && model != nullptr},
-        {"Code", canvas.drawerOpen && model != nullptr},
+        {"Flow", canvas.flowOpen},
+        {"Code", canvas.drawerOpen},
     }};
     auto* root = ImGui::DockBuilderGetNode(dockspace);
     if (root == nullptr) {
         return;
     }
+    // Restored panes are where the ini file put them.
+    struct RestoreDone {
+        bool& restoring;
+        ~RestoreDone() {
+            restoring = false;
+        }
+    } restoreDone{restoring};
     for (const auto& pane : panes) {
-        bool wasShown = paneShown[pane.name];
+        bool wasShown = paneShown[pane.name] || restoring;
         paneShown[pane.name] = pane.open;
         if (!pane.open || wasShown) {
             continue;
         }
+        // A pane that floated when it closed floats again; one waiting to dock was drawn floating only while it waited.
         auto docked = paneDocked.find(pane.name);
-        if (docked != paneDocked.end() && !docked->second) {
+        if (docked != paneDocked.end() && !docked->second && !dockPending.contains(pane.name)) {
             continue;
         }
         const auto* window = ImGui::FindWindowByName(pane.name);
@@ -364,40 +411,74 @@ auto CodeWindow::dockClosedPanes(ImGuiID dockspace, CanvasState& canvas, const C
             }
         }
         std::string_view name = pane.name;
+        // The Changes pane joins the outline's node as a tab when the outline is docked.
+        if (name == "Changes") {
+            const auto* outline = ImGui::FindWindowByName("Outline");
+            if (canvas.outlineOpen && outline != nullptr && outline->DockNode != nullptr) {
+                ImGui::DockBuilderDockWindow(pane.name, outline->DockNode->ID);
+                ImGui::DockBuilderFinish(dockspace);
+                continue;
+            }
+        }
         ImGuiID target = dockspace;
+        ImGuiID flowNode = 0;
         ImGuiDir direction = ImGuiDir_Down;
         float extent = 0.0f;
         float space = 0.0f;
-        if (name == "Outline" || name == "Inspector") {
-            direction = name == "Outline" ? ImGuiDir_Left : ImGuiDir_Right;
-            extent = name == "Outline" ? 250.0f : 340.0f;
+        if (name == "Outline" || name == "Changes" || name == "Inspector") {
+            direction = name == "Inspector" ? ImGuiDir_Right : ImGuiDir_Left;
+            extent = name == "Inspector" ? 340.0f : 250.0f;
             space = root->Size.x;
         } else {
             // Under the canvas. The drawer goes under the flow pane when that is docked, splitting the node that holds the canvas and
             // the flow pane, so it takes its height from both.
             const auto* canvasWindow = ImGui::FindWindowByName("Canvas");
             if (canvasWindow == nullptr || canvasWindow->DockNode == nullptr) {
+                // Not laid out yet: tried again next frame, so the pane does not float at ImGui's default size.
+                paneShown[pane.name] = false;
+                dockPending.insert(pane.name);
                 continue;
             }
             const ImGuiDockNode* anchor = canvasWindow->DockNode;
-            if (name == "Code" && !canvas.flowColumns.empty()) {
-                if (const auto* flow = ImGui::FindWindowByName("Flow"); flow != nullptr && flow->DockNode != nullptr) {
+            flowNode = 0;
+            if (name == "Code" && canvas.flowOpen) {
+                const auto* flow = ImGui::FindWindowByName("Flow");
+                auto flowDocked = paneDocked.find("Flow");
+                if (flow != nullptr && flow->DockNode != nullptr) {
+                    flowNode = flow->DockNode->ID;
                     anchor = flow->DockNode;
                     if (anchor->ParentNode != nullptr && anchor->ParentNode->SplitAxis == ImGuiAxis_Y) {
                         anchor = anchor->ParentNode;
                     }
+                } else if (flowDocked == paneDocked.end() || flowDocked->second) {
+                    // The flow pane is not in its node yet (it opened this frame): the drawer docks under it next frame. One that floats
+                    // leaves the drawer under the canvas.
+                    paneShown[pane.name] = false;
+                    dockPending.insert(pane.name);
+                    continue;
                 }
             }
             target = anchor->ID;
-            extent = name == "Code" ? canvas.drawerHeight : canvas.flowPaneHeight;
             space = anchor->Size.y;
+            // The flow pane takes half the canvas's column, at least its height; the drawer its height.
+            extent = name == "Code" ? canvas.drawerHeight : std::max(canvas.flowPaneHeight, space * 0.5f);
         }
         if (space <= 0.0f) {
+            paneShown[pane.name] = false;
+            dockPending.insert(pane.name);
             continue;
         }
+        dockPending.erase(pane.name);
         ImGuiID at = 0;
-        ImGui::DockBuilderSplitNode(target, direction, std::clamp(extent / space, 0.15f, 0.6f), &at, nullptr);
+        float share = std::clamp(extent / space, 0.15f, 0.6f);
+        ImGui::DockBuilderSplitNode(target, direction, share, &at, nullptr);
         ImGui::DockBuilderDockWindow(pane.name, at);
+        // The drawer under the flow pane: the canvas and the flow pane share what is left above it, half each.
+        if (flowNode != 0) {
+            if (auto* flowDock = ImGui::DockBuilderGetNode(flowNode); flowDock != nullptr) {
+                ImGui::DockBuilderSetNodeSize(flowNode, ImVec2(flowDock->Size.x, space * (1.0f - share) * 0.5f));
+            }
+        }
         ImGui::DockBuilderFinish(dockspace);
     }
 }
@@ -448,27 +529,6 @@ auto CodeWindow::drawToolbar(CodeProject& project, CanvasState& canvas) -> void 
         canvas.frameNode = findResults.front();
     }
     ImGui::SameLine();
-    auto current = detailFor(canvas.zoom);
-    for (auto detail : {Detail::Targets, Detail::Files, Detail::Symbols}) {
-        ImGui::SameLine();
-        bool on = current == detail;
-        if (on) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        }
-        auto label = std::string(detailName(detail));
-        label[0] = (char) std::toupper((unsigned char) label[0]);
-        if (ImGui::Button(label.c_str())) {
-            canvas.zoom = zoomFor(detail);
-            canvas.fitRequested = false;
-            if (detail == Detail::Targets) {
-                canvas.fitRequested = true;
-            }
-        }
-        if (on) {
-            ImGui::PopStyleColor();
-        }
-    }
-    ImGui::SameLine();
     if (ImGui::Button("Fit all")) {
         canvas.fitRequested = true;
     }
@@ -482,6 +542,7 @@ auto CodeWindow::drawToolbar(CodeProject& project, CanvasState& canvas) -> void 
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Paint the code by the threads that run it: the selected function's program, or the one with most threads");
     }
+
     // Follow and the flow pane work on a function with steps: the selection, or the one followed.
     bool hasFlow = model != nullptr && canvas.selected != rootNode && model->flow.flowOf(canvas.selected) != nullptr;
     ImGui::SameLine();
@@ -509,39 +570,6 @@ auto CodeWindow::drawToolbar(CodeProject& project, CanvasState& canvas) -> void 
         ImGui::SetTooltip("Open the selected function's steps under the canvas (or double-click it)");
     }
     ImGui::SameLine();
-    // The panes: show or hide them, or put them all back where they start.
-    if (ImGui::Button("View")) {
-        ImGui::OpenPopup("##view");
-    }
-    if (ImGui::BeginPopup("##view")) {
-        ImGui::MenuItem("Outline", nullptr, &canvas.outlineOpen);
-        ImGui::MenuItem("Inspector", nullptr, &canvas.inspectorOpen);
-        bool flowOpen = !canvas.flowColumns.empty();
-        if (ImGui::MenuItem("Flow", nullptr, flowOpen, flowOpen || hasFlow)) {
-            if (flowOpen) {
-                closeFlow(canvas);
-            } else {
-                openFlow(*model, canvas, canvas.selected);
-            }
-        }
-        bool canShowCode = model != nullptr && canvas.selected != rootNode && isSymbol(model->graph.node(canvas.selected).kind);
-        if (ImGui::MenuItem("Code", "C", canvas.drawerOpen, canvas.drawerOpen || canShowCode)) {
-            if (canvas.drawerOpen) {
-                canvas.drawerOpen = false;
-            } else {
-                canvas.showCode(canvas.selected);
-            }
-        }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Reset layout")) {
-            canvas.layoutResetRequested = true;
-        }
-        ImGui::EndPopup();
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Show or hide the panes; drag a pane by its tab to dock it elsewhere");
-    }
-    ImGui::SameLine();
     ImGui::BeginDisabled(project.indexing());
     if (ImGui::Button("Reindex")) {
         project.reindex();
@@ -556,6 +584,89 @@ auto CodeWindow::drawToolbar(CodeProject& project, CanvasState& canvas) -> void 
     if (!project.lastError().empty()) {
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", project.lastError().c_str());
+    }
+    drawPaneButtons(project, canvas, hasFlow);
+}
+
+// The panes, at the toolbar's right end: a button each that shows or hides it (lit while shown), and Reset, which puts every pane back
+// where it starts. Changes opens the pane that compares with a base.
+auto CodeWindow::drawPaneButtons(CodeProject& project, CanvasState& canvas, bool hasFlow) -> void {
+    const auto* model = project.model().get();
+    bool flowOpen = canvas.flowOpen;
+    struct PaneButton {
+        const char* label;
+        bool open;
+        bool enabled;
+        const char* tooltip;
+    };
+    std::array<PaneButton, 5> buttons{{
+        {"Outline", canvas.outlineOpen, true, "The targets by row, and what was found"},
+        {"Changes", canvas.changesOpen, true, "Compare with a base: HEAD, the last commit, the branch against main or a revision, and its changes"},
+        {"Flow", flowOpen, true, "A function's calls, under the canvas: the selected one's when it has calls"},
+        {"Code", canvas.drawerOpen, true, "The selection's code, under the canvas (C)"},
+        {"Inspector", canvas.inspectorOpen, true, "The selection: where it is, its edges, its flow and threads, its change"},
+    }};
+    const auto& style = ImGui::GetStyle();
+    float width = ImGui::CalcTextSize("Reset").x + style.FramePadding.x * 2.0f;
+    for (const auto& button : buttons) {
+        width += ImGui::CalcTextSize(button.label).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
+    }
+    ImGui::SameLine();
+    float right = ImGui::GetContentRegionMax().x - width;
+    if (ImGui::GetCursorPosX() < right) {
+        ImGui::SetCursorPosX(right);
+    }
+    for (size_t i = 0; i < buttons.size(); i++) {
+        const auto& button = buttons[i];
+        if (i > 0) {
+            ImGui::SameLine();
+        }
+        if (button.open) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        }
+        ImGui::BeginDisabled(!button.enabled);
+        bool clicked = ImGui::Button(button.label);
+        ImGui::EndDisabled();
+        if (button.open) {
+            ImGui::PopStyleColor();
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("%s", button.tooltip);
+        }
+        if (!clicked) {
+            continue;
+        }
+        std::string_view label = button.label;
+        if (label == "Outline") {
+            canvas.outlineOpen = !canvas.outlineOpen;
+        } else if (label == "Changes") {
+            canvas.changesOpen = !canvas.changesOpen;
+        } else if (label == "Inspector") {
+            canvas.inspectorOpen = !canvas.inspectorOpen;
+        } else if (label == "Flow") {
+            // Opens on the selected function's flow when it has one, empty otherwise.
+            if (flowOpen) {
+                closeFlow(canvas);
+            } else if (hasFlow) {
+                openFlow(*model, canvas, canvas.selected);
+            } else {
+                canvas.flowOpen = true;
+            }
+        } else if (label == "Code") {
+            // Opens on the selection's code, empty with nothing selected.
+            if (canvas.drawerOpen) {
+                canvas.drawerOpen = false;
+            } else {
+                canvas.showCode(canvas.selected);
+            }
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset")) {
+        canvas.layoutResetRequested = true;
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Put every pane back where it starts; drag a pane by its tab to dock it elsewhere");
     }
 }
 
@@ -599,12 +710,12 @@ auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas) -> voi
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(dimText, "Box: a target or a header group. Chip: a file (header and source). Bar: a type or function; its length "
                                 "grows with its lines. A thick left edge: many files include it. Rows: link layers, programs on top.");
-    ImGui::TextColored(dimText, "Drag to pan, wheel to zoom, click to select, double-click to zoom in or open the code; on a function, its flow. F fits "
+    ImGui::TextColored(dimText, "Drag with the right button to pan, wheel to zoom, click to select, double-click to zoom in or open the code; on a function, its flow. F fits "
                                 "all. In a flow: Enter steps in, Backspace steps back, Up and Down move through the steps.");
     ImGui::PopTextWrapPos();
 }
 
-auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas) -> void {
+auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas, const ChangeSet* changes) -> void {
     const auto& graph = model.graph;
     const auto& stats = model.stats;
     if (canvas.selected == rootNode) {
@@ -718,6 +829,9 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas) -> v
             }
         }
         uistyle::endProperties();
+    }
+    if (changes != nullptr) {
+        drawChangeSection(*changes, canvas, id);
     }
 
     auto section = [&](const char* title, const std::vector<NodeId>& ids, const ImVec4& color, const std::map<NodeId, std::string>& suffixes) {
@@ -1035,14 +1149,152 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
     }
 }
 
-auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas) -> void {
-    const auto& graph = model.graph;
-    auto id = canvas.drawerNode;
-    if (id >= graph.nodeCount()) {
-        canvas.drawerOpen = false;
+auto CodeWindow::drawChangeSection(const ChangeSet& changes, CanvasState& canvas, NodeId id) -> void {
+    const auto& head = changes.head->graph;
+    const auto* change = nodeChangeOf(changes, id);
+    auto kind = change != nullptr ? change->change : Change::None;
+    if (changeFor != changesShown || changeNode != id) {
+        changeFor = changesShown;
+        changeNode = id;
+        changeJson = nodeChangeJson(changes, id, rootNode);
+    }
+    const auto& json = changeJson;
+    ImGui::PushStyleColor(ImGuiCol_Text, changeColorVec(kind));
+    bool open = ImGui::CollapsingHeader(std::format("{} CHANGE · {}###CHANGE", changeGlyph(kind), kind == Change::None ? "unchanged" : changeName(kind)).c_str(),
+                                        ImGuiTreeNodeFlags_DefaultOpen);
+    ImGui::PopStyleColor();
+    if (!open) {
         return;
     }
+    if (kind != Change::None) {
+        ImGui::TextColored(dimText, "Lines");
+        lineCounts(json.value("lines_added", 0u), json.value("lines_removed", 0u));
+        if (json.value("signature", false)) {
+            ImGui::SameLine();
+            ImGui::TextColored(uistyle::changedColor, "~ signature changed");
+        }
+    }
+    for (const auto& path : json["paths"]) {
+        ImGui::TextColored(dimText, "%s", path["path"].get<std::string>().c_str());
+        lineCounts(path["added"].get<uint32_t>(), path["removed"].get<uint32_t>());
+        ImGui::SameLine();
+        auto hunks = path["hunks"].size();
+        ImGui::TextColored(dimText, "· %zu %s here", hunks, hunks == 1 ? "hunk" : "hunks");
+        ImGui::SameLine();
+        ImGui::PushID(path["path"].get<std::string>().c_str());
+        if (ImGui::SmallButton("Diff")) {
+            canvas.showCode(id, path["path"].get<std::string>());
+            canvas.drawerMode = DrawerMode::Diff;
+        }
+        ImGui::PopID();
+    }
+    // Its members the change touched, and those only the base had.
+    std::vector<NodeId> members;
+    std::vector<NodeId> stack(head.children(id).begin(), head.children(id).end());
+    while (!stack.empty()) {
+        auto member = stack.back();
+        stack.pop_back();
+        if (changes.changed.contains(member) && isSymbol(head.node(member).kind)) {
+            members.push_back(member);
+        }
+        for (auto child : head.children(member)) {
+            stack.push_back(child);
+        }
+    }
+    std::ranges::sort(members, [&head](NodeId a, NodeId b) {
+        return head.node(a).fullName < head.node(b).fullName;
+    });
+    if (!members.empty() || !json["removed_members"].empty()) {
+        ImGui::TextColored(dimText, "Members");
+        for (size_t i = 0; i < members.size() && i < listLimit; i++) {
+            const auto* memberChange = nodeChangeOf(changes, members[i]);
+            changeMark(memberChange->change);
+            auto counts = std::format("+{} −{}", memberChange->linesAdded, memberChange->linesRemoved);
+            nodeRow(*changes.head, canvas, members[i], counts.c_str());
+        }
+        for (const auto& gone : json["removed_members"]) {
+            changeMark(Change::Removed);
+            struckText(uistyle::removedColor, gone["name"].get<std::string>());
+        }
+    }
+    // Edges added and removed.
+    for (const auto& [key, lists] : json["edges"].items()) {
+        auto label = key;
+        std::ranges::replace(label, '_', ' ');
+        ImGui::TextColored(dimText, "%s", label.c_str());
+        lineCounts((uint32_t) lists["added"].size(), (uint32_t) lists["removed"].size());
+        if (key.starts_with("references")) {
+            continue;
+        }
+        for (const auto& name : lists["added"]) {
+            changeMark(Change::Added);
+            ImGui::TextUnformatted(name.get<std::string>().c_str());
+        }
+        for (const auto& name : lists["removed"]) {
+            changeMark(Change::Removed);
+            struckText(uistyle::removedColor, name.get<std::string>());
+        }
+    }
+    // Calls added, removed and moved.
+    if (json.contains("calls")) {
+        const auto& calls = json["calls"];
+        ImGui::TextColored(dimText, "Calls");
+        lineCounts((uint32_t) calls["added"].size(), (uint32_t) calls["removed"].size());
+        for (const auto& name : calls["added"]) {
+            changeMark(Change::Added);
+            ImGui::TextUnformatted(name.get<std::string>().c_str());
+        }
+        for (const auto& name : calls["removed"]) {
+            changeMark(Change::Removed);
+            struckText(uistyle::removedColor, name.get<std::string>());
+        }
+        for (const auto& name : calls["moved"]) {
+            changeMark(Change::Changed);
+            ImGui::Text("%s", name.get<std::string>().c_str());
+            ImGui::SameLine();
+            ImGui::TextColored(dimText, "moved");
+        }
+    }
+    // What uses it, and how many of those the change touched too.
+    if (json.contains("used_by") && !json["used_by"].empty()) {
+        size_t touched = 0;
+        for (const auto& user : json["used_by"]) {
+            touched += user["change"].get<std::string>() != "none" ? 1 : 0;
+        }
+        ImGui::TextColored(dimText, "Used by %zu, %zu of them changed too", json["used_by"].size(), touched);
+        for (const auto& user : json["used_by"]) {
+            auto userChange = user["change"].get<std::string>();
+            if (userChange == "none") {
+                continue;
+            }
+            changeMark(userChange == "added" ? Change::Added : Change::Changed);
+            ImGui::TextUnformatted(user["name"].get<std::string>().c_str());
+        }
+    }
+}
+
+auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const ChangeSet* changes) -> void {
+    const auto& graph = model.graph;
+    // An empty drawer shows the selection's code once something with code is selected.
+    if (canvas.drawerNode == rootNode && canvas.selected != rootNode && canvas.selected < graph.nodeCount() &&
+        !codeFilesOf(graph, canvas.selected).empty()) {
+        canvas.showCode(canvas.selected);
+    }
+    auto id = canvas.drawerNode;
+    if (id >= graph.nodeCount()) {
+        canvas.showCode(rootNode);
+        id = rootNode;
+    }
     auto files = codeFilesOf(graph, id);
+    if (id == rootNode || files.empty()) {
+        if (uistyle::beginPanel("##drawer")) {
+            ImGui::TextColored(accent, "CODE");
+            ImGui::SameLine();
+            ImGui::TextColored(dimText, "Nothing to show. Select a symbol or a file: its code opens here.");
+        }
+        uistyle::endPanel();
+        return;
+    }
     auto file = drawerCodeFile(graph, canvas);
     if (drawerLoaded != id || drawerPath != file.path || drawerLines.empty()) {
         drawerLoaded = id;
@@ -1067,6 +1319,9 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas) -> void
                 ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
             }
             auto name = std::filesystem::path(each.path).filename().string();
+            if (const auto* fileDiff = changes != nullptr ? fileDiffOf(*changes, each.path) : nullptr) {
+                name += std::format("  +{} −{}", fileDiff->added, fileDiff->removed);
+            }
             if (ImGui::SmallButton(std::format("{}##file{}", name, each.path).c_str())) {
                 canvas.drawerFile = each.path;
             }
@@ -1078,8 +1333,29 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas) -> void
         ImGui::TextColored(dimText, "%s:%u", drawerPath.c_str(), drawerFocusLine);
         ImGui::SameLine();
         ImGui::TextColored(dimText, "%s", graph.node(id).fullName.c_str());
+        // Against a base: the file as it is, or its diff.
+        if (changes != nullptr) {
+            ImGui::SameLine();
+            if (uistyle::radioButton("Current", canvas.drawerMode == DrawerMode::Current)) {
+                canvas.drawerMode = DrawerMode::Current;
+            }
+            ImGui::SameLine();
+            if (uistyle::radioButton("Diff", canvas.drawerMode == DrawerMode::Diff)) {
+                canvas.drawerMode = DrawerMode::Diff;
+            }
+            if (canvas.drawerMode == DrawerMode::Diff) {
+                drawDiff(model, canvas, *changes, fileDiffOf(*changes, drawerPath));
+                uistyle::endPanel();
+                return;
+            }
+        }
+        canvas.drawerHunk = -1;
+        canvas.drawerHunks = 0;
         ImGui::PushFont(uistyle::monoFont(), 0.0f);
         if (ImGui::BeginChild("##code", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
+            // Rows with no spacing between them, so each is exactly the height the clipper is given: a row taller than that makes the
+            // content's height depend on the rows drawn, and the view jumps when scrolled at its end.
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
             float lineHeight = ImGui::GetTextLineHeight();
             // The focused flow column's selected step, when the drawer shows its function.
             uint32_t stepLine = 0;
@@ -1119,11 +1395,203 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas) -> void
                     drawCodeLine(drawerLines[(size_t) i], IM_COL32(0xcd, 0xcf, 0xd2, 0xff));
                 }
             }
+            ImGui::PopStyleVar();
         }
         ImGui::EndChild();
         ImGui::PopFont();
     }
     uistyle::endPanel();
+}
+
+auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const ChangeSet& changes, const FileDiff* file) -> void {
+    (void) model;
+    if (file == nullptr) {
+        canvas.drawerHunk = -1;
+        canvas.drawerHunks = 0;
+        ImGui::TextColored(dimText, "%s is the same as at the base.", drawerPath.c_str());
+        return;
+    }
+    // Read and parse git's diff once per file and base.
+    if (diffPath != drawerPath || diffRevision != changes.tree.revision) {
+        diffPath = drawerPath;
+        diffRevision = changes.tree.revision;
+        diffLines.clear();
+        diffHunks.clear();
+        diffHunkSpans.clear();
+        diffError.clear();
+        diffNode = rootNode;
+        auto text = readFileDiff(changes.tree.revision, *file);
+        if (!text) {
+            diffError = text.error();
+        } else {
+            uint32_t oldLine = 0;
+            uint32_t newLine = 0;
+            size_t start = 0;
+            bool inHunks = false;
+            while (start < text->size()) {
+                auto end = text->find('\n', start);
+                if (end == std::string::npos) {
+                    end = text->size();
+                }
+                std::string_view line(text->data() + start, end - start);
+                start = end + 1;
+                if (line.starts_with("@@")) {
+                    // "@@ -a[,b] +c[,d] @@ context"
+                    inHunks = true;
+                    uint32_t oldStart = 0;
+                    uint32_t newStart = 0;
+                    uint32_t newCount = 1;
+                    auto minus = line.find('-');
+                    auto plus = line.find('+');
+                    if (minus != std::string_view::npos) {
+                        std::from_chars(line.data() + minus + 1, line.data() + line.size(), oldStart);
+                    }
+                    if (plus != std::string_view::npos) {
+                        auto [ptr, ec] = std::from_chars(line.data() + plus + 1, line.data() + line.size(), newStart);
+                        if (ec == std::errc() && ptr < line.data() + line.size() && *ptr == ',') {
+                            std::from_chars(ptr + 1, line.data() + line.size(), newCount);
+                        }
+                    }
+                    oldLine = oldStart;
+                    newLine = newStart;
+                    diffHunks.push_back((uint32_t) diffLines.size());
+                    diffHunkSpans.emplace_back(newStart, newCount);
+                    diffLines.push_back(DiffLine{.kind = '@', .oldLine = 0, .newLine = 0, .text = std::string(line)});
+                    continue;
+                }
+                if (!inHunks || line.empty()) {
+                    continue;
+                }
+                DiffLine entry{.kind = line[0], .oldLine = 0, .newLine = 0, .text = std::string(line.substr(1))};
+                if (entry.kind == '+') {
+                    entry.newLine = newLine++;
+                } else if (entry.kind == '-') {
+                    entry.oldLine = oldLine++;
+                } else if (entry.kind == ' ') {
+                    entry.oldLine = oldLine++;
+                    entry.newLine = newLine++;
+                }
+                diffLines.push_back(std::move(entry));
+            }
+        }
+    }
+    if (!diffError.empty()) {
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", diffError.c_str());
+        return;
+    }
+    auto hunkCount = (int32_t) diffHunks.size();
+    canvas.drawerHunks = (uint32_t) hunkCount;
+    // A new node opens at its first hunk: the first that meets its lines, else the first after them, else the file's first.
+    if (diffNode != canvas.drawerNode) {
+        diffNode = canvas.drawerNode;
+        int32_t at = -1;
+        for (int32_t h = 0; h < hunkCount && at < 0; h++) {
+            auto [first, count] = diffHunkSpans[(size_t) h];
+            auto last = first + std::max(count, 1u) - 1;
+            if (drawerFocusEnd != 0 && last >= drawerFocusLine && first <= drawerFocusEnd) {
+                at = h;
+            }
+        }
+        for (int32_t h = 0; h < hunkCount && at < 0; h++) {
+            if (diffHunkSpans[(size_t) h].first >= drawerFocusLine) {
+                at = h;
+            }
+        }
+        canvas.drawerHunk = hunkCount > 0 ? std::max(at, 0) : -1;
+        diffScrollTo = canvas.drawerHunk;
+    }
+    // Steps through the hunks: requests from the commands, n and p (or the arrows) while the drawer has focus.
+    int32_t step = canvas.drawerHunkStep;
+    canvas.drawerHunkStep = 0;
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::GetIO().WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_N) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+            step = 1;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_P) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+            step = -1;
+        }
+    }
+    if (canvas.drawerHunkGoTo >= 0) {
+        canvas.drawerHunk = std::min(canvas.drawerHunkGoTo, hunkCount - 1);
+        canvas.drawerHunkGoTo = -1;
+        diffScrollTo = canvas.drawerHunk;
+    }
+    if (step != 0 && hunkCount > 0) {
+        canvas.drawerHunk = std::clamp(canvas.drawerHunk + step, 0, hunkCount - 1);
+        diffScrollTo = canvas.drawerHunk;
+    }
+    ImGui::BeginDisabled(canvas.drawerHunk <= 0);
+    if (ImGui::ArrowButton("##hunkup", ImGuiDir_Up)) {
+        canvas.drawerHunk--;
+        diffScrollTo = canvas.drawerHunk;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(canvas.drawerHunk + 1 >= hunkCount);
+    if (ImGui::ArrowButton("##hunkdown", ImGuiDir_Down)) {
+        canvas.drawerHunk++;
+        diffScrollTo = canvas.drawerHunk;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextColored(dimText, "hunk %d of %d · n and p step · against %s", canvas.drawerHunk + 1, hunkCount, changes.tree.label.c_str());
+    lineCounts(file->added, file->removed);
+    ImGui::PushFont(uistyle::monoFont(), 0.0f);
+    if (ImGui::BeginChild("##diff", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
+        // Rows with no spacing between them, as in Current mode.
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
+        float lineHeight = ImGui::GetTextLineHeight();
+        if (diffScrollTo >= 0 && diffScrollTo < hunkCount) {
+            ImGui::SetScrollY(std::max(0.0f, ((float) diffHunks[(size_t) diffScrollTo] - 1.0f) * lineHeight));
+            diffScrollTo = -1;
+        }
+        const ImU32 addedFill = changeColor(Change::Added, 0.16f);
+        const ImU32 removedFill = changeColor(Change::Removed, 0.16f);
+        const ImU32 hunkFill = IM_COL32(0x70, 0xba, 0xfa, 0x22);
+        uint32_t shownHead = canvas.drawerHunk >= 0 && canvas.drawerHunk < hunkCount ? diffHunks[(size_t) canvas.drawerHunk] : UINT32_MAX;
+        ImGuiListClipper clipper;
+        clipper.Begin((int) diffLines.size(), lineHeight);
+        while (clipper.Step()) {
+            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+                const auto& line = diffLines[(size_t) i];
+                auto pos = ImGui::GetCursorScreenPos();
+                ImVec2 rowEnd = pos + ImVec2(ImGui::GetWindowWidth() + ImGui::GetScrollX(), lineHeight);
+                if (line.kind == '+' || line.kind == '-' || line.kind == '@') {
+                    ImU32 fill = line.kind == '+' ? addedFill : line.kind == '-' ? removedFill
+                                                                                 : hunkFill;
+                    ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, fill);
+                }
+                if ((uint32_t) i == shownHead) {
+                    ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + ImVec2(3.0f, lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0xff));
+                }
+                if (line.kind == '@') {
+                    ImGui::TextColored(accent, "%s", line.text.c_str());
+                    continue;
+                }
+                auto number = [](uint32_t value) {
+                    return value == 0 ? std::string("     ") : std::format("{:>5}", value);
+                };
+                ImGui::TextColored(dimText, "%s %s", number(line.oldLine).c_str(), number(line.newLine).c_str());
+                ImGui::SameLine();
+                // The monospace font has no minus sign: a hyphen, as git writes it.
+                const char* glyph = line.kind == '+' ? "+" : line.kind == '-' ? "-"
+                                                                              : " ";
+                ImGui::TextColored(changeColorVec(line.kind == '+' ? Change::Added : line.kind == '-' ? Change::Removed
+                                                                                                      : Change::None),
+                                   "%s",
+                                   glyph);
+                ImGui::SameLine();
+                if (line.kind == '\\') {
+                    ImGui::TextColored(dimText, "%s", line.text.c_str());
+                } else {
+                    drawCodeLine(line.text, IM_COL32(0xcd, 0xcf, 0xd2, 0xff));
+                }
+            }
+        }
+        ImGui::PopStyleVar();
+    }
+    ImGui::EndChild();
+    ImGui::PopFont();
 }
 
 auto CodeWindow::drawStatus(const CodeProject& project, const CanvasState& canvas) -> void {
@@ -1148,6 +1616,30 @@ auto CodeWindow::drawStatus(const CodeProject& project, const CanvasState& canva
                        canvas.visibleChips,
                        canvas.visibleEdges,
                        canvas.drawMs);
+    if (!project.baseAsked().empty()) {
+        ImGui::SameLine();
+        auto changes = project.changes();
+        if (changes != nullptr) {
+            uint32_t added = 0;
+            uint32_t removed = 0;
+            for (const auto& file : changes->lines) {
+                added += file.added;
+                removed += file.removed;
+            }
+            ImGui::TextColored(uistyle::changedColor,
+                               "· changes against %s (%s): %zu files +%u −%u%s",
+                               changes->tree.label.c_str(),
+                               changes->tree.revision.substr(0, 10).c_str(),
+                               changes->lines.size(),
+                               added,
+                               removed,
+                               canvas.showChanges ? "" : ", hidden");
+        } else if (!project.diffError().empty()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "· no changes against %s: see the Changes pane", project.baseAsked().c_str());
+        } else {
+            ImGui::TextColored(dimText, "· comparing with %s: %s", project.baseAsked().c_str(), std::string(diffStageName(project.diffStage())).c_str());
+        }
+    }
     if (canvas.flowFunction() != rootNode || canvas.follow != rootNode || canvas.showThreads) {
         std::string flow;
         if (canvas.flowFunction() != rootNode) {

@@ -1,6 +1,8 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "flowpane.h"
 
+#include "changemarks.h"
+#include "diffjson.h"
 #include "flowlayer.h"
 #include "flownav.h"
 #include "uistyle.h"
@@ -43,7 +45,107 @@ auto pill(ImU32 color, const std::string& text) -> void {
 
 } // namespace
 
-auto FlowPane::update(const CodeModel& model, const CanvasState& canvas) -> void {
+auto FlowPane::updateChanges(Column& column, const CodeModel& model, const ChangeSet* changes) -> void {
+    auto revision = changes != nullptr ? changes->tree.revision : std::string();
+    if (column.changesFor == changes && column.changesRevision == revision) {
+        return;
+    }
+    column.changesFor = changes;
+    column.changesRevision = revision;
+    column.change = nullptr;
+    column.removedAfter.clear();
+    column.movedFrom.clear();
+    column.rowChanged.clear();
+    if (changes == nullptr) {
+        return;
+    }
+    auto it = changes->flows.find(column.function);
+    if (it == changes->flows.end()) {
+        return;
+    }
+    const auto& change = it->second;
+    column.change = &change;
+    const auto& head = model.graph;
+    const auto& base = changes->base->graph;
+    const auto* headFlow = model.flow.flowOf(column.function);
+    const auto* baseFlow = changes->base->flow.flowOf(change.baseFunction);
+    column.movedFrom.assign(headFlow->steps.size(), 0);
+    // The base's number of each of its calls.
+    std::map<int32_t, uint32_t> baseNumber;
+    if (baseFlow != nullptr) {
+        auto baseOutline = outlineOf(base, *baseFlow);
+        for (size_t i = 0; i < baseOutline.calls.size(); i++) {
+            baseNumber[(int32_t) baseOutline.calls[i]] = (uint32_t) i + 1;
+        }
+    }
+    // Removed calls after the head call before them; a moved call's base half, by the name it calls, for its head half to find.
+    std::map<std::string, std::vector<int32_t>> movedAway;
+    int32_t lastHead = -1;
+    for (const auto& call : change.calls) {
+        if (call.headStep >= 0) {
+            lastHead = call.headStep;
+        }
+        if (call.change != Change::Removed || baseFlow == nullptr) {
+            continue;
+        }
+        if (call.moved) {
+            movedAway[callName(base, baseFlow->steps[(size_t) call.baseStep])].push_back(call.baseStep);
+        } else {
+            column.removedAfter[lastHead].push_back(call.baseStep);
+        }
+    }
+    for (const auto& call : change.calls) {
+        if (call.change != Change::Added || !call.moved) {
+            continue;
+        }
+        auto& from = movedAway[callName(head, headFlow->steps[(size_t) call.headStep])];
+        if (!from.empty()) {
+            column.movedFrom[(size_t) call.headStep] = baseNumber[from.front()];
+            from.erase(from.begin());
+        }
+    }
+    // Changed only keeps a row the change touched, a call a removed call follows, and the groups they are in.
+    const auto& rows = column.outline.rows;
+    column.rowChanged.assign(rows.size(), 0);
+    for (size_t r = rows.size(); r-- > 0;) {
+        const auto& row = rows[r];
+        bool touched = false;
+        if (row.kind == FlowRowKind::Group) {
+            touched = r < change.rowChange.size() && change.rowChange[r] != Change::None;
+        } else if (row.kind != FlowRowKind::Stop && row.step < change.stepChange.size()) {
+            touched = change.stepChange[row.step] != Change::None || change.stepMoved[row.step] != 0 || column.removedAfter.contains((int32_t) row.step);
+        }
+        if (touched) {
+            column.rowChanged[r] = 1;
+        }
+        if (column.rowChanged[r] != 0 && row.parent >= 0) {
+            column.rowChanged[(size_t) row.parent] = 1;
+        }
+    }
+}
+
+auto FlowPane::drawRemoved(const Column& column, const ChangeSet& changes, int32_t after, uint32_t depth) -> void {
+    auto it = column.removedAfter.find(after);
+    if (it == column.removedAfter.end() || column.change == nullptr) {
+        return;
+    }
+    const auto* baseFlow = changes.base->flow.flowOf(column.change->baseFunction);
+    if (baseFlow == nullptr) {
+        return;
+    }
+    for (auto step : it->second) {
+        ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + 16.0f * (float) depth);
+        changeMark(Change::Removed);
+        ImGui::TextColored(dimText, "   ");
+        ImGui::SameLine();
+        struckText(uistyle::removedColor, callName(changes.base->graph, baseFlow->steps[(size_t) step]));
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Called at line %u at the base; the change removed it", baseFlow->steps[(size_t) step].line);
+        }
+    }
+}
+
+auto FlowPane::update(const CodeModel& model, const CanvasState& canvas, const ChangeSet* changes) -> void {
     if (cachedModel != &model) {
         cachedModel = &model;
         columns.clear();
@@ -53,6 +155,7 @@ auto FlowPane::update(const CodeModel& model, const CanvasState& canvas) -> void
         auto& column = columns[c];
         const auto& state = canvas.flowColumns[c];
         if (column.function == state.function) {
+            updateChanges(column, model, changes);
             continue;
         }
         const auto* flow = model.flow.flowOf(state.function);
@@ -85,6 +188,7 @@ auto FlowPane::update(const CodeModel& model, const CanvasState& canvas) -> void
                 column.handsTo[i] = stepHandsTo(model, program, state.function, steps[i]);
             }
         }
+        updateChanges(column, model, changes);
     }
 }
 
@@ -107,6 +211,11 @@ auto FlowPane::drawGroup(const CodeModel& model, const CanvasState& canvas, uint
     }
     ImGui::SameLine(0.0f, 0.0f);
     ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + indent);
+    if (column.change != nullptr) {
+        auto change = rowIndex < column.change->rowChange.size() ? column.change->rowChange[rowIndex] : Change::None;
+        ImGui::TextColored(changeColorVec(change), "%s", change == Change::None ? " " : changeGlyph(change));
+        ImGui::SameLine();
+    }
     // The arrow, then a mark for what the group is: a ring for a loop, a diamond for a branch or its otherwise, a square for a lambda.
     auto* list = ImGui::GetWindowDrawList();
     auto pos = ImGui::GetCursorScreenPos();
@@ -199,6 +308,17 @@ auto FlowPane::drawCall(const CodeModel& model, const CanvasState& canvas, uint3
     }
     ImGui::SameLine(0.0f, 0.0f);
     ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + indent);
+    // Its change: added, or moved from where the base called it.
+    bool moved = false;
+    if (column.change != nullptr) {
+        auto change = row.step < column.change->stepChange.size() ? column.change->stepChange[row.step] : Change::None;
+        moved = row.step < column.change->stepMoved.size() && column.change->stepMoved[row.step] != 0;
+        if (moved) {
+            change = Change::Changed;
+        }
+        ImGui::TextColored(changeColorVec(change), "%s", change == Change::None ? " " : changeGlyph(change));
+        ImGui::SameLine();
+    }
     ImGui::TextColored(selected ? accent : dimText, "%3u", row.number);
     ImGui::SameLine();
     // The callee by name; its class or namespace and its library dimmed after it.
@@ -228,6 +348,10 @@ auto FlowPane::drawCall(const CodeModel& model, const CanvasState& canvas, uint3
     if (step.isVirtual) {
         ImGui::SameLine();
         ImGui::TextColored(structureText, "virtual");
+    }
+    if (moved) {
+        auto from = column.movedFrom[row.step];
+        pill(ImGui::ColorConvertFloat4ToU32(uistyle::changedColor), from > 0 ? std::format("moved from call {}", from) : std::string("moved"));
     }
     if (step.targets.size() > 1) {
         ImGui::SameLine();
@@ -277,10 +401,27 @@ auto FlowPane::drawColumn(const CodeModel& model, const CanvasState& canvas, uin
                            outline.calls.size(),
                            outline.calls.size() == 1 ? "call" : "calls",
                            threads.empty() ? "" : std::format(" · runs on {}", threads).c_str());
+        if (column.change != nullptr) {
+            ImGui::TextColored(changeColorVec(Change::Changed), "%s", changeGlyph(Change::Changed));
+            ImGui::SameLine();
+            ImGui::TextColored(dimText, "calls");
+            lineCounts(column.change->added, column.change->removed);
+            if (column.change->moved > 0) {
+                ImGui::SameLine();
+                ImGui::TextColored(uistyle::changedColor, "~%u moved", column.change->moved);
+            }
+        } else if (column.changesFor != nullptr) {
+            ImGui::TextColored(dimText, "unchanged against the base");
+        }
         ImGui::Separator();
         if (ImGui::BeginChild("##rows", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
             // A row shows when every group it is in is open.
+            // With Changed only, the rows the change did not touch are left out too.
             std::vector<uint8_t> hidden(outline.rows.size(), 0);
+            bool changedOnly = canvas.flowChangedOnly && column.change != nullptr;
+            if (column.change != nullptr && column.changesFor != nullptr) {
+                drawRemoved(column, *column.changesFor, -1, 0);
+            }
             for (size_t r = 0; r < outline.rows.size(); r++) {
                 const auto& row = outline.rows[r];
                 auto parent = row.parent;
@@ -288,10 +429,17 @@ auto FlowPane::drawColumn(const CodeModel& model, const CanvasState& canvas, uin
                     hidden[r] = 1;
                     continue;
                 }
+                if (changedOnly && column.rowChanged[r] == 0) {
+                    hidden[r] = 1;
+                    continue;
+                }
                 if (row.kind == FlowRowKind::Group) {
                     drawGroup(model, canvas, index, (uint32_t) r, !std::ranges::binary_search(state.closed, (uint32_t) r));
                 } else {
                     drawCall(model, canvas, index, (uint32_t) r);
+                    if (column.change != nullptr && row.kind != FlowRowKind::Stop) {
+                        drawRemoved(column, *column.changesFor, (int32_t) row.step, row.depth);
+                    }
                 }
             }
             // A selected step scrolled out of sight: the line to its callee starts at the edge it went past.
@@ -353,21 +501,37 @@ auto FlowPane::handleKeys(const CodeModel& model, CanvasState& canvas) -> bool {
     if (ImGui::IsKeyPressed(ImGuiKey_Backspace)) {
         stepBack(model, canvas);
     }
+    // Escape takes the flow out; the pane stays where it is, empty.
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-        closeFlow(canvas);
+        clearFlow(canvas);
         return false;
     }
     return true;
 }
 
-auto FlowPane::draw(const CodeModel& model, CanvasState& canvas) -> void {
+// The pane with no flow: what opens one, and the selection's flow when it has one.
+auto FlowPane::drawEmpty(const CodeModel& model, CanvasState& canvas) -> void {
+    ImGui::TextColored(accent, "FLOW");
+    ImGui::SameLine();
+    ImGui::TextColored(dimText, "No flow open. Double-click a function on the canvas, or select one and open its flow here.");
+    if (canvas.selected == rootNode || model.flow.flowOf(canvas.selected) == nullptr) {
+        return;
+    }
+    if (ImGui::Button(std::format("Open the flow of {}", model.graph.node(canvas.selected).fullName).c_str())) {
+        openFlow(model, canvas, canvas.selected);
+    }
+}
+
+auto FlowPane::draw(const CodeModel& model, CanvasState& canvas, const ChangeSet* changes) -> void {
+    // A reindex can take a column's function away: the pane is left empty.
     for (const auto& state : canvas.flowColumns) {
         if (model.flow.flowOf(state.function) == nullptr) {
-            closeFlow(canvas);
-            return;
+            clearFlow(canvas);
+            break;
         }
     }
     if (canvas.flowColumns.empty()) {
+        drawEmpty(model, canvas);
         return;
     }
     auto& io = ImGui::GetIO();
@@ -376,7 +540,7 @@ auto FlowPane::draw(const CodeModel& model, CanvasState& canvas) -> void {
             return;
         }
     }
-    update(model, canvas);
+    update(model, canvas, changes);
     const auto& graph = model.graph;
 
     // The trail: every column's function, the focused one lit; a click focuses it.
@@ -398,8 +562,15 @@ auto FlowPane::draw(const CodeModel& model, CanvasState& canvas) -> void {
             ImGui::PopStyleColor();
         }
     }
+    if (changes != nullptr) {
+        ImGui::SameLine();
+        uistyle::checkbox("Changed only", &canvas.flowChangedOnly);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Show only the calls and groups the change touched, and the calls it removed");
+        }
+    }
     const char* hint = "Click or Enter steps in · Left, Backspace back · Up, Down: calls · hand-offs inferred";
-    // The pane closes by its tab's close button, or Escape.
+    // The pane closes by its tab's close button; Escape empties it.
     float hintX = ImGui::GetContentRegionMax().x - ImGui::CalcTextSize(hint).x;
     ImGui::SameLine();
     if (ImGui::GetCursorPosX() < hintX) {

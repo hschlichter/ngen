@@ -52,6 +52,7 @@ auto chooseStep(CanvasState& canvas, int32_t index) -> void {
 } // namespace
 
 auto openFlow(const CodeModel& model, CanvasState& canvas, NodeId function) -> void {
+    canvas.flowOpen = true;
     canvas.flowColumns.clear();
     canvas.flowColumns.push_back(columnFor(model, function));
     canvas.flowFocus = 0;
@@ -78,6 +79,11 @@ auto openNode(const CodeModel& model, CanvasState& canvas, NodeId id) -> void {
     canvas.flySymbol = id;
 }
 auto closeFlow(CanvasState& canvas) -> void {
+    clearFlow(canvas);
+    canvas.flowOpen = false;
+}
+
+auto clearFlow(CanvasState& canvas) -> void {
     canvas.flowColumns.clear();
     canvas.flowFocus = 0;
 }

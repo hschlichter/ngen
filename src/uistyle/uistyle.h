@@ -7,6 +7,12 @@
 // The look of every Dear ImGui window in the tools (src/uistyle/README.md): colours, sizes and fonts.
 namespace uistyle {
 
+// The colours of a change, the same in every tool: added, changed and removed. Each goes with a glyph (+, ~, −) wherever it is drawn, so
+// a change is never told by colour alone.
+inline constexpr ImVec4 addedColor(0x73 / 255.0f, 0xc9 / 255.0f, 0x91 / 255.0f, 1.0f);
+inline constexpr ImVec4 changedColor(0xe2 / 255.0f, 0xc0 / 255.0f, 0x8d / 255.0f, 1.0f);
+inline constexpr ImVec4 removedColor(0xf2 / 255.0f, 0x77 / 255.0f, 0x7a / 255.0f, 1.0f);
+
 // Sets the style and loads the fonts into the current ImGui context. Call once, after ImGui::CreateContext() and before the first frame.
 auto apply() -> void;
 

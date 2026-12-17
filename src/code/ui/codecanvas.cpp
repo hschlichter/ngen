@@ -2,9 +2,12 @@
 #include "codecanvas.h"
 
 #include "canvasview.h"
+#include "changemarks.h"
 #include "flownav.h"
 
 #include "uistyle.h"
+
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <chrono>
@@ -12,6 +15,7 @@
 #include <format>
 #include <map>
 #include <set>
+#include <tuple>
 
 namespace {
 
@@ -58,6 +62,29 @@ auto drawCurve(ImDrawList* list, const CanvasView& view, ImVec2 from, ImVec2 to,
     float sign = d.y >= a.y ? 1.0f : -1.0f;
     list->AddBezierCubic(a, ImVec2(a.x, a.y + bend * sign), ImVec2(d.x, d.y - bend * sign), d, color, thickness);
 }
+
+// A curve as drawCurve draws it, dashed: an edge a change added or removed.
+auto drawDashedCurve(ImDrawList* list, const CanvasView& view, ImVec2 from, ImVec2 to, ImU32 color, float thickness) -> void {
+    auto a = view.toScreen(from.x, from.y);
+    auto d = view.toScreen(to.x, to.y);
+    float bend = std::max(40.0f, std::abs(d.y - a.y) * 0.4f);
+    float sign = d.y >= a.y ? 1.0f : -1.0f;
+    ImVec2 b(a.x, a.y + bend * sign);
+    ImVec2 c(d.x, d.y - bend * sign);
+    float length = ImLengthSqr(d - a) > 0.0f ? std::sqrt(ImLengthSqr(d - a)) : 0.0f;
+    int segments = std::clamp((int) (length / 8.0f), 8, 160);
+    ImVec2 previous = a;
+    for (int i = 1; i <= segments; i++) {
+        auto point = ImBezierCubicCalc(a, b, c, d, (float) i / (float) segments);
+        if (i % 2 == 1) {
+            list->AddLine(previous, point, color, thickness);
+        }
+        previous = point;
+    }
+}
+
+// The dimming over what a change did not touch.
+constexpr ImU32 unchangedVeil = IM_COL32(0x16, 0x18, 0x1e, 0xa8);
 
 } // namespace
 
@@ -211,10 +238,55 @@ auto CodeCanvas::updateMemberPanel(const CodeModel& model, const CanvasState& ca
     if (memberPanel.ownerRow) {
         memberPanel.rows.push_back(top);
     }
-    for (size_t i = 0; i < members.size() && i < mostRows; i++) {
-        memberPanel.rows.push_back(members[i]);
+    // With changes, the members only the base had, each after the member it followed at the base (or first).
+    std::vector<std::pair<NodeId, NodeId>> entries;
+    for (auto member : members) {
+        entries.emplace_back(member, rootNode);
     }
-    memberPanel.more = members.size() > mostRows ? (uint32_t) (members.size() - mostRows) : 0;
+    if (marked != nullptr) {
+        auto gone = marked->removedMembers.find(top);
+        auto baseTop = marked->baseOf.find(top);
+        if (gone != marked->removedMembers.end() && baseTop != marked->baseOf.end()) {
+            const auto& base = marked->base->graph;
+            std::vector<NodeId> siblings;
+            for (auto child : base.children(baseTop->second)) {
+                if (isSymbol(base.node(child).kind)) {
+                    siblings.push_back(child);
+                }
+            }
+            std::ranges::stable_sort(siblings, [&](NodeId a, NodeId b) {
+                return base.node(a).declaration.beginLine < base.node(b).declaration.beginLine;
+            });
+            NodeId after = rootNode;
+            for (auto sibling : siblings) {
+                if (std::ranges::find(gone->second, sibling) == gone->second.end()) {
+                    if (auto head = marked->headOf.find(sibling); head != marked->headOf.end()) {
+                        after = head->second;
+                    }
+                    continue;
+                }
+                size_t at = 0;
+                if (after != rootNode) {
+                    auto it = std::ranges::find_if(entries, [after](const auto& entry) {
+                        return entry.first == after;
+                    });
+                    at = it == entries.end() ? 0 : (size_t) (it - entries.begin()) + 1;
+                }
+                while (at < entries.size() && entries[at].first == rootNode) {
+                    at++;
+                }
+                entries.insert(entries.begin() + (ptrdiff_t) at, std::pair{rootNode, sibling});
+            }
+        }
+    }
+    if (memberPanel.ownerRow) {
+        memberPanel.removed.push_back(rootNode);
+    }
+    for (size_t i = 0; i < entries.size() && i < mostRows; i++) {
+        memberPanel.rows.push_back(entries[i].first);
+        memberPanel.removed.push_back(entries[i].second);
+    }
+    memberPanel.more = entries.size() > mostRows ? (uint32_t) (entries.size() - mostRows) : 0;
     memberPanel.x0 = place->x0 + 8.0f;
     memberPanel.x1 = place->x1 + 4.0f;
     memberPanel.y0 = memberPanel.ownerRow ? place->y0 - 2.0f : place->y1 + 3.0f;
@@ -227,16 +299,18 @@ auto CodeCanvas::memberAt(float worldX, float worldY) const -> NodeId {
         return rootNode;
     }
     auto row = (size_t) std::max(0.0f, (worldY - memberPanel.y0 - 2.0f) / memberPanel.rowHeight);
-    return row < memberPanel.rows.size() ? memberPanel.rows[row] : memberPanel.owner;
+    // A removed member's row is the class's.
+    return row < memberPanel.rows.size() && memberPanel.rows[row] != rootNode ? memberPanel.rows[row] : memberPanel.owner;
 }
 
-auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) -> void {
+auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, const ChangeSet* changes) -> void {
     auto start = std::chrono::steady_clock::now();
+    marked = changes;
     auto& io = ImGui::GetIO();
     size.x = std::max(size.x, 64.0f);
     size.y = std::max(size.y, 64.0f);
     ImVec2 origin = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("##canvas", size, ImGuiButtonFlags_MouseButtonLeft);
+    ImGui::InvisibleButton("##canvas", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
     bool hovered = ImGui::IsItemHovered();
     bool active = ImGui::IsItemActive();
     bool activated = ImGui::IsItemActivated();
@@ -274,7 +348,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         return point.x >= miniMin.x && point.x <= miniMax.x && point.y >= miniMin.y && point.y <= miniMax.y;
     };
 
-    // Input: wheel zooms about the cursor, a drag pans, a click selects, a double-click frames or opens the code.
+    // Input: wheel zooms about the cursor, a right-button drag pans, a click selects, a double-click frames or opens the code.
     CanvasView view{origin, size, canvas.centreX, canvas.centreY, canvas.zoom};
     if (hovered && io.MouseWheel != 0.0f) {
         canvas.flyFrames = 0;
@@ -283,12 +357,14 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         canvas.centreX = before.x - (io.MousePos.x - origin.x - size.x * 0.5f) / canvas.zoom;
         canvas.centreY = before.y - (io.MousePos.y - origin.y - size.y * 0.5f) / canvas.zoom;
     }
+    // The right button drags the view; the left selects, and moves the view while held on the minimap.
     if (activated) {
         dragging = false;
+        panHeld = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
         dragStart = io.MousePos;
         dragCentreX = canvas.centreX;
         dragCentreY = canvas.centreY;
-        minimapHeld = inMinimap(io.MousePos);
+        minimapHeld = !panHeld && inMinimap(io.MousePos);
     }
     if (active && minimapHeld) {
         float u = std::clamp((io.MousePos.x - miniMin.x) / miniWidth, 0.0f, 1.0f);
@@ -296,7 +372,10 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         canvas.centreX = u * layout.worldWidth;
         canvas.centreY = v * layout.worldHeight;
         dragging = true;
-    } else if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
+    } else if (active && !panHeld && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
+        // A left press that moved is no click.
+        dragging = true;
+    } else if (active && panHeld && ImGui::IsMouseDragging(ImGuiMouseButton_Right, 3.0f)) {
         dragging = true;
         canvas.flyFrames = 0;
         auto delta = io.MousePos - dragStart;
@@ -310,7 +389,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         auto member = memberAt(world.x, world.y);
         return member != rootNode ? member : hitTest(*model, world.x, world.y);
     };
-    if (released && !dragging && !minimapHeld) {
+    if (released && !panHeld && !dragging && !minimapHeld) {
         auto world = view.toWorld(io.MousePos);
         canvas.selected = pick(world);
     }
@@ -388,6 +467,10 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         bool group = node.kind == NodeKind::HeaderGroup;
         list->AddRectFilled(min, max, boxColor, 6.0f * zoom);
         list->AddRect(min, max, group ? groupBorderColor : boxBorderColor, 6.0f * zoom, 0, box.node == selected ? 0.0f : 1.5f);
+        auto boxChange = changes != nullptr ? changeOf(*changes, box.node) : Change::None;
+        if (boxChange != Change::None) {
+            list->AddRectFilled(min, ImVec2(max.x, min.y + std::max(3.0f, 6.0f * zoom)), changeColor(boxChange), 6.0f * zoom, ImDrawFlags_RoundCornersTop);
+        }
         if (box.node == selected) {
             list->AddRect(min, max, accentColor, 6.0f * zoom, 0, 3.0f);
         } else if (box.node == selectedOwner) {
@@ -429,7 +512,17 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
             if (chip.file == selectedFile) {
                 list->AddRect(cmin, cmax, accentColor, 3.0f * zoom, 0, chip.file == selected ? 2.5f : 1.5f);
             }
+            // A changed file: a stripe along its top in its change's colour. An unchanged one in a changed box is dimmed once drawn (an
+            // unchanged box is dimmed whole).
+            const auto* fileChange = changes != nullptr ? nodeChangeOf(*changes, chip.file) : nullptr;
+            bool veil = changes != nullptr && boxChange != Change::None && fileChange == nullptr;
+            if (fileChange != nullptr) {
+                list->AddRectFilled(cmin, ImVec2(cmax.x, cmin.y + std::max(2.0f, 5.0f * zoom)), changeColor(fileChange->change), 3.0f * zoom, ImDrawFlags_RoundCornersTop);
+            }
             if (cmax.x - cmin.x < 6.0f) {
+                if (veil) {
+                    list->AddRectFilled(cmin, cmax, unchangedVeil, 3.0f * zoom);
+                }
                 continue;
             }
             ImVec4 chipClip(cmin.x, cmin.y, cmax.x, cmax.y);
@@ -448,6 +541,17 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
                 }
                 auto nameWidth = font()->CalcTextSizeA(nameSize, FLT_MAX, 0.0f, file.name.c_str()).x;
                 drawText(list, std::max(11.0f * zoom, 8.0f), view.toScreen(chip.x + 12.0f, chip.y + 11.0f) + ImVec2(nameWidth + 6.0f * zoom, 2.0f * zoom), dimTextColor, extensions, chipClip);
+                // Its change, at its right end: the glyph and the line counts.
+                if (fileChange != nullptr) {
+                    float countSize = std::max(11.0f * zoom, 9.5f);
+                    auto removedText = std::format("−{}", fileChange->linesRemoved);
+                    auto addedText = std::format("{} +{}", changeGlyph(fileChange->change), fileChange->linesAdded);
+                    float removedWidth = font()->CalcTextSizeA(countSize, FLT_MAX, 0.0f, removedText.c_str()).x;
+                    float addedWidth = font()->CalcTextSizeA(countSize, FLT_MAX, 0.0f, (addedText + " ").c_str()).x;
+                    auto right = view.toScreen(chip.x + chip.width - 8.0f, chip.y + 11.0f) + ImVec2(0.0f, 2.0f * zoom);
+                    drawText(list, countSize, right - ImVec2(removedWidth, 0.0f), changeColor(Change::Removed), removedText, chipClip);
+                    drawText(list, countSize, right - ImVec2(removedWidth + addedWidth, 0.0f), changeColor(fileChange->change == Change::Added ? Change::Added : Change::Changed), addedText, chipClip);
+                }
             }
             for (size_t row = 0; row < chip.bars.size(); row++) {
                 const auto& bar = chip.bars[row];
@@ -455,8 +559,12 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
                 if (bar.symbol == selectedTop) {
                     list->AddRectFilled(view.toScreen(rect.x - 4.0f, rect.y - 2.0f), view.toScreen(rect.z + 4.0f, rect.w + 2.0f), selectionFill, 2.0f);
                 }
+                auto barChange = changes != nullptr ? changeOf(*changes, bar.symbol) : Change::None;
                 if (detail == Detail::Symbols) {
                     const auto& symbol = graph.node(bar.symbol);
+                    if (barChange != Change::None) {
+                        list->AddRectFilled(view.toScreen(rect.x - 4.0f, rect.y - 1.0f), view.toScreen(rect.z + 4.0f, rect.w + 1.0f), changeColor(barChange, 0.16f), 2.0f);
+                    }
                     list->AddRectFilled(view.toScreen(rect.x, rect.y + 2.0f), view.toScreen(rect.x + 8.0f, rect.y + 10.0f), kindColor(bar.kind), 1.5f);
                     // Names never smaller than 11 pixels: a bar row is 16 world units, so from zoom 0.8 up they fit in their row.
                     float nameSize = std::max(11.5f * zoom, 11.0f);
@@ -467,14 +575,27 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
                     float linesSize = std::max(10.0f * zoom, 9.5f);
                     auto linesWidth = font()->CalcTextSizeA(linesSize, FLT_MAX, 0.0f, lines.c_str()).x;
                     drawText(list, linesSize, view.toScreen(rect.z, rect.y) + ImVec2(-linesWidth, (rowHeight - linesSize) * 0.5f - 2.0f * zoom), dimTextColor, lines, chipClip);
+                    if (barChange != Change::None) {
+                        const char* glyph = changeGlyph(barChange);
+                        auto glyphWidth = font()->CalcTextSizeA(nameSize, FLT_MAX, 0.0f, glyph).x;
+                        drawText(list, nameSize, view.toScreen(rect.z, rect.y) + ImVec2(-linesWidth - glyphWidth - 6.0f, (rowHeight - nameSize) * 0.5f - 2.0f * zoom), changeColor(barChange), glyph, chipClip);
+                    }
                 } else {
-                    list->AddRectFilled(view.toScreen(rect.x, rect.y), view.toScreen(rect.x + bar.width, rect.w), kindColor(bar.kind), 1.0f * zoom);
+                    // Smaller than names: a changed symbol's bar takes its change's colour.
+                    auto color = barChange != Change::None ? changeColor(barChange) : kindColor(bar.kind);
+                    list->AddRectFilled(view.toScreen(rect.x, rect.y), view.toScreen(rect.x + bar.width, rect.w), color, 1.0f * zoom);
                 }
             }
             if (chip.moreSymbols > 0 && detail != Detail::Targets) {
                 auto rect = symbolRowRect(chip, rules, chip.bars.size());
                 drawText(list, 10.5f * zoom, view.toScreen(rect.x, rect.y), dimTextColor, std::format("+{} more", chip.moreSymbols), chipClip);
             }
+            if (veil) {
+                list->AddRectFilled(cmin, cmax, unchangedVeil, 3.0f * zoom);
+            }
+        }
+        if (changes != nullptr && boxChange == Change::None) {
+            list->AddRectFilled(min, max, unchangedVeil, 6.0f * zoom);
         }
     }
 
@@ -553,6 +674,76 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         drawChipEdges(bases, home, inheritColor, true);
     }
 
+    // The edges the change added to the selection, dashed in the added colour, and those it removed, dashed in the removed colour, each
+    // with its glyph at the far end: a box's links, a file's includes, a symbol's references and bases. A removed edge whose far end is
+    // gone draws to the file that end was in, when the file is still there.
+    if (changes != nullptr && selected != rootNode && (selectedIsBox || selectedIsFile || selectedIsSymbol)) {
+        const auto& base = changes->base->graph;
+        auto headOfBase = [&](NodeId id) {
+            auto it = changes->headOf.find(id);
+            return it != changes->headOf.end() ? it->second : rootNode;
+        };
+        auto anchor = [&](NodeId id, ImVec2& out) {
+            if (selectedIsBox) {
+                for (const auto& box : layout.boxes) {
+                    if (box.node == id) {
+                        out = ImVec2(box.x + box.width * 0.5f, box.y + box.height * 0.5f);
+                        return true;
+                    }
+                }
+                return false;
+            }
+            const auto* chip = layout.findChip(graph.node(id).kind == NodeKind::File ? id : graph.fileOf(id));
+            if (chip == nullptr) {
+                return false;
+            }
+            out = chipCentre(*chip);
+            return true;
+        };
+        std::vector<EdgeKind> kinds;
+        if (selectedIsBox) {
+            kinds = {EdgeKind::Links};
+        } else if (selectedIsFile) {
+            kinds = {EdgeKind::Includes};
+        } else {
+            kinds = {EdgeKind::References, EdgeKind::Inherits};
+        }
+        ImVec2 home;
+        if (anchor(selected, home)) {
+            std::set<std::tuple<float, float, int, int>> drawn;
+            for (auto kind : kinds) {
+                for (auto direction : {Direction::Out, Direction::In}) {
+                    for (const auto* edge : edgeChangesOf(*changes, selected, kind, direction)) {
+                        auto other = direction == Direction::Out ? edge->to : edge->from;
+                        if (edge->change == Change::Removed) {
+                            auto mapped = headOfBase(other);
+                            if (mapped == rootNode && !selectedIsBox) {
+                                mapped = headOfBase(base.fileOf(other));
+                            }
+                            other = mapped;
+                        }
+                        ImVec2 end;
+                        if (other == rootNode || !anchor(other, end) || (end.x == home.x && end.y == home.y)) {
+                            continue;
+                        }
+                        if (!drawn.insert({end.x, end.y, (int) edge->change, (int) direction}).second) {
+                            continue;
+                        }
+                        auto color = changeColor(edge->change);
+                        if (direction == Direction::Out) {
+                            drawDashedCurve(list, view, home, end, color, 2.0f);
+                        } else {
+                            drawDashedCurve(list, view, end, home, color, 2.0f);
+                        }
+                        auto at = view.toScreen(end.x, end.y);
+                        list->AddText(font(), 18.0f, at + ImVec2(6.0f, -22.0f), color, changeGlyph(edge->change));
+                        visibleEdges++;
+                    }
+                }
+            }
+        }
+    }
+
     // The flow and the threads, over the selection's edges.
     visibleEdges += flowLayer.drawFollow(*model, canvas, view, list);
     if (canvas.showThreads) {
@@ -562,7 +753,10 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
     // The selected class's members, unfolded under its row, over the chips and the edges.
     updateMemberPanel(*model, canvas);
     canvas.unfoldedClass = memberPanel.owner;
-    canvas.unfoldedMembers = (uint32_t) memberPanel.rows.size() - (memberPanel.ownerRow ? 1u : 0u) + memberPanel.more;
+    canvas.unfoldedMembers = (uint32_t) std::ranges::count_if(memberPanel.rows, [](NodeId id) {
+                                 return id != rootNode;
+                             }) -
+                             (memberPanel.ownerRow ? 1u : 0u) + memberPanel.more;
     if (memberPanel.owner != rootNode) {
         const auto& panel = memberPanel;
         auto min = view.toScreen(panel.x0 - 4.0f, panel.y0);
@@ -574,21 +768,45 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         float rowHeight = panel.rowHeight * zoom;
         for (size_t i = 0; i < panel.rows.size(); i++) {
             auto id = panel.rows[i];
-            const auto& member = graph.node(id);
             float y = panel.y0 + 2.0f + panel.rowHeight * (float) i;
             bool owner = panel.ownerRow && i == 0;
             float x = owner ? panel.x0 : panel.x0 + 8.0f;
+            auto namePos = view.toScreen(x + 12.0f, y) + ImVec2(0.0f, (rowHeight - nameSize) * 0.5f);
+            // A member only the base had: its name struck out in the removed colour, after its glyph.
+            if (id == rootNode && changes != nullptr) {
+                const auto& gone = changes->base->graph.node(panel.removed[i]);
+                auto color = changeColor(Change::Removed);
+                list->AddRectFilled(view.toScreen(x, y + 4.0f), view.toScreen(x + 7.0f, y + 11.0f), changeColor(Change::Removed, 0.35f), 1.5f);
+                drawText(list, nameSize, namePos, color, gone.name, clip);
+                float width = font()->CalcTextSizeA(nameSize, FLT_MAX, 0.0f, gone.name.c_str()).x;
+                float middle = namePos.y + nameSize * 0.55f;
+                list->AddLine(ImVec2(namePos.x, middle), ImVec2(namePos.x + width, middle), color, 1.0f);
+                const char* glyph = changeGlyph(Change::Removed);
+                auto glyphWidth = font()->CalcTextSizeA(nameSize, FLT_MAX, 0.0f, glyph).x;
+                drawText(list, nameSize, view.toScreen(panel.x1 - 6.0f, y) + ImVec2(-glyphWidth, (rowHeight - nameSize) * 0.5f), color, glyph, clip);
+                continue;
+            }
+            const auto& member = graph.node(id);
+            auto memberChange = changes != nullptr ? changeOf(*changes, id) : Change::None;
+            if (memberChange != Change::None) {
+                list->AddRectFilled(view.toScreen(panel.x0 - 2.0f, y), view.toScreen(panel.x1 - 2.0f, y + panel.rowHeight), changeColor(memberChange, 0.16f), 2.0f);
+            }
             if (id == selected) {
                 list->AddRectFilled(view.toScreen(panel.x0 - 2.0f, y), view.toScreen(panel.x1 - 2.0f, y + panel.rowHeight), selectionFill, 2.0f);
             }
             list->AddRectFilled(view.toScreen(x, y + 4.0f), view.toScreen(x + 7.0f, y + 11.0f), kindColor(member.kind), 1.5f);
-            auto namePos = view.toScreen(x + 12.0f, y) + ImVec2(0.0f, (rowHeight - nameSize) * 0.5f);
             drawText(list, nameSize, namePos, owner ? titleColor : textColor, member.name, clip);
+            float linesWidth = 0.0f;
             if (member.lines > 1) {
                 auto lines = std::format("{}", member.lines);
                 float linesSize = std::max(10.0f * zoom, 9.5f);
-                auto linesWidth = font()->CalcTextSizeA(linesSize, FLT_MAX, 0.0f, lines.c_str()).x;
+                linesWidth = font()->CalcTextSizeA(linesSize, FLT_MAX, 0.0f, lines.c_str()).x;
                 drawText(list, linesSize, view.toScreen(panel.x1 - 6.0f, y) + ImVec2(-linesWidth, (rowHeight - linesSize) * 0.5f), dimTextColor, lines, clip);
+            }
+            if (memberChange != Change::None) {
+                const char* glyph = changeGlyph(memberChange);
+                auto glyphWidth = font()->CalcTextSizeA(nameSize, FLT_MAX, 0.0f, glyph).x;
+                drawText(list, nameSize, view.toScreen(panel.x1 - 6.0f, y) + ImVec2(-linesWidth - glyphWidth - 6.0f, (rowHeight - nameSize) * 0.5f), changeColor(memberChange), glyph, clip);
             }
         }
         if (panel.more > 0) {
@@ -664,6 +882,9 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size) 
         float scale = miniWidth / layout.worldWidth;
         for (const auto& box : layout.boxes) {
             auto color = box.node == selectedOwner ? accentColor : IM_COL32(0x46, 0x4e, 0x5f, 0xff);
+            if (box.node != selectedOwner && changes != nullptr && changeOf(*changes, box.node) != Change::None) {
+                color = changeColor(changeOf(*changes, box.node));
+            }
             list->AddRectFilled(miniMin + ImVec2(box.x, box.y) * scale, miniMin + ImVec2(box.x + box.width, box.y + box.height) * scale, color);
         }
         auto topLeft = view.toWorld(origin);

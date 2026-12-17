@@ -1330,6 +1330,10 @@ auto indexUnit(const std::string& projectRoot, const std::string& target, const 
     }
     // The build's warnings are its own business; the index wants only what fails to parse.
     argv.push_back("-Wno-everything");
+    // The build's arguments are relative to the project root; the indexed tree need not be the process's working directory (a base
+    // commit's worktree is not).
+    std::string workingDirectory = "-working-directory=" + projectRoot;
+    argv.push_back(workingDirectory.c_str());
 
     CXIndex index = clang_createIndex(0, 0);
     CXTranslationUnit unit = nullptr;

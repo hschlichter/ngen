@@ -13,7 +13,10 @@
 // Opens the pane on a function, its only column, selects it, and flies the camera to its row. With a main loop, the groups before and
 // after it start closed.
 auto openFlow(const CodeModel& model, CanvasState& canvas, NodeId function) -> void;
+// Closes the flow pane, and the flow in it.
 auto closeFlow(CanvasState& canvas) -> void;
+// Takes the flow out of the pane and leaves the pane open, empty.
+auto clearFlow(CanvasState& canvas) -> void;
 // What a double click does to a node: a function with steps opens its flow, another symbol its code in the drawer (flying to it), a target
 // or a file is framed. A function's code opens with Show code or the C key, so the drawer and the flow pane open one at a time.
 auto openNode(const CodeModel& model, CanvasState& canvas, NodeId id) -> void;
