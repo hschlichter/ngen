@@ -323,6 +323,7 @@ layout file and whether this run's came from it, whether the change marks show, 
 | `code.layout` | — | The layout: boxes, chips, edges and which are drawn by default |
 | `code.select {name?}` | `select [name]` | Select a node; no name or an empty one clears |
 | `code.canvas.set {x?, y?, zoom?}` | `zoom targets\|files\|symbols\|<n>`, `look x,y,zoom` | Move the view |
+| `code.canvas.pan {dx?, dy?}` | `pan dx,dy` | Move the view by screen pixels, right and down, as a right-button drag the other way would; taken once a fit, frame or flight pending has ended, so `frame` then `pan` moves from the framed view. `code.canvas` shows a move not taken yet in `pan_pending` |
 | `code.canvas.frame {name?}` | `frame [name]` | Frame a node, or everything |
 | `code.drawer.open {name, file?}` | `drawer <name>` | Open the code drawer on a symbol or a file, at one of its files (a path or a file name) |
 | `code.drawer.file {file}` | `drawer-file <file>` | Show another of the drawer's files: a class's source, a file's header |

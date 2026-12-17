@@ -45,6 +45,10 @@ struct CanvasState {
     bool fitRequested = true;
     bool frameRequested = false;
     NodeId frameNode = rootNode;
+    // A move of the view by screen pixels, right and down, as a drag the other way would make; taken once no fit, frame or flight is pending,
+    // so it moves from where they end.
+    float panX = 0.0f;
+    float panY = 0.0f;
     std::string screenshotPath;
     // 0 when nothing is selected.
     NodeId selected = rootNode;

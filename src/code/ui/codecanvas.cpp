@@ -156,6 +156,12 @@ auto CodeCanvas::applyRequests(const CodeModel& model, CanvasState& canvas, ImVe
         canvas.flyFrames--;
     }
     if (!canvas.frameRequested) {
+        if (!canvas.fitRequested && !canvas.flyRequested && canvas.flyFrames == 0 && (canvas.panX != 0.0f || canvas.panY != 0.0f)) {
+            canvas.centreX += canvas.panX / canvas.zoom;
+            canvas.centreY += canvas.panY / canvas.zoom;
+            canvas.panX = 0.0f;
+            canvas.panY = 0.0f;
+        }
         return;
     }
     canvas.frameRequested = false;

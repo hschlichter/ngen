@@ -636,6 +636,7 @@ auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         {"frame", canvas.frame},
         {"show_covered_links", canvas.showCoveredLinks},
         {"drawer_open", canvas.drawerOpen},
+        {"pan_pending", Json::array({round1(canvas.panX), round1(canvas.panY)})},
     };
     // The panes as the window drew them last frame, and which can be opened.
     Json panes = Json::array();
@@ -1035,6 +1036,21 @@ auto viewParser(const std::string& args) -> std::expected<rpc::Json, std::string
     return rpc::Json{{"x", values[0]}, {"y", values[1]}, {"zoom", values[2]}};
 }
 
+// "dx,dy", screen pixels
+auto panParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto text = trim(args);
+    auto comma = text.find(',');
+    if (comma == std::string::npos) {
+        return std::unexpected("needs dx,dy in pixels");
+    }
+    float dx = 0.0f;
+    float dy = 0.0f;
+    if (!parseFloat(text.substr(0, comma), dx) || !parseFloat(text.substr(comma + 1), dy)) {
+        return std::unexpected("needs dx,dy in pixels");
+    }
+    return rpc::Json{{"dx", dx}, {"dy", dy}};
+}
+
 // "<n>", "#<index>", "in", or "<n> in"
 auto stepParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     auto text = trim(args);
@@ -1402,6 +1418,20 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             canvas.centreX = params.value("x", canvas.centreX);
             canvas.centreY = params.value("y", canvas.centreY);
             canvas.zoom = std::clamp(params.value("zoom", canvas.zoom), 0.01f, 8.0f);
+            responder.respond(canvasJson(context->project->model().get(), canvas));
+        });
+    registry.add(
+        {
+            .name = "code.canvas.pan",
+            .summary = "Move the view by screen pixels, as a drag with the right button would, once a fit, frame or flight pending has ended",
+            .params = {optionalField("dx", RpcType::Float, "pixels right; negative moves left"),
+                       optionalField("dy", RpcType::Float, "pixels down; negative moves up")},
+            .result = "the canvas record, the move in pan_pending until the canvas takes it",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            auto& canvas = *context->canvas;
+            canvas.panX += params.value("dx", 0.0f);
+            canvas.panY += params.value("dy", 0.0f);
             responder.respond(canvasJson(context->project->model().get(), canvas));
         });
     registry.add(
@@ -2048,6 +2078,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("frame", "code.canvas.frame", optionalNameParser);
     console.add("zoom", "code.canvas.set", zoomParser);
     console.add("look", "code.canvas.set", viewParser);
+    console.add("pan", "code.canvas.pan", panParser);
     console.add("drawer", "code.drawer.open", nameParser);
     console.add("drawer-close", "code.drawer.close", ConsoleCommands::none);
     console.add("drawer-file", "code.drawer.file", fileParser);
