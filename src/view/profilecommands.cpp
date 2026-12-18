@@ -1,7 +1,8 @@
 #include "viewcommands.h"
 
+#include "jobsystem.h"
+#include "log.h"
 #include "profilecommands.h"
-#include "trace.h"
 
 #include <nlohmann/json.hpp>
 
@@ -10,7 +11,8 @@
 #include <format>
 #include <sstream>
 
-// The profiler's commands: its history written as a Chrome trace, and its records (src/profile/rpc, shared with the asset server).
+// The profiler's commands: its history written as a Chrome trace, and its records (src/profile/rpc, shared with the asset server); and the
+// job system's record, whose workers fill the profiler's worker tracks.
 
 namespace {
 
@@ -43,7 +45,7 @@ auto parseDump(const std::string& args) -> std::expected<Json, std::string> {
 
 } // namespace
 
-auto registerProfileCommands(RpcRegistry& registry, RpcVerbs& verbs, RpcRecords& records) -> void {
+auto registerProfileCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records) -> void {
     registry.add(
         {
             .name = "introspect.profile",
@@ -63,11 +65,11 @@ auto registerProfileCommands(RpcRegistry& registry, RpcVerbs& verbs, RpcRecords&
                 return;
             }
             auto path = (*result)["path"].get<std::string>();
-            TRACE_EVENT("Engine", "ProfileWritten", path).text(std::format("profile trace written: {}", path));
+            LOG_EVENT("Engine", "ProfileWritten", path).text(std::format("profile trace written: {}", path));
             responder.respond(*result);
         });
 
-    verbs.add("dump-profile", "introspect.profile", parseDump);
+    console.add("dump-profile", "introspect.profile", parseDump);
 
     registry.add(
         {
@@ -89,5 +91,32 @@ auto registerProfileCommands(RpcRegistry& registry, RpcVerbs& verbs, RpcRecords&
             responder.respond(*result);
         });
 
+    registry.add(
+        {
+            .name = "profile.reset",
+            .summary = "Start the profile record's overBudget counts again: the frames over profile.budget.frameMs per thread, and the worst.",
+            .result = "{}",
+        },
+        [](const Json&, RpcResponder responder) {
+            profile::resetOverBudget();
+            LOG_EVENT("Engine", "ProfileReset", "view").text("frames over budget counted from now");
+            responder.respond(Json::object());
+        });
+
+    console.add("profile-reset", "profile.reset", ConsoleCommands::none);
+
     profile::registerProfileRecords(records);
+
+    records.add("jobs", "the job system: workers, frame and background jobs queued, running and completed, the background job running longest", [](RpcResponder responder) {
+        auto stats = JobSystem::stats();
+        Json longest = nullptr;
+        if (!stats.longestBackground.empty()) {
+            longest = {{"name", stats.longestBackground}, {"ms", stats.longestBackgroundMs}};
+        }
+        responder.respond({
+            {"workers", stats.workers},
+            {"frame", {{"queued", stats.frameQueued}, {"running", stats.frameRunning}, {"completed", stats.frameCompleted}}},
+            {"background", {{"queued", stats.backgroundQueued}, {"running", stats.backgroundRunning}, {"completed", stats.backgroundCompleted}, {"longestRunning", longest}}},
+        });
+    });
 }

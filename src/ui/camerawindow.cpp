@@ -1,7 +1,8 @@
 #include "camerawindow.h"
+#include "uistyle.h"
 
 #include "camera.h"
-#include "configwindow.h"
+#include "cvarwindow.h"
 #include "sessionscript.h"
 
 #include <imgui.h>
@@ -49,64 +50,65 @@ auto applyPose(Camera& camera, const float pose[5]) -> void {
     camera.pitch = pose[4];
 }
 
-// Two radio buttons over a Bool configuration value by name: `off` for false, `on` for true.
-auto boolRadios(const char* label, const char* id, std::string_view name, const char* off, const char* on) -> void {
-    auto* value = configBool(name);
+// A row of a property grid with two radio buttons over a Bool cvar by name: `off` for false, `on` for true.
+auto boolRadios(const char* label, std::string_view name, const char* off, const char* on) -> void {
+    auto* value = cvarBool(name);
     if (value == nullptr) {
         return;
     }
+    uistyle::property(label, std::format("{}\n\n{}", value->description(), value->name()));
     int choice = value->get() ? 1 : 0;
-    ImGui::TextUnformatted(label);
-    ImGui::SameLine(150.0f);
-    ImGui::RadioButton(std::format("{}##{}", off, id).c_str(), &choice, 0);
+    uistyle::radioButton(std::format("{}##{}", off, name).c_str(), &choice, 0);
     ImGui::SameLine();
-    ImGui::RadioButton(std::format("{}##{}", on, id).c_str(), &choice, 1);
+    uistyle::radioButton(std::format("{}##{}", on, name).c_str(), &choice, 1);
     value->set(choice == 1);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-        ImGui::SetTooltip("%s\n\n%s", value->description().c_str(), value->name().c_str());
-    }
 }
 
 // The debug camera's section: the main camera is the pose above, which everything placing the camera moves. Its switches are
-// configuration values (tools.debugcamera.*).
+// cvars (tools.debugcamera.*).
 auto drawDebugCamera(DebugCameraState& debug) -> void {
-    bool on = configCheckbox("Debug camera", "tools.debugcamera.on");
-    if (!on) {
+    if (!uistyle::beginProperties("##debugcamera")) {
         return;
     }
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Place behind main")) {
-        debug.placeRequested = true;
+    bool on = cvarProperty("Debug camera", "tools.debugcamera.on");
+    if (on) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Place behind main")) {
+            debug.placeRequested = true;
+        }
+        float pose[5] = {debug.camera.position.x, debug.camera.position.y, debug.camera.position.z, debug.camera.yaw, debug.camera.pitch};
+        uistyle::property("Debug pose");
+        ImGui::TextUnformatted(formatCameraPose(pose).c_str());
+        boolRadios("Controls move (C)", "tools.debugcamera.controlMain", "debug camera", "main camera");
+        // What the main camera drives, each switchable to the debug camera.
+        boolRadios("LOD and streaming", "tools.debugcamera.lod", "main", "debug");
+        boolRadios("Culling", "tools.debugcamera.cull", "main", "debug");
+        boolRadios("Shadows", "tools.debugcamera.shadows", "main", "debug");
+        cvarProperty("Trail", "tools.debugcamera.trail");
+        ImGui::SameLine();
+        ImGui::Text("%zu points", debug.trailPoints.size());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Clear")) {
+            debug.trailPoints.clear();
+        }
     }
-    float pose[5] = {debug.camera.position.x, debug.camera.position.y, debug.camera.position.z, debug.camera.yaw, debug.camera.pitch};
-    ImGui::Text("Debug pose: %s", formatCameraPose(pose).c_str());
-    boolRadios("Controls move (C)", "control", "tools.debugcamera.controlMain", "debug camera", "main camera");
-    // What the main camera drives, each switchable to the debug camera.
-    boolRadios("LOD and streaming", "lod", "tools.debugcamera.lod", "main", "debug");
-    boolRadios("Culling", "cull", "tools.debugcamera.cull", "main", "debug");
-    boolRadios("Shadows", "shadows", "tools.debugcamera.shadows", "main", "debug");
-    configCheckbox("Trail", "tools.debugcamera.trail");
-    ImGui::SameLine();
-    ImGui::Text("%zu points", debug.trailPoints.size());
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Clear")) {
-        debug.trailPoints.clear();
-    }
+    uistyle::endProperties();
 }
 
 // The camera modes' section: following the ground and orbiting, for the camera that has the controls. Following and its height are
-// configuration values (view.camera.follow*).
+// cvars (view.camera.follow*).
 auto drawCameraModes(CameraModesState& modes) -> void {
-    bool follow = configCheckbox("Follow ground", "view.camera.follow");
-    ImGui::SameLine();
-    ImGui::TextDisabled("(G)");
-    if (auto* height = configFloat("view.camera.followHeight")) {
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(120.0f);
-        auto metres = (float) height->get();
-        if (ImGui::DragFloat("height (m)", &metres, 0.05f, 0.0f, 1000.0f, "%.2f")) {
-            (void) height->set(metres);
+    bool follow = false;
+    if (uistyle::beginProperties("##modes")) {
+        follow = cvarProperty("Follow ground (G)", "view.camera.follow");
+        if (auto* height = cvarFloat("view.camera.followHeight")) {
+            uistyle::property("Height (m)", std::format("{}\n\n{}", height->description(), height->name()));
+            auto metres = (float) height->get();
+            if (ImGui::DragFloat("##followheight", &metres, 0.05f, 0.0f, 1000.0f, "%.2f")) {
+                (void) height->set(metres);
+            }
         }
+        uistyle::endProperties();
     }
     if (follow) {
         if (modes.ground) {
@@ -115,7 +117,7 @@ auto drawCameraModes(CameraModesState& modes) -> void {
         } else {
             ImGui::TextDisabled("No drawn surface under the camera: the height is held.");
         }
-        ImGui::Text("Tested %u chunks, %u draws, %llu triangles in %.2f ms", modes.groundChunks, modes.groundDraws, (unsigned long long) modes.groundTriangles, modes.groundMs);
+        ImGui::Text("Tested %u chunks, %u instances, %llu triangles in %.2f ms", modes.groundChunks, modes.groundInstances, (unsigned long long) modes.groundTriangles, modes.groundMs);
     }
     if (modes.orbiting) {
         ImGui::Text("Orbiting %.2f, %.2f, %.2f%s", modes.pivot.x, modes.pivot.y, modes.pivot.z, modes.pivotPicked ? "" : " (the cursor's depth on its way)");
@@ -134,10 +136,11 @@ void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, Debu
         loadBookmarks(state);
     }
     ImGui::SetNextWindowSize(ImVec2(460, 320), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Camera", &show)) {
+    if (!uistyle::beginWindow("Camera", &show)) {
         ImGui::End();
         return;
     }
+    uistyle::beginPanel("##camera");
 
     float pose[5] = {camera.position.x, camera.position.y, camera.position.z, camera.yaw, camera.pitch};
     auto poseText = formatCameraPose(pose);
@@ -243,5 +246,6 @@ void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, Debu
         state.bookmarks.erase(state.bookmarks.begin() + removeIndex);
         saveBookmarks(state);
     }
+    uistyle::endPanel();
     ImGui::End();
 }

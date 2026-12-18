@@ -23,7 +23,7 @@ their archives directly (`build.cpp`). Its users:
 
 - The asset server: its stop signal, its own path (the variant comes from the binary's directory), and the packers it runs (`runProcess`).
 - `ngen-packer-shader`: runs `glslc` from `PATH` (`runProcess`, no shell).
-- RPC discovery: a discovery file whose process is gone is stale (`processAlive`); endpoints and trace streams are named by `processId`.
+- RPC discovery: a discovery file whose process is gone is stale (`processAlive`); endpoints and log streams are named by `processId`.
 - `ngen-view`, `ngen-pack`, `ngen-packdump`, `ngen-worldcheck`: the variant from their own path.
 - `ngen-cli`: its repository root, and the tools it forwards to.
 
@@ -39,4 +39,4 @@ their archives directly (`build.cpp`). Its users:
 ## Visibility
 
 None of its own: what it reports reaches the records of its users (the resident memory in `profile` and the status bar, process ids in every
-endpoint's discovery entry and trace stream name).
+endpoint's discovery entry and log stream name).

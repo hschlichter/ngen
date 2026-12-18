@@ -163,12 +163,12 @@ auto main(int argc, char** argv) -> int {
             .for_source("src/os/oslinux.cpp", [](cxx::ObjectFile& file) { file.only_on({"linux-vulkan"}); })
             .for_source("src/os/oswindows.cpp", [](cxx::ObjectFile& file) { file.only_on({"windows-vulkan"}); });
 
-    // Configuration (src/config/README.md): the engine's settings, typed values declared in code by the system they configure. Standard
-    // library only, beside profile and trace.
-    auto config =
-        cxx::static_library("config")
-            .sources(glob({.include = "src/config/*.cpp"}))
-            .public_include({"src/config"});
+    // Cvars (src/cvar/README.md): the engine's settings, typed values declared in code by the system they configure. Standard
+    // library only, beside profile and log.
+    auto cvar =
+        cxx::static_library("cvar")
+            .sources(glob({.include = "src/cvar/*.cpp"}))
+            .public_include({"src/cvar"});
 
     // Tracy's client, vendored at the version of the Tracy tools it talks to. Compiles to nothing in a configuration without TRACY_ENABLE
     // (gamerelease); programs that link profile link it too.
@@ -186,7 +186,7 @@ auto main(int argc, char** argv) -> int {
             .public_include({"src/profile"})
             .include({"src/rhi"})
             .link(tracy)
-            .link(config)
+            .link(cvar)
             .link(osLib);
 
     // RPC core: frames, JSON-RPC, TCP on loopback, discovery. The standard library plus header-only
@@ -202,13 +202,21 @@ auto main(int argc, char** argv) -> int {
             })
             .link(profile);
 
-    // Trace (src/trace/README.md): structured events in an always-on ring per process, streamed to subscribers over
+    // Log (src/log/README.md): structured events in an always-on ring per process, streamed to subscribers over
     // RPC. Every process that emits events links it, the asset server included.
-    auto traceLib =
-        cxx::static_library("trace")
-            .sources(glob({.include = "src/trace/*.cpp"}))
-            .public_include({"src/trace"})
+    auto logLib =
+        cxx::static_library("log")
+            .sources(glob({.include = "src/log/*.cpp"}))
+            .public_include({"src/log"})
             .link(rpccore)
+            .link(profile);
+
+    // The job system (src/jobs/README.md): workers that run frame jobs (waited for, parallel loops) and background jobs (polled, large
+    // allocations). Standard library and profile only.
+    auto jobs =
+        cxx::static_library("jobs")
+            .sources({"src/jobs/jobsystem.cpp"})
+            .public_include({"src/jobs"})
             .link(profile);
 
     // The profiler's records and dump (src/profile/README.md) for any process with an RPC endpoint: ngen-view and the asset server.
@@ -217,6 +225,7 @@ auto main(int argc, char** argv) -> int {
             .sources(glob({.include = "src/profile/rpc/*.cpp"}))
             .public_include({"src/profile/rpc"})
             .link(rpccore)
+            .link(logLib)
             .link(profile);
 
     // RPC engine layer: method registry with parameter schemas, responders, the endpoint that
@@ -226,7 +235,7 @@ auto main(int argc, char** argv) -> int {
             .sources(glob({.include = "src/rpc/*.cpp"}))
             .public_include({"src/rpc"})
             .link(rpccore)
-            .link(traceLib);
+            .link(logLib);
 
     // The engine side of the asset server's stream (src/asset/README.md).
     auto assetClient =
@@ -235,14 +244,15 @@ auto main(int argc, char** argv) -> int {
             .public_include({"src/asset"})
             .link(rpccore);
 
-    // Session commands: verbs shared by CLI flags, scripts and the camera window.
+    // Session commands: console commands shared by CLI flags, scripts and the camera window.
     auto session =
         cxx::static_library("session")
             .sources(glob({.include = "src/session/**/*.cpp"}))
             .public_include({"src/session"});
 
     // src/rhi is header-only: the backend-agnostic interface. Consumers add the
-    // include path directly; only backends are libraries.
+    // include path directly; only backends are libraries. A backend links profile for
+    // its CPU zones around the driver's allocation calls.
     auto rhivulkan =
         cxx::static_library("rhivulkan")
             .sources(glob({.include = "src/rhi/vulkan/**/*.cpp"}))
@@ -253,6 +263,7 @@ auto main(int argc, char** argv) -> int {
             .include({
                 "src",
             })
+            .link(profile)
             .only_on({"linux-vulkan", "windows-vulkan"});
 
     auto rhi_backend = alias("rhi-backend").select("platform", "linux-vulkan", rhivulkan.owner()).select("platform", "windows-vulkan", rhivulkan.owner());
@@ -296,14 +307,15 @@ auto main(int argc, char** argv) -> int {
                 "src/rhi",
                 "src/rhi/vulkan",
                 "src/scene",
-                "src/trace",
+                "src/log",
                 "src/profile",
                 "external/stb",
                 "external/glm",
             })
-            .link(traceLib)
+            .link(logLib)
             .link(profile)
-            .link(config)
+            .link(jobs)
+            .link(cvar)
             .link(assetClient)
             .link(packer)
             .link(rhi_backend);
@@ -315,14 +327,14 @@ auto main(int argc, char** argv) -> int {
             .sources(glob({.include = "src/rendertools/*.cpp"}))
             .public_include({"src/rendertools"})
             .include({
-                "src/trace",
+                "src/log",
                 "src/profile",
                 "src/rhi",
                 "src/rhi/vulkan",
                 "external/stb",
             })
             .link(renderer)
-            .link(traceLib)
+            .link(logLib)
             .link(profile);
 
     // The view's runtime (src/view/README.md): the scene composed from the packs and placed for the renderer, picking, the camera modes, and
@@ -338,10 +350,11 @@ auto main(int argc, char** argv) -> int {
                 "src/view/cameraflight.cpp",
                 "src/view/assetgoto.cpp",
                 "src/view/viewframe.cpp",
+                "src/view/primquery.cpp",
             })
             .public_include({"src/view"})
             .include({
-                "src/trace",
+                "src/log",
                 "src/profile",
                 "src/rhi",
                 "src/rhi/vulkan",
@@ -351,11 +364,12 @@ auto main(int argc, char** argv) -> int {
             .link(worldLib)
             .link(assetClient)
             .link(packer)
-            .link(config)
-            .link(traceLib)
+            .link(cvar)
+            .link(logLib)
+            .link(jobs)
             .link(profile);
 
-    // The view's commands (src/view/README.md): every engine method, script verb and record, by domain, and the dumps that answer frames later.
+    // The view's commands (src/view/README.md): every engine method, console command and record, by domain, and the dumps that answer frames later.
     // What an agent reaches without the tools or the UI.
     auto viewCommands =
         cxx::static_library("viewcommands")
@@ -363,15 +377,16 @@ auto main(int argc, char** argv) -> int {
                 "src/view/viewcommands.cpp",
                 "src/view/cameracommands.cpp",
                 "src/view/scenecommands.cpp",
+                "src/view/hierarchycommands.cpp",
                 "src/view/lodcommands.cpp",
-                "src/view/configcommands.cpp",
+                "src/view/cvarcommands.cpp",
                 "src/view/displaycommands.cpp",
                 "src/view/profilecommands.cpp",
                 "src/view/viewdumps.cpp",
             })
             .include({
                 "src",
-                "src/trace",
+                "src/log",
                 "src/profile",
                 "src/rhi",
                 "src/rhi/vulkan",
@@ -384,9 +399,10 @@ auto main(int argc, char** argv) -> int {
             .link(rpccore)
             .link(session)
             .link(assetClient)
-            .link(config)
-            .link(traceLib)
+            .link(cvar)
+            .link(logLib)
             .link(profileRpc)
+            .link(jobs)
             .link(profile);
 
     // The tools (src/tools/README.md): the LOD and Streaming tools and the debug camera, their data built from the view's scene. No UI.
@@ -395,7 +411,7 @@ auto main(int argc, char** argv) -> int {
             .sources(glob({.include = "src/tools/*.cpp"}))
             .public_include({"src/tools"})
             .include({
-                "src/trace",
+                "src/log",
                 "src/profile",
                 "src/rhi",
                 "src/rhi/vulkan",
@@ -403,7 +419,7 @@ auto main(int argc, char** argv) -> int {
             .link(viewCommands)
             .link(viewLib)
             .link(renderer)
-            .link(config);
+            .link(cvar);
 
     auto imgui =
         cxx::static_library("imgui")
@@ -424,6 +440,53 @@ auto main(int argc, char** argv) -> int {
             // Vendored: the Vulkan backend sets a flag it reads only when it loads Vulkan's functions itself.
             .for_source("external/imgui/backends/imgui_impl_vulkan.cpp", [](cxx::ObjectFile& file) { file.warning_off("unused-but-set-global"); });
 
+    // FreeType: rasterizes the tools' fonts for ImGui (src/uistyle/README.md). C, so its sources compile as C11. Only the modules for
+    // TrueType fonts are built; src/uistyle/freetypemodules.h lists them, in place of FreeType's list of every module. FreeType's default
+    // options support WOFF fonts through zlib, which ftgzip.c bundles.
+    auto freetype =
+        cxx::static_library("freetype")
+            .sources({
+                "external/freetype/src/base/ftsystem.c",
+                "external/freetype/src/base/ftinit.c",
+                "external/freetype/src/base/ftdebug.c",
+                "external/freetype/src/base/ftbase.c",
+                "external/freetype/src/base/ftbbox.c",
+                "external/freetype/src/base/ftglyph.c",
+                "external/freetype/src/base/ftbitmap.c",
+                "external/freetype/src/base/ftsynth.c",
+                "external/freetype/src/base/ftmm.c",
+                "external/freetype/src/autofit/autofit.c",
+                "external/freetype/src/truetype/truetype.c",
+                "external/freetype/src/psnames/psnames.c",
+                "external/freetype/src/sfnt/sfnt.c",
+                "external/freetype/src/smooth/smooth.c",
+                "external/freetype/src/gzip/ftgzip.c",
+            })
+            .std("c11")
+            .compile_flag("-x")
+            .compile_flag("c")
+            .define("FT2_BUILD_LIBRARY")
+            .define("FT_CONFIG_MODULES_H=\"freetypemodules.h\"")
+            .include({"src/uistyle"})
+            .public_include({"external/freetype/include"});
+
+    // The tools' ImGui style and fonts (src/uistyle/README.md). The fonts are compiled in with #embed, a clang extension in C++, and
+    // rasterized by FreeType through ImGui's FreeType font loader.
+    auto uistyle =
+        cxx::static_library("uistyle")
+            .sources({
+                "src/uistyle/uistyle.cpp",
+                "external/imgui/misc/freetype/imgui_freetype.cpp",
+            })
+            .public_include({"src/uistyle"})
+            .include({"external/imgui/misc/freetype"})
+            .link(imgui)
+            .link(freetype)
+            .for_source("src/uistyle/uistyle.cpp", [](cxx::ObjectFile& file) {
+                file.warning_off("c23-extensions");
+                file.compile_flag("--embed-dir=external/imgui/misc/fonts");
+            });
+
     auto ui =
         cxx::static_library("ui")
             .sources(glob({.include = "src/ui/**/*.cpp"}))
@@ -431,7 +494,7 @@ auto main(int argc, char** argv) -> int {
             .include({
                 "src",
                 "src/asset",
-                "src/trace",
+                "src/log",
                 "src/rhi",
                 "src/rhi/vulkan",
                 "src/renderer",
@@ -444,10 +507,12 @@ auto main(int argc, char** argv) -> int {
                 "external/json/single_include",
             })
             .link(toolsLib)
+            .link(uistyle)
+            .link(freetype)
             .link(rendertools)
             .link(renderer)
             .link(profile)
-            .link(config)
+            .link(cvar)
             .link(session)
             .link(imgui);
 
@@ -474,10 +539,10 @@ auto main(int argc, char** argv) -> int {
 
     // Assets (src/asset/README.md): one packer program per asset type, and ngen-asset-server, which packs on
     // request with the rules in the root pack.cpp and streams the results. Nothing here lists assets.
-    auto packerShader = cxx::program("ngen-packer-shader").sources({"src/apps/packershader.cpp"}).link(packer).link(profile).link(tracy).link(config).link(osLib);
-    auto packerCopy = cxx::program("ngen-packer-copy").sources({"src/apps/packercopy.cpp"}).link(packer).link(profile).link(tracy).link(config).link(osLib);
-    auto packerTexture = cxx::program("ngen-packer-texture").sources({"src/apps/packertexture.cpp"}).include({"external/stb"}).link(packer).link(profile).link(tracy).link(config).link(osLib);
-    auto packerExr = cxx::program("ngen-packer-exr").sources({"src/apps/packerexr.cpp"}).include({"external/stb", "external/tinyexr"}).link(packer).link(profile).link(tracy).link(config).link(osLib);
+    auto packerShader = cxx::program("ngen-packer-shader").sources({"src/apps/packershader.cpp"}).link(packer).link(profile).link(tracy).link(cvar).link(osLib);
+    auto packerCopy = cxx::program("ngen-packer-copy").sources({"src/apps/packercopy.cpp"}).link(packer).link(profile).link(tracy).link(cvar).link(osLib);
+    auto packerTexture = cxx::program("ngen-packer-texture").sources({"src/apps/packertexture.cpp"}).include({"external/stb"}).link(packer).link(profile).link(tracy).link(cvar).link(osLib);
+    auto packerExr = cxx::program("ngen-packer-exr").sources({"src/apps/packerexr.cpp"}).include({"external/stb", "external/tinyexr"}).link(packer).link(profile).link(tracy).link(cvar).link(osLib);
     // ngen-packdump: prints a scene pack, from a file or fetched from the asset server, as JSON.
     auto packDump = cxx::program("ngen-packdump")
                         .sources({"src/apps/packdump.cpp"})
@@ -488,9 +553,9 @@ auto main(int argc, char** argv) -> int {
                         .link(profile)
                         .link(tracy)
                         .link(osLib)
-                        .link(config);
+                        .link(cvar);
     // ngen-pack: has the asset server pack everything a scene can reach, so a view opens it from a full cache.
-    auto scenePack = cxx::program("ngen-pack").sources({"src/apps/pack.cpp"}).include({"src/asset", "src/asset/pack"}).link(packer).link(assetClient).link(rpccore).link(profile).link(tracy).link(config).link(osLib);
+    auto scenePack = cxx::program("ngen-pack").sources({"src/apps/pack.cpp"}).include({"src/asset", "src/asset/pack"}).link(packer).link(assetClient).link(rpccore).link(profile).link(tracy).link(cvar).link(osLib);
     // meshoptimizer: welding and meshlets for the USD packer's meshes.
     auto meshoptimizer = cxx::static_library("meshoptimizer").sources(glob({.include = "external/meshoptimizer/src/*.cpp"})).public_include({"external/meshoptimizer/src"});
     // The USD packer (src/asset/README.md): one USD file to a layer pack plus its meshes and materials. It links OpenUSD; the USD half
@@ -519,7 +584,7 @@ auto main(int argc, char** argv) -> int {
             .link(profile)
             .link(tracy)
             .link(osLib)
-            .link(config)
+            .link(cvar)
             .lib_search("external/openusd_build/lib")
             .rpath((std::filesystem::current_path() / "external/openusd_build/lib").string())
             .link_flag("-lusd_usd")
@@ -543,7 +608,7 @@ auto main(int argc, char** argv) -> int {
             .depend_on(runtimeDlls.owner());
     // ngen-worldcheck and ngen-usdcheck (src/world/README.md): a scene's fingerprint as the World composes it from packs, and as
     // OpenUSD composes it, to compare. ngen-usdcheck links OpenUSD and builds as C++20, as OpenUSD's headers require.
-    auto worldCheck = cxx::program("ngen-worldcheck").sources({"src/apps/worldcheck.cpp"}).include({"src/asset"}).link(worldLib).link(packer).link(assetClient).link(rpccore).link(profile).link(tracy).link(config).link(osLib);
+    auto worldCheck = cxx::program("ngen-worldcheck").sources({"src/apps/worldcheck.cpp"}).include({"src/asset"}).link(worldLib).link(packer).link(assetClient).link(rpccore).link(profile).link(tracy).link(cvar).link(osLib);
     auto usdCheck =
         cxx::program("ngen-usdcheck")
             .sources({"src/apps/usdcheck.cpp"})
@@ -588,14 +653,14 @@ auto main(int argc, char** argv) -> int {
                 "src/asset/pack",
                 "src/asset/server",
             })
-            .link(traceLib)
+            .link(logLib)
             .link(profileRpc)
             .link(rpccore)
             .link(packer)
             .link(profile)
             .link(tracy)
             .link(osLib)
-            .link(config)
+            .link(cvar)
             .depend_on(packerShader)
             .depend_on(packerCopy)
             .depend_on(packerTexture)
@@ -606,7 +671,6 @@ auto main(int argc, char** argv) -> int {
         cxx::program("ngen-view")
             .sources({
                 "src/apps/view.cpp",
-                "src/jobsystem.cpp",
                 "src/imguibackendvulkan.cpp",
                 "src/renderdoccapture.cpp",
             })
@@ -614,7 +678,7 @@ auto main(int argc, char** argv) -> int {
                 "src",
                 "src/view",
                 "src/tools",
-                "src/trace",
+                "src/log",
                 "src/rhi",
                 "src/rhi/vulkan",
                 "src/renderer",
@@ -631,12 +695,13 @@ auto main(int argc, char** argv) -> int {
                 "external/imgui/backends",
                 "external/renderdoc", // renderdoc_app.h only; the library is dlopen'd at runtime
             })
-            .link(traceLib)
+            .link(logLib)
             .link(profileRpc)
             .link(profile)
+            .link(jobs)
             .link(tracy)
             .link(osLib)
-            .link(config)
+            .link(cvar)
             .link(session)
             .link(rhivulkan)
             .link(renderer)
@@ -645,6 +710,8 @@ auto main(int argc, char** argv) -> int {
             .link(viewLib)
             .link(rendertools)
             .link(ui)
+            .link(uistyle)
+            .link(freetype)
             .link(imgui)
             .link(rpc)
             .link(rpccore)
@@ -663,6 +730,8 @@ auto main(int argc, char** argv) -> int {
             .sources(glob({.include = "src/introspect/*.cpp"}))
             .public_include({"src/introspect"})
             .link(rpccore)
+            .link(uistyle)
+            .link(freetype)
             .link(imgui);
     auto introspectTool =
         cxx::program("ngen-introspect")
@@ -673,7 +742,9 @@ auto main(int argc, char** argv) -> int {
             .link(profile)
             .link(tracy)
             .link(osLib)
-            .link(config)
+            .link(cvar)
+            .link(uistyle)
+            .link(freetype)
             .link(imgui)
             .link_flags(sdl3_libs)
             .depend_on(runtimeDlls.owner());
@@ -692,6 +763,11 @@ auto main(int argc, char** argv) -> int {
                 "external/stb", // screenshot PNG writer; the one third-party header examples may use
             })
             .link(rhi_backend)
+            // The backend's zones around the driver's allocation calls.
+            .link(profile)
+            .link(tracy)
+            .link(cvar)
+            .link(osLib)
             .link("shaderc_shared")
             .link_flags(sdl3_libs)
             .depend_on(runtimeDlls.owner());

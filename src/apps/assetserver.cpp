@@ -6,7 +6,7 @@
 // the project's pack.cpp, compiled in.
 
 #include "assetserver.h"
-#include "assettrace.h"
+#include "assetlog.h"
 #include "os.h"
 #include "profile.h"
 
@@ -62,11 +62,11 @@ auto main(int argc, char** argv) -> int {
         std::println(stderr, "ngen-asset-server: {}", started.error());
         return 1;
     }
-    traceLine("ngen-asset-server {} in {} on 127.0.0.1:{}, pid {}, ready {:.0f} ms after start", server.variant(), fs::current_path().string(), server.port(), os::processId(), trace::msSinceStart());
+    logLine("ngen-asset-server {} in {} on 127.0.0.1:{}, pid {}, ready {:.0f} ms after start", server.variant(), fs::current_path().string(), server.port(), os::processId(), logging::msSinceStart());
 
     auto received = os::waitForStopSignal();
-    traceLine("{}: stopping", received);
+    logLine("{}: stopping", received);
     server.stop();
-    traceLine("stopped");
+    logLine("stopped");
     return 0;
 }

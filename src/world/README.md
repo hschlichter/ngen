@@ -1,44 +1,47 @@
 # World
 
 The World is the runtime scene: every prim of a scene, composed from its scene packs (`src/asset/README.md`, "Scene packs"), with no USD
-in it. `WorldComposer` composes it as USD composes a stage, for what the engine composes; `World::visit` walks it with every entity's full path and resolved state (ngen-worldcheck's fingerprint); ngen-view walks the stage and the contents itself, by their links, to place them (`src/view/README.md`, "The placement tree"). Nothing here fetches:
+in it. `WorldComposer` composes it as USD composes a stage, for what the engine composes; `World::visit` walks it with every prim's full path and resolved state (ngen-worldcheck's fingerprint); ngen-view walks the stage and the contents itself, by their links, to place them (`src/view/README.md`, "The placement tree"). Nothing here fetches:
 the caller feeds the composer packs from the asset server.
 
-![USD files (a root layer, its sublayers, a referenced asset, a payload per LOD level, variant sets) packed by ngen-packer-usd into layer packs, composed by WorldComposer into a World of entities and components, read by ngen-view's placement and by ngen-worldcheck, whose fingerprint is compared with ngen-usdcheck's from OpenUSD.](../../screenshots/world_overview.svg)
+![USD files (a root layer, its sublayers, a referenced asset, a payload per LOD level, variant sets) packed by ngen-packer-usd into layer packs, composed by WorldComposer into a World of prims and tables, read by ngen-view's placement and by ngen-worldcheck, whose fingerprint is compared with ngen-usdcheck's from OpenUSD.](../../screenshots/world_overview.svg)
 
 | Files | What |
 |---|---|
-| `world.*` | `World`, `WorldContent`, `Entity` and the components, `visit` |
+| `world.*` | `World`, `WorldContent`, `Prim` and the tables, `visit` |
 | `worldcomposer.*` | `WorldComposer`: layer packs to a `World` |
 | `xformops.*` | a prim's local transform from its `xformOpOrder` |
 | `fingerprint.h` | the fingerprint line `ngen-worldcheck` and `ngen-usdcheck` print |
 | `primpath.*` | prim paths: a child's path, a content's path joined where it is placed, whether a path is at or under another; the view and the tools use the same |
+| `loadrules.h` | which payloads load, as `UsdStageLoadRules` decides it; header-only and C++20, so `ngen-usdcheck` decides with the same code |
 
 ## What a World holds
 
-- **Every composed prim is an entity**, whatever its type or purpose: scopes, shaders, guides, classes, `over`-only prims, inactive prims
-  (without children, as in USD). What is drawn is decided when the World is read (purpose, visibility, LOD levels), not by leaving entities
+- **Every composed prim is an prim**, whatever its type or purpose: scopes, shaders, guides, classes, `over`-only prims, inactive prims
+  (without children, as in USD). What is drawn is decided when the World is read (purpose, visibility, LOD levels), not by leaving prims
   out.
 - **Instanced content is kept once.** An instance (an instanceable prim with arcs) names a prototype in `World::contents` and has no
   children of its own; instances with the same arcs share one prototype. A prototype's paths are relative to it (`/Top`); `visit` expands
-  instances and gives every entity its full path.
-- **An entity** has its name, type, parent and children, whether it is defined, abstract (a class) and active, its point count (point-based
+  instances and gives every prim its full path.
+- **An prim** has its name, type, parent and children, whether it is defined, abstract (a class) and active, its point count (point-based
   prims), its authored purpose and visibility, its local transform (types that are `UsdGeomXformable`), the mesh asset its geometry is and the
-  material asset it is, its variant sets as composed (`variantSelections`: each set and the variant selected), and, for a material, its
+  material asset it is, its variant sets as composed (`variantSets`: each set, the variant selected, the variants its nodes author and whether a
+  session opinion selects it), and, for a material, its
   own inputs as composed (`materialInputs`, its interface), and its material binding (the
-  bound material as a key, `materialKey`: its pack's asset id and its inputs' values, `<asset>?<input>=<value>&…`, and
+  bound material instance as a key, `materialInstanceKey`: its pack's asset id and its inputs' values, `<asset>?<input>=<value>&…`, and
   `strongerThanDescendants`). A material that references another file's network and sets its inputs (a tile setting a library
   material's texture) is that file's pack with this one's values.
-- **Components** beside the entities, per content: lights (UsdLux's inputs, with UsdLux's fallbacks; a dome's image, its `texture:format` and its
+- **Tables** beside the prims, per content: lights (UsdLux's inputs, with UsdLux's fallbacks; a dome's image, its `texture:format` and its
   pole axis, `Y` for a `DomeLight` and `poleAxis` for a `DomeLight_1`), LOD roots (levels, default index, loaded levels,
   and every heuristic it names, `LodRoot::heuristics`) point instancers (`PointInstancerData`: prototypes,
   and per point its prototype, its transform from `positions`, `orientations` and `scales` as UsdGeomPointInstancer composes them, and whether
-  `invisibleIds` hides it; arrays not matching `protoIndices` make no points, as in USD) and payload placements (asset ids, loaded, `extentsHint`).
+  `invisibleIds` hides it; arrays not matching `protoIndices` make no points, as in USD) and payload placements (asset ids, loaded,
+  `extentsHint`; `pending` while a loaded payload's layer pack is not held, `failed` once it failed).
 - **Scene metadata**: the root layer's up axis and meters per unit, with USD's fallbacks (Y, 0.01) when it authors none; the root layer
   stack's asset ids.
 - **`visit`** resolves down the hierarchy: world transforms (`!resetXformStack!` included), visibility (an invisible prim hides its
   subtree), purpose (inherited from the nearest ancestor that authors one), the bound material (the nearest binding, unless an ancestor's is
-  `strongerThanDescendants`), and whether the entity is in a LOD level its root doesn't draw, and whether it is under a PointInstancer's prototype beneath the
+  `strongerThanDescendants`), and whether the prim is in a LOD level its root doesn't draw, and whether it is under a PointInstancer's prototype beneath the
   instancer (drawn per point, not where it is; it is still visited, as it is a prim of the stage).
 
 ## Composition
@@ -67,6 +70,10 @@ has:
   its own sets to the prim composed; the target's ancestors choose theirs where they are. A set with no selection composes no variant (no
   fallbacks), and a selection naming a variant that isn't authored is a message. The variant nodes are kept nodes of an instance, so
   instances with different selections have different prototypes.
+- **Session variant selections** (`setVariantSelection`, the view's session opinions): the strongest selection of a set for a prim by its
+  full path, as a session layer's `variants` opinion is. They apply to the stage's own prims and to LOD levels outside prototypes; one below an
+  instance is ignored and reported, as USD ignores session opinions there. A selection on an instance prim itself gives it a prototype of its
+  own. Changing one drops every kept content, as a changed pack does, since a selection below a kept content's root doesn't change its key.
 - **Instancing**, as USD's `Pcp_ChildNodeIsInstanceable`: an instanceable prim is an instance when an arc authored on it brings specs. Its
   prototype keeps only those nodes (with specs, in the subtree of an arc authored on the instance) and composes once for every instance with
   the same ones; every other node is inert below the instance: the local layer stack, and arcs from the instance's ancestors (a model file's
@@ -79,20 +86,28 @@ names them all, which is where order matters (a LOD root's levels).
 
 ## Loading: payloads and LOD levels
 
-Every payload loads, except those under a LOD root's levels that aren't loaded. A LOD root (a prim with `LODRootAPI`) has as levels, finest first, the
+Which payloads load outside LOD levels is the load rules' (`loadrules.h`, `setLoadRule`, `setLoadPolicy`), as `UsdStageLoadRules` decides it:
+rules by prim path (`All`: the prim and its descendants; `Only`: the prim alone; `None`), the most specific at or above a prim deciding, and
+the open policy (load all, as by default, or load none, `--unloaded`) for a prim no rule covers. A prim no rule loads still loads when a rule
+below it loads something, so that what is below can be reached. In the stage's own content each payload prim is decided by its own path, not
+by its parent's decision; an instance's interior loads as the rules give the instance's descendants (no rule applies inside an instance, and
+one there is reported). A streaming LOD level's payloads are residency's, never the rules': a rule inside a level is reported and ignored.
+`ngen-usdcheck` loads with the same rules, so the fingerprints compare.
+
+Every payload the rules load loads, except those under a LOD root's levels that aren't loaded. A LOD root (a prim with `LODRootAPI`) has as levels, finest first, the
 children UsdLod counts as LOD items: defined, active and not abstract (an `over` naming a child isn't a level, and doesn't shift the indices). UsdLod
 also asks them to be loaded; here loading a level is the engine's, so a level counts loaded or not, and a child defined only by its payload counts.
 `ngen-usdcheck` counts them the same way.
 
-![The two kinds of LOD root side by side: a streaming root whose levels are payloads, each a linked content of its own, and a render-LOD root whose levels are composed in place and picked per placement by the GPU.](../../screenshots/world_lod_root_kinds.svg)
+![The two kinds of LOD root side by side: a streaming root whose levels are payloads, each a linked content of its own, and a LOD-group root whose levels are composed in place and picked per placement by the GPU.](../../screenshots/world_lod_root_kinds.svg)
 
 **Two kinds of root, from what is authored** (`LodRoot::streams`):
 - **Streaming**: a level has a payload. A root wants a level, `lod:default:index` until `setLodLevel` sets one for its path, and loads the
-  levels the reader sets for it (`setResidentLevels`: ngen-view's residency), else the wanted one and its coarsest. `visit` draws the finest loaded
-  level not finer than the wanted one, else the coarsest loaded one; a level the reader hasn't made resident isn't loaded, so it falls back to
+  levels the reader sets for it (`setResidentLevels`: ngen-view's residency), else the desired one and its coarsest. `visit` draws the finest loaded
+  level not finer than the desired one, else the coarsest loaded one; a level the reader hasn't made resident isn't loaded, so it falls back to
   a coarser one. Whether a loaded level has everything it draws is the reader's to judge (ngen-view's, `src/view/README.md`, "Switching
   levels"). Each level is a content of its own (below).
-- **Render LOD**: no level has a payload (levels that are references or inline, as an asset's `lod0`… into its one geometry file). Every
+- **LOD groups**: no level has a payload (levels that are references or inline, as an asset's `lod0`… into its one geometry file). Every
   level is composed in place with the root's content, as USD composes it, and is loaded (`LodRoot::loaded` holds them all); which one draws
   is the renderer's, per placement, and `visit` walks them as children. Loading, linking, `setLodLevel` and the sections below concern
   streaming roots.
@@ -111,17 +126,17 @@ thresholds, coarser than the previous state only past the unload thresholds. `ch
 root against the root above it: a threshold per level boundary, each imaging distance threshold at or before its load radius, each load radius
 at or before its unload radius, a child's imaging thresholds and unload radii inside its parent's first imaging threshold and load radius; it
 reports, it corrects nothing. `pickLodLevel` is UsdLod's `ComputeLOD` for both kinds, with its blend bands (inside one: the finer level and the next one's share), and
-hysteresis at a boundary without a band, against the level wanted before; the view and the GPU's pick follow it. `ngen-worldcheck` and
+hysteresis at a boundary without a band, against the level desired before; the view and the GPU's pick follow it. `ngen-worldcheck` and
 `ngen-usdcheck` print every root's heuristics (`--lod-heuristics`, unload thresholds included), `ngen-worldcheck --lod-authoring` the contract's
 findings over the roots it reaches, and `ngen-usdcheck --lod-picks` gives UsdLod's fractional level for given cameras. A level's own authored visibility is for readers that don't select LOD (UsdLod's recommendation is the default level visible, the others
-invisible): the level the engine draws is shown whatever it authors, and visibility below it applies as usual (`Entity::lodItem`).
+invisible): the level the engine draws is shown whatever it authors, and visibility below it applies as usual (`Prim::lodItem`).
 
 A LOD root inside a prototype loads, in the prototype, every level any of its instances wants; which level each instance wants and draws
 is state of the instance (`World::lodLevels`, by the root's full path), outside the prototype. USD instead gives instances with different
 loaded levels different prototypes.
 
-**A level is a content of its own.** A LOD root's children are stand-in entities, one per level; each is linked (`Entity::linkedContent`) to
-a content in `World::contents` whose entity 0 is the level prim itself, composed loaded or not (a loaded level's payload brings opinions
+**A level is a content of its own.** A LOD root's children are stand-in prims, one per level; each is linked (`Prim::linkedContent`) to
+a content in `World::contents` whose prim 0 is the level prim itself, composed loaded or not (a loaded level's payload brings opinions
 for the level prim too), with everything under it. `visit` walks a level as that content. Which levels load is decided after composing, by
 linking (resolution): so changing a level never changes the content its root is in, only which level content its stand-in links to.
 
@@ -147,7 +162,7 @@ resolution and the bindings took.
 
 Every content has a `version`, new each time it is composed: a reader can keep what it derived from a content by version. After each compose
 and relink, a kept content the resolution didn't reach is let go at once (`stats().released`): emptied in place (its index stays, a new
-version, no entities) and composed again if it is reached later. A content being composed (incomplete, composed this round) and the
+version, no prims) and composed again if it is reached later. A content being composed (incomplete, composed this round) and the
 prototypes it uses yet are held, so a level waiting for packs doesn't compose its prototypes again every round. Which levels stay loaded is
 the caller's (`setResidentLevels`).
 
@@ -183,7 +198,9 @@ cmp /tmp/usd.txt /tmp/world.txt
 
 A fingerprint (`fingerprint.h`) is one line per prim, instances expanded, sorted: its path, its type and its point count (0 unless it is
 point-based), and with `--transforms` its world matrix. `--lod <root path>=<level>` sets a LOD root's level before composing, in both tools;
-`--instancing` prints instance and prototype counts instead; `--instancers` prints every PointInstancer's points instead, a line each: the
+`--variant <prim path>:<set>=<variant>` sets a session variant selection (a session layer's, in `ngen-usdcheck`), and `--load`,
+`--load-only`, `--unload` and `--unloaded` add load rules and the open policy, in both tools; `--instancing` prints instance and prototype
+counts instead; `--instancers` prints every PointInstancer's points instead, a line each: the
 instancer and the point's id, its prototype, whether it is shown, and its world matrix (USD's from `ComputeInstanceTransformsAtTime`, as
 authored: a half-precision quaternion isn't normalized, in either). Both run in the asset server's directory; `ngen-usdcheck` reads the files from
 disk there. A prim the packer warned about (an inherit, an `over` authoring geometry) differs where the warning says it does.

@@ -1,4 +1,5 @@
 #include "framegraphnodeview.h"
+#include "uistyle.h"
 
 #include <imgui.h>
 
@@ -282,7 +283,7 @@ void drawFrameGraphNodeView(const FrameGraphDebugSnapshot& snap, std::optional<u
     static float zoom = 1.0f;
     static bool panFromLeftDrag = false;
 
-    ImGui::BeginChild("##fg_graph_canvas", ImVec2(0, 0), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove);
+    uistyle::beginPanel("##fg_graph_canvas", ImVec2(0, 0), ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove);
     ImVec2 canvasScreenOrigin = ImGui::GetCursorScreenPos();
     ImVec2 canvasSize = ImGui::GetContentRegionAvail();
     auto* dl = ImGui::GetWindowDrawList();
@@ -386,5 +387,5 @@ void drawFrameGraphNodeView(const FrameGraphDebugSnapshot& snap, std::optional<u
     std::snprintf(zoomText, sizeof(zoomText), "%.0f%%", zoom * 100.0f);
     dl->AddText({canvasScreenOrigin.x + 8.0f, canvasScreenOrigin.y + 6.0f}, IM_COL32(180, 180, 180, 200), zoomText);
 
-    ImGui::EndChild();
+    uistyle::endPanel();
 }

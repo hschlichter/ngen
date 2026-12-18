@@ -1,4 +1,5 @@
 #include "memorywindow.h"
+#include "uistyle.h"
 
 #include "framegraphdebug.h"
 #include "uiformat.h"
@@ -42,7 +43,9 @@ auto drawHeaps(const RenderDebugSnapshot& s) -> void {
 } // namespace
 
 auto drawMemoryWindow(bool& show, const std::optional<RenderDebugSnapshot>& snap, MemoryWindowState& state) -> void {
-    if (!ImGui::Begin("Memory", &show)) {
+    // A first size: the window's panels fill what they are given, so a window fitted to them would open as a strip.
+    ImGui::SetNextWindowSize(ImVec2(640, 560), ImGuiCond_FirstUseEver);
+    if (!uistyle::beginWindow("Memory", &show)) {
         ImGui::End();
         return;
     }
@@ -72,6 +75,7 @@ auto drawMemoryWindow(bool& show, const std::optional<RenderDebugSnapshot>& snap
     ImGui::Text("Frame #%llu: %zu allocations, %s", (unsigned long long) s.frameIndex, s.allocations.size(), formatByteCount(total, buf, sizeof(buf)));
     char b2[32];
     ImGui::Text("GpuOnly %s   CpuToGpu %s", formatByteCount(gpuOnly, buf, sizeof(buf)), formatByteCount(cpuToGpu, b2, sizeof(b2)));
+    uistyle::beginPanel("##memory");
     if (ImGui::CollapsingHeader("Heaps", ImGuiTreeNodeFlags_DefaultOpen)) {
         drawHeaps(s);
     }
@@ -176,5 +180,6 @@ auto drawMemoryWindow(bool& show, const std::optional<RenderDebugSnapshot>& snap
             ImGui::EndTable();
         }
     }
+    uistyle::endPanel();
     ImGui::End();
 }

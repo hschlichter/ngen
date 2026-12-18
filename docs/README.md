@@ -55,6 +55,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_meshlet_performance.md](plan_meshlet_performance.md) — the meshlet and occlusion path measured and squeezed on the test world: workgroup skipping, a parallel scan, group boxes, occlusion in the geometry pass, meshlet packs, a slim culling record; 68.9 → 15.3 ms at `flight_10` (landed)
 - [plan_meshlet_culling_visibility.md](plan_meshlet_culling_visibility.md) — meshlet culling counted and shown: drawn means after meshlet culling everywhere, meshlets tested against the frame's final depth in the geometry pass, a `meshletcull` debug view, the work-item growth bug (landed)
 - [plan_subset_bounds.md](plan_subset_bounds.md) — each subset instance culled by its own subset's box, cascades drawn per subset, the meshlet capture decoded (landed)
+- [plan_cluster_lod.md](plan_cluster_lod.md) — cluster LOD (CLOD, Nanite-style): every mesh packed as a cluster DAG (meshoptimizer's `clusterlod.h`), clusters selected per meshlet in the task shader by projected error from the main camera, inside a UsdLod level, whole DAG resident (draft; a prototype run, apart from the roadmap's order)
 - [basic_lighting_pass_plan.md](basic_lighting_pass_plan.md) — (superseded by v2)
 - [basic_lighting_pass_plan_v2.md](basic_lighting_pass_plan_v2.md) — deferred G-buffer + lighting pass (landed)
 - [plan_threaded_rendering.md](plan_threaded_rendering.md) — dedicated render thread with snapshots (landed)
@@ -71,6 +72,9 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [usd_scene_system_status.md](usd_scene_system_status.md) — what is actually built; phase completion table
 - [plan_usd_lights.md](plan_usd_lights.md) — multiple USD lights in the deferred pass (in progress)
 - [usd_payloads_and_variants.md](usd_payloads_and_variants.md) — reference notes on payloads and variants
+- [plan_terrain.md](plan_terrain.md) — terrain: Caldera's ground looking good near and far at full map scale, the stress test the same work; measured first, then what the look needs (UVs fixed in the fork, the baked map, a layered material from MaterialX's standard nodes, PBR, clutter at scale); leans to terrain as meshes, no heightfield system (draft)
+- [plan_preview_surface.md](plan_preview_surface.md) — every `UsdPreviewSurface` input packed (texture transforms, scale and bias, the primvar read, wrap modes, the PBR inputs), the ones that change today's look applied; PBR shading its own plan after it (draft)
+- [plan_pbr_shading.md](plan_pbr_shading.md) — PBR shading and tone mapping: UsdPreviewSurface's metallic workflow (GGX, Lambert), normal maps on a derived tangent frame, a material G-buffer target, raw textures packed as their own form, specular from the sun and a prefiltered sky, Khronos PBR Neutral tone mapping with manual exposure, sRGB output on any backbuffer (draft)
 - [usd_driven_scene_system_architecture_modern_c_engine.md](usd_driven_scene_system_architecture_modern_c_engine.md) — Model A vs Model B discussion behind the chosen design
 - [architecture_preview_vs_authoring.md](architecture_preview_vs_authoring.md) — preview vs authoring edit flow (no layer writes during preview)
 - [plan_prim_creation.md](plan_prim_creation.md) — prim creation UI + procedural shape meshes (landed)
@@ -89,6 +93,10 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_translate_gizmo.md](plan_translate_gizmo.md) — translate gizmo (landed)
 - [plan_rotate_gizmo.md](plan_rotate_gizmo.md) — rotate gizmo (landed)
 - [plan_coordinate_gizmo.md](plan_coordinate_gizmo.md) — 3D axis orientation gizmo (landed)
+- [plan_imgui_godot_style.md](plan_imgui_godot_style.md) — the tools' ImGui style, with embedded DroidSans and Cousine fonts rasterized by FreeType, in `src/uistyle/` (landed)
+- [plan_imgui_property_grid.md](plan_imgui_property_grid.md) — labels on the left: a property grid in `uistyle` for the settings windows (Render Debug's View tab, Culling, Camera, LOD) (landed)
+- [plan_imgui_number_fields.md](plan_imgui_number_fields.md) — number fields as spin sliders: drag to change, click to type, a thin bar for a ranged value, in `uistyle` (landed)
+- [plan_hierarchy_window.md](plan_hierarchy_window.md) — the Hierarchy window: the World's prims browsed and inspected, variant selections and payload load rules (after `UsdStageLoadRules`) as session opinions, checked against OpenUSD; generic, for any USD scene (landed)
 
 ## Infrastructure
 
@@ -103,6 +111,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
   - [plan_texture_packer.md](plan_texture_packer.md) — step 2: `ngen-packer-texture` decodes and mip-maps textures once, at pack time; RGBA8 sRGB with the full chain, the view uploads what arrives (landed)
   - [plan_texture_batch.md](plan_texture_batch.md) — step 2: a scene's textures requested in one batch, so the asset server packs them in parallel (landed)
   - [plan_status_bar.md](plan_status_bar.md) — ngen-view status bar (fps, frame and GPU time, CPU and GPU memory, asset counts); screenshots without UI unless `--show-ui` (landed)
+  - [plan_status_bar_links.md](plan_status_bar_links.md) — the status bar's sections open their windows when clicked (landed)
   - [plan_build_server.md](plan_build_server.md) — step 2: build server as the default path (only the build path starts it), `--no-server`, RPC builds, request-driven packing by extension with no pack targets, packed data streamed to clients, the view needs a server, graph and helper reload, variant lock (superseded by plan_asset_server.md)
   - [plan_editor_split.md](plan_editor_split.md) — step 3: deltas and incremental GPU scene in the view (phase A), then `ngen-editor` as its own process with USD, view gizmos as local opinions, editor-owned selection (phase B) (draft)
   - [plan_introspect_tool.md](plan_introspect_tool.md) — step 4, reshaped: `ngen-introspect` queries every process's data and gathers every trace; a trace library replaces the observation bus; agents verify through the tool; the view keeps its windows (landed)
@@ -117,6 +126,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
   - [plan_streaming_tool.md](plan_streaming_tool.md) — the Streaming window (overview, roots, inspector, configuration, measurement), a top-down map, bounds/rings/labels overlays and a `streaming` view mode, the Engine Map's Residency node (landed)
   - [plan_debug_camera.md](plan_debug_camera.md) — a debug camera to render from while the main camera keeps deciding residency, LOD and (optionally) culling; the main camera's frustum, body and trail drawn; input handed to either; the main camera drives LOD and streaming, culling and shadows, each switchable (landed)
   - [plan_camera_modes.md](plan_camera_modes.md) — orbit while Left Alt is held (around the surface under the cursor, from the pick's depth) and ground following over the render geometry, a naive ray down with no acceleration structure; ground from collision deferred to Physics; on the debug camera plan (landed)
+  - [plan_streaming_spikes.md](plan_streaming_spikes.md) — no frame over 16.7 ms of main- or render-thread work while streaming: large allocations on background jobs with growth ahead, instance growth copied on the GPU instead of repacked, bounds from the placement tree, the scene-changes lock narrowed, the job system as a library with frame and background jobs and a parallel loop, spikes counted in the `profile` record (landed)
   - [plan_streaming_budgets.md](plan_streaming_budgets.md) — GPU geometry, GPU texture and CPU pack budgets and a request limit; roots granted a coarser state by priority when the wanted set doesn't fit, coarser levels requested first, a margin at the edge instead of time (draft, set aside: no observed need)
   - [plan_variants_pointinstancer.md](plan_variants_pointinstancer.md) — variant sets composed as Pcp does and `PointInstancer` as a World component drawn per point, for the streaming test world; landed before streaming v2 step 4 (landed)
   - [plan_caldera_usdlod.md](plan_caldera_usdlod.md) — a converter in a Caldera fork that rewrites its `districtLod`/`modelLod` variant sets into UsdLod roots (levels as payloads, screen-size heuristics), verified level for level (landed)
@@ -145,6 +155,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
   - [plan_profile_detail.md](plan_profile_detail.md) — history kept by time (10 s, configurable), zone groups as colours and guide/detail levels, the instrumentation pass on CPU and GPU, every thread visible; `profile` a foundation library linked by every program, the asset server and packers profiled; round 2: zones as sites with file and line, draws named for what they draw, coverage down to the code (landed)
   - [plan_profile_counters.md](plan_profile_counters.md) — plots through the profile system: renderer stats, GPU usage, process and GPU memory, the GPU allocations as a Tracy memory pool (landed)
   - [plan_tracy_frame_images.md](plan_tracy_frame_images.md) — a small image of every frame in Tracy while connected, from a per-slot downscale and readback in rendertools (landed)
+  - [plan_pass_budget_overlay.md](plan_pass_budget_overlay.md) — a viewport overlay for content developers: the frame graph's passes by group as bars against a frame budget (landed)
 - [plan_render_debug_window.md](plan_render_debug_window.md) — Render Debug window: scene tables, per-pass draw counters, view modes, device info (landed)
 - [plan_agent_introspection.md](plan_agent_introspection.md) — screenshots, camera flags and window, scripted sessions, render debug and profile dumps (landed)
 - [plan_frustum_culling.md](plan_frustum_culling.md) — per-instance AABB frustum culling on the main thread, frozen-frustum debug overlay (landed; the CPU culling was replaced by plan_gpu_culling.md)
@@ -156,6 +167,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_shadow_cascades.md](plan_shadow_cascades.md) — cascaded shadow atlas, per-cascade culling, hardware compare PCF (landed)
 - [plan_rhi_validation.md](plan_rhi_validation.md) — `ngen-test-rhi` RHI validation program (superseded by plan_rhi_examples.md)
 - [observability_api_design_engine_agnostic.md](observability_api_design_engine_agnostic.md) — earlier abstract obs design (historical — the concrete design deliberately diverged)
+- [plan_terminology.md](plan_terminology.md) — the glossary's terms moved to the game engine industry's words: trace → log, configuration value → cvar, draw → instance, region → draw list, entity → prim, scene resident → ready and the rest of the reviewed list; pack and gamerelease kept (landed)
 
 ## Generic references (engine-agnostic)
 

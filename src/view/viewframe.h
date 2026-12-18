@@ -35,17 +35,17 @@ struct FrameCameras {
     const Camera* shadows = nullptr; // the shadow cascades are fitted to it
 };
 
-// Where the view is in loading its scene, read by the `scenethread` record and the Scene window. Resident: the scene thread has nothing left
+// Where the view is in loading its scene, read by the `scenethread` record and the Scene window. Ready: the scene thread has nothing left
 // to do and the render thread has drawn every change with nothing left to upload.
-struct ViewResidency {
-    bool resident = false;
-    bool everResident = false;
-    // The load in progress: main-loop frames while not resident, and the longest of them.
+struct SceneReadiness {
+    bool ready = false;
+    bool everReady = false;
+    // The load in progress: main-loop frames while not ready, and the longest of them.
     uint64_t loadingFrames = 0;
     double longestLoadingFrameMs = 0.0;
-    // The last time it became resident: the frame, the time since start, and that load's frames and longest frame.
-    uint64_t lastResidentFrame = 0;
-    double lastResidentMs = 0.0;
+    // The last time it became ready: the frame, the time since start, and that load's frames and longest frame.
+    uint64_t lastReadyFrame = 0;
+    double lastReadyMs = 0.0;
     uint64_t lastLoadFrames = 0;
     double lastLoadLongestMs = 0.0;
 };
@@ -59,14 +59,14 @@ struct FrameReadbacks {
 };
 
 // One frame of ngen-view's engine (src/view/README.md, "The frame"): the main camera and its modes, the selection, the scene's inputs to
-// the render thread, residency, culling, the shadow cascades and the snapshot. The main loop calls the steps in order, with the commands and
+// the render thread, readiness, culling, the shadow cascades and the snapshot. The main loop calls the steps in order, with the commands and
 // the tools' and the UI's hooks (viewhooks.h) between them; no tool or UI code runs here.
 class ViewFrame {
 public:
     ViewFrame(ViewScene& scene, Renderer& renderer, RenderThread& renderThread, AssetClient& assets);
 
     // The scene: what the asset server said changed at its source (shaders reload, the scene's assets fetched again), then the scene as the
-    // scene thread last published it. Until the scene is first resident the camera follows it.
+    // scene thread last published it. Until the scene is first ready the camera follows it.
     auto updateScene() -> void;
     // The frame's time, the loading frames, the flight. A camera the commands moved since the scene update ends the following.
     auto advanceTime(uint64_t nowNs) -> void;
@@ -77,8 +77,8 @@ public:
     // What the scene and the render thread take from the frame: the LOD camera when it moved, the purposes shown, the upload limits, and
     // the scene's changes since the last frame.
     auto sendSceneInputs() -> void;
-    // Whether the scene is resident now; the `SceneResident` event when it becomes so, and the framing the first time.
-    auto updateResidency() -> void;
+    // Whether the scene is ready now; the `SceneReady` event when it becomes so, and the framing the first time.
+    auto updateReadiness() -> void;
 
     // The controls, from the window layer's input.
     // Mouse look: turns the controlled camera in place, or around the pivot while orbiting.
@@ -93,7 +93,9 @@ public:
     auto deselect() -> void;
     auto selectParent() -> void;
     auto frameSelected() -> void;
-    // Frames every draw of the scene.
+    // Frames what is drawn at and under these prims together (the Hierarchy window's selection); nothing when none draws anything.
+    auto framePaths(const std::vector<std::string>& paths) -> void;
+    // Frames every instance of the scene.
     auto frameScene() -> void;
     // What the following frames: the frame target once something of it is drawn, else the whole scene.
     auto frameArrived() -> void;
@@ -102,7 +104,7 @@ public:
 
     // GPU culling's frustum for this frame, and the latest readback.
     auto cull() -> void;
-    // The render-LOD pops of a readback not counted yet; after the render-LOD records it answers are given.
+    // The LOD-group pops of a readback not counted yet; after the LOD-group records it answers are given.
     auto countLodPops() -> void;
     // The shadow cascades, fitted to the shadow camera and the scene's bounds; the frozen frustum's corners.
     auto fitCascades() -> void;
@@ -130,12 +132,12 @@ public:
     // The main camera: everything that places the camera moves it; the cameras the frame uses.
     Camera cam;
     FrameCameras cameras;
-    // Until the scene is first resident the camera follows it, framing what has arrived, unless it is moved by hand.
+    // Until the scene is first ready the camera follows it, framing what has arrived, unless it is moved by hand.
     bool autoFrame = true;
     // The camera the view starts at (`--camera=/path`): a camera the scene authors, placed as soon as the scene names it, before the scene is
-    // first resident, so what loads first is what it sees. Empty once placed, or dropped when the camera was moved by hand first.
+    // first ready, so what loads first is what it sees. Empty once placed, or dropped when the camera was moved by hand first.
     std::string startCamera;
-    // What the following frames until the scene is first resident (`--camera-frame=/prim`): what is drawn at and under a prim; empty for
+    // What the following frames until the scene is first ready (`--camera-frame=/prim`): what is drawn at and under a prim; empty for
     // the whole scene.
     std::string frameTarget;
     CameraModesState cameraModes;
@@ -144,9 +146,11 @@ public:
 
     // The selected prim, by full path (instances expanded); empty for none. A click picks it on the GPU.
     std::string selectedPath;
+    // Prims selected together with it (the Hierarchy window's multi-selection, which holds selectedPath); frameSelected frames them all.
+    std::vector<std::string> selectionGroup;
     ViewPicking picking;
 
-    ViewResidency residency;
+    SceneReadiness readiness;
 
     int width = 0;
     int height = 0;
@@ -157,20 +161,22 @@ public:
     CullState cullState;
     glm::mat4 cullViewProj = glm::mat4(1.0f);
     CullResult latestCull;      // GPU culling readback, a few frames old
-    uint64_t lodPops = 0;       // render-LOD pops (a drawn level changed without a fade) counted over the readbacks seen
-    bool readLodStates = false; // read every render-LOD group's state back with the culling readback
+    uint64_t lodPops = 0;       // LOD-group pops (a drawn level changed without a fade) counted over the readbacks seen
+    bool readLodStates = false; // read every LOD group's state back with the culling readback
 
     std::array<ShadowCascade, maxShadowCascades> cascades;
     uint32_t cascadeCount = 0;
     std::optional<std::array<glm::vec3, 8>> frozenCorners; // the frozen frustum, drawn out to the shadow distance
 
-    // The scene's bounds by chunk of draws, for the cascades and the ground test, read again only for the chunks that changed.
+    // Everything drawn, as of the last cascade fit: the cascades are fitted to it and the renderer is handed it.
+    AABB sceneWorldBounds = {.min = glm::vec3(1e30f), .max = glm::vec3(-1e30f)};
+    // The scene's bounds by chunk of instances, for the cascades and the ground test, read again only for the chunks that changed.
     SceneBoundsCache sceneBounds;
     DebugDraw debugDraw;
     FrameReadbacks readbacks;
 
 private:
-    // The meshes the draws use, for the ground test: kept from the scene's changes as they pass to the renderer.
+    // The meshes the instances use, for the ground test: kept from the scene's changes as they pass to the renderer.
     GroundMeshes groundMeshes;
     // The main camera's pose after the scene update, to see whether the commands moved it.
     glm::vec3 poseBeforeCommands = glm::vec3(0.0f);
@@ -183,6 +189,7 @@ private:
     int postedCameraHeight = 0;
     uint64_t uploadBudgetChanges = 0;
     uint64_t geometryLimitChanges = 0;
+    uint64_t growthAheadChanges = UINT64_MAX;
     // The profiler's values, handed to the collector on a change; UINT64_MAX applies them on the first frame.
     uint64_t profileHistoryChanges = UINT64_MAX;
     // plotFrame: what it plotted last, so per-frame plots count what is new; the heap plots' ids, one set per heap.
@@ -196,6 +203,8 @@ private:
     };
     std::vector<HeapPlots> heapPlots;
     uint64_t profileGpuDetailChanges = UINT64_MAX;
+    uint64_t profileStallChanges = UINT64_MAX;
+    uint64_t profileBudgetChanges = UINT64_MAX;
     uint64_t lodPopsFrame = 0;
     std::vector<CaptureWatch> sentWatches;
     bool watchesChanged = false; // since the last snapshot

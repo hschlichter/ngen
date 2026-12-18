@@ -37,8 +37,9 @@ Concretely:
 - `destroyX()` destroys now. If a frame in flight still references the resource, that is the caller's bug. The engine
   knows its frame pacing; the RHI does not. ngen keeps a `DeletionQueue` in `src/renderer/` that tags each pending
   destroy with a frame number and drains it once that frame's fence has signaled.
-- Uploads are commands. `RhiCommandBuffer::copyBuffer` (one region, or `copyBufferRegions` for many between the same two buffers, one
-  backend call) and `copyBufferToTexture` record into a command buffer the
+- Uploads are commands. `RhiCommandBuffer::copyBuffer` (one region, or `copyBufferRegions` for many between the same two buffers: one
+  call, which the Vulkan backend records as a command per 1,024 regions, since the validation layer's checks of one command's regions take
+  minutes at the hundreds of thousands a streamed tile's instance upload has) and `copyBufferToTexture` record into a command buffer the
   caller owns. Staging buffers, layout barriers, submission and the fence wait are the caller's. `RhiTextureDesc` has
   no `initialData`; `RhiDevice` has no `copyBuffer`. ngen's `GpuUploader` in `src/renderer/` shows the expected shape:
   one command buffer, N copies, one submit, one fence wait, then free staging.
@@ -88,8 +89,8 @@ Everything the backend has to say — what it set up (API version, instance exte
 optional features it found, swapchain size), validation
 messages and native errors — goes to `RhiDeviceOptions::onMessage`, a `RhiMessageHandler` taking a `RhiMessageSeverity`
 (`Info`, `Warning`, `Error`) and the text. The device passes it on to the swapchains it creates. Without a handler info
-prints on stdout and the rest on stderr, which is what the examples use; ngen-view puts them into its trace. The RHI
-depends on no logging or trace library and prints nothing on its own.
+prints on stdout and the rest on stderr, which is what the examples use; ngen-view puts them into its log. The RHI
+depends on no logging or log library and prints nothing on its own.
 
 ### Descs with defaults, flags with types
 
@@ -241,6 +242,11 @@ program can check.
 - **Memory.** One `vkAllocateMemory` per buffer and texture, device-local for `GpuOnly` and textures, host-visible and
   coherent for `CpuToGpu`, host-visible, coherent and cached for `GpuToCpu` (falling back to `CpuToGpu`'s type, with a
   warning, on a device without one). There is no suballocator.
+- **CPU zones.** The backend links `profile` (`src/profile/README.md`, the foundation library every ngen program links) for detail zones
+  around what the driver can make slow: `RhiCreateBuffer` (value: the bytes asked for) and `RhiCreateTexture`, each with a `vkAllocateMemory`
+  zone inside (a texture's value: the bytes allocated), `vkMapMemory`, `RhiDestroyBuffer` and `RhiDestroyTexture`. They sit inside the caller's
+  zone, so growing a buffer shows the driver's allocation under the zone that grew it. The interface headers stay free of it; a program
+  that links the backend links `profile`, `tracy` and `cvar` too.
 - **Barriers.** `pipelineBarrier` maps each state to a layout (textures), stage mask and access mask and records one
   `vkCmdPipelineBarrier2` for all texture and buffer barriers.
 - **Command buffers.** Each `RhiCommandBufferVulkan` owns a timestamp query pool for up to 1,024 GPU zones, reset at
@@ -259,13 +265,13 @@ program can check.
 `src/rhi/examples/common/rhiexample.h` is the reference implementation of this list, numbered sections in run order.
 `src/rhi/examples/triangle.cpp` is the smallest program on top of it: shaders, pipeline, draw, checks.
 
-![Frame pacing (point 3): command buffer, fence and image-available semaphore per frame slot, render-finished semaphore per swapchain image, and one frame from waitForFence through acquire and submit to present](../../screenshots/rhi_frame_pacing.svg)
+![Frame pacing (point 3): command buffer, fence and image-available semaphore per frame context, render-finished semaphore per swapchain image, and one frame from waitForFence through acquire and submit to present](../../screenshots/rhi_frame_pacing.svg)
 
 1. A window and an `RhiWindow` filled from it.
 2. A concrete backend instance, `init(window, options)`, then `createSwapchain(extent)` with the framebuffer size in pixels.
    `options.onMessage` takes the backend's messages; leave it unset for stdout and stderr.
-3. Frame pacing: N command buffers, N fences, semaphores per frame slot and per swapchain image, and the decision of
-   which resource is indexed by which. Fences and command buffers belong to the frame slot; the render-finished
+3. Frame pacing: N command buffers, N fences, semaphores per frame context and per swapchain image, and the decision of
+   which resource is indexed by which. Fences and command buffers belong to the frame context; the render-finished
    semaphore belongs to the swapchain image because `present` consumes it per image.
 4. An upload path: staging buffers, `copyBuffer` / `copyBufferToTexture` on a command buffer, barriers
    `Undefined -> TransferDst -> ShaderReadOnly` for textures, a submit and a fence wait.
@@ -364,7 +370,7 @@ Examples, each adding one concept to the previous:
 | `ngen-example-triangle` | pipeline, draw, clear, present, resize, `RhiCommandStats` counts |
 | `ngen-example-quad` | staging upload, vertex attributes, `drawIndexed` with uint16 and uint32 |
 | `ngen-example-texture` | `copyBufferToTexture`, samplers, descriptor sets |
-| `ngen-example-uniforms` | per-frame-slot uniform buffer, `bufferOffset`, `minUniformBufferOffsetAlignment` |
+| `ngen-example-uniforms` | per-frame-context uniform buffer, `bufferOffset`, `minUniformBufferOffsetAlignment` |
 | `ngen-example-depth` | example-owned depth texture, `resized()`, four `RhiDepthState`s including `Equal`, `supportsTextureFormat`, compare sampler |
 | `ngen-example-rendertarget` | render to texture, sample it, `blitTexture`, every layout transition |
 | `ngen-example-pushconstants` | one push constant range read by both stages, `maxPushConstantSize` |
@@ -400,6 +406,20 @@ Before adding a method or field, ask:
 
 Header-only interface changes touch every backend and every pass. Prefer adding a field with a default over changing a
 signature.
+
+## Threads
+
+A device is driven from one thread (the render thread), with one exception: making resources.
+
+- **Safe from any thread**, at the same time as the render thread records and submits: `createBuffer`, `createTexture`, `mapBuffer` on a
+  buffer that thread made, and `destroyBuffer` / `destroyTexture` on a resource no other thread uses. Vulkan synchronises the device for these
+  (only the new object is externally synchronised); the allocation registry (`allocations()`) takes its own lock, and debug names are copied
+  into the resource. The renderer makes its large buffers on background jobs this way (`src/renderer/README.md`, "Growth").
+- **One thread at a time**: everything else: command buffers (`createCommandBuffer` uses the one command pool), descriptor pools and sets,
+  pipelines, submits, the swapchain, `waitIdle`.
+
+The RHI's messages (`RhiDeviceOptions::onMessage`) can come from the thread that made the resource; the handler is thread safe in ngen
+(the log).
 
 ## Known gaps
 

@@ -1,4 +1,5 @@
 #include "debugviewwindow.h"
+#include "uistyle.h"
 
 #include <algorithm>
 #include <array>
@@ -83,13 +84,13 @@ auto drawDebugViewWindow(DebugView view, DebugViewWindowState& state, const std:
     if (view == DebugView::None) {
         return;
     }
-    ImGui::SetNextWindowSize(ImVec2(360, 0), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Debug View")) {
+    ImGui::SetNextWindowSize(ImVec2(360, 260), ImGuiCond_FirstUseEver);
+    if (!uistyle::beginWindow("Debug View")) {
         ImGui::End();
         return;
     }
     ImGui::Text("%s", debugViewLabels[(size_t) view]);
-    ImGui::Separator();
+    uistyle::beginPanel("##legend");
     switch (view) {
         case DebugView::Wireframe:
             ImGui::TextWrapped("Shaded surfaces with every triangle's edges; hidden edges are removed by the depth test.");
@@ -196,5 +197,6 @@ auto drawDebugViewWindow(DebugView view, DebugViewWindowState& state, const std:
             }
         }
     }
+    uistyle::endPanel();
     ImGui::End();
 }

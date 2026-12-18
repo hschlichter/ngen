@@ -3,6 +3,7 @@
 #include "deletionqueue.h"
 #include "framegraph.h"
 #include "framegraphcontext.h"
+#include "profile.h"
 #include "rhicommandbuffer.h"
 #include "rhidevice.h"
 
@@ -36,14 +37,15 @@ auto rowsOf(const glm::mat4& m) -> std::array<glm::vec4, 3> {
 
 } // namespace
 
-auto LodGroups::init(RhiDevice* rhiDevice, uint32_t frameSlots, DeletionQueue* queue) -> void {
+auto LodGroups::init(RhiDevice* rhiDevice, uint32_t frameContexts, DeletionQueue* queue) -> void {
     device = rhiDevice;
     deletionQueue = queue;
-    slots.assign(frameSlots, {});
+    slots.assign(frameContexts, {});
     ensureCapacity(0, 0);
 }
 
 auto LodGroups::destroy() -> void {
+    growth.discard(device);
     for (auto* buffer : {table, states, residency}) {
         if (buffer != nullptr) {
             device->destroyBuffer(buffer);
@@ -67,9 +69,42 @@ auto LodGroups::workgroupsFor(uint32_t count) -> uint32_t {
 }
 
 auto LodGroups::ensureCapacity(uint32_t count, uint64_t frame) -> bool {
-    if (table != nullptr && count <= capacity) {
-        return false;
+    constexpr uint64_t minCapacity = 256;
+    auto grownCapacity = [minCapacity](uint64_t needed) -> uint64_t {
+        return std::min<uint64_t>(std::max(needed, minCapacity), UINT32_MAX);
+    };
+    auto describe = [this](uint64_t grown) -> std::vector<GrowthBufferDesc> {
+        auto storage = [](uint64_t size, RhiBufferUsageFlags extra, const char* name) -> GrowthBufferDesc {
+            return {.desc = {.size = size, .usage = RhiBufferUsage::Storage | RhiBufferUsage::TransferSrc | extra, .memory = RhiMemoryUsage::GpuOnly, .debugName = name}};
+        };
+        auto workgroups = (uint64_t) workgroupsFor((uint32_t) grown);
+        std::vector<GrowthBufferDesc> descs;
+        descs.push_back(storage(grown * sizeof(GpuLodGroup), RhiBufferUsage::TransferDst, "gpuscene.lodgroups"));
+        descs.push_back(storage(grown * stateBytes, {}, "gpuscene.lodstate"));
+        descs.push_back(storage(grown * sizeof(uint32_t), {}, "gpuscene.lodresidency"));
+        for (size_t s = 0; s < slots.size(); s++) {
+            descs.push_back({.desc = {.size = grown * sizeof(GpuLodGroup), .usage = RhiBufferUsage::TransferSrc, .memory = RhiMemoryUsage::CpuToGpu, .debugName = "gpuscene.lodgroups.staging"},
+                             .mapped = true});
+            descs.push_back(storage(workgroups * counterCount * sizeof(uint32_t), {}, "lodselect.groupcounters"));
+            descs.push_back(storage(sizeof(LodSelectTotals), {}, "lodselect.totals"));
+            descs.push_back({.desc = {.size = sizeof(LodSelectTotals) + (grown * stateBytes), .usage = RhiBufferUsage::TransferDst, .memory = RhiMemoryUsage::GpuToCpu, .debugName = "lodselect.readback"},
+                             .mapped = true});
+        }
+        return descs;
+    };
+    auto installNow = [&](uint64_t grown, std::vector<GrownBuffer>& made) {
+        install((uint32_t) grown, made, frame);
+    };
+    if (table == nullptr) {
+        auto grown = grownCapacity(count);
+        auto made = BufferGrowth::makeNow(device, describe(grown));
+        installNow(grown, made);
+        return true;
     }
+    return growth.update(device, count, capacity, grownCapacity, describe, installNow);
+}
+
+auto LodGroups::install(uint32_t grown, std::vector<GrownBuffer>& made, uint64_t frame) -> void {
     // Frames in flight may still use the old buffers.
     for (auto* buffer : {table, states, residency}) {
         deletionQueue->deferBuffer(frame, buffer);
@@ -80,44 +115,32 @@ auto LodGroups::ensureCapacity(uint32_t count, uint64_t frame) -> bool {
         }
         slot = {};
     }
-    constexpr uint32_t minCapacity = 256;
-    capacity = std::max({count, capacity * 2, minCapacity});
-    auto storage = [&](uint64_t size, RhiBufferUsageFlags extra, const char* name) {
-        return device->createBuffer({.size = size, .usage = RhiBufferUsage::Storage | RhiBufferUsage::TransferSrc | extra, .memory = RhiMemoryUsage::GpuOnly, .debugName = name});
-    };
-    table = storage((uint64_t) capacity * sizeof(GpuLodGroup), RhiBufferUsage::TransferDst, "gpuscene.lodgroups");
-    states = storage((uint64_t) capacity * stateBytes, {}, "gpuscene.lodstate");
-    residency = storage((uint64_t) capacity * sizeof(uint32_t), {}, "gpuscene.lodresidency");
-    auto workgroups = workgroupsFor(capacity);
+    capacity = grown;
+    table = made[0].buffer;
+    states = made[1].buffer;
+    residency = made[2].buffer;
+    size_t next = 3;
     for (auto& slot : slots) {
-        slot.staging = device->createBuffer({
-            .size = (uint64_t) capacity * sizeof(GpuLodGroup),
-            .usage = RhiBufferUsage::TransferSrc,
-            .memory = RhiMemoryUsage::CpuToGpu,
-            .debugName = "gpuscene.lodgroups.staging",
-        });
-        slot.stagingMapped = device->mapBuffer(slot.staging);
-        slot.groupCounters = storage((uint64_t) workgroups * counterCount * sizeof(uint32_t), {}, "lodselect.groupcounters");
-        slot.totals = storage(sizeof(LodSelectTotals), {}, "lodselect.totals");
-        slot.readback = device->createBuffer({
-            .size = sizeof(LodSelectTotals) + ((uint64_t) capacity * stateBytes),
-            .usage = RhiBufferUsage::TransferDst,
-            .memory = RhiMemoryUsage::GpuToCpu,
-            .debugName = "lodselect.readback",
-        });
-        slot.readbackMapped = device->mapBuffer(slot.readback);
+        slot.staging = made[next].buffer;
+        slot.stagingMapped = made[next].mapped;
+        slot.groupCounters = made[next + 1].buffer;
+        slot.totals = made[next + 2].buffer;
+        slot.readback = made[next + 3].buffer;
+        slot.readbackMapped = made[next + 3].mapped;
+        next += 4;
     }
     // New contents: nothing to sync with, and every group is uploaded.
     access = {FgAccessFlags::None, FgAccessFlags::None, FgAccessFlags::None};
     dirtyFirst = 0;
     dirtyEnd = (uint32_t) groups.size();
-    return true;
 }
 
 auto LodGroups::apply(std::span<const std::pair<uint32_t, RenderLodGroup>> changes, uint32_t count, uint64_t frame) -> bool {
     groups.resize(count);
     serials.resize(count, 0);
     bool replaced = ensureCapacity(count, frame);
+    PROFILE_ZONE_DETAIL("CopyLodGroups", Render);
+    PROFILE_ZONE_VALUE(changes.size());
     for (const auto& [slot, group] : changes) {
         if (slot >= count) {
             continue;
@@ -162,8 +185,8 @@ auto LodGroups::record(uint32_t slot) const -> GpuLodGroup {
     };
 }
 
-auto LodGroups::import(FrameGraph& fg, uint32_t frameSlot) -> Handles {
-    auto& slot = slots[frameSlot];
+auto LodGroups::import(FrameGraph& fg, uint32_t frameContext) -> Handles {
+    auto& slot = slots[frameContext];
     Handles handles;
     handles.table = fg.importBuffer("lodGroups", table, {.size = (uint64_t) capacity * sizeof(GpuLodGroup), .usage = RhiBufferUsage::Storage | RhiBufferUsage::TransferDst}, access[0]);
     handles.states = fg.importBuffer("lodStates", states, {.size = (uint64_t) capacity * stateBytes, .usage = RhiBufferUsage::Storage}, access[1]);
@@ -201,8 +224,8 @@ auto LodGroups::import(FrameGraph& fg, uint32_t frameSlot) -> Handles {
     return handles;
 }
 
-auto LodGroups::addReadbackPass(FrameGraph& fg, const Handles& handles, uint32_t frameSlot, bool readStates, const glm::vec3& eye, float windowArea) -> void {
-    auto& slot = slots[frameSlot];
+auto LodGroups::addReadbackPass(FrameGraph& fg, const Handles& handles, uint32_t frameContext, bool readStates, const glm::vec3& eye, float windowArea) -> void {
+    auto& slot = slots[frameContext];
     slot.pending = true;
     slot.eye = eye;
     slot.windowArea = windowArea;
@@ -235,14 +258,14 @@ auto LodGroups::addReadbackPass(FrameGraph& fg, const Handles& handles, uint32_t
         });
 }
 
-auto LodGroups::parseReadback(uint32_t frameSlot, uint64_t slotFrame) -> void {
-    auto& slot = slots[frameSlot];
+auto LodGroups::parseReadback(uint32_t frameContext, uint64_t contextFrame) -> void {
+    auto& slot = slots[frameContext];
     if (!slot.pending || slot.readbackMapped == nullptr) {
         return;
     }
     slot.pending = false;
     const auto* bytes = static_cast<const std::byte*>(slot.readbackMapped);
-    read.frame = slotFrame;
+    read.frame = contextFrame;
     read.groupCount = slot.groupCount;
     read.eye = slot.eye;
     read.windowArea = slot.windowArea;
@@ -252,7 +275,7 @@ auto LodGroups::parseReadback(uint32_t frameSlot, uint64_t slotFrame) -> void {
     }
     read.hasStates = slot.readStates;
     read.drawn.clear();
-    read.wanted.clear();
+    read.desired.clear();
     read.fadeLevel.clear();
     read.fade.clear();
     read.measure.clear();
@@ -262,14 +285,14 @@ auto LodGroups::parseReadback(uint32_t frameSlot, uint64_t slotFrame) -> void {
     }
     const auto* state = reinterpret_cast<const uint32_t*>(bytes + sizeof(LodSelectTotals));
     read.drawn.resize(slot.groupCount);
-    read.wanted.resize(slot.groupCount);
+    read.desired.resize(slot.groupCount);
     read.fadeLevel.resize(slot.groupCount);
     read.fade.resize(slot.groupCount);
     read.measure.resize(slot.groupCount);
     read.flags.resize(slot.groupCount);
     for (uint32_t g = 0; g < slot.groupCount; g++) {
         auto levels = state[(4 * g) + 1];
-        read.wanted[g] = (uint8_t) (levels & 0xFFu);
+        read.desired[g] = (uint8_t) (levels & 0xFFu);
         read.drawn[g] = (uint8_t) ((levels >> 8) & 0xFFu);
         read.fadeLevel[g] = (uint8_t) ((levels >> 16) & 0xFFu);
         read.fade[g] = std::bit_cast<float>(state[(4 * g) + 2]);

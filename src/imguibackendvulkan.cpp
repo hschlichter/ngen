@@ -1,8 +1,10 @@
 #include "imguibackendvulkan.h"
+#include "log.h"
+#include "profile.h"
 #include "rhicommandbuffervulkan.h"
 #include "rhidevicevulkan.h"
 #include "rhiresourcesvulkan.h"
-#include "trace.h"
+#include "uistyle.h"
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -28,7 +30,7 @@ auto ImGuiBackendVulkan::init(const ImGuiBackendInitInfo& info) -> void {
     vkCreateDescriptorPool(vkDevice, &poolInfo, nullptr, &imguiPool);
 
     ImGui::CreateContext();
-    ImGui::StyleColorsDark();
+    uistyle::apply();
 
     ImGui_ImplSDL3_InitForVulkan(window);
 
@@ -56,7 +58,7 @@ auto ImGuiBackendVulkan::init(const ImGuiBackendInitInfo& info) -> void {
 
     ImGui_ImplVulkan_Init(&initInfo);
 
-    TRACE_EVENT("Engine", "ImGuiInitialized", "imgui").text("Dear ImGui initialized");
+    LOG_EVENT("Engine", "ImGuiInitialized", "imgui").text("Dear ImGui initialized");
 }
 
 auto ImGuiBackendVulkan::processEvent(const SDL_Event* event) -> bool {
@@ -66,6 +68,7 @@ auto ImGuiBackendVulkan::processEvent(const SDL_Event* event) -> bool {
 }
 
 auto ImGuiBackendVulkan::beginFrame() -> void {
+    frameLock = std::unique_lock(textureMutex);
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -75,12 +78,22 @@ auto ImGuiBackendVulkan::endFrame() -> ImGuiFrameSnapshot {
     ImGui::Render();
     ImGuiFrameSnapshot snapshot;
     snapshot.cloneFrom(ImGui::GetDrawData(), srgbTarget);
+    frameLock.unlock();
     return snapshot;
 }
 
 auto ImGuiBackendVulkan::renderDrawData(RhiCommandBuffer* cmd, ImGuiFrameSnapshot& snapshot) -> void {
     if (!snapshot.valid) {
         return;
+    }
+    if (snapshot.texturesChanged && snapshot.textures != nullptr) {
+        PROFILE_ZONE("ImGuiTextureUpload", Ui);
+        std::lock_guard lock(textureMutex);
+        for (auto* tex : *snapshot.textures) {
+            if (tex->Status != ImTextureStatus_OK) {
+                ImGui_ImplVulkan_UpdateTexture(tex);
+            }
+        }
     }
     ImDrawData drawData;
     snapshot.fillDrawData(drawData);

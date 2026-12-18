@@ -1,13 +1,14 @@
 #include "uihooks.h"
 
 #include "assetclient.h"
+#include "budgetoverlay.h"
 #include "imguibackendvulkan.h"
+#include "log.h"
 #include "profile.h"
 #include "renderdoccapture.h"
 #include "renderthread.h"
 #include "rendertools.h"
 #include "toolshooks.h"
-#include "trace.h"
 #include "uirender.h"
 #include "viewframe.h"
 #include "viewscene.h"
@@ -92,7 +93,7 @@ auto UiHooks::takeReadbacks(ViewFrame& frame) -> void {
 }
 
 auto UiHooks::drawUi(ViewFrame& frame) -> void {
-    static const uint32_t uiZoneId = profile::registerSite("EditorUI", profile::Group::Ui);
+    static const uint32_t uiZoneId = profile::registerSourceLocation("EditorUI", profile::Group::Ui);
     profile::beginZone(uiZoneId);
     auto& scene = frame.scene;
     {
@@ -119,15 +120,46 @@ auto UiHooks::drawUi(ViewFrame& frame) -> void {
         if (!result.error.empty()) {
             ui.setGoToStatus(result.error);
         } else if (goTo->all) {
-            ui.setGoToStatus(std::format("{}: all {} draws framed", goTo->id, result.count));
+            ui.setGoToStatus(std::format("{}: all {} prims framed", goTo->id, result.count));
         } else {
-            ui.setGoToStatus(std::format("{}: draw {} of {}, {}", goTo->id, result.index + 1, result.count, result.prim));
+            ui.setGoToStatus(std::format("{}: prim {} of {}, {}", goTo->id, result.index + 1, result.count, result.prim));
         }
     }
     if (auto repack = ui.takeRepackRequest(); repack.scene) {
         scene.refresh(scene.assetIds(), true);
     } else if (!repack.ids.empty()) {
         scene.refresh(repack.ids, true);
+    }
+    {
+        // The Hierarchy window, and what it asked for: a drawn prim selected (one that isn't drawn is only inspected), framed, its asset
+        // shown in the Assets window, the LOD window opened.
+        PROFILE_ZONE("HierarchyWindow", Ui);
+        auto [showHierarchy, hierarchy] = ui.hierarchyWindow();
+        drawHierarchyWindow(showHierarchy, hierarchy, scene, frame.selectedPath);
+        // Any prim may be selected from the tree, as selecting a parent can: framing frames what is drawn under it.
+        if (auto select = std::exchange(hierarchy.selectRequest, std::nullopt)) {
+            frame.selectedPath = *select;
+            hierarchy.followedSelection = *select;
+        }
+        // Several prims selected in the tree go with the view's selection, so F and Frame Selected frame them together.
+        frame.selectionGroup.clear();
+        if (showHierarchy && hierarchy.selected.size() > 1 && hierarchy.selected.contains(frame.selectedPath)) {
+            frame.selectionGroup.assign(hierarchy.selected.begin(), hierarchy.selected.end());
+        }
+        if (std::exchange(hierarchy.frameRequest, false)) {
+            frame.frameSelected();
+        }
+        if (auto asset = std::exchange(hierarchy.assetRequest, std::nullopt)) {
+            ui.selectAssets({*asset});
+            ui.openAssetsWindow();
+        }
+        if (auto under = std::exchange(hierarchy.assetsUnderRequest, std::nullopt)) {
+            ui.selectAssets(scene.assetsUnder(*under));
+            ui.openAssetsWindow();
+        }
+        if (std::exchange(hierarchy.lodWindowRequest, false)) {
+            ui.openLodWindow();
+        }
     }
     {
         PROFILE_ZONE("ViewUIDraw", Ui);
@@ -144,6 +176,10 @@ auto UiHooks::drawUi(ViewFrame& frame) -> void {
         auto& state = tools.state();
         drawLodLabels(state.lod, viewProj, glm::vec2(io.DisplaySize.x, io.DisplaySize.y));
         drawStreamingLabels(state.streaming, viewProj, glm::vec2(io.DisplaySize.x, io.DisplaySize.y));
+    }
+    if (uicvars::budgetOverlay.get()) {
+        PROFILE_ZONE("BudgetOverlay", Ui);
+        drawBudgetOverlay(frame.renderThread.latestSceneGpuStats().frameCommands);
     }
     switch (ui.takeEditRequest()) {
         case ViewEditRequest::Deselect:
@@ -174,11 +210,11 @@ auto UiHooks::drawUi(ViewFrame& frame) -> void {
         if (flags.renderDocOpenRequested) {
             flags.renderDocOpenRequested = false;
             if (!renderDoc.openInUi(renderDoc.lastCapture())) {
-                TRACE_WARNING("Engine", "RenderDocOpenFailed", "renderdoc").text("RenderDoc: no capture to open");
+                LOG_WARNING("Engine", "RenderDocOpenFailed", "renderdoc").text("RenderDoc: no capture to open");
             }
         }
         for (const auto& path : renderDoc.pollNewCaptures()) {
-            TRACE_EVENT("Engine", "RenderDocCapture", path).text(std::format("RenderDoc capture written: {}", path)).field("frame", (int64_t) frame.frameCounter);
+            LOG_EVENT("Engine", "RenderDocCapture", path).text(std::format("RenderDoc capture written: {}", path)).field("frame", (int64_t) frame.frameCounter);
         }
     }
     if (ui.takeScreenshotRequest()) {

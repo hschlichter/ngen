@@ -3,6 +3,7 @@
 #include "capturefiles.h"
 #include "gpuschema.h"
 #include "uiformat.h"
+#include "uistyle.h"
 
 #include <algorithm>
 #include <format>
@@ -107,7 +108,7 @@ auto drawTarget(const std::optional<FrameGraphDebugSnapshot>& fg, CaptureWindowS
         state.trigger++;
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Live", &state.live);
+    uistyle::checkbox("Live", &state.live);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(200.0f);
     ImGui::InputText("##dumppath", state.dumpPath, sizeof(state.dumpPath));
@@ -140,10 +141,10 @@ auto drawTexture(CaptureWindowState& state) -> void {
         if (c > 0) {
             ImGui::SameLine();
         }
-        ImGui::Checkbox(labels[c], &d.channels[c]);
+        uistyle::checkbox(labels[c], &d.channels[c]);
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Auto range", &d.autoRange);
+    uistyle::checkbox("Auto range", &d.autoRange);
     if (!d.autoRange) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(220.0f);
@@ -151,7 +152,7 @@ auto drawTexture(CaptureWindowState& state) -> void {
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat("Zoom", &state.zoom, 0.25f, 8.0f, "%.2fx");
+    uistyle::sliderFloat("Zoom", &state.zoom, 0.25f, 8.0f, "%.2fx");
     if (r.previewId == 0) {
         ImGui::TextDisabled("(no preview)");
         return;
@@ -183,13 +184,15 @@ auto drawBuffer(CaptureWindowState& state) -> void {
     auto pages = std::max(1, (rows + rowsPerPage - 1) / rowsPerPage);
     state.page = std::clamp(state.page, 0, pages - 1);
     ImGui::SetNextItemWidth(160.0f);
-    ImGui::SliderInt("Page", &state.page, 0, pages - 1);
+    uistyle::sliderInt("Page", &state.page, 0, pages - 1);
     ImGui::SameLine();
-    ImGui::Checkbox("Hex", &state.hex);
+    uistyle::checkbox("Hex", &state.hex);
     auto first = state.page * rowsPerPage;
     auto last = std::min(rows, first + rowsPerPage);
     if (state.hex) {
         ImGui::BeginChild("##hex", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+        // Monospace, so the bytes of every row line up.
+        ImGui::PushFont(uistyle::monoFont(), 0.0f);
         for (int row = first; row < last; row++) {
             std::string line = std::format("{:6} ", row);
             for (uint32_t b = 0; b < schema.stride; b++) {
@@ -200,6 +203,7 @@ auto drawBuffer(CaptureWindowState& state) -> void {
             }
             ImGui::TextUnformatted(line.c_str());
         }
+        ImGui::PopFont();
         ImGui::EndChild();
         return;
     }
@@ -237,12 +241,12 @@ auto captureWindowWatch(const CaptureWindowState& state) -> std::optional<Captur
 
 auto drawCaptureWindow(bool& show, const std::optional<FrameGraphDebugSnapshot>& fg, CaptureWindowState& state) -> void {
     ImGui::SetNextWindowSize(ImVec2(760, 560), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Capture", &show)) {
+    if (!uistyle::beginWindow("Capture", &show)) {
         ImGui::End();
         return;
     }
     drawTarget(fg, state);
-    ImGui::Separator();
+    uistyle::beginPanel("##result");
     if (!state.result.has_value()) {
         ImGui::TextDisabled("Pick a pass and resource, then Capture.");
     } else {
@@ -256,5 +260,6 @@ auto drawCaptureWindow(bool& show, const std::optional<FrameGraphDebugSnapshot>&
             drawBuffer(state);
         }
     }
+    uistyle::endPanel();
     ImGui::End();
 }

@@ -42,13 +42,13 @@ out and changes level around the camera as it moves.*
   that watches the main camera's frustum, culling and streaming from outside, camera modes (following the ground, orbiting), camera flights.
 - **Introspection**: the frame graph with live previews, a frame debugger (barriers, commands, descriptor sets), resource captures, GPU
   counters, a GPU scene inspector, the memory of every allocation, a CPU and GPU profiler, and RenderDoc.
-- **For agents**: every window's data is also a record, every action an RPC method and a script verb. `ngen-view` runs headless with a script
-  (`--script`, `--screenshot`), and `ngen-introspect` lists, reads and calls any running process, and streams its trace.
+- **For agents**: every window's data is also a record, every action an RPC method and a console command. `ngen-view` runs headless with a script
+  (`--script`, `--screenshot`), and `ngen-introspect` lists, reads and calls any running process, and streams its log.
 
 **Tooling**
 - **A self-hosted build system**, `ngen-build`: the project is a C++ program (`build.cpp`) against a reusable framework; no CMake, no Ninja.
 - **`ngen-cli`**, the front door: build, run the view and the asset server, introspect.
-- **Configuration**: every engine setting is a typed value declared by its owner, readable and settable at runtime (`config.*`).
+- **Cvars**: every engine setting is a typed value declared by its owner, readable and settable at runtime (`cvar.*`).
 
 ## Screenshots
 
@@ -63,17 +63,30 @@ out and changes level around the camera as it moves.*
 
 ![Frame Graph window, graph view](screenshots/engine_eldermark_framegraph_01.png)
 
-*The Frame Graph window: the frame's passes left to right with the resources they read and write, live previews of every texture, and the
-selected pass's GPU time, reads and writes.*
+*The Frame Graph window: the frame's passes left to right with the resources they read and write, and live previews of the textures; a
+pass or resource selected shows its GPU time, reads and writes on the right.*
 
 ![Performance window](screenshots/engine_eldermark_performance_01.png)
 
-*The Performance window: the main, render and GPU lanes on one clock, frame by frame; here the geometry pass, split by bucket.*
+*The Performance window: the frame time history, memory and GPU usage, and the main, render and GPU tracks on one clock, frame by frame.*
 
-![Streaming window, map tab, with the debug camera watching the main camera fly](screenshots/engine_eldermark_streaming_map_01.png)
+![Frame budget overlay](screenshots/engine_eldermark_budget_overlay_03.png)
 
-*The Streaming window's map during a flight: every streaming root from above in its state's colour, finer tiles around the camera, the
-next ones prefetched ahead of it; behind, the debug camera watches the main camera's frustum cross what is resident.*
+*The frame budget overlay (Ctrl+B), for content developers: the GPU's passes summed by group in plain words, each group's passes beneath,
+as bars against the frame budget (`profile.budget.frameMs`, 60 fps by default), with the frame's draws and triangles. Here, in the forest,
+the GPU uses all of its 16.7 ms: shadows take 6.0 ms, geometry 4.9 and culling 3.8, for 306.5K draws and 9.2M triangles.*
+
+![Streaming window, map tab, with the debug camera watching the main camera](screenshots/engine_eldermark_streaming_map_01.png)
+
+*The Streaming window's map: every streaming root from above in its state's colour, finer tiles around the camera; behind, the debug camera
+watches the main camera's frustum over what is resident, each streaming root's bounds drawn.*
+
+![Hierarchy window over the castle](screenshots/engine_eldermark_hierarchy_01.png)
+
+*The Hierarchy window (Ctrl+H): the World's prims as a tree, here a tower in the castle under its region's and tile's LOD levels, each row
+tagged (LOD root, instance) and a prim with a payload coloured by its state; below, the inspector with its variant set, prototype,
+transforms and what is drawn under it. Variant selections and payload load rules set here are session opinions the composer applies
+([`src/view/README.md`](src/view/README.md), "The hierarchy").*
 
 ## Architecture
 
@@ -81,7 +94,7 @@ next ones prefetched ahead of it; behind, the debug camera watches the main came
 
 `ngen-asset-server` packs the authored files on request into engine-ready packs and streams them to `ngen-view` by asset id. The view composes
 them on its scene thread, steps its frame on the main thread and renders on its own thread. `ngen-introspect`, scripts and agents read every
-running process's records and trace and call its methods.
+running process's records and log and call its methods.
 
 ![The code's layers: Foundation, Engine, Instrumentation, Tools, UI and the program, each linking only the layers below it](screenshots/architecture_layers.svg)
 
@@ -94,17 +107,20 @@ Each library documents its design and rules in a README next to the code:
 
 - [`src/rhi/README.md`](src/rhi/README.md) — RHI principles, the integrator contract, the example programs, known gaps.
 - [`src/renderer/README.md`](src/renderer/README.md) — how a frame is built: GPU scene tables, meshlets drawn by task and mesh shaders, GPU culling per
-  instance and per meshlet, occlusion culling, descriptor sets, frame graph rules, shadows, trace events.
+  instance and per meshlet, occlusion culling, descriptor sets, frame graph rules, shadows, log events.
 - [`src/rendertools/README.md`](src/rendertools/README.md) — the renderer's instrumentation, a render extension: debug snapshots, the frame
   debugger, GPU counters, the texture inspector and dumps, screenshots.
-- [`src/trace/README.md`](src/trace/README.md) — the trace: `TRACE_EVENT`, the always-on ring per process, streaming events over RPC, conventions.
-- [`src/profile/README.md`](src/profile/README.md) — profiling: the markers, the built-in collector and GPU lane behind the Performance window, and
+- [`src/log/README.md`](src/log/README.md) — the log: `LOG_EVENT`, the always-on ring per process, streaming events over RPC, conventions.
+- [`src/profile/README.md`](src/profile/README.md) — profiling: the markers, the built-in collector and GPU track behind the Performance window, and
   Tracy as a second sink.
-- [`src/config/README.md`](src/config/README.md) — configuration: the engine's settings as typed values declared in code, their names, threads,
+- [`src/jobs/README.md`](src/jobs/README.md) — the job system: the workers, frame jobs (waited for, parallel loops) and background jobs
+  (polled), who may wait for what.
+- [`src/cvar/README.md`](src/cvar/README.md) — cvars: the engine's settings as typed values declared in code, their names, threads,
   changes, and how they are read and set at runtime.
 - [`src/os/README.md`](src/os/README.md) — what the engine asks of the operating system (process, thread names, stop signals, child processes), one
   implementation per OS.
 - [`src/rpc/README.md`](src/rpc/README.md) — how ngen processes and agents talk: JSON-RPC over loopback TCP, discovery, threading, adding a method, records.
+- [`src/uistyle/README.md`](src/uistyle/README.md) — the tools' ImGui style: palette, shapes, the embedded fonts, rasterized by FreeType.
 - [`src/introspect/README.md`](src/introspect/README.md) — `ngen-introspect`: every running process's records in a window or on the command line, and calling their methods.
 - [`src/build/README.md`](src/build/README.md) — the self-hosted build system: framework, IR, runner, bootstrap.
 - [`src/scene/README.md`](src/scene/README.md) — the plain types the renderer and ngen-view share for what is drawn.
@@ -113,6 +129,9 @@ Each library documents its design and rules in a README next to the code:
 - [`src/view/README.md`](src/view/README.md) — ngen-view's scene: the World composed from packs and flattened into the renderer's inputs; its commands and dumps.
 - [`src/tools/README.md`](src/tools/README.md) — the tools: the LOD and Streaming tools and the debug camera, their data and state, apart from the UI that draws them.
 - [`src/world/README.md`](src/world/README.md) — the runtime scene: the World composed from scene packs as USD composes a stage, and `ngen-worldcheck` / `ngen-usdcheck` to compare the two.
+
+[`GLOSSARY.md`](GLOSSARY.md) defines the terms these READMEs use, in a line or two each, and lists the words that mean different things in
+different parts of the engine.
 
 `docs/` holds plans and design history; code and library READMEs do not depend on it. Why the engine is shaped as it is, decision by decision,
 is in [`docs/adr/`](docs/adr/README.md).
@@ -125,7 +144,8 @@ is in [`docs/adr/`](docs/adr/README.md).
   and the changes for the renderer. Nothing waits for it.
 - **Render thread**: takes one snapshot a frame (the main thread is at most one frame ahead), applies the scene's changes within an upload
   budget, builds and records the frame graph, submits and presents.
-- **Workers** (`JobSystem`) for parallel work; the asset client receives on its own thread.
+- **Workers** (`JobSystem`, [`src/jobs/README.md`](src/jobs/README.md)): frame jobs the main and render threads split work into and wait
+  for, and background jobs nothing waits for; the asset client receives on its own thread.
 
 ## Dependencies
 
@@ -141,8 +161,8 @@ is in [`docs/adr/`](docs/adr/README.md).
 | [tinyexr](https://github.com/syoyo/tinyexr) | Reading OpenEXR in `ngen-packer-exr` (a dome light's HDR sky) |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | Welding and meshlets for the USD packer's meshes |
 
-GLM, stb, Dear ImGui, OpenUSD, nlohmann/json, tinyexr and meshoptimizer are git submodules in `external/`. On Linux, SDL3 and the Vulkan SDK must be
-installed on the system. On Windows the Vulkan SDK comes from winget and SDL3 is built from the `external/sdl` submodule (see Building on Windows).
+GLM, stb, Dear ImGui, FreeType, OpenUSD, nlohmann/json, tinyexr and meshoptimizer are git submodules in `external/`. On Linux, SDL3 and the Vulkan SDK
+must be installed on the system. On Windows the Vulkan SDK comes from winget and SDL3 is built from the `external/sdl` submodule (see Building on Windows).
 
 After cloning, initialize the submodules:
 
@@ -237,8 +257,8 @@ the Vulkan SDK's are found through `PATH`. Programs run from any directory. What
 `ngen-cli` is the front door to the engine's tools. You pick a platform and config once with `set`; after that, `build` and the tool commands use
 it, so you stop spelling out `-p`/`-c` and `_out/<platform>/<config>/` on every command.
 
-[`REFERENCE.md`](REFERENCE.md) is the quick reference for every tool's commands and flags, ngen-view's keys and script verbs, the RPC methods,
-the records and the configuration values.
+[`REFERENCE.md`](REFERENCE.md) is the quick reference for every tool's commands and flags, ngen-view's keys and console commands, the RPC methods,
+the records and the cvars.
 
 ### First-time setup
 
@@ -306,14 +326,14 @@ exec: there the cli runs the tool on its console, waits, and exits with its exit
 | `--camera=<pose or /path>` | Start at a pose (`x,y,z,yaw,pitch`) or a camera the scene authors |
 | `--view=<lit, albedo, normals, …>` | The G-buffer or debug view to show |
 | `--overlay=<name=on/off,…>` | Overlays: grid, origin, gizmo, aabbs, lightgizmos, cascadefrusta, buffer, shadow, aa |
-| `--script=<file>` | Script lines: `<frame> <verb> <args>`, frames counted once the scene is resident |
+| `--script=<file>` | Script lines: `<frame> <command> <args>`, frames counted once the scene is ready |
 | `--screenshot=<file>`, `--frames=<n>` | A PNG of the last frame, and quit after `n` frames |
 | `--validation`, `--fail-on-validation` | Vulkan validation; with the second, exit nonzero on any validation error |
 | `--show-ui` | Keep the UI in screenshots |
-| `--no-wait-resident` | Count script frames from start-up instead of from the scene being resident |
+| `--no-wait-ready` | Count script frames from start-up instead of from the scene being ready |
 | `--renderdoc`, `--no-rpc`, `--render-debug`, `--geometry-limit=<MiB>`, `--select=<path>`, `--camera-frame=<path>` | RenderDoc capture, no endpoint, the render debug snapshot always on, the geometry pool's limit, a selection, framing a prim |
 
-`SDL_VIDEODRIVER=offscreen` runs it without a window. The verbs, records and methods are listed by `./ngen-cli introspect describe` against a
+`SDL_VIDEODRIVER=offscreen` runs it without a window. The console commands, records and methods are listed by `./ngen-cli introspect describe` against a
 running view; `src/view/README.md` has them by domain.
 
 ### Controls
@@ -332,6 +352,8 @@ running view; `src/view/README.md` has them by domain.
 | Ctrl+1, Ctrl+2 | The G-buffer and shadow overlays |
 | Ctrl+3, Ctrl+4, Ctrl+5 | The mip level and LOD level views; back to the plain lit image |
 | Ctrl+P, Ctrl+C, Ctrl+S, Ctrl+L, Ctrl+A | The Performance, Camera, Streaming, LOD and Assets windows |
+| Ctrl+W | Close the focused window |
+| Ctrl+B | The frame budget overlay: the GPU's passes by group against the frame budget |
 | F12 | Screenshot |
 
 Every window is under **Windows**; the overlays, purposes and camera modes under **View**.
