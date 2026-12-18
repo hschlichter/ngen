@@ -116,7 +116,8 @@ build (as a subprocess invocation of `_out/ngen-build-run`). Both use the same d
 only in which IR they execute and where its build log lives:
 
 - **Self-build IR.** Constructed in memory on every `ngen-build` invocation by `bootstrap.cpp::self_build_ir()`. Two edges. Never written to disk. Build log
-  at `_out/.system/.ngen-buildlog`.
+  at `_out/.system/.ngen-buildlog`. `ngen-build-graph` is compiled with `-O2`: it runs on every build and emits every variant's IR, which takes
+  about 0.1 s optimized and 3.5 s at `-O0`, for about 5 s more compile when `build.cpp` changes. `ngen-build-run` waits on commands and stays at `-O0`.
 - **Project IR.** Emitted by `ngen-build-graph` to `_out/<plat>/<cfg>/build.ngenir`. Build log at `_out/<plat>/<cfg>/.ngen-buildlog`.
 
 Header tracking uses `-MMD -MF $out.d` for both paths: any new header under `src/build/framework/`, `src/build/ir/`, or `src/build/run/` automatically becomes a build
@@ -160,6 +161,11 @@ Special flags:
 - `--help` / `-h` — print bootstrap-side usage + flag list, then the `--list` panel from the graph stage, then exit.
 - `--list` / `-l` — print platforms, configs, and top-level targets, then exit (handled by `ngen-build-graph`).
 - `--dump-graph` — dump the IR as JSON (one object per variant) to stdout and exit.
+- `--dump-targets` — print the chosen variant's project model as JSON and exit, before the IR's edges lose it: every target enabled in the
+  variant with its kind, sources, include paths, defines, links and dependencies; every alias with the target it selects; every tool and phony
+  with its dependencies; and each source's compile arguments, the same as its `compile_commands.json` entry without `-MMD`, `-MF` and `-o`.
+  Handled by the graph stage (`build::ir::dump_targets`, `src/build/ir/dump_targets.hpp`) from the same `VariantEmitter` the IR comes from, so
+  the two agree. Requires `-p` and `-c`. `ngen-code` reads it (`src/code/README.md`).
 - `--clean` — remove `_out/<plat>/<cfg>/` for the chosen variant, then exit. Requires `-p` and `-c`.
   Bootstrap-level — no graph stage, no runner, just `std::filesystem::remove_all` on the variant dir.
 - `--rebuild` — the normal pipeline with the runner's `--force`: every edge reachable from the requested targets (or the default targets) runs

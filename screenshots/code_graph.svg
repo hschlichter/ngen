@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="610" viewBox="0 0 1000 610" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <style>
+    .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
+    .h { font-size: 14px; font-weight: 700; fill: #1f2733; }
+    .lib { font-size: 13.5px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .f { font-size: 12px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .t { font-size: 12.5px; fill: #3a4452; }
+    .b { font-weight: 700; fill: #1f2733; }
+    .s { font-size: 11px; fill: #5a6575; }
+    .mono { font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .edge { font-size: 11.5px; font-weight: 600; fill: #334155; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="610" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="28" y="40" class="title">The graph: one tree of nodes, four kinds of edge</text>
+  <text x="28" y="62" class="s" style="font-size:12px">Every node but the project has one parent; containment is that parent, not an edge. Edges join nodes anywhere in the tree.</text>
+
+  <!-- containment -->
+  <text x="40" y="98" class="h">nodes, by parent</text>
+  <rect x="40" y="112" width="440" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="56" y="136" class="f">ngen</text>
+  <text x="56" y="155" class="s">the root</text>
+  <text x="464" y="136" class="s" text-anchor="end">Project</text>
+  <rect x="72" y="176" width="408" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="88" y="200" class="f">renderer</text>
+  <text x="88" y="219" class="s">a library or program from the build</text>
+  <text x="464" y="200" class="s" text-anchor="end">Target</text>
+  <rect x="104" y="240" width="376" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="120" y="264" class="f">src/renderer/framegraph</text>
+  <text x="120" y="283" class="s">one stem: framegraph.h and framegraph.cpp</text>
+  <text x="464" y="264" class="s" text-anchor="end">File</text>
+  <rect x="136" y="304" width="344" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="152" y="328" class="f">FrameGraph</text>
+  <text x="152" y="347" class="s">a type, where it is defined</text>
+  <text x="464" y="328" class="s" text-anchor="end">Class</text>
+  <rect x="168" y="368" width="312" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="184" y="392" class="f">FrameGraph::addPass</text>
+  <text x="184" y="411" class="s">outside function bodies; no locals</text>
+  <text x="464" y="392" class="s" text-anchor="end">Method</text>
+  <path d="M54,162 L54,201 L72,201" fill="none" stroke="#94a3b8" stroke-width="1.4"/>
+  <path d="M86,226 L86,265 L104,265" fill="none" stroke="#94a3b8" stroke-width="1.4"/>
+  <path d="M118,290 L118,329 L136,329" fill="none" stroke="#94a3b8" stroke-width="1.4"/>
+  <path d="M150,354 L150,393 L168,393" fill="none" stroke="#94a3b8" stroke-width="1.4"/>
+  <rect x="72" y="432" width="408" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="88" y="456" class="f">src/rhi</text>
+  <text x="88" y="475" class="s">headers in a folder where no target compiles a source</text>
+  <text x="464" y="456" class="s" text-anchor="end">HeaderGroup</text>
+  <path d="M54,162 L54,457 L72,457" fill="none" stroke="#94a3b8" stroke-width="1.4"/>
+
+  <!-- edges -->
+  <text x="520" y="98" class="h">edges</text>
+  <rect x="520" y="112" width="440" height="88" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-opacity="0.45"/>
+  <text x="536" y="134" class="h">Links</text>
+  <text x="944" y="134" class="s" text-anchor="end">target → target</text>
+  <rect x="536" y="144" width="84" height="26" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="544" y="162" class="f">ngen-view</text>
+  <line x1="620" y1="157" x2="642" y2="157" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="644" y="144" width="76" height="26" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="652" y="162" class="f">renderer</text>
+  <line x1="720" y1="157" x2="742" y2="157" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="744" y="144" width="38" height="26" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="752" y="162" class="f">log</text>
+  <text x="536" y="188" class="s">the build's links, aliases resolved; by default the canvas draws the transitive reduction</text>
+  <rect x="520" y="212" width="440" height="88" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-opacity="0.45"/>
+  <text x="536" y="234" class="h">Includes</text>
+  <text x="944" y="234" class="s" text-anchor="end">file → file</text>
+  <rect x="536" y="244" width="190" height="26" rx="8" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
+  <text x="544" y="262" class="f">src/renderer/framegraph</text>
+  <line x1="726" y1="257" x2="748" y2="257" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="750" y="244" width="160" height="26" rx="8" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
+  <text x="758" y="262" class="f">…/framegraphbuilder</text>
+  <text x="536" y="288" class="s">clang_getInclusions, between project files; a stem's own header is left out</text>
+  <rect x="520" y="312" width="440" height="88" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-opacity="0.45"/>
+  <text x="536" y="334" class="h">References</text>
+  <text x="944" y="334" class="s" text-anchor="end">symbol → symbol, with the file that uses it</text>
+  <rect x="536" y="344" width="175" height="26" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="544" y="362" class="f">GeometryPass::addPass</text>
+  <line x1="711" y1="357" x2="733" y2="357" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="735" y="344" width="160" height="26" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="743" y="362" class="f">FrameGraph::addPass</text>
+  <text x="536" y="388" class="s">calls and uses; the file here is src/renderer/passes/geometrypass</text>
+  <rect x="520" y="412" width="440" height="88" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-opacity="0.45"/>
+  <text x="536" y="434" class="h">Inherits</text>
+  <text x="944" y="434" class="s" text-anchor="end">type → base type</text>
+  <rect x="536" y="444" width="99" height="26" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.6"/>
+  <text x="544" y="462" class="f">RenderTools</text>
+  <line x1="635" y1="457" x2="657" y2="457" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="659" y="444" width="130" height="26" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.6"/>
+  <text x="667" y="462" class="f">RenderExtension</text>
+  <text x="536" y="488" class="s">base specifiers</text>
+
+  <!-- the rules -->
+  <rect x="40" y="528" width="920" height="56" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="56" y="552" class="s">A file belongs to the target that compiles it. A type lives where it is defined. Each program's main is its own node (main · ngen-view).</text>
+  <text x="56" y="571" class="s">Symbols get ids sorted by file, path, line and USR: the same code gives the same ids and a byte-identical layout --json.</text>
+</svg>

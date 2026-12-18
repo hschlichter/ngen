@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <style>
+    .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
+    .h { font-size: 14px; font-weight: 700; fill: #1f2733; }
+    .lib { font-size: 13.5px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .f { font-size: 12px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .t { font-size: 12.5px; fill: #3a4452; }
+    .b { font-weight: 700; fill: #1f2733; }
+    .s { font-size: 11px; fill: #5a6575; }
+    .mono { font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .edge { font-size: 11.5px; font-weight: 600; fill: #334155; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="560" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="28" y="40" class="title">Following the selection</text>
+  <text x="28" y="62" class="s" style="font-size:12px">followSelection, once a frame: the open panes follow a new selection, each on its own. The camera stays where it is.</text>
+
+  <!-- the selection -->
+  <rect x="250" y="86" width="500" height="64" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="266" y="110" class="t">a new selection</text>
+  <text x="266" y="129" class="s">the canvas, outline, inspector, Changes pane, find, back and forward, select</text>
+  <text x="735" y="110" class="s" text-anchor="end">not one made in the flow pane</text>
+  <path d="M380,150 L380,170 L260,170 L260,190" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M620,150 L620,170 L740,170 L740,190" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- the flow pane -->
+  <rect x="40" y="192" width="440" height="340" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-opacity="0.45"/>
+  <text x="56" y="214" class="h">flow pane</text>
+  <text x="464" y="214" class="s" text-anchor="end">flownav.*</text>
+  <path d="M260,238.0 L440.0,276 L260,314.0 L80.0,276 z" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="260" y="270.5" class="t" text-anchor="middle">flow pane open, and</text>
+  <text x="260" y="289.5" class="t" text-anchor="middle">the node has a flow?</text>
+  <text x="464" y="330" class="s" text-anchor="end">no: it stays</text>
+  <line x1="260" y1="314" x2="260" y2="340" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="268" y="332" class="s">yes</text>
+  <path d="M260,341.0 L370.0,372 L260,403.0 L150.0,372 z" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="260" y="376.0" class="t" text-anchor="middle">a column shows it?</text>
+  <line x1="150" y1="372" x2="150" y2="430" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="122" y="404" class="s">yes</text>
+  <line x1="370" y1="372" x2="370" y2="430" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="378" y="404" class="s">no</text>
+  <rect x="56" y="432" width="196" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="72" y="456" class="t">focus that column</text>
+  <text x="72" y="475" class="s">the columns stepped</text>
+  <text x="72" y="494" class="s">into stay</text>
+  <rect x="268" y="432" width="196" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="284" y="456" class="lib">openFlow</text>
+  <text x="284" y="475" class="s">the node as the only</text>
+  <text x="284" y="494" class="s">column; no flight</text>
+
+  <!-- the code pane -->
+  <rect x="520" y="192" width="440" height="340" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-opacity="0.45"/>
+  <text x="536" y="214" class="h">code pane</text>
+  <text x="944" y="214" class="s" text-anchor="end">showCode</text>
+  <path d="M740,238.0 L940.0,276 L740,314.0 L540.0,276 z" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
+  <text x="740" y="270.5" class="t" text-anchor="middle">code pane open, the node has code,</text>
+  <text x="740" y="289.5" class="t" text-anchor="middle">and the pane shows another node?</text>
+  <text x="944" y="330" class="s" text-anchor="end">no: it stays</text>
+  <line x1="740" y1="314" x2="740" y2="340" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="748" y="332" class="s">yes</text>
+  <rect x="540" y="342" width="400" height="66" rx="8" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
+  <text x="556" y="366" class="lib">showCode(node)</text>
+  <text x="556" y="385" class="s">its files as tabs (codeFilesOf), its lines highlighted</text>
+  <rect x="540" y="428" width="400" height="88" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="556" y="452" class="t">it also follows the flow pane</text>
+  <text x="556" y="471" class="s">focusing a column, stepping in or back shows that column's</text>
+  <text x="556" y="490" class="s">function, with the selected step highlighted</text>
+</svg>

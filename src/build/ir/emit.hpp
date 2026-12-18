@@ -196,9 +196,19 @@ inline auto object_path(const BuildVariant& variant, std::string_view target_nam
     return variant.out_dir / "obj" / std::string(target_name) / (path + ".o");
 }
 
+// One translation unit's compile command as argv, kept for `--dump-targets`: the same tokens the IR bakes into a string.
+struct CompileRecord {
+    std::string target;
+    Path source;
+    Path object;
+    Command command;
+};
+
 class VariantEmitter {
 public:
     VariantEmitter(const Project& project, BuildVariant variant) : project_(project), variant_(std::move(variant)) {}
+
+    auto compile_records() const -> const std::vector<CompileRecord>& { return compile_records_; }
 
     auto emit() -> std::expected<IR, Error> {
         ir_.variant = variant_.platform->name() + "/" + variant_.config->name();
@@ -363,6 +373,12 @@ private:
         append_all_str(in.compile_flags, obj.compile_flags_data);
 
         auto command = cxx::cmd::compile_command(tc, in);
+        compile_records_.push_back(CompileRecord{
+            .target = parent->owner().name(),
+            .source = obj.source(),
+            .object = object,
+            .command = command,
+        });
 
         Edge edge;
         edge.name = obj.owner().name();
@@ -589,6 +605,7 @@ private:
     std::unordered_map<std::string, Path> primary_output_;
     std::set<std::string> visiting_;
     std::set<std::string> ensure_dirs_;
+    std::vector<CompileRecord> compile_records_;
 };
 
 } // namespace detail

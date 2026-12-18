@@ -17,6 +17,8 @@ sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothin
   shades toward black for what sits behind or below them (`#262b34` popups, table headers and the tabs behind; `#1e2229` title bars, the menu
   bar and the background behind panels; `#16181e` input fields and borders), white at low alpha for hover, separators and scrollbars, and the
   accent `#70bafa` for checks, sliders, selection, plots and the line over the selected tab. Text is `#cdcfd2`.
+- **Changes.** Added `#73c991`, changed `#e2c08d`, removed `#f2777a` (`uistyle::addedColor`, `changedColor`, `removedColor`), for a tool that
+  marks what a change did. Each is drawn with its glyph (`+`, `~`, `−`), so a change is never told by colour alone.
 - **Fields, buttons and toggles look different**. Fields (text, numbers, sliders, a combo's value, an unchecked box) are inset:
   darker than the window's background, so they show on it and on a panel. Buttons are raised: lighter than the panel. A checked box or radio
   button is filled with the accent. `uistyle::checkbox()` and `uistyle::radioButton()` draw them, as ImGui has no colour for a checked box

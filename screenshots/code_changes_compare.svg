@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="790" viewBox="0 0 1000 790" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <style>
+    .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
+    .h { font-size: 14px; font-weight: 700; fill: #1f2733; }
+    .lib { font-size: 13.5px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .f { font-size: 12px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .t { font-size: 12.5px; fill: #3a4452; }
+    .b { font-weight: 700; fill: #1f2733; }
+    .s { font-size: 11px; fill: #5a6575; }
+    .mono { font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .edge { font-size: 11.5px; font-weight: 600; fill: #334155; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="790" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="28" y="40" class="title">Changes: two graphs compared</text>
+  <text x="28" y="62" class="s" style="font-size:12px">The working tree (the head, the model on screen) against a base: head, last, branch or any revision. Lines, nodes, edges, calls, threads.</text>
+  <rect x="28" y="78" width="12" height="12" rx="3" fill="#fff7ed" stroke="#ea580c" stroke-width="1.6"/>
+  <text x="46" y="88" class="s">diff thread: CodeProject::startDiff, buildChangeSet</text>
+  <rect x="357" y="78" width="12" height="12" rx="3" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/>
+  <text x="375" y="88" class="s">main thread: the window</text>
+  <rect x="529" y="78" width="12" height="12" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1.6"/>
+  <text x="547" y="88" class="s">git and the base's files</text>
+  <rect x="40" y="106" width="920" height="500" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-opacity="0.45"/>
+  <text x="56" y="128" class="h">diff thread</text>
+  <text x="944" y="128" class="s" text-anchor="end">codeproject.*</text>
+
+  <!-- the base -->
+  <rect x="60" y="142" width="330" height="56" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="76" y="166" class="lib">resolveBase</text>
+  <text x="76" y="185" class="s">head, last, branch or a revision: one commit</text>
+  <line x1="225" y1="198" x2="225" y2="222" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="60" y="224" width="330" height="94" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="76" y="248" class="lib">prepareBaseTree (basetree.*)</text>
+  <text x="76" y="267" class="s">.ngen-code/base/tree, a detached git worktree;</text>
+  <text x="76" y="286" class="s">external/: a submodule at the head's commit is</text>
+  <text x="76" y="305" class="s">linked, one at another commit checked out</text>
+  <line x1="225" y1="318" x2="225" y2="342" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="60" y="344" width="330" height="112" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="76" y="368" class="t">the base's model</text>
+  <text x="76" y="387" class="s">its own ngen-build --dump-targets, or the head's</text>
+  <text x="76" y="406" class="s">targets kept to its sources (rebaseBuildModel);</text>
+  <text x="76" y="425" class="s">indexed at the tree; cache .ngen-code/base/cache,</text>
+  <text x="76" y="444" class="s">seeded by the head's: only changed units parse</text>
+
+  <!-- the lines and the head -->
+  <rect x="410" y="142" width="290" height="112" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="426" y="166" class="lib">gitdiff.*</text>
+  <text x="426" y="185" class="f">git diff -M -U0 &lt;base&gt;</text>
+  <text x="426" y="204" class="s">against the working tree; untracked files</text>
+  <text x="426" y="223" class="s">count as all added; the counts equal</text>
+  <text x="426" y="242" class="s">git diff --numstat</text>
+  <rect x="720" y="142" width="220" height="112" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="736" y="166" class="t">the head's model</text>
+  <text x="736" y="185" class="s">the CodeModel on screen,</text>
+  <text x="736" y="204" class="s">and its layout, which does</text>
+  <text x="736" y="223" class="s">not change with the base</text>
+  <rect x="410" y="344" width="530" height="112" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="426" y="368" class="lib">BaseCache</text>
+  <text x="426" y="387" class="s">keeps the base's model: a new head model is compared again without</text>
+  <text x="426" y="406" class="s">indexing the base again</text>
+  <text x="426" y="425" class="s">--script's frame count waits while a comparison runs</text>
+
+  <!-- the comparison -->
+  <line x1="225" y1="456" x2="225" y2="486" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M555,254 L555,300 L395,300 L395,486" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M830,254 L830,320 L950,320 L950,470 L700,470 L700,486" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="60" y="488" width="880" height="104" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="76" y="512" class="lib">compareModels (codediff.*)</text>
+  <text x="76" y="531" class="s">nodes match across commits: targets and header groups by name, files by full name with git's renames, symbols by USR and owner</text>
+  <text x="76" y="550" class="s">a symbol changed when a hunk meets its definition or declaration; removed and added with one name, kind and owner: its signature</text>
+  <text x="76" y="569" class="s">edges by kind and matched ends; calls aligned by callee (one removed and one added: moved); threads, hand-offs, new reaches</text>
+
+  <!-- the window -->
+  <line x1="500" y1="606" x2="500" y2="652" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="510" y="634" class="s">ChangeSet: CodeProject::poll takes it; the panes draw with it from that frame</text>
+  <rect x="40" y="654" width="176" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="56" y="678" class="h">canvas</text>
+  <text x="56" y="697" class="s">stripes, glyphs, rows tinted,</text>
+  <text x="56" y="716" class="s">the rest dimmed</text>
+  <rect x="226" y="654" width="176" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="242" y="678" class="h">Changes pane</text>
+  <text x="242" y="697" class="s">Lines or Structure;</text>
+  <text x="242" y="716" class="s">a click turns on Diff</text>
+  <rect x="412" y="654" width="176" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="428" y="678" class="h">code pane</text>
+  <text x="428" y="697" class="s">Diff: the whole file,</text>
+  <text x="428" y="716" class="s">or Changes only</text>
+  <rect x="598" y="654" width="176" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="614" y="678" class="h">flow pane</text>
+  <text x="614" y="697" class="s">calls added, moved,</text>
+  <text x="614" y="716" class="s">removed; Changed only</text>
+  <rect x="784" y="654" width="176" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="800" y="678" class="h">inspector</text>
+  <text x="800" y="697" class="s">CHANGE: lines, members,</text>
+  <text x="800" y="716" class="s">edges, calls, users</text>
+  <text x="40" y="764" class="s">Records code.changes and code.change; console commands diff, changes, changes-view, drawer-mode, hunk, flow-changed.</text>
+</svg>

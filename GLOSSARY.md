@@ -29,6 +29,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **ngen-asset-server** — packs source files on request and streams the packed bytes over RPC. Rooted at its working directory. The view exits
   at start-up without one. Often "the asset server" or "the server".
 - **ngen-introspect** — lists, reads and calls every running ngen process, and merges their logs; a window and a command line.
+- **ngen-code** — the code browser: the code as one graph on a canvas, from the build's targets to files and symbols, indexed with libclang;
+  a window and a command line (`src/code/README.md`).
 - **ngen-cli** — the front door: build, run the view and asset server, pack, introspect, for the *set variant*. `./ngen-cli` in the repository
   root is a symlink to the set variant's cli.
 - **ngen-build** — the self-hosted build system's orchestrator (`_out/ngen-build`). It builds and runs `ngen-build-graph` (the project graph,
@@ -46,21 +48,53 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 
 - **Bootstrap / seed** — the one `c++` command that compiles `src/build/bootstrap.cpp` into `_out/ngen-build`. Re-run when the bootstrap or
   the IR format changes.
+- **Base** (ngen-code) — the commit the working tree is compared with: HEAD, HEAD~1, the merge base with main or any revision. Checked out
+  in a git worktree under `.ngen-code/base/tree` and indexed there; not a class's base.
+- **Change** (ngen-code) — what a change did against the base: a node, edge, call, thread or hand-off *added*, *changed* or *removed*,
+  marked in its colour with its glyph (`+`, `~`, `−`). A symbol changed when its lines meet a hunk; a class, file or target when a member did.
+- **Changes pane** (ngen-code) — the pane that chooses the base and lists the changes, by target, file and symbol (*Lines*) or by what they
+  did to the graph (*Structure*); a tab with the Outline.
 - **Build log** — the runner's record of each edge's inputs and outputs by content hash; `_out/<platform>/<config>/.ngen-buildlog` (project)
   and `_out/.system/.ngen-buildlog` (self-build).
+- **Code graph** — `ngen-code`'s `CodeGraph`: targets, header groups, files (one per *stem*: `.h` and `.cpp` together) and symbols as nodes;
+  links, includes, references and inheritance as edges. Built from `--dump-targets` and libclang.
 - **Config** (build configuration) — `debug`, `release` or `gamerelease`; with the platform it names a variant. `gamerelease` compiles out
   the RPC endpoint (`NGEN_INTROSPECTION`) and Tracy's client.
+- **Detail** (ngen-code) — what the canvas shows at a zoom: *Targets*, *Files* or *Symbols*.
+- **Drawn edge** (ngen-code) — a line the canvas drew this frame for the selection or Follow, which a hover highlights and a click opens: a
+  link, include or base jumps to its far end; a reference or a Follow call opens a flow at the call (`DrawnEdge`, `code.canvas`'s `edges`).
+- **Entry function** (ngen-code) — the function a thread starts in: the program's `main` for the main thread, the callable given to a
+  `std::thread`/`std::jthread`, `JobSystem::workerLoop` for the workers.
+- **Exit label** (ngen-code) — the label where a *drawn edge* leaves the box its near end is in, naming the far end ("to log",
+  "from ui").
+- **Flow** (ngen-code) — what a function does, in order: its *steps*, from the libclang walk. The flow pane shows it as its *flow outline*:
+  calls by name in groups headed in words (loops, branches, comment-led blocks), numbered through the function, a column per call level as
+  calls are stepped into; *Follow* draws its calls as edges to where they land.
+- **Pane** (ngen-code) — one of the window's docked windows: Outline, Changes, Canvas, Flow (the flow pane), Code (the code drawer) and
+  Inspector.
+  Dragged by its tab it docks elsewhere or floats; all but the canvas close. Open until closed, empty or not; where they are is kept between
+  runs in `.ngen-code/layout.ini`.
+- **Hand-off** (ngen-code) — work passed from one thread to another through a member: written in a function only one thread runs, read or
+  taken in one only the other runs, under a common lock or atomically. Inferred from the code, not proven.
 - **Edge** — one command in the IR: a compile, archive, link, tool run or phony.
 - **Extension** (`ExtensionMap`) — how a language module (`build::cxx`) or an auxiliary (`Tool`, `Alias`, `Phony`) attaches to the
   language-agnostic core types.
 - **Fuzzy target matching** — a target name resolves by exact edge name, else by substring of source stems, else by substring of other edges.
 - **Global tool** — a `Tool` that works on the source tree rather than a variant (`format`, `tidy`); runs only when named.
+- **Flow outline** (ngen-code) — how a flow reads in the flow pane and the commands, the same for every function: its calls by name,
+  numbered from 1 through the function, in *groups* (a loop, a branch, an else, a comment-led block, a lambda) headed by the comment's first
+  sentence or in words (Repeats, Sometimes, Otherwise); the calls in a loop's or branch's head decide the group rather than being rows.
+- **Flow step** (ngen-code) — one item of a flow: a call, a loop or branch, a `return`, a lambda, a thread start, an indirect call, or a
+  comment-led block. Not a `ViewFrame` *step*.
+- **Index cache** (ngen-code) — each unit's libclang result in `.ngen-code/<platform>-<config>/`, used while its arguments and the contents of
+  every file it read are unchanged. The base's has its own folder and reads the working tree's as a *seed*.
 - **IR** — the frozen binary build graph per variant (`build.ngenir`), commands fully baked into shell strings.
 - **ObjectFile** — one translation unit as its own graph node (`cxx::ObjectFile`).
 - **Platform** — a toolchain and OS target, `linux-vulkan`.
 - **Project graph** — `build.cpp`, a C++ program written against the header-only framework; compiled into `ngen-build-graph`.
 - **Runner** — `ngen::run::execute`: dirty detection, scheduling, the build log. One runner does the self-build and the project build.
 - **Set variant** — the variant `ngen-cli` uses, stored in `_out/set`. Shared with the human's session: agents don't change it unless asked.
+- **Stem** (ngen-code) — a source path without its extension; `framegraph.h` and `framegraph.cpp` are one file node.
 - **Target** — a library, program, tool, alias or phony a build can name; with no target, every target except global tools is built.
 - **Variant** — a (platform, config) pair, `linux-vulkan/debug`; each has its own output folder, binaries, asset server and cache.
 
@@ -407,12 +441,15 @@ sense of a map; that is a scene.
 
 | Word | Meanings |
 |---|---|
+| base | a class's base (an *inherits* edge); the base a change is compared with in `ngen-code` |
 | batch | an upload batch (`UploadBatch`); a batch of events on the log stream. The scene thread's round is a *scene update* |
 | bucket | a culling bucket (single/double-sided × opaque/cutout); nothing else |
 | cell, region, tile | test-world streaming areas; *region* is also a copy region of the RHI (a range of a buffer or a texture), *tile* a shadow-atlas cascade tile |
 | component | a future gameplay component; a UI or software component in prose. The World's data beside its prims is its *tables* |
 | content | a World content (stage, prototype, level); "content developers" means the people authoring worlds |
+| flow | where a change sits in the engine's flow (the order its steps run in, in a library README); a function's flow in `ngen-code` (its calls, loops and branches in order) |
 | frame | the main thread's `ViewFrame`; a render frame on a frame context; an RPC frame (length-prefixed message); a script's frame number |
+| graph | the frame graph (passes and resources); the project graph (`build.cpp`) and the IR's build graph; the code graph (`ngen-code`) |
 | group | a LOD group (a LOD root placed, its level picked on the GPU); a profile group (zone colour); a cvar group (name prefix); a workgroup of 256 culling slots (group box) |
 | history | occlusion culling's per-instance visibility from last frame; the profiler's seconds of zones (`profile.history.seconds`) |
 | hooks | `ViewHooks` (main-thread frame steps); `RenderExtension` hooks (render-thread frame points) |
@@ -430,6 +467,8 @@ sense of a map; that is a scene.
 | slot | an instance slot; a texture slot; a streaming root's slot (streaming view) |
 | snapshot | `SceneSnapshot` (scene thread → main); `RenderSnapshot` (main → render); a debug snapshot (render tools → main) |
 | state | a resource state (RHI barriers); a streaming state (finest resident level); a tool's state struct |
+| outline | ngen-code's Outline pane, the targets by row; a function's flow outline in `ngen-code`'s flow pane |
+| step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function; its calls numbered through the function) |
 | tag | the LOD tag (normal alpha); a GPU zone's tag (its source location's id) |
 | variant | a build variant (platform/config); a USD variant (of a variant set) |
 | view | ngen-view; the `view` library; a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command) |
