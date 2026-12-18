@@ -33,8 +33,8 @@ auto main(int argc, char** argv) -> int {
             }))
             .command({"clang-tidy", "$in", "--", "-std=c++23", "-Isrc/build/framework"});
 
-    // SDL3: on Linux the system's, found with pkg-config; on Windows the build of the external/sdl submodule in external/sdl3_build, whose
-    // include and library paths the windows-vulkan platform carries. A host builds its own OS's platform only, so a Windows host asks
+    // SDL3: on Linux the system's, found with pkg-config; on Windows SDL's released development package for Visual C++, unpacked into
+    // external/sdl3, whose include and library paths the windows-vulkan platform carries. A host builds its own OS's platform only, so a Windows host asks
     // pkg-config nothing.
 #if defined(_WIN32)
     std::vector<std::string> sdl3_cflags;
@@ -86,7 +86,7 @@ auto main(int argc, char** argv) -> int {
             .compile_flag("-Wall")
             .compile_flag("-fms-runtime-lib=dll")
             .compile_flag("-I" + vulkan_sdk + "/Include")
-            .compile_flag("-Iexternal/sdl3_build/include")
+            .compile_flag("-Iexternal/sdl3/include")
             .define("NGEN_PLATFORM_WINDOWS")
             .define("NGEN_GFX_VULKAN")
             .define("GLM_FORCE_RADIANS")
@@ -98,7 +98,7 @@ auto main(int argc, char** argv) -> int {
             .link_flag("-fms-runtime-lib=dll")
             .link_flag("-g")
             .link_flag("-L" + vulkan_sdk + "/Lib")
-            .link_flag("-Lexternal/sdl3_build/lib")
+            .link_flag("-Lexternal/sdl3/lib/x64")
             .system_lib("vulkan-1")
             .system_lib("ws2_32")
             .system_lib("dbghelp")
@@ -521,7 +521,7 @@ auto main(int argc, char** argv) -> int {
     auto runtimeDlls =
         tool("runtime-dlls")
             .for_each(concat({
-                          glob({.include = "external/sdl3_build/bin/*.dll"}),
+                          glob({.include = "external/sdl3/lib/x64/*.dll"}),
                           glob({.include = "external/openusd_build/lib/*.dll"}),
                           glob({.include = "external/openusd_build/bin/*.dll"}),
                           glob({.include = "external/openusd_build/lib/usd/**"}),

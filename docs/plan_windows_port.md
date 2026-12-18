@@ -19,7 +19,7 @@ the asset server's pack jobs, `fork`/`exec` in `ngen-cli`, inotify in `filewatch
 - `ngen-build` bootstraps and runs on Windows.
 - Every program builds: `ngen-view`, `ngen-asset-server`, the packers, `ngen-pack`, `ngen-packdump`, `ngen-worldcheck`, `ngen-usdcheck`, `ngen-cli`,
   `ngen-introspect`, the RHI examples.
-- Dependencies on Windows documented in the root README's Build section: the Vulkan SDK through winget, SDL3 and OpenUSD built from submodules.
+- Dependencies on Windows documented in the root README's Build section: the Vulkan SDK through winget, SDL3 from its released development package, OpenUSD built from its submodule.
 
 **Out**
 
@@ -37,8 +37,10 @@ the asset server's pack jobs, `fork`/`exec` in `ngen-cli`, inotify in `filewatch
 - **One C runtime: the dynamic release CRT (`-fms-runtime-lib=dll`) in every configuration.** OpenUSD is built release with `/MD`; mixing CRTs or
   iterator-debug levels across the STL boundary does not link.
 - **Dependencies.** Vulkan SDK through `winget install KhronosGroup.VulkanSDK` (headers, `vulkan-1.lib`, `glslc`, `shaderc_shared`, validation layers;
-  `VULKAN_SDK` is set by the installer). SDL3: winget's only SDL3 package is a runtime-only repackage (no headers or import library), so SDL3 is a submodule,
-  `external/sdl` at `release-3.4.14`, built with CMake into `external/sdl3_build` (gitignored, like `openusd_build`). OpenUSD: the same `build_usd.py` as on
+  `VULKAN_SDK` is set by the installer). SDL3: winget's only SDL3 package is a runtime-only repackage (no headers or import library), so SDL3 is the
+  development package for Visual C++ from SDL's GitHub releases (`SDL3-devel-3.4.14-VC.zip`: headers, import library, DLL), unpacked into `external/sdl3`
+  (gitignored, like `openusd_build`). First implemented as a submodule, `external/sdl`, built with CMake into `external/sdl3_build`; replaced, as SDL is
+  used as released and the package saves the clone and the build. The version is then pinned by the README's download URL, not by git. OpenUSD: the same `build_usd.py` as on
   Linux, with Visual Studio 2022.
 - **Commands run without a shell on Windows.** The runner passes the baked command line straight to `CreateProcessW`; `shell_quote` uses the Windows
   command-line quoting rules there (what `CommandLineToArgvW` and the CRT parse back). No command the build emits needs shell features, so there is no
@@ -71,7 +73,7 @@ the asset server's pack jobs, `fork`/`exec` in `ngen-cli`, inotify in `filewatch
    - `framework/cxx/toolchain.hpp`: `archive_groups(bool)` (lld-link resolves archives in any order and rejects `--start-group`) and `rpaths(bool)`.
    - `framework/cxx/objectfile.hpp`: `only_on` / `except_on`; `ir/emit.hpp`: skip disabled objects when gathering a target's objects.
 2. **`build.cpp`**: the `windows-vulkan` platform — `clang++`, `llvm-ar`, `-fuse-ld=lld`, `-fms-runtime-lib=dll`, `.exe`, Vulkan SDK include and lib paths
-   from `VULKAN_SDK`, SDL3 from `external/sdl3_build`, defines `NGEN_PLATFORM_WINDOWS`, `_CRT_SECURE_NO_WARNINGS`, `NOMINMAX`, `WIN32_LEAN_AND_MEAN`; system
+   from `VULKAN_SDK`, SDL3 from `external/sdl3`, defines `NGEN_PLATFORM_WINDOWS`, `_CRT_SECURE_NO_WARNINGS`, `NOMINMAX`, `WIN32_LEAN_AND_MEAN`; system
    libs `ws2_32` etc. OpenUSD link names (`usd_usd.lib`, `tbb12.lib`) per platform; the `runtime-dlls` tool; per-source gating.
    - `run/depfile.hpp`: a backslash escapes only a space, a tab or `#` (clang writes Windows paths with `\`; reading every `\` as an escape made each
      compile edge dirty on every run).
@@ -84,7 +86,7 @@ the asset server's pack jobs, `fork`/`exec` in `ngen-cli`, inotify in `filewatch
 5. **The rest**: file watcher on Windows (poll-only), `packercopy` (`std::filesystem::copy_file`), RenderDoc (`GetModuleHandle` /
    `LoadLibrary("renderdoc.dll")`), `localtime_s`, `open_memstream` → `tmpfile` in `viewdumps.cpp`, the calibrated GPU clock against
    `VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER` (what `steady_clock` reads on Windows; `CLOCK_MONOTONIC` is not a Windows domain).
-6. **README**: "Building on Windows" under Build (winget for LLVM, CMake, Python, the VS Build Tools and the Vulkan SDK; SDL3 and OpenUSD builds;
+6. **README**: "Building on Windows" under Build (winget for LLVM, CMake, Python, the VS Build Tools and the Vulkan SDK; the SDL3 package and the OpenUSD build;
    bootstrap with `clang++`; what differs). `src/build/README.md`: Windows command execution and quoting, per-source gating, the toolchain knobs,
    depfile backslashes. `src/os/README.md`, AGENTS.md's folder list and Build section, `REFERENCE.md`, `src/profile/README.md`, `src/asset/README.md`.
 

@@ -162,7 +162,7 @@ is in [`docs/adr/`](docs/adr/README.md).
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | Welding and meshlets for the USD packer's meshes |
 
 GLM, stb, Dear ImGui, FreeType, OpenUSD, nlohmann/json, tinyexr and meshoptimizer are git submodules in `external/`. On Linux, SDL3 and the Vulkan SDK
-must be installed on the system. On Windows the Vulkan SDK comes from winget and SDL3 is built from the `external/sdl` submodule (see Building on Windows).
+must be installed on the system. On Windows the Vulkan SDK comes from winget and SDL3 from SDL's released development package (see Building on Windows).
 
 After cloning, initialize the submodules:
 
@@ -217,21 +217,23 @@ prompts), then open a new terminal so `PATH` and `VULKAN_SDK` are set:
 
 ```powershell
 winget install LLVM.LLVM                           # clang++, llvm-ar, lld-link, clang-format
-winget install Kitware.CMake                       # builds SDL3 and OpenUSD
+winget install Kitware.CMake                       # builds OpenUSD
 winget install Python.Python.3.13                  # runs OpenUSD's build script
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --passive"
 winget install KhronosGroup.VulkanSDK              # Vulkan headers and loader, glslc, shaderc, validation layers; sets VULKAN_SDK
 ```
 
-Visual Studio 2022 (or its Build Tools) provides the Windows SDK and C++ libraries clang links against, and the compiler CMake builds SDL3 and OpenUSD
-with. Winget's SDL3 package installs only the runtime DLL, so SDL3 is the `external/sdl` submodule, built once into `external/sdl3_build`:
+Visual Studio 2022 (or its Build Tools) provides the Windows SDK and C++ libraries clang links against, and the compiler CMake builds OpenUSD
+with. Winget's SDL3 package installs only the runtime DLL, so SDL3 is the development package for Visual C++ from
+[SDL's releases](https://github.com/libsdl-org/SDL/releases) (headers, import library and DLL), unpacked into `external/sdl3`:
 
-```bash
-cmake -S external/sdl -B external/sdl3_build/_cmake -G "Visual Studio 17 2022" -A x64 \
-  -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=external/sdl3_build
-cmake --build external/sdl3_build/_cmake --config Release --parallel
-cmake --install external/sdl3_build/_cmake --config Release
+```powershell
+curl.exe -L -o SDL3-devel-3.4.14-VC.zip https://github.com/libsdl-org/SDL/releases/download/release-3.4.14/SDL3-devel-3.4.14-VC.zip
+mkdir external/sdl3
+tar -xf SDL3-devel-3.4.14-VC.zip --strip-components=1 -C external/sdl3
 ```
+
+Run this in PowerShell: its `tar` is Windows' own, which reads zip files; Git Bash's does not.
 
 OpenUSD builds with the same script and options as on Linux (see Building OpenUSD), with `python` for `python3` and the core count for `$(nproc)`;
 it finds Visual Studio itself. Then bootstrap and build — from Git Bash, as below, or PowerShell:

@@ -77,8 +77,8 @@ assets/streamtest-world
 # The local OpenUSD build, made from the external/openusd submodule
 external/openusd_build/
 
-# The local SDL3 build (Windows), made from the external/sdl submodule
-external/sdl3_build/
+# SDL3's released development package (Windows), unpacked
+external/sdl3/
 
 # Codex's local state
 .codex
