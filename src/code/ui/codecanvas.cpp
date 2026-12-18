@@ -10,10 +10,12 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <format>
 #include <map>
+#include <optional>
 #include <set>
 #include <tuple>
 
@@ -55,12 +57,21 @@ auto chipCentre(const LayoutChip& chip) -> ImVec2 {
     return ImVec2(chip.x + chip.width * 0.5f, chip.y + chip.height * 0.5f);
 }
 
-auto drawCurve(ImDrawList* list, const CanvasView& view, ImVec2 from, ImVec2 to, ImU32 color, float thickness) -> void {
-    auto a = view.toScreen(from.x, from.y);
-    auto d = view.toScreen(to.x, to.y);
-    float bend = std::max(40.0f, std::abs(d.y - a.y) * 0.4f);
-    float sign = d.y >= a.y ? 1.0f : -1.0f;
-    list->AddBezierCubic(a, ImVec2(a.x, a.y + bend * sign), ImVec2(d.x, d.y - bend * sign), d, color, thickness);
+auto drawCurve(ImDrawList* list, const CanvasView& view, ImVec2 from, ImVec2 to, ImU32 color, float thickness) -> std::array<ImVec2, 4> {
+    auto points = verticalCurve(view.toScreen(from.x, from.y), view.toScreen(to.x, to.y));
+    list->AddBezierCubic(points[0], points[1], points[2], points[3], color, thickness);
+    return points;
+}
+
+auto rectOf(const CanvasView& view, float x, float y, float width, float height) -> ImVec4 {
+    auto min = view.toScreen(x, y);
+    auto max = view.toScreen(x + width, y + height);
+    return ImVec4(min.x, min.y, max.x, max.y);
+}
+
+auto brighter(ImU32 color) -> ImU32 {
+    auto c = ImGui::ColorConvertU32ToFloat4(color);
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x + (1.0f - c.x) * 0.45f, c.y + (1.0f - c.y) * 0.45f, c.z + (1.0f - c.z) * 0.45f, 1.0f));
 }
 
 // A curve as drawCurve draws it, dashed: an edge a change added or removed.
@@ -115,8 +126,6 @@ auto kindColor(NodeKind kind) -> ImU32 {
             return textColor;
     }
 }
-
-constexpr uint32_t flyFrameCount = 15;
 
 auto CodeCanvas::frameRect(CanvasState& canvas, ImVec2 size, float x, float y, float width, float height, float maxZoom) -> void {
     float zoomX = size.x * 0.8f / std::max(width, 1.0f);
@@ -395,11 +404,17 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         auto member = memberAt(world.x, world.y);
         return member != rootNode ? member : hitTest(*model, world.x, world.y);
     };
+    // A click on an edge drawn last frame opens it; a click anywhere else selects what is under it.
+    bool onEdge = mouseEdge >= 0 && mouseEdge < (int32_t) canvas.drawnEdges.size();
     if (released && !panHeld && !dragging && !minimapHeld) {
-        auto world = view.toWorld(io.MousePos);
-        canvas.selected = pick(world);
+        if (onEdge) {
+            openEdge(*model, canvas, canvas.drawnEdges[(size_t) mouseEdge]);
+        } else {
+            auto world = view.toWorld(io.MousePos);
+            canvas.selected = pick(world);
+        }
     }
-    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !inMinimap(io.MousePos)) {
+    if (hovered && !onEdge && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !inMinimap(io.MousePos)) {
         auto world = view.toWorld(io.MousePos);
         auto hit = pick(world);
         if (hit != rootNode) {
@@ -431,6 +446,18 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
     uint32_t visibleBoxes = 0;
     uint32_t visibleChips = 0;
     uint32_t visibleEdges = 0;
+
+    canvas.drawnEdges.clear();
+    edgeShapes.clear();
+    auto addEdge = [&](DrawnEdge edge, EdgeShape shape) {
+        canvas.drawnEdges.push_back(std::move(edge));
+        edgeShapes.push_back(shape);
+    };
+    // The box a node is in, on screen.
+    auto boxRectOf = [&](NodeId id) {
+        const auto* box = layout.findBox(graph.ownerOf(id));
+        return box != nullptr ? rectOf(view, box->x, box->y, box->width, box->height) : ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+    };
 
     // Links between boxes, under everything. Those another path covers wait for a selection.
     for (const auto& edge : layout.edges) {
@@ -612,29 +639,39 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
                 continue;
             }
             auto color = edge.from == selected ? accentColor : inColor;
-            list->AddBezierCubic(view.toScreen(edge.p0.x, edge.p0.y), view.toScreen(edge.p1.x, edge.p1.y), view.toScreen(edge.p2.x, edge.p2.y), view.toScreen(edge.p3.x, edge.p3.y), color, 2.5f);
+            std::array<ImVec2, 4> points = {view.toScreen(edge.p0.x, edge.p0.y), view.toScreen(edge.p1.x, edge.p1.y), view.toScreen(edge.p2.x, edge.p2.y), view.toScreen(edge.p3.x, edge.p3.y)};
+            list->AddBezierCubic(points[0], points[1], points[2], points[3], color, 2.5f);
             visibleEdges++;
+            bool outgoing = edge.from == selected;
+            auto other = outgoing ? edge.to : edge.from;
+            auto home = boxRectOf(selected);
+            addEdge(DrawnEdge{.kind = "link", .outgoing = outgoing, .near = selected, .far = other, .label = edgeLabel(*model, selected, other)},
+                    EdgeShape{.points = points, .nearAtStart = outgoing, .nearBox = home, .nearEnd = home, .farEnd = boxRectOf(other), .color = color, .thickness = 2.5f});
         }
     }
-    auto drawChipEdges = [&](const std::set<NodeId>& files, NodeId from, ImU32 color, bool outgoing) {
+    // Edges from the selection's chip to other chips, each with what a click on it does (`edgeFor`, by the far file).
+    auto drawChipEdges = [&](const std::set<NodeId>& files, NodeId from, ImU32 color, bool outgoing, auto edgeFor) {
         const auto* fromChip = layout.findChip(from);
         if (fromChip == nullptr) {
             return;
         }
+        auto fromRect = rectOf(view, fromChip->x, fromChip->y, fromChip->width, fromChip->height);
         for (auto file : files) {
             const auto* chip = layout.findChip(file);
             if (chip == nullptr || file == from) {
                 continue;
             }
+            std::array<ImVec2, 4> points;
             if (outgoing) {
-                drawCurve(list, view, chipCentre(*fromChip), chipCentre(*chip), color, 2.0f);
+                points = drawCurve(list, view, chipCentre(*fromChip), chipCentre(*chip), color, 2.0f);
             } else {
-                drawCurve(list, view, chipCentre(*chip), chipCentre(*fromChip), color, 2.0f);
+                points = drawCurve(list, view, chipCentre(*chip), chipCentre(*fromChip), color, 2.0f);
             }
             auto cmin = view.toScreen(chip->x, chip->y);
             auto cmax = view.toScreen(chip->x + chip->width, chip->y + chip->height);
             list->AddRect(cmin, cmax, color, 3.0f * zoom, 0, 1.5f);
             visibleEdges++;
+            addEdge(edgeFor(file), EdgeShape{.points = points, .nearAtStart = outgoing, .nearBox = boxRectOf(from), .nearEnd = fromRect, .farEnd = ImVec4(cmin.x, cmin.y, cmax.x, cmax.y), .color = color, .thickness = 2.0f});
         }
     };
     if (selectedIsFile) {
@@ -646,8 +683,13 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         for (const auto* edge : graph.edgesOf(selected, EdgeKind::Includes, Direction::In)) {
             ins.insert(edge->from);
         }
-        drawChipEdges(outs, selected, accentColor, true);
-        drawChipEdges(ins, selected, inColor, false);
+        auto include = [&](bool outgoing) {
+            return [&, outgoing](NodeId file) {
+                return DrawnEdge{.kind = "include", .outgoing = outgoing, .near = selected, .far = file, .label = edgeLabel(*model, selected, file)};
+            };
+        };
+        drawChipEdges(outs, selected, accentColor, true, include(true));
+        drawChipEdges(ins, selected, inColor, false, include(false));
     }
     // A followed function draws its calls; its references would draw the same chips again.
     bool following = selected != rootNode && (selected == canvas.flowFunction() || selected == canvas.follow);
@@ -671,13 +713,34 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
                 ins.insert(edge->site != rootNode ? edge->site : graph.fileOf(edge->from));
             }
         }
+        std::map<NodeId, NodeId> baseIn;
         for (const auto* edge : graph.edgesOf(selected, EdgeKind::Inherits, Direction::Out)) {
             bases.insert(graph.fileOf(edge->to));
+            baseIn.emplace(graph.fileOf(edge->to), edge->to);
         }
+        if (referencesModel != model || referencesOf != selected) {
+            referencesModel = model;
+            referencesOf = selected;
+            references.clear();
+        }
+        auto reference = [&](bool outgoing) {
+            return [&, outgoing](NodeId file) {
+                auto key = std::make_pair(file, outgoing);
+                auto it = references.find(key);
+                if (it == references.end()) {
+                    it = references.emplace(key, referenceEdge(*model, selected, file, outgoing)).first;
+                }
+                return it->second;
+            };
+        };
+        auto base = [&](NodeId file) {
+            auto far = baseIn.at(file);
+            return DrawnEdge{.kind = "base", .outgoing = true, .near = selected, .far = far, .label = edgeLabel(*model, selected, far)};
+        };
         auto home = graph.fileOf(selected);
-        drawChipEdges(outs, home, accentColor, true);
-        drawChipEdges(ins, home, inColor, false);
-        drawChipEdges(bases, home, inheritColor, true);
+        drawChipEdges(outs, home, accentColor, true, reference(true));
+        drawChipEdges(ins, home, inColor, false, reference(false));
+        drawChipEdges(bases, home, inheritColor, true, base);
     }
 
     // The edges the change added to the selection, dashed in the added colour, and those it removed, dashed in the removed colour, each
@@ -751,7 +814,39 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
     }
 
     // The flow and the threads, over the selection's edges.
-    visibleEdges += flowLayer.drawFollow(*model, canvas, view, list);
+    visibleEdges += flowLayer.drawFollow(*model, canvas, view, list, canvas.drawnEdges, edgeShapes);
+
+    // The edge under the mouse, within 6 pixels and not over either end, or the one a command holds: drawn brighter and thicker, its far
+    // end outlined. Its name and what a click does show by the mouse, after the labels.
+    mouseEdge = -1;
+    if (hovered && !dragging && !panHeld && !inMinimap(io.MousePos) && !edgeShapes.empty()) {
+        // Over a symbol's row the mouse must be closer, so a row a line crosses can still be clicked.
+        auto world = view.toWorld(io.MousePos);
+        auto under = memberAt(world.x, world.y);
+        if (under == rootNode) {
+            under = hitTest(*model, world.x, world.y);
+        }
+        bool overRow = under != rootNode && isSymbol(graph.node(under).kind);
+        float best = overRow ? 3.0f : 6.0f;
+        for (size_t i = 0; i < edgeShapes.size(); i++) {
+            float distance = distanceToEdge(edgeShapes[i], io.MousePos);
+            if (distance < best) {
+                best = distance;
+                mouseEdge = (int32_t) i;
+            }
+        }
+    }
+    canvas.hoveredEdge = mouseEdge;
+    if (canvas.hoveredEdge < 0 && canvas.heldEdge >= 0 && canvas.heldEdge < (int32_t) edgeShapes.size()) {
+        canvas.hoveredEdge = canvas.heldEdge;
+    }
+    if (canvas.hoveredEdge >= 0) {
+        const auto& shape = edgeShapes[(size_t) canvas.hoveredEdge];
+        const auto& p = shape.points;
+        auto bright = brighter(shape.color);
+        list->AddBezierCubic(p[0], p[1], p[2], p[3], bright, shape.thickness + 2.5f);
+        list->AddRect(ImVec2(shape.farEnd.x, shape.farEnd.y), ImVec2(shape.farEnd.z, shape.farEnd.w), bright, 3.0f, 0, 2.5f);
+    }
     if (canvas.showThreads) {
         flowLayer.drawThreads(*model, canvas, view, list);
     }
@@ -867,8 +962,68 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         });
         std::vector<ImVec4> taken = covered;
         float labelSize = 13.0f;
+        auto overlaps = [&](const ImVec4& rect) {
+            for (const auto& other : taken) {
+                if (rect.x < other.z && rect.z > other.x && rect.y < other.w && rect.w > other.y) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        // Where each drawn edge leaves the box of its near end: a label naming its far end, after the selected box's own label and before
+        // the other boxes'. One that would cover another label is left out; the hovered edge's goes first.
+        bool exitLabelsPlaced = false;
+        auto placeExitLabels = [&]() {
+            exitLabelsPlaced = true;
+            std::vector<size_t> order;
+            for (size_t i = 0; i < edgeShapes.size(); i++) {
+                order.push_back(i);
+            }
+            std::stable_partition(order.begin(), order.end(), [&](size_t i) {
+                return (int32_t) i == canvas.hoveredEdge;
+            });
+            for (auto i : order) {
+                auto& edge = canvas.drawnEdges[i];
+                const auto& shape = edgeShapes[i];
+                if (edge.label.empty() || shape.nearBox.z <= shape.nearBox.x) {
+                    continue;
+                }
+                if (!exitPoint(shape, 14.0f)) {
+                    continue;
+                }
+                edge.leaves = true;
+                auto text = std::format("{} {}", edge.outgoing ? "to" : "from", edge.label);
+                auto textSize = font()->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, text.c_str());
+                // Just outside the box, or further along the line when that is taken, so labels of lines leaving side by side spread out.
+                std::optional<ImVec4> placed;
+                for (float margin : {14.0f, 40.0f, 70.0f, 105.0f, 145.0f}) {
+                    auto exit = exitPoint(shape, margin);
+                    if (!exit || !view.contains(*exit)) {
+                        continue;
+                    }
+                    ImVec4 rect(exit->x - textSize.x * 0.5f - 4.0f, exit->y - textSize.y * 0.5f - 2.0f, exit->x + textSize.x * 0.5f + 4.0f, exit->y + textSize.y * 0.5f + 2.0f);
+                    if (!overlaps(rect)) {
+                        placed = rect;
+                        break;
+                    }
+                }
+                if (!placed) {
+                    continue;
+                }
+                auto rect = *placed;
+                taken.push_back(rect);
+                edge.exitLabel = true;
+                bool lit = (int32_t) i == canvas.hoveredEdge;
+                list->AddRectFilled(ImVec2(rect.x, rect.y), ImVec2(rect.z, rect.w), IM_COL32(0x17, 0x1a, 0x21, 0xe8), 3.0f);
+                list->AddRect(ImVec2(rect.x, rect.y), ImVec2(rect.z, rect.w), lit ? brighter(shape.color) : shape.color, 3.0f, 0, lit ? 1.5f : 1.0f);
+                list->AddText(font(), 12.0f, ImVec2(rect.x + 4.0f, rect.y + 2.0f), lit ? IM_COL32_WHITE : titleColor, text.c_str());
+            }
+        };
         for (auto boxIndex : labelled) {
             const auto& box = layout.boxes[boxIndex];
+            if (box.node != selected && !exitLabelsPlaced) {
+                placeExitLabels();
+            }
             const auto& node = graph.node(box.node);
             auto textSize = font()->CalcTextSizeA(labelSize, FLT_MAX, 0.0f, node.name.c_str());
             auto min = view.toScreen(box.x, box.y);
@@ -893,6 +1048,39 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             ImU32 color = box.node == selected ? accentColor : titleColor;
             list->AddText(font(), labelSize, ImVec2(rect.x + 3.0f, rect.y + 2.0f), color, node.name.c_str());
         }
+        if (!exitLabelsPlaced) {
+            placeExitLabels();
+        }
+    }
+
+    // The hovered edge's far end and what a click on it does, by the mouse (or, held by a command, where it leaves its box).
+    if (canvas.hoveredEdge >= 0) {
+        const auto& edge = canvas.drawnEdges[(size_t) canvas.hoveredEdge];
+        const auto& shape = edgeShapes[(size_t) canvas.hoveredEdge];
+        auto title = std::format("{} {}", edge.outgoing ? "to" : "from", edge.label);
+        std::string action;
+        if (edge.flowFunction != rootNode && edge.flowStep >= 0) {
+            uint32_t number = 0;
+            if (const auto* flow = model->flow.flowOf(edge.flowFunction)) {
+                number = outlineOf(graph, *flow).numbers[(size_t) edge.flowStep];
+            }
+            action = std::format("click: the flow of {}, call {}", graph.node(edge.flowFunction).fullName, number);
+        } else {
+            action = std::format("click: go to {}", graph.node(edge.far).name);
+        }
+        ImVec2 at = io.MousePos + ImVec2(16.0f, 18.0f);
+        if (canvas.hoveredEdge != mouseEdge) {
+            at = exitPoint(shape, 14.0f).value_or(bezierAt(shape.points, 0.5f)) + ImVec2(12.0f, 14.0f);
+        }
+        auto titleSize = font()->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, title.c_str());
+        auto actionSize = font()->CalcTextSizeA(11.5f, FLT_MAX, 0.0f, action.c_str());
+        ImVec2 boxSize(std::max(titleSize.x, actionSize.x) + 16.0f, titleSize.y + actionSize.y + 12.0f);
+        at.x = std::min(at.x, origin.x + size.x - boxSize.x - 4.0f);
+        at.y = std::min(at.y, origin.y + size.y - boxSize.y - 4.0f);
+        list->AddRectFilled(at, at + boxSize, IM_COL32(0x1e, 0x22, 0x29, 0xf4), 4.0f);
+        list->AddRect(at, at + boxSize, brighter(shape.color), 4.0f, 0, 1.2f);
+        list->AddText(font(), 13.0f, at + ImVec2(8.0f, 5.0f), IM_COL32_WHITE, title.c_str());
+        list->AddText(font(), 11.5f, at + ImVec2(8.0f, 7.0f + titleSize.y), dimTextColor, action.c_str());
     }
 
     // The minimap: every box, and the view's rectangle.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "canvasedge.h"
 #include "canvasstate.h"
 #include "codediff.h"
 #include "codeproject.h"
@@ -7,7 +8,10 @@
 
 #include <imgui.h>
 
+#include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 // The canvas: the whole code graph drawn with ImGui's draw lists, dragged and zoomed. What it draws follows the zoom (CanvasState's
 // detail): boxes with file miniatures, then file names, then symbols. A selection draws its edges across the canvas. Draws only what is
@@ -61,4 +65,11 @@ private:
     ImVec2 dragStart;
     float dragCentreX = 0.0f;
     float dragCentreY = 0.0f;
+    // The shapes of CanvasState::drawnEdges, index for index, and the edge under the mouse last frame (-1 for none): a click on it opens it.
+    std::vector<EdgeShape> edgeShapes;
+    int32_t mouseEdge = -1;
+    // The selected symbol's references by far file and direction, as a click opens them; made again for another selection or model.
+    const CodeModel* referencesModel = nullptr;
+    NodeId referencesOf = 0;
+    std::map<std::pair<NodeId, bool>, DrawnEdge> references;
 };

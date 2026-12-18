@@ -61,8 +61,12 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Config** (build configuration) — `debug`, `release` or `gamerelease`; with the platform it names a variant. `gamerelease` compiles out
   the RPC endpoint (`NGEN_INTROSPECTION`) and Tracy's client.
 - **Detail** (ngen-code) — what the canvas shows at a zoom: *Targets*, *Files* or *Symbols*.
+- **Drawn edge** (ngen-code) — a line the canvas drew this frame for the selection or Follow, which a hover highlights and a click opens: a
+  link, include or base jumps to its far end; a reference or a Follow call opens a flow at the call (`DrawnEdge`, `code.canvas`'s `edges`).
 - **Entry function** (ngen-code) — the function a thread starts in: the program's `main` for the main thread, the callable given to a
   `std::thread`/`std::jthread`, `JobSystem::workerLoop` for the workers.
+- **Exit label** (ngen-code) — the label where a *drawn edge* leaves the box its near end is in, naming the far end ("to log",
+  "from ui").
 - **Flow** (ngen-code) — what a function does, in order: its *steps*, from the libclang walk. The flow pane shows it as its *flow outline*:
   calls by name in groups headed in words (loops, branches, comment-led blocks), numbered through the function, a column per call level as
   calls are stepped into; *Follow* draws its calls as edges to where they land.

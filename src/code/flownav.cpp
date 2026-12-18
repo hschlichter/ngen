@@ -264,3 +264,129 @@ auto stepHandsTo(const CodeModel& model, const ProgramThreads& program, NodeId f
     }
     return {to.begin(), to.end()};
 }
+
+auto edgeLabel(const CodeModel& model, NodeId near, NodeId far) -> std::string {
+    const auto& graph = model.graph;
+    const auto& node = graph.node(far);
+    auto owner = graph.ownerOf(far);
+    if (owner == far || owner == graph.ownerOf(near)) {
+        return node.kind == NodeKind::File ? node.name : node.fullName;
+    }
+    return std::format("{} › {}", graph.node(owner).name, node.kind == NodeKind::File ? node.name : node.fullName);
+}
+
+auto referenceEdge(const CodeModel& model, NodeId symbol, NodeId file, bool outgoing) -> DrawnEdge {
+    const auto& graph = model.graph;
+    DrawnEdge edge{.kind = "reference", .outgoing = outgoing, .near = symbol, .far = file};
+    // The symbol and, for a class, its members: the ends on the selection's side.
+    std::vector<NodeId> own{symbol};
+    for (auto child : graph.children(symbol)) {
+        own.push_back(child);
+    }
+    auto isOwn = [&](NodeId id) {
+        return std::ranges::find(own, id) != own.end();
+    };
+    if (outgoing) {
+        for (auto function : own) {
+            auto step = firstCallTo(model, function, [&](NodeId target) {
+                return graph.fileOf(target) == file && !isOwn(target);
+            });
+            if (step >= 0) {
+                const auto& callee = model.flow.flowOf(function)->steps[(size_t) step];
+                edge.flowFunction = function;
+                edge.flowStep = step;
+                edge.far = callee.kind == FlowKind::Call ? callee.targets.front() : callee.callee;
+                for (auto target : callee.targets) {
+                    if (graph.fileOf(target) == file) {
+                        edge.far = target;
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        if (edge.flowStep < 0) {
+            for (auto function : own) {
+                for (const auto* reference : graph.edgesOf(function, EdgeKind::References, Direction::Out)) {
+                    if (graph.fileOf(reference->to) == file && !isOwn(reference->to)) {
+                        edge.far = reference->to;
+                        break;
+                    }
+                }
+                if (edge.far != file) {
+                    break;
+                }
+            }
+        }
+    } else {
+        for (auto function : own) {
+            for (const auto* reference : graph.edgesOf(function, EdgeKind::References, Direction::In)) {
+                auto site = reference->site != rootNode ? reference->site : graph.fileOf(reference->from);
+                if (site != file || isOwn(reference->from)) {
+                    continue;
+                }
+                if (edge.far == file) {
+                    edge.far = reference->from;
+                }
+                auto step = firstCallTo(model, reference->from, [&](NodeId target) {
+                    return target == function;
+                });
+                if (step >= 0) {
+                    edge.far = reference->from;
+                    edge.flowFunction = reference->from;
+                    edge.flowStep = step;
+                    break;
+                }
+            }
+            if (edge.flowStep >= 0) {
+                break;
+            }
+        }
+    }
+    edge.label = edgeLabel(model, symbol, edge.far);
+    return edge;
+}
+
+auto jumpTo(const CodeModel& model, CanvasState& canvas, NodeId node) -> void {
+    const auto& layout = model.layout;
+    canvas.selected = node;
+    if (isSymbol(model.graph.node(node).kind)) {
+        canvas.flyRequested = true;
+        canvas.flySymbol = node;
+        return;
+    }
+    float x = 0.0f;
+    float y = 0.0f;
+    if (const auto* box = layout.findBox(node)) {
+        x = box->x + box->width * 0.5f;
+        y = box->y + box->height * 0.5f;
+    } else if (const auto* chip = layout.findChip(node)) {
+        x = chip->x + chip->width * 0.5f;
+        y = chip->y + chip->height * 0.5f;
+    } else {
+        return;
+    }
+    canvas.flyX = x;
+    canvas.flyY = y;
+    canvas.flyZoom = canvas.zoom;
+    canvas.flyFrames = flyFrameCount;
+}
+
+auto openEdge(const CodeModel& model, CanvasState& canvas, const DrawnEdge& edge) -> void {
+    const auto& graph = model.graph;
+    if (edge.flowFunction != rootNode && edge.flowStep >= 0) {
+        if (canvas.flowFunction() != edge.flowFunction) {
+            openFlow(model, canvas, edge.flowFunction);
+        }
+        selectFlowStepIndex(model, canvas, edge.flowStep);
+        LOG_EVENT("Code", "CodeEdgeOpened", graph.node(edge.flowFunction).fullName)
+            .text(std::format("{} edge opened: flow of {}, step {}", edge.kind, graph.node(edge.flowFunction).fullName, flowStepNumber(model, canvas)))
+            .field("kind", edge.kind)
+            .field("step", (uint64_t) flowStepNumber(model, canvas));
+        return;
+    }
+    jumpTo(model, canvas, edge.far);
+    LOG_EVENT("Code", "CodeEdgeOpened", graph.node(edge.far).fullName)
+        .text(std::format("{} edge opened: jumped to {}", edge.kind, graph.node(edge.far).fullName))
+        .field("kind", edge.kind);
+}

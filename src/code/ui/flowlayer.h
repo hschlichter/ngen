@@ -1,5 +1,6 @@
 #pragma once
 
+#include "canvasedge.h"
 #include "canvasstate.h"
 #include "canvasview.h"
 #include "codeproject.h"
@@ -19,8 +20,8 @@ auto threadColor(uint32_t thread) -> ImU32;
 
 class FlowLayer {
 public:
-    // Returns the edges drawn.
-    auto drawFollow(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> uint32_t;
+    // Returns the edges drawn, and adds each to `edges` and its shape to `shapes`, for its hover, its click and its exit label.
+    auto drawFollow(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list, std::vector<DrawnEdge>& edges, std::vector<EdgeShape>& shapes) -> uint32_t;
     auto drawThreads(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> void;
     // The threads' legend, top right under the level of detail. Returns the rectangle it covers (min x, min y, max x, max y), none when no
     // program has threads; the canvas keeps box labels out of it.

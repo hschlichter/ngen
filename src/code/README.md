@@ -97,7 +97,8 @@ or the threads legend.
 |---|---|
 | Right-button drag | Pans |
 | Wheel | Zooms about the cursor |
-| Click | Selects |
+| Click | Selects; on a line the selection or Follow drew, opens the line (below) |
+| Hover on a line | Draws the line brighter, outlines its far end and shows its far end and what a click does |
 | Double click | Opens what it is on, in one pane (`openNode`): a function with steps in the flow pane, another symbol in the code pane; frames a target or a file |
 | F | Fits the whole graph |
 | C, *Show code*, toolbar *Code* | Opens the selection's code |
@@ -112,6 +113,25 @@ or the threads legend.
 - A symbol draws its references, from and to the files that use them, and its bases in purple.
 - A class stands for its members (`edgesWithMembers`). It draws its own references and those of each member, except those between its
   members. The inspector's USES and USED BY list them with the member they go through ("via addPass").
+
+**The lines open.** The selection's lines and Follow's lines are drawn edges (`DrawnEdge` in `CanvasState::drawnEdges`; their shapes on
+screen and the hit test in `ui/canvasedge.*`). A hover within
+6 pixels of one, or 3 pixels over a symbol's row, highlights it. A click on it opens it (`openEdge` in `flownav.*`):
+
+| Line | A click |
+|---|---|
+| A link, an include, a base | Selects the far end and flies there, at the same zoom (`jumpTo`) |
+| A reference out to a file | Opens the selection's flow at its first call into that file. If no call goes there (a type used, a field read), it jumps to the first symbol there that the selection uses |
+| A reference in from a file | Opens the caller's flow at its first call to the selection, or jumps to the first symbol there that uses it |
+| A Follow line | Opens the followed function's flow at the call the line draws: the selected step if it lands there, else the first |
+
+A flow opens as `flow` does, unless the focused column already shows that function; then the call is selected in it. The flow pane does
+not step into the call. A class's references go through its members, so a click can open a member's flow.
+
+**Exit labels.** Where a line leaves the box its near end is in, a label names the far end: "to log", "from ui", "to src/rhi ›
+RhiCommandBuffer::beginRendering". The far end's target comes first when it is not the near end's. A label that would cover another label
+moves along the line, up to about 150 pixels out, or is left out. The hovered line's label comes first. Exit labels come before the other
+boxes' labels, so a box label that they cover is left out.
 
 **A class unfolds its members.** The canvas draws a file's types and free functions, not their members. At Symbols detail, the selected
 class's members unfold under its row, in declaration order. At most 40 show, then "+N more members". A click on a member selects it, and a
@@ -226,6 +246,7 @@ in 15 frames, the same number every run. Two columns fit side by side; the pane 
 |---|---|
 | Click on a call, Enter or Right on the selected step (`step in`) | Steps into the call |
 | Click on a column or the trail, Left (`column <n>`) | Focuses a column; the keys, Follow and the commands act on the focused column |
+| Click on a column's title | Focuses the column and opens its function in the code pane |
 | Up, Down | Move through the calls |
 | Backspace (`back`) | Closes the last column |
 | Alt+Left, Alt+Right | Back and forward through selections |
@@ -362,7 +383,7 @@ Each command is an RPC method. The console commands call the same methods, and `
 | Record | Holds |
 |---|---|
 | `code.index` | variant; libclang's version; counts of targets, header groups, files, symbols and edges by kind; units done and with errors (the first error of each); the index cache (folder, units from it and parsed, stale entries, bytes read and written); times of import, units (wall and work), merge and layout |
-| `code.canvas` | the view: centre, zoom, detail, viewport, `pan_pending`, visible boxes, chips and edges, draw and frame time; the panes as drawn (name, docked, size) and which are open; the layout file and whether this run restored it; the code pane: node, file, files, mode, *Changes only*, current change or hunk and their count, selected lines and their location; the unfolded class and its member count; whether change marks show; the history (position, length, what back and forward select) |
+| `code.canvas` | the view: centre, zoom, detail, viewport, `pan_pending`, visible boxes, chips and edges, draw and frame time; the panes as drawn (name, docked, size) and which are open; the layout file and whether this run restored it; the code pane: node, file, files, mode, *Changes only*, current change or hunk and their count, selected lines and their location; the unfolded class and its member count; whether change marks show; the history (position, length, what back and forward select); the drawn edges (`edges`: index, kind, direction, near and far end, label, whether it leaves its box and its exit label shows, and what a click opens: a flow and call number, or a jump), the hovered edge and the edge a command holds |
 | `code.selection` | the selected node, its parent and children, its edge counts by kind and direction, a class's counts with its members' (`with_members`), its code files; against a base, its change (as `code.change`) |
 | `code.flow` | the flow pane: open or not, its columns (function, selected step), the focused column; for the focused column: the function, calls, groups (row, heading, kind, calls, calls in its head, open), the program and threads, the selected step (number, code, line, targets, hand-offs, inferred); the function followed; against a base: each column's calls added, removed and moved, the focused column's changed steps and rows and removed calls, *Changed only* |
 | `code.threads` | the threads overlay: on or off, the program, its threads (name, entry, functions reached), the number of hand-offs and of shared ones (inferred) |
@@ -379,6 +400,8 @@ Each command is an RPC method. The console commands call the same methods, and `
 | `code.canvas.set {x?, y?, zoom?}` | `zoom targets\|files\|symbols\|<n>`, `look x,y,zoom` | Sets the view's centre and zoom |
 | `code.canvas.pan {dx?, dy?}` | `pan dx,dy` | Moves the view by screen pixels, right and down. It waits until a pending fit, frame or flight ends, so `frame` then `pan` moves from the framed view |
 | `code.canvas.frame {name?}` | `frame [name]` | Frames a node; no name frames everything |
+| `code.edge.open {index}` | `edge-open <n>` | Opens a drawn edge as a click does, by its index in `code.canvas`'s `edges` |
+| `code.edge.hover {index?}` | `edge-hover [n]` | Holds a drawn edge highlighted with its far end and action shown, as a hover does; no index lets go. The index counts in the edges of the frame that draws it |
 | `code.drawer.open {name, file?}` | `drawer <name>` | Opens the code pane on a symbol or file, at one of its files (a path or a file name) |
 | `code.drawer.file {file}` | `drawer-file <file>` | Shows another of the code pane's files |
 | `code.drawer.select {first?, last?}` | `drawer-select <first>[-<last>]` | Selects lines, counted in the rows shown (the diff's rows in Diff mode); none clears |
@@ -423,6 +446,7 @@ The log category is `Code`:
 | `CodeFlowFinished` | Flows are done: functions with a flow, calls, thread starts, programs with threads, hand-offs |
 | `CodeSelected`, `CodeFound`, `CodeRecord`, `CodeHistoryMoved` | A selection, a find, a record, a move through the history |
 | `CodeFlowOpened`, `CodeFlowSteppedIn`, `CodeFollowed` | The flow pane opens, steps in; Follow starts |
+| `CodeEdgeOpened` | A drawn edge is opened: its kind, and the flow and call it opened or the node it jumped to |
 | `CodeDiffStarted`, `CodeDiffFinished`, `CodeDiffFailed` | A comparison starts, ends (counts of changes; the base's units from its cache, the seed and parsed), fails |
 | `CodeBasePrepared` | The base worktree is made or moved: submodules linked, checked out and missing |
 | `CodeBaseSubmoduleMissing` | A submodule commit is missing (warning) |

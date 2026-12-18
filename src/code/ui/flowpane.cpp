@@ -402,8 +402,12 @@ auto FlowPane::drawColumn(const CodeModel& model, const CanvasState& canvas, uin
         ImGui::PushFont(nullptr, ImGui::GetFontSize() * 1.15f);
         ImGui::TextUnformatted(node.fullName.c_str());
         ImGui::PopFont();
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Open %s in the code pane", node.name.c_str());
+        }
         if (ImGui::IsItemClicked()) {
             clickedColumn = (int32_t) index;
+            clickedTitle = true;
         }
         std::string threads;
         if (column.program != nullptr) {
@@ -663,6 +667,10 @@ auto FlowPane::draw(const CodeModel& model, CanvasState& canvas, const ChangeSet
     // Clicks change the columns, so they are taken after the columns are drawn.
     if (clickedColumn >= 0 && !panned) {
         focusFlowColumn(model, canvas, (uint32_t) clickedColumn);
+        // A column's title opens its function in the code pane.
+        if (clickedTitle) {
+            canvas.showCode(canvas.flowColumns[(size_t) clickedColumn].function);
+        }
         if (clickedGroup >= 0) {
             const auto& closed = canvas.focusedFlow()->closed;
             setFlowGroup(model, canvas, (uint32_t) clickedGroup, std::ranges::binary_search(closed, (uint32_t) clickedGroup));
@@ -675,6 +683,7 @@ auto FlowPane::draw(const CodeModel& model, CanvasState& canvas, const ChangeSet
         }
     }
     clickedColumn = -1;
+    clickedTitle = false;
     clickedStep = -1;
     clickedGroup = -1;
     clickedStepIn = false;

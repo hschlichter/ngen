@@ -686,6 +686,34 @@ auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     if (model != nullptr && canvas.unfoldedClass != rootNode) {
         out["unfolded"] = Json{{"class", briefJson(model->graph, canvas.unfoldedClass)}, {"members", canvas.unfoldedMembers}};
     }
+    // The edges drawn for the selection and Follow, each with what a click on it does (code.edge.open), and the one hovered or held.
+    if (model != nullptr) {
+        Json edges = Json::array();
+        for (size_t i = 0; i < canvas.drawnEdges.size(); i++) {
+            const auto& edge = canvas.drawnEdges[i];
+            Json each{{"index", i},
+                      {"kind", edge.kind},
+                      {"direction", edge.outgoing ? "out" : "in"},
+                      {"near", model->graph.node(edge.near).fullName},
+                      {"far", briefJson(model->graph, edge.far)},
+                      {"label", edge.label},
+                      {"leaves", edge.leaves},
+                      {"exit_label", edge.exitLabel}};
+            if (edge.flowFunction != rootNode && edge.flowStep >= 0) {
+                uint32_t number = 0;
+                if (const auto* flow = model->flow.flowOf(edge.flowFunction)) {
+                    number = outlineOf(model->graph, *flow).numbers[(size_t) edge.flowStep];
+                }
+                each["opens"] = Json{{"flow", model->graph.node(edge.flowFunction).fullName}, {"step", number}};
+            } else {
+                each["opens"] = Json{{"jump", model->graph.node(edge.far).fullName}};
+            }
+            edges.push_back(each);
+        }
+        out["edges"] = edges;
+        out["hovered_edge"] = canvas.hoveredEdge >= 0 ? Json(canvas.hoveredEdge) : Json(nullptr);
+        out["held_edge"] = canvas.heldEdge >= 0 ? Json(canvas.heldEdge) : Json(nullptr);
+    }
     return out;
 }
 
@@ -1104,6 +1132,28 @@ auto columnParser(const std::string& args) -> std::expected<rpc::Json, std::stri
         return std::unexpected("column <n>");
     }
     return rpc::Json{{"column", value}};
+}
+
+// "<n>": an edge of the code.canvas record's edges; "" for none.
+auto edgeParser(const std::string& args, bool optional) -> std::expected<rpc::Json, std::string> {
+    auto text = trim(args);
+    if (text.empty() && optional) {
+        return rpc::Json::object();
+    }
+    uint32_t value = 0;
+    auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (text.empty() || ec != std::errc() || ptr != text.data() + text.size()) {
+        return std::unexpected(optional ? "edge-hover [n]" : "edge-open <n>");
+    }
+    return rpc::Json{{"index", value}};
+}
+
+auto edgeOpenParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    return edgeParser(args, false);
+}
+
+auto edgeHoverParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    return edgeParser(args, true);
 }
 
 // "<row>", "<row> open", "<row> close": a group of the focused flow column.
@@ -1786,6 +1836,40 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         });
     registry.add(
         {
+            .name = "code.edge.open",
+            .summary = "Open an edge the canvas drew, as a click on it does: a reference or a Follow call opens its flow at its call, a link, include "
+                       "or base selects its far end and flies there",
+            .params = {requiredField("index", RpcType::Int, "the edge's index in the code.canvas record's edges")},
+            .result = "the code.canvas record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            auto& canvas = *context->canvas;
+            auto index = params.value("index", 0u);
+            if (index >= canvas.drawnEdges.size()) {
+                responder.fail(rpc::appError, std::format("the canvas drew {} edges, none at {}", canvas.drawnEdges.size(), index));
+                return;
+            }
+            openEdge(*model, canvas, canvas.drawnEdges[index]);
+            responder.respond(canvasJson(model, canvas));
+        });
+    registry.add(
+        {
+            .name = "code.edge.hover",
+            .summary = "Hold an edge the canvas drew highlighted, its far end and what a click does shown, as a hover does; no index lets go",
+            .params = {optionalField("index", RpcType::Int, "the edge's index in the code.canvas record's edges")},
+            .result = "the code.canvas record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            auto& canvas = *context->canvas;
+            canvas.heldEdge = params.contains("index") ? params.value("index", 0) : -1;
+            responder.respond(canvasJson(context->project->model().get(), canvas));
+        });
+    registry.add(
+        {
             .name = "code.flow.focus",
             .summary = "Focus a column of the flow pane, counting from 1 at the left; the keys and code.flow.step act on it",
             .params = {requiredField("column", RpcType::Int, "the column, from 1")},
@@ -2092,6 +2176,8 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("step", "code.flow.step", stepParser);
     console.add("back", "code.flow.back", ConsoleCommands::none);
     console.add("column", "code.flow.focus", columnParser);
+    console.add("edge-open", "code.edge.open", edgeOpenParser);
+    console.add("edge-hover", "code.edge.hover", edgeHoverParser);
     console.add("go-back", "code.history.back", ConsoleCommands::none);
     console.add("go-forward", "code.history.forward", ConsoleCommands::none);
     console.add("pane", "code.pane", paneParser);

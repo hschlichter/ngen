@@ -4,6 +4,7 @@
 #include "codeproject.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // Opening a function's flow in the flow pane, choosing a step, stepping into its callee (a column to the right) and back: what the window's
@@ -47,3 +48,44 @@ auto threadsProgramFor(const CodeModel& model, const CanvasState& canvas, NodeId
 // The threads a step's calls hand work to, as indices into the program's threads: the hand-offs (those through shared infrastructure left
 // out) whose writer the step's calls reach, from a thread `function` runs on. Inferred, as the hand-offs are.
 auto stepHandsTo(const CodeModel& model, const ProgramThreads& program, NodeId function, const FlowStep& step) -> std::vector<uint32_t>;
+// The first numbered call in a function's flow whose targets (or, for a thread start, its entry) one of `matches` accepts, as a step index;
+// -1 when there is none.
+template <typename Match>
+auto firstCallTo(const CodeModel& model, NodeId function, Match matches) -> int32_t;
+// The far end's name as an edge's hover and exit label show it: its own name when it is in the near end's target, else its target's name
+// and its own (`renderer › FrameGraph`); a target's name alone.
+auto edgeLabel(const CodeModel& model, NodeId near, NodeId far) -> std::string;
+// A reference the canvas draws between a symbol's file and another file, as a click opens it. Out: the first call from the symbol (or, for
+// a class, one of its members) into the file, else the first symbol in the file it uses. In: the first call to the symbol from a
+// function in the file, else the first symbol there that uses it.
+auto referenceEdge(const CodeModel& model, NodeId symbol, NodeId file, bool outgoing) -> DrawnEdge;
+// Selects a node and flies the camera to it, at the zoom it has: a symbol's row, a file's chip, a target's box.
+auto jumpTo(const CodeModel& model, CanvasState& canvas, NodeId node) -> void;
+// What a click on a drawn edge does: opens its flow at its step (the flow pane on that function, or its focused column when it shows it
+// already), or jumps to its far end.
+auto openEdge(const CodeModel& model, CanvasState& canvas, const DrawnEdge& edge) -> void;
+
+template <typename Match>
+auto firstCallTo(const CodeModel& model, NodeId function, Match matches) -> int32_t {
+    const auto* flow = model.flow.flowOf(function);
+    if (flow == nullptr) {
+        return -1;
+    }
+    auto outline = outlineOf(model.graph, *flow);
+    for (size_t i = 0; i < flow->steps.size(); i++) {
+        if (outline.numbers[i] == 0) {
+            continue;
+        }
+        const auto& step = flow->steps[i];
+        if (step.kind == FlowKind::Call) {
+            for (auto target : step.targets) {
+                if (matches(target)) {
+                    return (int32_t) i;
+                }
+            }
+        } else if (step.kind == FlowKind::ThreadStart && step.callee != rootNode && matches(step.callee)) {
+            return (int32_t) i;
+        }
+    }
+    return -1;
+}

@@ -106,7 +106,7 @@ auto FlowLayer::placeOf(const CodeModel& model, NodeId symbol) -> std::optional<
     return place;
 }
 
-auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> uint32_t {
+auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list, std::vector<DrawnEdge>& edges, std::vector<EdgeShape>& shapes) -> uint32_t {
     places.clear();
     unfoldedInChip.clear();
     const auto& graph = model.graph;
@@ -142,6 +142,8 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
         bool selected = false;
         bool threadStart = false;
         std::string numbers;
+        // The step a click on the edge selects: the selected one when it lands here, else the first numbered call that does.
+        int32_t step = -1;
     };
     std::map<NodeId, Destination> destinations;
     for (size_t i = 0; i < flow->steps.size(); i++) {
@@ -159,6 +161,11 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
             destination.loop = destination.loop || inLoop.contains((uint32_t) i) || !hasLoop;
             destination.selected = destination.selected || (column != nullptr && (int32_t) i == column->step);
             destination.threadStart = destination.threadStart || step.kind == FlowKind::ThreadStart;
+            bool numbered = outline.numbers[i] != 0;
+            bool chosen = column != nullptr && (int32_t) i == column->step;
+            if (numbered && (destination.step < 0 || chosen)) {
+                destination.step = (int32_t) i;
+            }
             if (auto it = numbers.find((uint32_t) i); it != numbers.end() && destination.numbers.size() < 24) {
                 destination.numbers += (destination.numbers.empty() ? "" : ",") + std::to_string(it->second);
             }
@@ -186,6 +193,23 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
                 ImVec2 to(box->x + box->width * 0.5f, box->y + box->height * 0.5f);
                 drawEdge(list, view, from, to, color, thickness, !destination.loop);
                 drawn++;
+                auto fromMin = view.toScreen(fromBox->x, fromBox->y);
+                auto fromMax = view.toScreen(fromBox->x + fromBox->width, fromBox->y + fromBox->height);
+                ImVec4 fromRect(fromMin.x, fromMin.y, fromMax.x, fromMax.y);
+                edges.push_back(DrawnEdge{.kind = "call",
+                                          .outgoing = true,
+                                          .near = followed,
+                                          .far = owner,
+                                          .label = edgeLabel(model, followed, owner),
+                                          .flowFunction = followed,
+                                          .flowStep = destination.step});
+                shapes.push_back(EdgeShape{.points = curvePoints(view, from, to),
+                                           .nearAtStart = true,
+                                           .nearBox = fromRect,
+                                           .nearEnd = fromRect,
+                                           .farEnd = ImVec4(min.x, min.y, max.x, max.y),
+                                           .color = color,
+                                           .thickness = thickness});
             }
             if (destination.threadStart) {
                 drawPill(list, min + ImVec2(4.0f, 4.0f), threadColor(1), "starts a thread");
@@ -226,6 +250,28 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
             float thickness = destination.selected ? 3.0f : std::min(5.0f, 1.2f + std::log2(1.0f + (float) destination.steps));
             drawEdge(list, view, rowMid(*source, true), rowMid(*place, false), color, thickness, !destination.loop);
             drawn++;
+            ImVec4 nearBox(0.0f, 0.0f, 0.0f, 0.0f);
+            if (const auto* box = model.layout.findBox(graph.ownerOf(followed))) {
+                auto boxMin = view.toScreen(box->x, box->y);
+                auto boxMax = view.toScreen(box->x + box->width, box->y + box->height);
+                nearBox = ImVec4(boxMin.x, boxMin.y, boxMax.x, boxMax.y);
+            }
+            auto sourceMin = view.toScreen(source->x0 - 4.0f, source->y0 - 2.0f);
+            auto sourceMax = view.toScreen(source->x1 + 4.0f, source->y1 + 2.0f);
+            edges.push_back(DrawnEdge{.kind = "call",
+                                      .outgoing = true,
+                                      .near = followed,
+                                      .far = symbol,
+                                      .label = edgeLabel(model, followed, symbol),
+                                      .flowFunction = followed,
+                                      .flowStep = destination.step});
+            shapes.push_back(EdgeShape{.points = curvePoints(view, rowMid(*source, true), rowMid(*place, false)),
+                                       .nearAtStart = true,
+                                       .nearBox = nearBox,
+                                       .nearEnd = ImVec4(sourceMin.x, sourceMin.y, sourceMax.x, sourceMax.y),
+                                       .farEnd = ImVec4(min.x, min.y, max.x, max.y),
+                                       .color = color,
+                                       .thickness = thickness});
         }
         if (!destination.numbers.empty() && detail == Detail::Symbols) {
             auto text = destination.numbers;

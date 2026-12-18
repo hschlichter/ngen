@@ -36,6 +36,29 @@ enum class Detail : uint8_t {
     Symbols,
 };
 
+// The frames a camera flight takes: the same every time, so a script's screenshot after one is the same picture.
+inline constexpr uint32_t flyFrameCount = 15;
+
+// An edge the canvas drew for the selection or for Follow, which a hover highlights and a click opens. A click on a link, an include or a
+// base selects the far end and flies there; on a reference or a Follow call it opens the flow of the function that makes the call, at
+// that call's step (flowFunction and flowStep), and selects the far end when no call made it (a type used, a field read).
+struct DrawnEdge {
+    // "link", "include", "reference", "base" or "call" (a Follow edge).
+    std::string kind;
+    // Drawn from the selection's side (out: its links, includes, uses, bases, calls) or into it.
+    bool outgoing = true;
+    // The end at the selection (or the followed function) and the far end: a target, a file or a symbol.
+    NodeId near = rootNode;
+    NodeId far = rootNode;
+    // The far end's name as the hover and the exit label show it: a target, or its target and file or symbol when in another target.
+    std::string label;
+    NodeId flowFunction = rootNode;
+    int32_t flowStep = -1;
+    // Whether the edge leaves the near end's box on screen, and whether its exit label was drawn (one that would cover another is not).
+    bool leaves = false;
+    bool exitLabel = false;
+};
+
 struct CanvasState {
     // The world point at the viewport's centre, and screen pixels per world unit.
     float centreX = 0.0f;
@@ -133,6 +156,11 @@ struct CanvasState {
     uint32_t visibleBoxes = 0;
     uint32_t visibleChips = 0;
     uint32_t visibleEdges = 0;
+    // The edges drawn for the selection and Follow, the one under the mouse (-1 for none), and one a command holds highlighted as if
+    // hovered (-1 for none; the mouse's wins when there is one).
+    std::vector<DrawnEdge> drawnEdges;
+    int32_t hoveredEdge = -1;
+    int32_t heldEdge = -1;
     // The class whose members are unfolded under its row (the selection's, at Symbols), and how many; 0 for none.
     NodeId unfoldedClass = 0;
     uint32_t unfoldedMembers = 0;

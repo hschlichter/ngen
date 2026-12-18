@@ -69,6 +69,8 @@ private:
     size_t scrolledCount = 0;
     // A click, taken after the columns are drawn: it can close columns while they are drawn.
     int32_t clickedColumn = -1;
+    // The click was on the column's title: its function opens in the code pane too.
+    bool clickedTitle = false;
     int32_t clickedStep = -1;
     int32_t clickedGroup = -1;
     bool clickedStepIn = false;
