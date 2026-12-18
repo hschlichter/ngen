@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="884" viewBox="0 0 1000 884" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <style>
+    .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
+    .h { font-size: 14px; font-weight: 700; fill: #1f2733; }
+    .lib { font-size: 13.5px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .f { font-size: 12px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .t { font-size: 12.5px; fill: #3a4452; }
+    .b { font-weight: 700; fill: #1f2733; }
+    .s { font-size: 11px; fill: #5a6575; }
+    .mono { font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .edge { font-size: 11.5px; font-weight: 600; fill: #334155; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="884" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="28" y="40" class="title">ngen-code: from the build to the canvas</text>
+  <text x="28" y="62" class="s" style="font-size:12px">One variant's targets and sources become one graph, laid out once per index. The index runs on its own thread; the window keeps drawing.</text>
+  <rect x="28" y="78" width="12" height="12" rx="3" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/>
+  <text x="46" y="88" class="s">main thread: the window</text>
+  <rect x="200" y="78" width="12" height="12" rx="3" fill="#fff7ed" stroke="#ea580c" stroke-width="1.6"/>
+  <text x="218" y="88" class="s">index thread: CodeProject::reindex</text>
+  <rect x="434" y="78" width="12" height="12" rx="3" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="452" y="88" class="s">a job per unit (src/jobs)</text>
+  <rect x="618" y="78" width="12" height="12" rx="3" fill="#f1f5f9" stroke="#64748b" stroke-width="1.6"/>
+  <text x="636" y="88" class="s">files and other processes</text>
+
+  <!-- the build -->
+  <rect x="60" y="108" width="560" height="46" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="76" y="132" class="lib">build.cpp</text>
+  <text x="170" y="136" class="s">the project's targets, their sources, links and compile flags</text>
+  <rect x="660" y="108" width="300" height="64" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="676" y="132" class="lib">spawner (spawner.*)</text>
+  <text x="676" y="151" class="s">forked first in main; runs ngen-build and git</text>
+  <line x1="340" y1="154" x2="340" y2="204" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="350" y="184" class="s">ngen-build -p &lt;platform&gt; -c &lt;config&gt; --dump-targets</text>
+  <path d="M660,140 L620,140" fill="none" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5 4"/>
+
+  <!-- the index thread -->
+  <rect x="40" y="206" width="600" height="526" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-opacity="0.45"/>
+  <text x="56" y="228" class="h">index thread</text>
+  <text x="624" y="228" class="s" text-anchor="end">CodeProject::reindex</text>
+  <rect x="60" y="240" width="560" height="66" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="76" y="264" class="lib">BuildModel (buildimport.*)</text>
+  <text x="76" y="283" class="s">each target's kind, sources and links; each source's compile arguments; a target whose</text>
+  <text x="76" y="299" class="s">sources are all under external/ is vendored: a box on the canvas, not indexed</text>
+  <line x1="340" y1="306" x2="340" y2="334" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="350" y="325" class="s">one job per unit</text>
+  <rect x="60" y="336" width="560" height="140" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-opacity="0.45"/>
+  <text x="76" y="358" class="h">each unit, a job</text>
+  <text x="604" y="358" class="s" text-anchor="end">JobSystem::submit</text>
+  <rect x="76" y="370" width="250" height="90" rx="8" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
+  <text x="92" y="394" class="lib">IndexCache::load</text>
+  <text x="92" y="413" class="t">a current entry</text>
+  <text x="92" y="432" class="s">key and dependencies unchanged</text>
+  <rect x="354" y="370" width="250" height="90" rx="8" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
+  <text x="370" y="394" class="lib">indexUnit (clangindex.*)</text>
+  <text x="370" y="413" class="t">libclang, the unit's own arguments</text>
+  <text x="370" y="432" class="s">symbols by USR, references, includes,</text>
+  <text x="370" y="451" class="s">bases, each function's flow</text>
+  <text x="340" y="420" class="s" text-anchor="middle">or</text>
+  <rect x="660" y="370" width="300" height="90" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="676" y="394" class="f">.ngen-code/&lt;platform&gt;-&lt;config&gt;/</text>
+  <text x="676" y="413" class="s">one file per unit, by the hash of its source</text>
+  <text x="676" y="432" class="s">path; the job reads and stores it</text>
+  <path d="M660,415 L620,415" fill="none" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <line x1="340" y1="476" x2="340" y2="504" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="60" y="506" width="560" height="46" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="76" y="530" class="lib">merge (codeproject.cpp)</text>
+  <text x="292" y="530" class="s">one node per symbol, one edge per edge seen</text>
+  <line x1="200" y1="552" x2="200" y2="574" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="480" y1="552" x2="480" y2="574" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="60" y="576" width="270" height="70" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="76" y="600" class="lib">CodeGraph (codegraph.*)</text>
+  <text x="76" y="619" class="s">nodes and edges: containment by parent,</text>
+  <text x="76" y="638" class="s">links, includes, references, bases</text>
+  <rect x="350" y="576" width="270" height="70" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="366" y="600" class="lib">FlowModel (codeflow.*)</text>
+  <text x="366" y="619" class="s">flows resolved to nodes, the threads found</text>
+  <text x="366" y="638" class="s">from each main, the hand-offs (inferred)</text>
+  <line x1="200" y1="646" x2="200" y2="668" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="60" y="670" width="560" height="46" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="76" y="694" class="lib">layoutGraph (codelayout.*)</text>
+  <text x="300" y="694" class="s">rows, order, chips and bars; once per index, deterministic</text>
+
+  <!-- the window -->
+  <line x1="340" y1="732" x2="340" y2="776" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="350" y="758" class="s">CodeProject::poll takes the CodeModel</text>
+  <rect x="60" y="778" width="560" height="82" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="76" y="802" class="lib">the window (ui/)</text>
+  <text x="76" y="821" class="t">canvas, outline, Changes, flow pane, code pane, inspector</text>
+  <text x="76" y="840" class="s">draws the layout at the zoom's level of detail, the selection's edges and the changes</text>
+  <rect x="660" y="778" width="300" height="82" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="676" y="802" class="lib">codecommands.*</text>
+  <text x="676" y="821" class="t">records, RPC methods, console commands</text>
+  <text x="676" y="840" class="s">read and drive the same state as the window</text>
+  <path d="M660,819 L620,819" fill="none" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5 4"/>
+</svg>
