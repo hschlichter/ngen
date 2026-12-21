@@ -104,7 +104,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
   - [plan_pack_rules.md](plan_pack_rules.md) — step 2a: `pack_rule` in build.cpp, one packer program per type, path asset ids, one packed file per asset, depfile caching and reverse index; proven on shaders and a core pack (landed; container and requests dropped)
   - [plan_async_shaders.md](plan_async_shaders.md) — step 2: renderer pipeline registry, start-up shaders from registrations, debug view shaders on first use; hot reload deferred (landed)
   - [plan_build_into_src.md](plan_build_into_src.md) — move `build/` to `src/build/`, framework stays std-only and self-contained (landed)
-  - [plan_apps_folder.md](plan_apps_folder.md) — every program's main in `src/apps/<name>.cpp`, shared windowed-tool shell in `src/apps/tool/` (landed)
+  - [plan_apps_folder.md](plan_apps_folder.md) — every program's main in `src/apps/<name>.cpp`, shared windowed-tool shell in `src/apps/tool/` (landed; the shell, never made there, superseded by plan_tool_ui.md)
   - [plan_asset_server.md](plan_asset_server.md) — step 2: `ngen-asset-server`, separate from the build system; rules by extension in the root `pack.cpp`, request-driven packing with its own cache, packed data streamed to clients, the view needs a server (landed)
   - [plan_asset_copy.md](plan_asset_copy.md) — step 2: USD layers and textures streamed from the asset server by a copy packer, through a USD asset resolver; no data transformed yet (landed)
   - [plan_texture_packer.md](plan_texture_packer.md) — step 2: `ngen-packer-texture` decodes and mip-maps textures once, at pack time; RGBA8 sRGB with the full chain, the view uploads what arrives (landed)

@@ -294,9 +294,11 @@ The window runs in the app shell: `--frames=N`, `--screenshot=PATH`, `--script=F
 | Window option | Does |
 |---|---|
 | `--select=<target>/<record>` | Show a record once its process is there. |
-| `--log` | Open the Log tab. |
+| `--log` | Bring the Log pane to the front. |
 | `--frames=N` | Quit after N frames. |
 | `--screenshot=PATH` | Write the last frame as PNG. |
+| `--script=FILE` | Run console commands at frames (`pane`, `screenshot`, `record`…). |
+| `--layout=PATH` | Keep the panes' layout in this file (default `.ngen-introspect/layout.ini`; none with `--script` or `--frames`). |
 
 ## ngen-view records
 

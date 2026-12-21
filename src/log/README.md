@@ -2,7 +2,7 @@
 
 Every ngen process records its flow and its messages into an always-on ring in memory, and streams them over RPC to whoever subscribes:
 what happened and in what order (a process started, a scene opened, a file was written), and what went wrong (errors and warnings).
-`ngen-introspect` subscribes to every process in its directory and merges their events by time: in its Log tab, or as JSON lines from
+`ngen-introspect` subscribes to every process in its directory and merges their events by time: in its Log pane, or as JSON lines from
 `ngen-introspect log` (`src/introspect/README.md`).
 
 ![ngen-introspect's Log tab: ngen-view's and the asset servers' events merged by time](../../screenshots/log_hero.png)
