@@ -77,6 +77,31 @@ auto EditorViews::views() const -> std::vector<View> {
     return out;
 }
 
+auto EditorViews::attached(int pid) const -> bool {
+    std::lock_guard lock(mutex);
+    return links.contains(pid);
+}
+
+auto EditorViews::call(int pid, const std::string& method, const rpc::Json& params) -> bool {
+    RpcServer::ConnectionId connection = 0;
+    {
+        std::lock_guard lock(mutex);
+        auto found = links.find(pid);
+        if (found == links.end()) {
+            return false;
+        }
+        connection = found->second.connection;
+    }
+    rpc.call(connection, method, params, [method, pid](const rpc::Json& response, std::vector<std::byte>) {
+        if (response.contains("error")) {
+            LOG_WARNING("Editor", "ViewCallFailed", method)
+                .text(std::format("view pid {}: {} failed: {}", pid, method, response["error"].value("message", std::string("no reason given"))))
+                .field("pid", (int64_t) pid);
+        }
+    });
+    return true;
+}
+
 auto EditorViews::sendSelection(RpcServer::ConnectionId connection, const std::string& prim) -> void {
     rpc.call(connection, "view.editor.select", {{"prim", prim}}, [prim](const rpc::Json& response, std::vector<std::byte>) {
         if (response.contains("error")) {

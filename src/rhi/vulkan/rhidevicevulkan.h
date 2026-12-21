@@ -18,6 +18,7 @@ public:
     auto waitIdle() -> void override;
 
     auto createSwapchain(RhiExtent2D extent) -> RhiSwapchain* override;
+    auto createOffscreenSwapchain(RhiExtent2D extent) -> RhiOffscreenSwapchain* override;
     auto createBuffer(const RhiBufferDesc& desc) -> RhiBuffer* override;
     auto createTexture(const RhiTextureDesc& desc) -> RhiTexture* override;
     auto createSampler(const RhiSamplerDesc& desc) -> RhiSampler* override;

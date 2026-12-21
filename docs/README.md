@@ -97,7 +97,8 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_imgui_number_fields.md](plan_imgui_number_fields.md) — number fields as spin sliders: drag to change, click to type, a thin bar for a ranged value, in `uistyle` (landed)
 - [plan_hierarchy_window.md](plan_hierarchy_window.md) — the Hierarchy window: the World's prims browsed and inspected, variant selections and payload load rules (after `UsdStageLoadRules`) as session opinions, checked against OpenUSD; generic, for any USD scene (landed)
 - [plan_editor.md](plan_editor.md) — `ngen-editor` in the app shell: the USD stage, Scene, Properties, Layers and History panes, transform and visibility edits with undo, save and autosave, the editor-owned selection; the prototype in the `editor` worktree brought over (landed)
-- [plan_editor_view.md](plan_editor_view.md) — the editor's 3D View pane: ngen-view in its own process renders into images the editor owns (external memory, a swapchain from the host, a Unix-socket link), so a view crash leaves the editor standing; Reconnect replays the session (draft)
+- [plan_editor_view.md](plan_editor_view.md) — the editor's 3D View pane: ngen-view in its own process renders into images the editor owns (external memory, a swapchain from the host, a Unix-socket link), so a view crash leaves the editor standing; Reconnect replays the camera and console lines (superseded by plan_editor_view_pixels.md)
+- [plan_editor_view_pixels.md](plan_editor_view_pixels.md) — the 3D View pane's frames as pixels in shared memory (a memfd triple buffer), shown as an SDL texture, the view controlled over RPC; no GPU sharing, no Vulkan in the editor; `ngen-view --headless` renders offscreen (landed)
 - [plan_view_windows.md](plan_view_windows.md) — ngen-view's windows drawn from records through a view link: in-process in the view, over RPC as editor panes; the texture windows stay view-only (draft)
 
 ## Infrastructure

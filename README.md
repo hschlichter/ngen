@@ -127,7 +127,8 @@ Each library documents its design and rules in a README next to the code:
 - [`src/code/README.md`](src/code/README.md) — `ngen-code`: the code as a graph from the build's targets and libclang, its layout, the canvas and its commands.
 - [`src/build/README.md`](src/build/README.md) — the self-hosted build system: framework, IR, runner, bootstrap.
 - [`src/scene/README.md`](src/scene/README.md) — the plain types the renderer and ngen-view share for what is drawn.
-- [`src/editor/README.md`](src/editor/README.md) — `ngen-editor`, the USD editor: the stage, edits with undo, saving, the views attached to it.
+- [`src/editor/README.md`](src/editor/README.md) — `ngen-editor`, the USD editor: the stage, edits with undo, saving, the views attached to it, the 3D View pane.
+- [`src/sharedframes/README.md`](src/sharedframes/README.md) — frames in memory two processes share: how the hosted view's frames reach the editor's 3D View.
 - [`src/asset/README.md`](src/asset/README.md) — the asset system: asset ids, `ngen-asset-server`, its cache and stream, `AssetClient`, and packing (`pack.cpp` rules, packers, meshlet building).
 - [`src/view/README.md`](src/view/README.md) — ngen-view's scene: the World composed from packs and flattened into the renderer's inputs; its commands and dumps.
 - [`src/tools/README.md`](src/tools/README.md) — the tools: the LOD and Streaming tools and the debug camera, their data and state, apart from the UI that draws them.
@@ -292,7 +293,7 @@ Forwarded tools replace the cli process, so their output, signals and exit code 
 | `--no-wait-ready` | Count script frames from start-up instead of from the scene being ready |
 | `--renderdoc`, `--no-rpc`, `--render-debug`, `--geometry-limit=<MiB>`, `--select=<path>`, `--camera-frame=<path>` | RenderDoc capture, no endpoint, the render debug snapshot always on, the geometry pool's limit, a selection, framing a prim |
 
-`SDL_VIDEODRIVER=offscreen` runs it without a window. The console commands, records and methods are listed by `./ngen-cli introspect describe` against a
+`--headless` runs it without a window. The console commands, records and methods are listed by `./ngen-cli introspect describe` against a
 running view; `src/view/README.md` has them by domain.
 
 ### Controls

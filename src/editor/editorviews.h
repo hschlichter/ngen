@@ -34,6 +34,11 @@ public:
     // Once a frame, on the main thread: sends the selection to the attached views when it changed.
     auto update(const EditorSession& session) -> void;
     auto views() const -> std::vector<View>;
+    // Whether the view of this pid is attached.
+    auto attached(int pid) const -> bool;
+    // Calls a method of the attached view of this pid (the 3D View pane's input and console lines); false when it isn't attached. A failed
+    // call is logged.
+    auto call(int pid, const std::string& method, const rpc::Json& params) -> bool;
 
 private:
     struct Link {

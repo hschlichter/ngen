@@ -4,6 +4,7 @@
 #include "editorsession.h"
 #include "editorviews.h"
 #include "uistyle.h"
+#include "viewpane.h"
 
 #include <imgui.h>
 
@@ -33,6 +34,12 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .extent = 340.0f,
                    .startsOpen = true,
                    .tooltip = "The stage's prims as a tree: click to select, the box to show or hide"});
+    panes.declare({.name = "3D View",
+                   .dock = appshell::PaneDock::Centre,
+                   .open = &viewOpen,
+                   .startsOpen = true,
+                   .flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse,
+                   .tooltip = "The scene as ngen-view renders it: a view running as a process of its own, so the editor stands when it crashes"});
     panes.declare({.name = "Properties",
                    .dock = appshell::PaneDock::Right,
                    .open = &propertiesOpen,
@@ -40,18 +47,22 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .startsOpen = true,
                    .tooltip = "The selected prim: its transform and visibility, authored into the edit target"});
     panes.declare({.name = "Layers",
-                   .dock = appshell::PaneDock::Centre,
+                   .dock = appshell::PaneDock::Below,
                    .open = &layersOpen,
+                   .extent = 300.0f,
+                   .under = {"Scene"},
                    .startsOpen = true,
                    .tooltip = "The layer stack, strongest first: the edit target, what is edited and not saved"});
     panes.declare({.name = "History",
-                   .dock = appshell::PaneDock::Centre,
+                   .dock = appshell::PaneDock::Below,
                    .open = &historyOpen,
+                   .extent = 380.0f,
+                   .under = {"Properties"},
                    .startsOpen = true,
                    .tooltip = "The edits, oldest first; undone ones greyed until a new edit drops them"});
 }
 
-auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views) -> void {
+auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane) -> void {
     auto& panes = shell.panes();
     appshell::beginMainWindow("ngen-editor");
     drawToolbar(shell, session, views);
@@ -65,6 +76,9 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
             revealRevision = session.selectionRevision();
         }
         uistyle::endPanel();
+    });
+    panes.drawPane("3D View", [&] {
+        viewPane.draw(shell);
     });
     panes.drawPane("Properties", [&] {
         if (uistyle::beginPanel("##properties")) {

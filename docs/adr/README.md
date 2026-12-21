@@ -113,14 +113,16 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [96](0096_tools_in_an_app_shell_with_shared_widgets.md) | 2026-12-21 | Windowed tools run in an app shell and draw with shared widgets; the shell draws through a backend, SDL's renderer for now | Accepted |
 | [97](0097_app_names_every_tool_answers.md) | 2026-12-21 | Every tool in the app shell answers the same names: `app.*` for its window, `introspect.record` for a record at a frame | Accepted |
 | [98](0098_editor_owns_the_stage_edits_reach_views_as_saved_layers.md) | 2026-12-21 | `ngen-editor` owns the stage in the app shell; edits reach views as saved layers; views attach with `--editor` | Accepted |
+| [99](0099_editors_3d_view_is_a_hosted_view_sharing_frames_as_pixels.md) | 2026-12-21 | The editor's 3D view is an ngen-view in its own process; its frames reach the editor as pixels in shared memory, its control over RPC | Accepted |
+| [100](0100_headless_view_renders_offscreen.md) | 2026-12-21 | A headless ngen-view renders into images of its own, with no window and no SDL video driver | Accepted |
 
 ## By area
 
 - **Build:** 11, 12, 13, 14, 15, 16, 17, 18, 32, 33, 40
-- **RHI:** 2, 19, 20, 21, 25, 64
+- **RHI:** 2, 19, 20, 21, 25, 64, 100
 - **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79
 - **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88, 98
-- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97
+- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73
 - **Observability, configuration and layering:** 10, 23, 24, 31, 46, 47, 48, 62, 63, 74, 75, 76, 78, 81, 82, 83, 84, 85
 

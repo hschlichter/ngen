@@ -102,7 +102,7 @@ auto cameraModesJson(const CameraModesState& modes) -> Json {
 }
 
 auto statusRecord(const ViewContext& view) -> Json {
-    return {
+    Json status = {
         {"frame", view.frameCounter},
         {"scene", view.sceneLabel},
         {"selected", view.selectedPath},
@@ -111,6 +111,8 @@ auto statusRecord(const ViewContext& view) -> Json {
         {"framing", view.autoFrame},
         {"startCamera", view.startCamera},
     };
+    status["host"] = view.hosted != nullptr ? hostStatusJson(*view.hosted) : Json(nullptr);
+    return status;
 }
 
 auto sceneThreadRecord(const ViewContext& view) -> Json {

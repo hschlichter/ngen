@@ -64,6 +64,8 @@ struct LodGroupRequest {
 };
 
 // What ngen-view's commands act on. Owned by the view's main; the commands hold references.
+class HostedView;
+
 struct ViewContext {
     Camera& cam;
     ViewScene& scene;
@@ -94,6 +96,8 @@ struct ViewContext {
     std::string sceneLabel;
     // The camera a `camera: "debug"` parameter moves: the tools' debug camera while it is on; unset (or null) without one.
     std::function<Camera*()> debugCamera;
+    // A view the editor hosts (--host), for the status record; null in a window.
+    const HostedView* hosted = nullptr;
 };
 
 // Registers ngen-view's engine commands, each domain's methods, console commands and records: the camera (cameracommands.cpp), the scene
@@ -109,6 +113,9 @@ auto registerLodCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRec
 auto registerCvarCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records) -> void;
 auto registerDisplayCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;
 auto registerProfileCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records) -> void;
+// A hosted view's: view.host.input (hostcommands.cpp). Its record is the status record's host field (hostStatusJson).
+auto registerHostCommands(RpcRegistry& registry, HostedView& hosted) -> void;
+auto hostStatusJson(const HostedView& hosted) -> rpc::Json;
 
 // The commands due this frame: the script's lines at its frame while nothing holds its clock, then the calls the endpoint received. Once a
 // frame, after the scene update and the tools' lists.

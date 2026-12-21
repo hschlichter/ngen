@@ -1,4 +1,5 @@
 #include "rhidevicevulkan.h"
+#include "rhiswapchainoffscreenvulkan.h"
 
 #include "profile.h"
 
@@ -299,6 +300,11 @@ auto RhiDeviceVulkan::init(const RhiWindow& window, const RhiDeviceOptions& opti
     };
 
     auto extensions = window.instanceExtensions;
+    // A device with no window still enables VK_KHR_swapchain (the present layout the renderer's last pass leaves its target in), which
+    // needs the surface extension.
+    if (!window.createSurface && std::ranges::find_if(extensions, [](const char* name) { return strcmp(name, VK_KHR_SURFACE_EXTENSION_NAME) == 0; }) == extensions.end()) {
+        extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
+    }
 
     // VK_EXT_debug_utils gives command buffer labels for RenderDoc and validation
     // messages. Optional: skip silently when the loader does not offer it.
@@ -395,7 +401,8 @@ auto RhiDeviceVulkan::init(const RhiWindow& window, const RhiDeviceOptions& opti
         }
     }
 
-    if (!window.createSurface || !window.createSurface(instance, (void**) &surface)) {
+    // No createSurface: a device with no window, which renders into images of its own (createOffscreenSwapchain).
+    if (window.createSurface && !window.createSurface(instance, (void**) &surface)) {
         report(RhiMessageSeverity::Error, "RhiWindow::createSurface failed");
         return std::unexpected(RhiError::Failed);
     }
@@ -418,11 +425,13 @@ auto RhiDeviceVulkan::init(const RhiWindow& window, const RhiDeviceOptions& opti
         vkGetPhysicalDeviceQueueFamilyProperties(physicalDevices[i], &queueCount, props.data());
 
         for (uint32_t j = 0; j < queueCount; j++) {
-            uint32_t presentSupport = 0;
-            result = vkGetPhysicalDeviceSurfaceSupportKHR(physicalDevices[i], j, surface, &presentSupport);
-            if (result != VK_SUCCESS) {
-                report(RhiMessageSeverity::Error, std::format("vkGetPhysicalDeviceSurfaceSupportKHR failed: {}({})", string_VkResult(result), (int) result));
-                return std::unexpected(RhiError::Failed);
+            uint32_t presentSupport = surface == VK_NULL_HANDLE ? 1 : 0;
+            if (surface != VK_NULL_HANDLE) {
+                result = vkGetPhysicalDeviceSurfaceSupportKHR(physicalDevices[i], j, surface, &presentSupport);
+                if (result != VK_SUCCESS) {
+                    report(RhiMessageSeverity::Error, std::format("vkGetPhysicalDeviceSurfaceSupportKHR failed: {}({})", string_VkResult(result), (int) result));
+                    return std::unexpected(RhiError::Failed);
+                }
             }
 
             if (((props[j].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0u) && (presentSupport != 0u)) {
@@ -436,6 +445,10 @@ auto RhiDeviceVulkan::init(const RhiWindow& window, const RhiDeviceOptions& opti
         if (physicalDevice != VK_NULL_HANDLE) {
             break;
         }
+    }
+    if (physicalDevice == VK_NULL_HANDLE) {
+        report(RhiMessageSeverity::Error, surface != VK_NULL_HANDLE ? "no Vulkan device with a graphics queue that presents to the window" : "no Vulkan device with a graphics queue");
+        return std::unexpected(RhiError::Failed);
     }
 
     float queuePriority = 1.0f;
@@ -683,7 +696,9 @@ auto RhiDeviceVulkan::init(const RhiWindow& window, const RhiDeviceOptions& opti
 auto RhiDeviceVulkan::destroy() -> void {
     vkDestroyCommandPool(device, cmdPool, nullptr);
     vkDestroyDevice(device, nullptr);
-    vkDestroySurfaceKHR(instance, surface, nullptr);
+    if (surface != VK_NULL_HANDLE) {
+        vkDestroySurfaceKHR(instance, surface, nullptr);
+    }
     if (debugMessenger != VK_NULL_HANDLE) {
         auto destroyMessenger = (PFN_vkDestroyDebugUtilsMessengerEXT) vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT");
         if (destroyMessenger != nullptr) {
@@ -699,9 +714,23 @@ auto RhiDeviceVulkan::waitIdle() -> void {
 }
 
 auto RhiDeviceVulkan::createSwapchain(RhiExtent2D extent) -> RhiSwapchain* {
+    if (surface == VK_NULL_HANDLE) {
+        report(RhiMessageSeverity::Error, "createSwapchain on a device with no window; it takes createOffscreenSwapchain");
+        return nullptr;
+    }
     auto* sc = new RhiSwapchainVulkan();
     sc->messageHandler = messageHandler;
     if (!sc->init(physicalDevice, device, surface, queueFamilyIndex, extent)) {
+        delete sc;
+        return nullptr;
+    }
+    return sc;
+}
+
+auto RhiDeviceVulkan::createOffscreenSwapchain(RhiExtent2D extent) -> RhiOffscreenSwapchain* {
+    auto* sc = new RhiSwapchainOffscreenVulkan(*this, device, graphicsQueue);
+    if (!sc->init(extent)) {
+        sc->destroy();
         delete sc;
         return nullptr;
     }
@@ -1680,6 +1709,10 @@ auto RhiDeviceVulkan::submitCommandBuffer(RhiCommandBuffer* cmd, const RhiSubmit
 }
 
 auto RhiDeviceVulkan::present(RhiSwapchain* swapchain, RhiSemaphore* waitSemaphore, uint32_t imageIndex) -> std::expected<void, RhiError> {
+    // An offscreen swapchain has no display to present to: its image is finished once the frame is.
+    if (auto* offscreen = dynamic_cast<RhiSwapchainOffscreenVulkan*>(swapchain)) {
+        return offscreen->present(waitSemaphore, imageIndex);
+    }
     auto* sc = static_cast<RhiSwapchainVulkan*>(swapchain);
     auto* sem = static_cast<RhiSemaphoreVulkan*>(waitSemaphore);
 

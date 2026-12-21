@@ -1,5 +1,8 @@
 #pragma once
 
+#include <imgui.h>
+
+#include <cstdint>
 #include <expected>
 #include <string>
 
@@ -24,6 +27,12 @@ public:
     virtual auto present() -> void = 0;
     // Stops ImGui's backends and frees the GPU side, before the ImGui context goes.
     virtual auto stop() -> void = 0;
+
+    // A texture a tool fills from the CPU and draws with ImGui::Image (the editor's 3D View shows a view's frames in one). Its pixels are BGRA,
+    // 8 bits a channel, sRGB-encoded as the window shows them, rows `pitch` bytes apart. Null when it can't be made.
+    virtual auto createTexture(uint32_t width, uint32_t height) -> ImTextureID = 0;
+    virtual auto updateTexture(ImTextureID texture, const void* pixels, uint32_t pitch) -> bool = 0;
+    virtual auto destroyTexture(ImTextureID texture) -> void = 0;
 };
 
 } // namespace appshell

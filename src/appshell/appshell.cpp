@@ -47,6 +47,20 @@ auto Tool::clockRuns() const -> bool {
     return true;
 }
 
+auto Shell::createTexture(uint32_t width, uint32_t height) -> ImTextureID {
+    return activeBackend != nullptr ? activeBackend->createTexture(width, height) : ImTextureID_Invalid;
+}
+
+auto Shell::updateTexture(ImTextureID texture, const void* pixels, uint32_t pitch) -> bool {
+    return activeBackend != nullptr && activeBackend->updateTexture(texture, pixels, pitch);
+}
+
+auto Shell::destroyTexture(ImTextureID texture) -> void {
+    if (activeBackend != nullptr) {
+        activeBackend->destroyTexture(texture);
+    }
+}
+
 auto beginMainWindow(const char* name) -> void {
     const auto* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -151,6 +165,7 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
         SDL_Quit();
         return 1;
     }
+    activeBackend = backend.get();
     int pixelWidth = 0;
     int pixelHeight = 0;
     SDL_GetWindowSizeInPixels(window, &pixelWidth, &pixelHeight);
@@ -179,8 +194,10 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     auto frameStart = std::chrono::steady_clock::now();
     while (!quit) {
         SDL_Event event;
+        events.clear();
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
+            events.push_back(event);
             if (event.type == SDL_EVENT_QUIT) {
                 quit = true;
             }
@@ -259,6 +276,7 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     endpoint.stop();
 
     backend->stop();
+    activeBackend = nullptr;
     ImGui::DestroyContext();
     SDL_DestroyWindow(window);
     SDL_Quit();

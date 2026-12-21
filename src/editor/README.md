@@ -5,13 +5,18 @@
 nothing of the scene (`src/view/README.md`); USD lives here. The program's `main` is `src/apps/editor.cpp`; it runs in the app shell
 (`src/appshell/README.md`), which gives it the window, the panes and their layout, `--script`, screenshots and the `app.*` methods.
 
-![ngen-editor on three_cubes: the Scene pane with the prim tree, Layers and History in the middle, the selected cube's Properties](../../screenshots/editor_hero.png)
+Its 3D View pane is an ngen-view running as a process of its own (`--host`), whose frames reach the editor as pixels in shared memory ("The
+3D View", below). The editor starts it; like any view, it needs the asset server running in the directory. If the view crashes, the editor
+stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
+
+![ngen-editor on three_cubes: the Scene pane with the prim tree and Layers under it, the 3D View with the hosted view's frame, its own menu bar and status bar, and the selected cube outlined, the selected cube's Properties and History under them](../../screenshots/editor_hero.png)
 
 ```sh
-./ngen-cli asset-server &                        # in the directory the scene is under; every tool runs there
-./ngen-cli editor assets/three_cubes.usda        # the editor; its endpoint port is in .ngen-discovery/editor-<pid>.json
-./ngen-cli view assets/three_cubes.usda --editor=<port> &    # a view that attaches to it
+./ngen-cli editor assets/three_cubes.usda        # the editor and its 3D view; its endpoint port is in .ngen-discovery/editor-<pid>.json
+./ngen-cli view assets/three_cubes.usda --editor=<port> &    # another view, in its own window, that attaches to it
 ```
+
+`--validation` turns on the Vulkan validation layer in the view it starts; the editor itself has no Vulkan device.
 
 | File | What |
 |---|---|
@@ -19,7 +24,10 @@ nothing of the scene (`src/view/README.md`); USD lives here. The program's `main
 | `editorsession.*` | `EditorSession`: the stage, the undo history, the selection, autosave. The panes and the RPC methods call the same functions |
 | `editorcommands.*` | the RPC methods, console commands and the `editor` and `history` records |
 | `editorviews.*` | `EditorViews`: the views attached, and the selection sent to them |
-| `editorpanes.*` | `EditorPanes`: the toolbar and the Scene, Properties, Layers and History panes |
+| `editorpanes.*` | `EditorPanes`: the toolbar and the Scene, 3D View, Properties, Layers and History panes |
+| `viewpane.*` | `ViewPane`: the 3D View pane. It shows the newest frame as a texture, forwards input, keeps the camera a new view starts at, and has the `viewpane.*` methods and the `viewpane` record |
+| `viewprocess.*` | `ViewProcess`: the hosted view's life. It makes the shared frames, starts the view, sees it attach and end, and stops it for a new one |
+| `childprocess.*` | `ChildProcess`: a process started in its own session (`posix_spawn`), its output in a file, one fd passed as fd 3, and its end seen through a pidfd |
 | `usddiagnostics.*` | OpenUSD's errors, warnings and status messages into the log (category `Editor`) |
 
 ## Where it sits
@@ -33,6 +41,27 @@ from the editor to the views through files and the asset server, not through a c
 
 A view that crashes or closes takes nothing of the editor with it: the stage, the history and the selection stay, and the view detaches
 (`ViewDetached`).
+
+## The 3D View
+
+The 3D View pane shows an ngen-view that the editor started: the same program, renderer and UI as a window's view, in a process of its own.
+The view renders offscreen and copies each frame into memory the two processes share; the editor shows the newest frame. Nothing on the GPU is
+shared, so the editor draws with SDL's renderer and has no Vulkan device.
+
+1. `ViewProcess` makes the shared frames (`src/sharedframes/README.md`): a memfd sized for frames of the largest display, at least 3840 by
+   2160. It starts the view (`ChildProcess`) with the memfd as its fd 3: `ngen-view <scene> --host=3 --editor=<port> [--camera=…]`.
+2. The view attaches as any view does (`view.editor.attach`); the pane is *Running* from then on, and the view's methods can be called.
+3. Each editor frame, the pane writes the size it shows into the shared frames, takes the newest frame if there is one, and uploads it into
+   its texture (`Shell::updateTexture`). Taking it lets the view start its next frame, so the view renders one frame per frame the editor shows.
+4. The mouse over the image and the keys while the pane has focus go to the view as `view.host.input`, in the frame's pixels. Each frame says
+   the mouse cursor the view's ImGui asks for and whether it wants typed text, and the pane follows.
+5. The view ends: `ChildProcess` sees it through its pidfd, and the pane shows the last frame it took, dimmed, with the exit status or signal.
+   *Reconnect* starts a new view at the camera of that frame. A view still running is asked to quit first (`view.quit`, `SIGTERM` to a view
+   not attached yet), and `SIGKILL` follows if it still runs 2 s later.
+
+When the editor ends, the view sees its parent change and quits by itself (`HostClosed`). The editor and the view run in separate sessions
+(`POSIX_SPAWN_SETSID`), so a signal to one doesn't reach the other. The view's output is in `.ngen-editor/view.log`. An agent drives the hosted
+view by its own methods, as any view (`view:<pid>`, the pid in the `viewpane` record).
 
 ## The scene
 
@@ -104,12 +133,18 @@ command:
 | `selection.set {prim}` | `select <prim>` | select; answers what was selected |
 | `edit.undo`, `edit.redo` | `undo`, `redo` | answer the edit undone or redone |
 | `view.editor.attach {port, pid}` | | a view attaching: the editor connects to its port; answers the editor's pid |
+| `viewpane.reconnect` | `view-reconnect` | start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame |
+| `viewpane.resize {width, height}` | `view-resize <w> <h>` | the size the view renders at, in pixels, for a script; `0 0` follows the pane again |
 
 The shell adds `app.window`, `app.pane`, `app.layout.reset`, `app.screenshot`, `app.history.back`, `app.history.forward` and
 `introspect.record` (`record <name> <file>`), as every tool has them.
 
-Records: `editor` (scene, layers with dirty and edit target, autosave, selection, history depth, saves, views attached) and `history` (each
-entry's kind, prim, layer, before and after).
+Records: `editor` (scene, layers with dirty and edit target, autosave, selection, history depth, saves, views attached), `history` (each
+entry's kind, prim, layer, before and after), and `viewpane`: the pane's view (state, pid, how the last one ended, its last line if it never
+attached, the starts, its log), the shared frames (generation, bytes, largest size), the frame shown (its seq, frame, size, camera, the input
+it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown and skipped, input events sent, the pane's size
+and a size fixed by `viewpane.resize`, and the camera a new view starts at. How the pane keeps up is in the profiler's records (`zones`,
+`plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and `3D View input to frame ms`.
 
 ```sh
 ./ngen-cli introspect call editor prim.setTransform '{"prim": "/World/Cube", "translate": [0, 3, 0]}'
@@ -119,7 +154,9 @@ entry's kind, prim, layer, before and after).
 
 The log (category `Editor`): `EditorSceneOpened`, `EditAuthored`, `EditUndone`, `EditRedone`, `LayerSaved` (with its time), `AutosaveChanged`,
 `SelectionChanged`, `ViewAttached`, `ViewDetached`; warnings `EditFailed`, `ViewUnreachable`, `ViewSelectFailed`; errors `EditorSceneOpenFailed`,
-`LayerSaveFailed`, and OpenUSD's own (`UsdError`, `UsdWarning`). The view's side (category `Engine`) is `EditorAttached`, `EditorDetached`,
+`LayerSaveFailed`, and OpenUSD's own (`UsdError`, `UsdWarning`). The 3D View pane adds `ViewStarted`, `HostedViewAttached`, `ViewStopRequested`,
+`ViewKilled`, `ViewStopped` (a warning when the view ended badly), the warning `ViewCallFailed` (a call to a view failed), and the errors
+`ViewStartFailed` and `ViewTextureFailed`. The view's side (category `Engine`) is `EditorAttached`, `EditorDetached`,
 `EditSent`, `EditFailed`, `EditorAttachFailed`, `EditorSelectFailed` and `LocalOpinionsDropped` (category `Scene`), and its `editorlink`
 record.
 
@@ -128,6 +165,9 @@ record.
 - **Toolbar**: back and forward through the selections (the shell's arrows, Alt+Left and Alt+Right), File (Save, Autosave, Quit), Edit (Undo,
   Redo, Deselect), the scene and its edit target, the views attached (hover for each), and the pane buttons. Ctrl+S, Ctrl+Z, Ctrl+Y and Esc
   work while no field has the keyboard.
+- **3D View**: the hosted view's newest frame, its state, *Reconnect*. The mouse over the image and the keys while the pane has
+  focus go to the view, which takes them as its window's: fly with the right button and WASD, click to pick, the gizmos. A size fixed by
+  `viewpane.resize` is fitted into the pane, its aspect kept.
 - **Scene**: the prim tree, a visibility box per imageable prim. Only expanded prims are read from the stage, so a large scene costs what is
   open. A selection from a view or an agent opens the tree down to it.
 - **Properties**: the selected prim's visibility, translate, rotate and scale; a field is authored as one edit when it is let go.
@@ -142,5 +182,6 @@ The layout is kept in `.ngen-editor/layout.ini` (or `--layout=PATH`; none for a 
 - Only transforms and visibility. Creating, removing and referencing prims, display colour, and muting and adding layers aren't there yet.
 - Layers changed on disk by someone else while the editor has them open aren't reloaded.
 - One editor per scene: a view keeps the link of the editor it attached to last.
-- The editor doesn't start a view, and its 3D view isn't in the editor's window yet: a view runs in its own window beside it.
+- The stage opens with every payload loaded, so the editor holds a large world in memory as a whole, besides the view's streamed copy.
+- A GPU reset takes the editor's device too: the editor saves its edited layers and quits (`EditorDeviceLost`).
 - A drag isn't shown in other views until it is released and saved.

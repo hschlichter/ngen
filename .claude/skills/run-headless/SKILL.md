@@ -35,9 +35,13 @@ across runs (it packs only what a view requests, and caches the result in `.ngen
 ```sh
 ./ngen-cli asset-server > /tmp/asset-server.log 2>&1 &        # the set variant's server; leave it running
 ./ngen-cli introspect log --until-exit=view --output=/tmp/log.jsonl & log=$!   # first; records until the view has exited
-SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> --frames=200
+./ngen-cli view --headless <scene> --frames=200
 wait $log                                                     # the log file is written when the view has gone
 ```
+
+`--headless` renders with no window: the device has no surface, and the frames go to images the view owns (an offscreen swapchain) at the
+window's size, 2560x1440, byte-identical to a window's. It needs no SDL video driver. `SDL_VIDEODRIVER=offscreen` is for the tools that draw
+with SDL (ngen-editor, ngen-code, ngen-introspect) and the RHI examples.
 
 Rebuild and restart the asset server after changing `pack.cpp` or anything under `src/asset/server/`. `./ngen-cli introspect get asset status`
 shows what it is doing (also `rules`, `cache`, `requests`, `clients`); with servers for several variants running, name one by pid (`asset:<pid>`,
@@ -64,7 +68,7 @@ from `./ngen-cli introspect list`).
 `ngen-view` takes session flags so a run can be looked at, not only grepped:
 
 ```sh
-SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> --frames=30 \
+./ngen-cli view --headless <scene> --frames=30 \
   --camera=2,1.5,2,-135,-20 --view=normals --overlay=grid=off \
   --screenshot=/tmp/shot.png --script=/tmp/records.txt --fail-on-validation
 ```
@@ -134,7 +138,7 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> --frames=30 \
 A running ngen-view answers RPC calls (`src/rpc/README.md`). Every console command is also a method, and records return their JSON directly:
 
 ```sh
-SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> &          # keeps running; no --frames
+./ngen-cli view --headless <scene> &          # keeps running; no --frames
 ./ngen-cli introspect list                                     # wait until it's listed; every process and its records
 ./ngen-cli introspect get view status                          # frame, scene, selection, camera, purposes
 ./ngen-cli introspect get view culling                         # also scene, assets, profile, render, memory, counters
@@ -157,7 +161,7 @@ writes the edit target layer at once, so edit a copy of a tracked test scene, or
 
 ```sh
 SDL_VIDEODRIVER=offscreen ./ngen-cli editor assets/three_cubes.usda &                  # its port: .ngen-discovery/editor-<pid>.json
-SDL_VIDEODRIVER=offscreen ./ngen-cli view assets/three_cubes.usda --editor=<port> &    # attaches; selections and gizmo edits go to the editor
+./ngen-cli view --headless assets/three_cubes.usda --editor=<port> &    # attaches; selections and gizmo edits go to the editor
 ./ngen-cli introspect call editor prim.setTransform '{"prim":"/World/Cube","translate":[0,3,0]}'
 ./ngen-cli introspect call view view.transform '{"prim":"/World/Cube"}'                # the view's value, once the layer is repacked
 ./ngen-cli introspect get view editorlink                                               # attached, edits sent, local opinions held and dropped
@@ -166,6 +170,26 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli view assets/three_cubes.usda --editor=<port
 
 A script drives the editor alone: `ngen-editor <scene> --script=FILE` with `select`, `transform <prim> x y z`, `visible <prim> on|off`, `undo`,
 `redo`, `save`, `record editor <file>` and `screenshot <file>` lines.
+
+The editor starts its own 3D view, a hosted ngen-view (`--host`, `src/editor/README.md` "The 3D View"); like any view, it needs the asset
+server running in the directory. The view needs a Vulkan device; the editor doesn't. The hosted view is a view like any other to `introspect`
+(`view:<pid>`; its pid is in the editor's `viewpane` record), so it is driven by its own methods. Offscreen, give the editor SDL's software
+renderer: SDL's GPU renderer has no vsync there, so the editor's loop spins and takes the GPU from the view (frames of 215 ms where 60 is
+normal). Use a fresh `--layout` so the 3D View pane has its starting size.
+
+```sh
+SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=software ./ngen-cli editor assets/three_cubes.usda --layout=/tmp/x.ini --validation &
+./ngen-cli introspect get editor viewpane                                               # state, pid, the frame shown, frames shown and skipped
+./ngen-cli introspect get editor plots                                                  # "3D View frame interval ms", "3D View input to frame ms"
+./ngen-cli introspect call editor viewpane.resize '{"width":2560,"height":1440}'        # the standalone window's size, to compare pictures
+./ngen-cli introspect call view:<pid> view.camera.set '{"x":8,"y":4,"z":6,"yaw":-140,"pitch":-20}'
+./ngen-cli introspect call view:<pid> view.screenshot '{"path":"/tmp/hosted.png"}'      # byte-identical to a standalone --screenshot
+./ngen-cli introspect call view:<pid> view.host.input '{"events":[{"k":"down","x":300,"y":200,"button":1},{"k":"up","x":300,"y":200,"button":1}]}'
+kill -SEGV <pid>                                                                        # the editor stands; viewpane says signal 11
+./ngen-cli introspect call editor viewpane.reconnect                                    # a new view, at the camera of the last frame
+```
+
+The editor's stage loads every payload: don't open the streaming test world in it on this machine while a view holds it too.
 
 ## Inspect
 

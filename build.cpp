@@ -272,8 +272,16 @@ auto main(int argc, char** argv) -> int {
             .link(logLib)
             .link(profile);
 
+    // Frames in memory two processes share (src/sharedframes/README.md): a hosted view writes them, the editor's 3D View pane reads the
+    // newest. No Vulkan, SDL or RPC.
+    auto sharedframes =
+        cxx::static_library("sharedframes")
+            .sources(glob({.include = "src/sharedframes/*.cpp"}))
+            .public_include({"src/sharedframes"});
+
     // The view's runtime (src/view/README.md): the scene composed from the packs and placed for the renderer, picking, the camera modes, and
-    // the frame's engine steps the main loop calls (ViewFrame) with the hooks the tools and the UI join it by.
+    // the frame's engine steps the main loop calls (ViewFrame) with the hooks the tools and the UI join it by. A view the editor hosts
+    // (HostedView) is here too.
     auto viewLib =
         cxx::static_library("view")
             .sources({
@@ -287,6 +295,7 @@ auto main(int argc, char** argv) -> int {
                 "src/view/viewframe.cpp",
                 "src/view/vieweditorlink.cpp",
                 "src/view/primquery.cpp",
+                "src/view/hostedview.cpp",
             })
             .public_include({"src/view"})
             .include({
@@ -303,7 +312,8 @@ auto main(int argc, char** argv) -> int {
             .link(cvar)
             .link(logLib)
             .link(jobs)
-            .link(profile);
+            .link(profile)
+            .link(sharedframes);
 
     // The view's commands (src/view/README.md): every engine method, console command and record, by domain, and the dumps that answer frames later.
     // What an agent reaches without the tools or the UI.
@@ -318,6 +328,7 @@ auto main(int argc, char** argv) -> int {
                 "src/view/cvarcommands.cpp",
                 "src/view/displaycommands.cpp",
                 "src/view/profilecommands.cpp",
+                "src/view/hostcommands.cpp",
                 "src/view/viewdumps.cpp",
             })
             .include({
@@ -615,6 +626,7 @@ auto main(int argc, char** argv) -> int {
             .link(toolsLib)
             .link(viewCommands)
             .link(viewLib)
+            .link(sharedframes)
             .link(rendertools)
             .link(ui)
             .link(uistyle)
@@ -744,6 +756,7 @@ auto main(int argc, char** argv) -> int {
             .for_source("src/editor/editorstage.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
             .for_source("src/editor/usddiagnostics.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
             .link(appshell)
+            .link(sharedframes)
             .link(rpc)
             .link(rpccore)
             .link(logLib)
@@ -755,6 +768,8 @@ auto main(int argc, char** argv) -> int {
             .sources({"src/apps/editor.cpp"})
             .link(appshell)
             .link(editorLib)
+            .link(sharedframes)
+            .link(profileRpc)
             .link(session)
             .link(rpc)
             .link(rpccore)

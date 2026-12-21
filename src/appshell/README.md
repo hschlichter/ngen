@@ -2,10 +2,10 @@
 
 `appshell` runs a windowed tool: the window, Dear ImGui with the tools' style, the frame loop, the RPC endpoint with its console and records,
 the `--script` clock, screenshots, the panes and their layout kept between runs, and back and forward. A tool brings its data and its drawing.
-`ngen-code` and `ngen-introspect` run in it; ngen-view keeps its own loop on the renderer.
+`ngen-code`, `ngen-introspect` and `ngen-editor` run in it; ngen-view keeps its own loop on the renderer.
 
-The shell draws through a backend. `WindowBackendSdl` draws with SDL's renderer, which needs no GPU device; a Vulkan backend comes when a tool
-needs a 3D viewport. The widgets a tool draws with (a canvas, a text view) are in [`src/uiwidgets`](../uiwidgets/README.md), and the look is in
+The shell draws through a backend. `WindowBackendSdl` draws with SDL's renderer, which needs no GPU device. A tool shows pixels it got from
+elsewhere as a texture the backend makes (`Shell::createTexture`): the editor's 3D View pane shows a hosted view's frames that way. The widgets a tool draws with (a canvas, a text view) are in [`src/uiwidgets`](../uiwidgets/README.md), and the look is in
 [`src/uistyle`](../uistyle/README.md).
 
 ## Rules
@@ -70,6 +70,14 @@ int main(int argc, char** argv) {
 | `History` | back, forward, what each would select, the position and count | the arrows, the mouse's back and forward buttons, Alt+Left and Alt+Right, `app.history.*` |
 | `SelectionHistory<Id>` | the id of each selection | keeps the last 200; a new selection drops those ahead (`history.h`, header-only) |
 
+What the shell gives a tool beside the panes:
+
+- `Shell::createTexture`, `updateTexture`, `destroyTexture`: a texture of the backend's, filled from the CPU, that ImGui draws as an image. The
+  pixels are BGRA, 8 bits a channel, sRGB-encoded, as the backend takes them (SDL's `ARGB8888`). A texture lives until `destroyTexture`; the
+  backend frees those left when it stops.
+- `Shell::frameEvents`: the SDL events of this frame, for a tool that forwards input (the 3D View pane).
+- `Shell::rpcPort`: the endpoint's port, for a tool that tells a child process where it is.
+
 ## Panes
 
 A pane is one of the tool's docked windows. `PaneDock` says where it docks when a layout is built: `Left` or `Right` (beside the centre, by its
@@ -107,7 +115,7 @@ Every tool in the shell answers these, beside `rpc.describe`, `rpc.ping`, `rpc.v
 | File | What it holds |
 |---|---|
 | `appshell.*` | `ShellOptions`, `takeShellFlag`, `Tool`, `ToolState`, `History`, `drawHistoryArrows`, `beginMainWindow`, `Shell` and its loop |
-| `windowbackend.h`, `windowbackendsdl.*` | the backend interface; SDL's renderer, its ImGui backends and the PNG writer |
+| `windowbackend.h`, `windowbackendsdl.*` | the backend interface; SDL's renderer, its ImGui backends, the textures a tool fills, and the PNG writer |
 | `panes.*` | `PaneDesc`, `PaneDock`, `PaneSet`: the dock layout, the buttons, the ini section, the panes' record |
 | `history.h` | `SelectionHistory<Id>`, header-only and without ImGui, so a tool's state without ImGui keeps it |
 | `shellcommands.cpp` | `app.window`, `app.*`, `introspect.record` and their console words |

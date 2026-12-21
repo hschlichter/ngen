@@ -1,6 +1,9 @@
 # The editor's 3D view: ngen-view rendering into the editor's images
 
-**Status. Draft.** Decisions locked 2026-12-21: 1 and 2 by Henrik, the rest as proposed, and the GPU reset as B.
+**Status. Superseded by [plan_editor_view_pixels.md](plan_editor_view_pixels.md).** Built, then replaced before it was committed: sharing
+GPU images across processes took a Vulkan backend in the app shell, a socket protocol beside RPC and cross-process sharing in the RHI, where
+copying pixels through shared memory costs about a millisecond a frame. Decisions locked 2026-12-21: 1 and 2 by Henrik, the rest as proposed,
+and the GPU reset as B.
 
 The editor ([plan_editor.md](plan_editor.md)) gets a 3D View pane. ngen-view renders in a process of its own, exactly as it does standalone, but
 its final image lands in images that the editor owns instead of a window's swapchain. If the view crashes, the editor keeps running: its state, its

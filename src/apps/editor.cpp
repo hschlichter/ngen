@@ -1,8 +1,10 @@
 // ngen-editor: the USD editor (src/editor/README.md), in the app shell. It opens a scene from its working directory, edits it with undo and
-// saves it; a view started with --editor=<the editor's port> attaches to it, and shows an edit once its layer is saved and repacked.
+// saves it; a view started with --editor=<the editor's port> attaches to it, and shows an edit once its layer is saved and repacked. Its 3D
+// View pane runs such a view as a process of its own (ngen-view --host) and shows the frames it shares.
 //
-//   ngen-editor [scene] [--frames=N] [--screenshot=PATH] [--script=PATH] [--layout=PATH]
-//       scene: a USD file, relative to the working directory (an asset id); the shell's flags as every tool has them
+//   ngen-editor [scene] [--validation] [--frames=N] [--screenshot=PATH] [--script=PATH] [--layout=PATH]
+//       scene: a USD file, relative to the working directory (an asset id); --validation: the Vulkan validation layer in the view the 3D
+//       View pane hosts; the shell's flags as every tool has them
 
 #include "appshell.h"
 #include "editorcommands.h"
@@ -12,9 +14,12 @@
 #include "history.h"
 #include "log.h"
 #include "profile.h"
+#include "profilecommands.h"
 #include "usddiagnostics.h"
+#include "viewpane.h"
 #include "windowbackendsdl.h"
 
+#include <filesystem>
 #include <memory>
 #include <print>
 #include <string>
@@ -22,11 +27,21 @@
 
 namespace {
 
+// Where the 3D View pane finds ngen-view (beside the editor, from the same variant) and keeps its output.
+auto viewProcessOptions() -> ViewProcess::Options {
+    std::error_code ec;
+    auto binDirectory = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
+    return {
+        .viewBinary = (binDirectory / "ngen-view").string(),
+        .viewLog = ".ngen-editor/view.log",
+    };
+}
+
 // The editor in the app shell: ready from the first frame; the session holds the stage, the panes draw it, the views are told the selection.
 class EditorTool final : public appshell::Tool
     , public appshell::History {
 public:
-    explicit EditorTool(std::string scene) : scene(std::move(scene)) {}
+    EditorTool(std::string scene, ViewProcess::Options viewOptions) : scene(std::move(scene)), viewOptions(std::move(viewOptions)) {}
 
     auto start(appshell::Shell& shell) -> void override {
         installUsdDiagnostics();
@@ -37,18 +52,22 @@ public:
         registerEditorMethods(shell.registry(), session, views);
         registerEditorConsoleCommands(shell.console());
         registerEditorRecords(shell.records(), session, views);
+        // The profiler's records: the 3D View pane's upload is a zone, its frames shown and input to shown are plots.
+        profile::registerProfileRecords(shell.records());
         panes.declare(shell);
         shell.setHistory(this);
+        viewPane.start(shell, views, viewOptions);
     }
 
-    auto update(appshell::Shell& /*shell*/) -> appshell::ToolState override {
+    auto update(appshell::Shell& shell) -> appshell::ToolState override {
         views.update(session);
+        viewPane.update(shell, session.sceneId());
         selections.note(session.selection(), std::string());
         return appshell::ToolState::Ready;
     }
 
     auto draw(appshell::Shell& shell) -> void override {
-        panes.draw(shell, session, views);
+        panes.draw(shell, session, views, viewPane);
         if (panes.quitRequested()) {
             shell.requestQuit();
         }
@@ -90,9 +109,11 @@ public:
 
 private:
     std::string scene;
+    ViewProcess::Options viewOptions;
     EditorSession session;
     EditorViews views;
     EditorPanes panes;
+    ViewPane viewPane;
     appshell::SelectionHistory<std::string> selections;
 };
 
@@ -104,6 +125,7 @@ auto main(int argc, char** argv) -> int {
     profile::registerThread("Main");
     appshell::ShellOptions options{.name = "editor", .width = 1600, .height = 960, .docking = true, .defaultLayoutFile = ".ngen-editor/layout.ini"};
     std::string scene;
+    auto viewOptions = viewProcessOptions();
     for (int i = 1; i < argc; i++) {
         std::string_view arg = argv[i];
         auto shellFlag = appshell::takeShellFlag(arg, options);
@@ -114,14 +136,18 @@ auto main(int argc, char** argv) -> int {
         if (*shellFlag) {
             continue;
         }
+        if (arg == "--validation") {
+            viewOptions.viewArgs.emplace_back("--validation");
+            continue;
+        }
         if (!arg.starts_with("--") && scene.empty()) {
             scene = std::string(arg);
             continue;
         }
-        std::println(stderr, "usage: ngen-editor [scene] [--frames=N] [--screenshot=PATH] [--script=PATH] [--layout=PATH]");
+        std::println(stderr, "usage: ngen-editor [scene] [--validation] [--frames=N] [--screenshot=PATH] [--script=PATH] [--layout=PATH]");
         return 3;
     }
     appshell::Shell shell(options);
-    EditorTool tool(scene);
+    EditorTool tool(scene, viewOptions);
     return shell.run(tool, std::make_unique<appshell::WindowBackendSdl>());
 }

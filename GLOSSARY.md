@@ -40,10 +40,19 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **ngen-worldcheck** / **ngen-usdcheck** — print a scene's *fingerprint* from the engine's World and from OpenUSD, to compare as files.
 - **ngen-packer-\*** — one packer program per asset type: `usd`, `texture`, `exr`, `shader`, `copy`. Run by the asset server, never by hand.
 - **ngen-example-\*** — the RHI example programs, one feature each, with `--check --validation`.
-- **ngen-editor** — the USD editor process (`src/editor/`): the stage, edits with undo, saving; views attach to it with `--editor`.
+- **ngen-editor** — the USD editor process (`src/editor/`): the stage, edits with undo, saving; views attach to it with `--editor`. Its 3D
+  View pane shows a *hosted view*.
+- **Headless view** — `ngen-view --headless`: no window and no SDL video, rendering into an *offscreen swapchain*; how agents and scripts
+  run the view (`src/view/README.md`).
+- **Hosted view** — an ngen-view started by the editor with `--host=<fd>`: headless, copying each frame, its own ImGui UI drawn in, into the
+  *shared frames* the editor shows in its 3D View pane; input from the pane over RPC (`view.host.input`), as SDL events. A crash in it leaves
+  the editor standing (`HostedView`, `src/view/README.md`).
+- **Shared frames** (`src/sharedframes`) — the memory a hosted view and the editor share: a memfd with three slots of pixels that go round as a
+  triple buffer. The view's `Writer` publishes, the editor's `Reader` takes the newest.
 - **App shell** (`src/appshell`) — what a windowed tool runs in: the window and its backend, the frame loop, the RPC endpoint, `--script`,
   screenshots, the *panes* and their layout kept between runs, back and forward, and the methods every tool answers (`app.*`, the record
-  `app.window`). `ngen-code` and `ngen-introspect` run in it; ngen-view keeps its own loop.
+  `app.window`). `ngen-code`, `ngen-introspect` and `ngen-editor` run in it; ngen-view keeps its own loop. Its backend draws with SDL's
+  renderer; a tool shows pixels from elsewhere as a texture it fills (`Shell::createTexture`).
 - **Widgets** (`src/uiwidgets`) — what a tool draws with: the canvas (zoomed and dragged, with a minimap and *canvas lines*) and the text view
   (rows selected and copied). Dear ImGui only.
 
@@ -394,6 +403,9 @@ sense of a map; that is a scene.
 - **Lavapipe** — Mesa's software Vulkan driver, which CI runs the RHI examples on.
 - **RHI** — render hardware interface: a thin, header-only abstraction that executes and never schedules, waits or caches.
 - **`RhiWindow`** — the window layer's contract with the RHI (instance extensions, `createSurface`); no window system code under `src/rhi/`.
+  Without `createSurface` the device has no surface.
+- **Offscreen swapchain** (`RhiOffscreenSwapchain`) — a swapchain with no window: three images the device owns, sized by `resize`. A headless
+  view renders into one; a hosted view also reads each frame back.
 
 ## Runtime access: RPC, records, log, profile, cvars
 
@@ -475,12 +487,12 @@ sense of a map; that is a scene.
 | residency | a LOD level's residency (asked for by the camera's position); a LOD group's residency mask (which levels' meshes are in the geometry pool) |
 | resident | a LOD level asked for by the camera's position; the process's resident memory (`profile::residentBytes`) |
 | root | a LOD root; the root layer; the asset server's working directory (asset ids are relative to it) |
-| slot | an instance slot; a texture slot; a streaming root's slot (streaming view) |
+| slot | an instance slot; a texture slot; a streaming root's slot (streaming view); one of the three frames in the shared frames |
 | snapshot | `SceneSnapshot` (scene thread → main); `RenderSnapshot` (main → render); a debug snapshot (render tools → main) |
 | state | a resource state (RHI barriers); a streaming state (finest resident level); a tool's state struct |
 | outline | ngen-code's Outline pane, the targets by row; a function's flow outline in `ngen-code`'s flow pane |
 | step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function; its calls numbered through the function) |
 | tag | the LOD tag (normal alpha); a GPU zone's tag (its source location's id) |
 | variant | a build variant (platform/config); a USD variant (of a variant set) |
-| view | ngen-view; the `view` library; a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command); a canvas's camera for one frame (`uiwidgets::CanvasView`) |
+| view | ngen-view; the `view` library; a hosted view (the editor's 3D View); a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command); a canvas's camera for one frame (`uiwidgets::CanvasView`) |
 | version | a World content's version (each compose); a pack rule's version; the IR and scene-pack format versions |

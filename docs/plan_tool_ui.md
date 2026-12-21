@@ -269,8 +269,9 @@ Also fixed on the way: the code pane's *Changes only* tooltip showed on the sele
 
 ## Deferred / follow-ups
 
-- **The Vulkan backend** (`WindowBackendVulkan`, over the RHI and ngen-view's `ImGuiBackendVulkan`): when `ngen-editor` needs a 3D viewport
-  in a shell window.
+- ~~**The Vulkan backend**~~ (`WindowBackendVulkan`, over the RHI and ngen-view's `ImGuiBackendVulkan`): not needed. The editor's 3D View
+  shows the hosted view's frames as an SDL texture ([plan_editor_view_pixels.md](plan_editor_view_pixels.md)); a Vulkan backend was built for
+  it and removed.
 - **ngen-view's windows on the widgets:** when a view window needs a canvas or a text view; the frame graph's node view
   (`src/ui/framegraphnodeview.cpp`) is the first candidate.
 - ~~**`ngen-introspect`'s README pictures**~~ (`introspect_hero.png`, `log_hero.png`): done. `screenshots/heroes/make.sh` takes them over

@@ -125,8 +125,11 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
 - `src/scene/` — the plain types the renderer and ngen-view share for what is drawn (`MeshDesc`, `MaterialDesc`, `Transform`, handles). No USD;
   `src/scene/README.md`.
 - `src/editor/` — `ngen-editor`, the USD editor, in the app shell: the stage (`EditorStage`, the only file with OpenUSD, C++20), edits with
-  undo and autosave (`EditorSession`), the views attached to it (`--editor`), its panes. Edits are RPC methods; agents edit through them, not by
-  writing the scene's files. `src/editor/README.md`.
+  undo and autosave (`EditorSession`), the views attached to it (`--editor`), its panes, and the 3D View pane (`ViewPane`) showing a hosted
+  ngen-view. Edits are RPC methods; agents edit through them, not by writing the scene's files. `src/editor/README.md`.
+- `src/sharedframes/` — frames of pixels in memory two processes share: a memfd with a header and three slots that go round as a triple buffer.
+  The hosted ngen-view writes them (`Writer`), the editor's 3D View pane shows the newest (`Reader`). No Vulkan, SDL or RPC.
+  `src/sharedframes/README.md`.
 - `src/world/` — the runtime scene: `World`, composed from scene packs by `WorldComposer` as USD composes a stage, with no OpenUSD. Composition,
   instancing, LOD loading and the `ngen-worldcheck` / `ngen-usdcheck` comparison in `src/world/README.md`.
 - `src/rpc/` — how processes and agents talk: the RPC core (`core/`, no engine code, shared with the build server) and the engine layer (method
@@ -134,7 +137,8 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
 - `src/uistyle/` — the look of every Dear ImGui window in the tools (colours, sizes, the embedded fonts); `ngen-view`
   and the app shell call `uistyle::apply()` at start-up. Depends on ImGui and FreeType (`external/freetype`, which rasterizes the fonts);
   `src/uistyle/README.md`.
-- `src/appshell/` — the app shell every windowed tool runs in: the window and its backend (SDL's renderer), the frame loop, the RPC endpoint,
+- `src/appshell/` — the app shell every windowed tool runs in: the window and its backend (SDL's renderer, with textures a tool fills from the
+  CPU), the frame loop, the RPC endpoint,
   `--script`, screenshots, the panes and their layout kept between runs, back and forward, and the methods every tool answers (`app.*`).
   No tool code; `src/appshell/README.md`.
 - `src/uiwidgets/` — the widgets a tool draws with: a canvas (camera, input, minimap, lines a click opens, their labels) and a text view (row
@@ -219,8 +223,9 @@ Scenes and textures are assets too: a scene argument is an asset id, a path rela
 (`.claude/skills/run-headless/SKILL.md`) has the full procedure, test scenes, and machine constraints; `src/log/README.md` documents the
 event conventions: the log is flow and messages, data is a record. Events added for a change stay in the code — there is no "remove when done" step.
 
-`ngen-view` also takes `--screenshot`, `--camera`, `--view` and `--script` (see the `run-headless` skill), so a change can be looked at
-through a PNG, and its numbers read from records the script writes to a file (`record render <file>`), without the window.
+`ngen-view --headless` renders with no window, into images of its own; it also takes `--screenshot`, `--camera`, `--view` and `--script` (see
+the `run-headless` skill), so a change can be looked at through a PNG, and its numbers read from records the script writes to a file
+(`record render <file>`).
 
 RHI changes have a second, faster loop: the examples under `src/rhi/examples/` (`ngen-example-triangle` and successors, built together
 by the `examples` target) run offscreen with

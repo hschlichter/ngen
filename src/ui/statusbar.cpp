@@ -7,6 +7,8 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
+
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -148,8 +150,11 @@ auto drawStatusBar(const StatusBarData& data) -> const StatusBarLink* {
         };
 
         drawSections(left, clicked);
-        // The right-hand sections end at the bar's right edge.
-        ImGui::SameLine(ImGui::GetWindowWidth() - sectionsWidth(right) - ImGui::GetStyle().WindowPadding.x * 2.0f);
+        // The right-hand sections end at the bar's right edge, or follow the left-hand ones when the bar is too narrow for both (they're cut
+        // at the edge then, not drawn over the left).
+        float leftEnd = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+        float rightStart = ImGui::GetWindowWidth() - sectionsWidth(right) - ImGui::GetStyle().WindowPadding.x * 2.0f;
+        ImGui::SameLine(std::max(rightStart, leftEnd + ImGui::GetStyle().ItemSpacing.x * 4.0f));
         drawSections(right, clicked);
         ImGui::EndMenuBar();
     }

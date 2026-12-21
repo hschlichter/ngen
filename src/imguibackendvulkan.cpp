@@ -12,6 +12,76 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+
+// imgui_impl_sdl3's key mapping, which it doesn't declare in its header.
+ImGuiKey ImGui_ImplSDL3_KeyEventToImGuiKey(SDL_Keycode keycode, SDL_Scancode scancode);
+
+namespace {
+
+// SDL's mouse buttons as ImGui numbers them: left, right, middle, then the extra ones.
+auto imguiMouseButton(uint8_t button) -> int {
+    switch (button) {
+        case SDL_BUTTON_LEFT:
+            return 0;
+        case SDL_BUTTON_RIGHT:
+            return 1;
+        case SDL_BUTTON_MIDDLE:
+            return 2;
+        case SDL_BUTTON_X1:
+            return 3;
+        case SDL_BUTTON_X2:
+            return 4;
+        default:
+            return -1;
+    }
+}
+
+// An event with no window (a headless view; a hosted view's are the editor's), as imgui_impl_sdl3 would give it to ImGui from a window.
+auto processHostedEvent(const SDL_Event& event) -> void {
+    auto& io = ImGui::GetIO();
+    switch (event.type) {
+        case SDL_EVENT_MOUSE_MOTION:
+            io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+            io.AddMousePosEvent(event.motion.x, event.motion.y);
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP: {
+            auto button = imguiMouseButton(event.button.button);
+            if (button < 0) {
+                break;
+            }
+            io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+            io.AddMousePosEvent(event.button.x, event.button.y);
+            io.AddMouseButtonEvent(button, event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+            break;
+        }
+        case SDL_EVENT_MOUSE_WHEEL:
+            io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+            io.AddMouseWheelEvent(-event.wheel.x, event.wheel.y);
+            break;
+        case SDL_EVENT_TEXT_INPUT:
+            io.AddInputCharactersUTF8(event.text.text);
+            break;
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP: {
+            bool down = event.type == SDL_EVENT_KEY_DOWN;
+            io.AddKeyEvent(ImGuiMod_Ctrl, (event.key.mod & SDL_KMOD_CTRL) != 0);
+            io.AddKeyEvent(ImGuiMod_Shift, (event.key.mod & SDL_KMOD_SHIFT) != 0);
+            io.AddKeyEvent(ImGuiMod_Alt, (event.key.mod & SDL_KMOD_ALT) != 0);
+            io.AddKeyEvent(ImGuiMod_Super, (event.key.mod & SDL_KMOD_GUI) != 0);
+            auto key = ImGui_ImplSDL3_KeyEventToImGuiKey(event.key.key, event.key.scancode);
+            io.AddKeyEvent(key, down);
+            io.SetKeyEventNativeData(key, (int) event.key.key, (int) event.key.scancode, (int) event.key.scancode);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+} // namespace
+
 auto ImGuiBackendVulkan::init(const ImGuiBackendInitInfo& info) -> void {
     auto* vkDev = static_cast<RhiDeviceVulkan*>(info.device);
     vkDevice = vkDev->vkDevice();
@@ -32,7 +102,11 @@ auto ImGuiBackendVulkan::init(const ImGuiBackendInitInfo& info) -> void {
     ImGui::CreateContext();
     uistyle::apply();
 
-    ImGui_ImplSDL3_InitForVulkan(window);
+    if (window != nullptr) {
+        ImGui_ImplSDL3_InitForVulkan(window);
+    } else {
+        ImGui::GetIO().BackendPlatformName = "ngen-view, no window";
+    }
 
     auto colorFormat = RhiDeviceVulkan::toVkFormat(info.colorFormat);
     srgbTarget = info.colorFormat == RhiFormat::B8G8R8A8_SRGB || info.colorFormat == RhiFormat::R8G8B8A8_SRGB;
@@ -62,7 +136,11 @@ auto ImGuiBackendVulkan::init(const ImGuiBackendInitInfo& info) -> void {
 }
 
 auto ImGuiBackendVulkan::processEvent(const SDL_Event* event) -> bool {
-    ImGui_ImplSDL3_ProcessEvent(event);
+    if (window != nullptr) {
+        ImGui_ImplSDL3_ProcessEvent(event);
+    } else {
+        processHostedEvent(*event);
+    }
     auto& io = ImGui::GetIO();
     return io.WantCaptureMouse || io.WantCaptureKeyboard;
 }
@@ -70,7 +148,20 @@ auto ImGuiBackendVulkan::processEvent(const SDL_Event* event) -> bool {
 auto ImGuiBackendVulkan::beginFrame() -> void {
     frameLock = std::unique_lock(textureMutex);
     ImGui_ImplVulkan_NewFrame();
-    ImGui_ImplSDL3_NewFrame();
+    if (window != nullptr) {
+        ImGui_ImplSDL3_NewFrame();
+    } else {
+        auto& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2((float) displayWidth, (float) displayHeight);
+        io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+        auto now = std::chrono::steady_clock::now();
+        float delta = 1.0f / 60.0f;
+        if (lastFrame != std::chrono::steady_clock::time_point{}) {
+            delta = std::max(std::chrono::duration<float>(now - lastFrame).count(), 1.0e-4f);
+        }
+        io.DeltaTime = delta;
+        lastFrame = now;
+    }
     ImGui::NewFrame();
 }
 
@@ -103,7 +194,9 @@ auto ImGuiBackendVulkan::renderDrawData(RhiCommandBuffer* cmd, ImGuiFrameSnapsho
 
 auto ImGuiBackendVulkan::shutdown() -> void {
     ImGui_ImplVulkan_Shutdown();
-    ImGui_ImplSDL3_Shutdown();
+    if (window != nullptr) {
+        ImGui_ImplSDL3_Shutdown();
+    }
     ImGui::DestroyContext();
 
     if (imguiPool != VK_NULL_HANDLE) {

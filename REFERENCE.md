@@ -18,7 +18,7 @@ mkdir -p _out && c++ -std=c++23 -O0 -g -pthread -o _out/ngen-build src/build/boo
 
 # Headless verification run
 ./ngen-cli introspect log --until-exit=view --output=/tmp/log.jsonl & log=$!
-SDL_VIDEODRIVER=offscreen ./ngen-cli view assets/three_cubes.usda --frames=200 --script=/tmp/script.txt
+./ngen-cli view --headless assets/three_cubes.usda --frames=200 --script=/tmp/script.txt
 wait $log
 jq -c 'select(.severity != "info") | {process, severity, type, text}' /tmp/log.jsonl   # empty on a clean run
 ```
@@ -105,8 +105,8 @@ substring of a library, program, tool or alias name.
 | `--renderdoc` | Load RenderDoc before the device so `renderdoc-capture` works. |
 | `--no-rpc` | No RPC endpoint and no discovery file. |
 | `--editor=<port>` | Attach to the `ngen-editor` at this endpoint port: selections and gizmo edits go to it, its selection comes back. |
-
-Headless: set `SDL_VIDEODRIVER=offscreen`.
+| `--headless` | No window: render into images of the view's own (an offscreen swapchain) at 2560x1440, byte-identical to a window's. No SDL video driver is needed. |
+| `--host=<fd>` | A hosted view, the editor's 3D View: headless, copying each frame into the shared frames behind this inherited fd, at the size the editor asks; input from the editor; quit when the editor ends. The editor passes it. |
 
 ### Keys
 
@@ -147,6 +147,7 @@ live.
 | `assets-of [/prim]` | `view.assetsOf` | The assets drawn at or under a prim, or the selection. |
 | `wait-ready` | `view.waitReady` | Hold the script until the scene is ready. |
 | `quit` | `view.quit` | Stop the view after this frame. |
+| | `view.host.input {events, seq}` | A hosted view's input, as the editor's pane sends it, in the frame's pixels: `{k: move\|down\|up\|wheel\|keydown\|keyup\|text, x, y, dx, dy, button, key, scancode, mod, repeat, text}`. |
 
 ### Camera
 
@@ -380,8 +381,9 @@ methods and console commands in `src/code/README.md`.
 
 ## ngen-editor
 
-`ngen-editor [scene] [--frames=N] [--screenshot=PATH] [--script=FILE] [--layout=PATH]`, run from the asset server's directory: the scene is a USD
-file relative to it. The layout is kept in `.ngen-editor/layout.ini`.
+`ngen-editor [scene] [--validation] [--frames=N] [--screenshot=PATH] [--script=FILE] [--layout=PATH]`, run in the scene's directory: the scene
+is a USD file relative to it. It starts its 3D View's ngen-view (`--host`), which needs the asset server running there. The layout is kept in
+`.ngen-editor/layout.ini`, the view's output in `.ngen-editor/view.log`. `--validation` turns on the Vulkan validation layer in its view.
 
 | Console | Method | Does |
 |---|---|---|
@@ -395,8 +397,12 @@ file relative to it. The layout is kept in `.ngen-editor/layout.ini`.
 | `select <prim>` | `selection.set {prim}` | Select, in the editor and every attached view. |
 | `undo`, `redo` | `edit.undo`, `edit.redo` | Undo or redo the last edit. |
 | | `view.editor.attach {port, pid}` | A view attaching (`ngen-view --editor`). |
+| `view-reconnect` | `viewpane.reconnect` | Start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame. |
+| `view-resize <w> <h>` | `viewpane.resize {width, height}` | The size the view renders at, in pixels; `0 0` follows the pane. |
 
-Records `editor` and `history`; the view's side is its `editorlink` record (`src/editor/README.md`).
+Records `editor`, `history`, `viewpane` (the pane's view, the shared frames, the frame shown, frames shown and skipped), and the profiler's
+`zones` and `plots` (the pane's upload, `3D View frame interval ms`, `3D View input to frame ms`). The view's side is its `editorlink` record
+and, hosted, `status.host` (`src/editor/README.md`, `src/view/README.md`).
 
 ## Every tool in the app shell
 

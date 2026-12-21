@@ -4,7 +4,8 @@ The `view` library, ngen-view's runtime: the scene it shows (`viewscene.*`, its 
 the camera (`camera.*`: pose, flying, orbit, dolly, the height kept while following; it takes a `CameraMove` the application maps its keys
 onto, and leaves the projection to the renderer's `projection.h`), its flight through the scene's cameras (`cameraflight.*`), the camera
 modes (`ground.*`), "go to asset" (`assetgoto.*`), and the frame (`viewframe.*`) with the hooks the tools and the UI join it by
-(`viewhooks.h`, "The frame", below). It includes nothing of the tools (`src/tools/README.md`) or the UI. ngen-view's engine commands are the
+(`viewhooks.h`, "The frame", below). A view the editor hosts has its frames, size, pacing and input in `HostedView` (`hostedview.*`, "A
+hosted view", below). It includes nothing of the tools (`src/tools/README.md`) or the UI. ngen-view's engine commands are the
 `viewcommands` library ("Commands", below). The program's `main` is `src/apps/view.cpp`: arguments, wiring, the window's input and the loop;
 its UI is `ViewUI` (`src/ui/viewui.*`). The tools' sections below (the LOD and Streaming tools, the debug camera) describe code in `src/tools`.
 
@@ -25,7 +26,7 @@ the shadow cascades and the snapshot. `src/apps/view.cpp`'s loop calls its steps
 | `resetCameras` | every camera the frame uses is the main camera | `cameras`: the debug camera takes over what it drives |
 | `setViewport`, `sendSceneInputs` | the projection; the LOD camera, the purposes, the upload limits and the scene's changes to the scene thread and the render thread | |
 | `updateReadiness`, `answerReadyWaiters` (`viewcommands`) | ready or not, `SceneReady`; the methods waiting for it answered | |
-| input (`view.cpp`) | SDL's events, each to the hooks first (`event`: ImGui, F12, the gizmos, C), then to the view's controls (`look`, `wheel`, `startOrbit`, `pick`, Z, R, F, G) | |
+| input (`view.cpp`) | SDL's events (a hosted view's are the editor's), each to the hooks first (`event`: ImGui, F12, the gizmos, C), then to the view's controls (`look`, `wheel`, `startOrbit`, `pick`, Z, R, F, G) | |
 | `moveCamera` | the keys as a camera move; orbiting; following the ground | |
 | `cull`, `serviceLodGroupRequests` (`viewcommands`), `countLodPops`, `fitCascades` | culling's frustum and latest readback, the LOD-group records it answers, the shadow cascades and the scene's bounds they are fitted to (`SceneBoundsCache`, handed to the renderer in the snapshot) | `afterCamera`: the debug camera's trail, the LOD rows' live state, the Culling window's numbers |
 | `drawCameraModes` | the camera modes' lines, after the hooks' | `debugDraw` (before it): the overlays and the tools' layers |
@@ -75,6 +76,7 @@ endpoint's calls; an answer that needs a readback or the scene to be ready waits
 | `displaycommands.cpp` | `view.inspect/dumpTexture/screenshot`, `capture.request`, `introspect.frame/gpuscene`, `renderdoc.capture` | `inspect`, `dump-texture`, `screenshot`, `capture`, `dump-frame`, `dump-gpuscene`, `renderdoc-capture` | `culling`, `pipelines`, `render`, `memory`, `counters` |
 | `profilecommands.cpp` | `introspect.profile`, `introspect.plot`, `profile.reset` | `dump-profile`, `profile-reset` | `profile`, `zones`, `plots`, `jobs` |
 | `viewcommands.cpp` | `introspect.record` | `record` | |
+| `hostcommands.cpp` | `view.host.input` (a hosted view's input) | | `status.host` |
 
 The tools add theirs over the same context (`src/tools/toolcommands.*`: the debug camera, the LOD and Streaming inspections) and the UI its
 own (`src/ui/uicommands.*`: `view.window`, `window`, which can also open a window at a tab (`src/ui/tabrequest.*`), the `windows` record), so leaving either out leaves the engine's surface whole. A
@@ -519,3 +521,39 @@ Editing the scene for real is `ngen-editor`'s (`src/editor/README.md`). A view s
 Without an editor, gizmo moves stay local opinions. The `editorlink` record has the link (attached, the editor's pid and port, edits and
 selections sent and received) and the opinions held and dropped; the log has `EditorAttached`, `EditorDetached`, `EditSent`, `EditFailed`,
 `EditorAttachFailed` and `EditorSelectFailed`.
+
+### Headless
+
+`ngen-view --headless` has no window: the device has no surface (an `RhiWindow` without `createSurface`), and the renderer draws to an
+offscreen swapchain (`RhiDevice::createOffscreenSwapchain`): three images the device owns, at the window's size, 2560x1440. Everything in the
+frame above runs as in a window, so a screenshot is byte for byte a window's. SDL runs only its event queue, so `SIGTERM` still quits the view.
+With no window SDL keeps no keyboard or mouse state, so the loop keeps the keys held and the mouse from the events (`WindowInput`), and
+`ImGuiBackendVulkan` gives ImGui the events itself, with the frame's size as the display (`setDisplaySize`). This is how agents and scripts
+run the view; it needs no SDL video driver.
+
+### A hosted view
+
+`ngen-view --host=<fd>` is the editor's 3D View: the editor starts it, with the shared frames' memfd as that fd, and shows the frames it
+renders (`src/editor/README.md`). It is headless, as above, with these differences, all in `HostedView` (`hostedview.*`):
+
+- **Each frame is copied into the shared frames** (`src/sharedframes/README.md`). `HostedView`'s render extension, `FramePublisher`, runs last,
+  after the UI's: it copies the backbuffer into a readback buffer at the end of the frame's commands, waits for the frame's fence right after the
+  submit (`Renderer::waitForFrame`), and copies the pixels into the slot it holds and publishes it, with the frame's number, its camera, the
+  last input it took, the mouse cursor ImGui asks for and whether a text field wants typed text.
+- **Its size is the editor's.** The editor writes the size of its pane into the shared frames' header; the main loop gives a new one to the
+  swapchain (`followSize`, `RhiOffscreenSwapchain::resize`). Before the editor says, 1280 by 720.
+- **Input** comes from the editor over RPC: `view.host.input {events, seq}` (`hostcommands.cpp`) turns the pane's mouse, keys and typed text,
+  in the frame's pixels, into SDL events and pushes them onto SDL's queue. The frame polls them as a window's, so ImGui, the controls, the
+  gizmos and picking take them unchanged. Typed text is kept until the frame has polled it, since SDL's queue doesn't copy it.
+- **Pacing: one frame per frame the editor takes.** At the top of the main loop, `waitForTurn` waits until the render thread has finished the
+  last frame and the editor has taken it, at most 100 ms in all. The input a frame takes is the newest when it starts. An editor that stops
+  taking (minimized) slows the view to 10 frames a second.
+- **The view ends with the editor.** The editor is the view's parent; when the parent changes (`getppid`), the loop logs `HostClosed` and
+  quits. The editor stops a view with `view.quit`, as any view's.
+- The view also attaches to the editor as `--editor=<port>` does (the editor passes it, with `--camera` for the camera of the last frame it
+  showed), so selections and gizmo edits take the path above.
+
+The `status` record's `host` has the hosted view's side: the shared frames' largest size and the size rendered, frames published and taken,
+the waits that reached 100 ms, input events and the last input seq, and the editor's pid and whether it is gone. Its time is in the profiler's
+zones: `HostWaitForTurn` (the pacing), `HostWaitFrame` (the frame's fence) and `HostCopyFrame` (the copy). The log has `HostFramesOpened`,
+`HostClosed` and the error `HostFramesFailed`.

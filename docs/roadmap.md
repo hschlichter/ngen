@@ -26,8 +26,8 @@ the sections below.
 
 1. **Streaming, minimal.** Landed (see Landed). Its follow-ups are under Engine features, Streaming.
 2. **Meshlets, with occlusion culling.** Landed (see Landed). Its follow-ups are under Rendering, Culling.
-3. **Editor, minimal.** Landed (see Landed). Next: the editor's 3D view ([plan_editor_view.md](plan_editor_view.md)) and the view's
-   windows as editor panes ([plan_view_windows.md](plan_view_windows.md)); deltas stay in [plan_editor_split.md](plan_editor_split.md).
+3. **Editor, minimal.** Landed (see Landed), with its 3D view. Next: the view's windows as editor panes
+   ([plan_view_windows.md](plan_view_windows.md)); deltas stay in [plan_editor_split.md](plan_editor_split.md).
 4. **Gameplay framework, minimal.** Entities and components on top of the World, a fixed-timestep game loop, input, and game code apart from the
    engine. How game code is hosted (a module the engine loads, or scripting) and what a component is are the plan's decisions; they shape
    everything after. New plan.
@@ -208,6 +208,14 @@ Known gaps, all trigger-gated ([src/rhi/README.md](../src/rhi/README.md)):
 ## Landed
 
 Moved here from the sections above when they landed, newest first; the plan holds what was built.
+
+- **The editor's 3D view** — [plan_editor_view_pixels.md](plan_editor_view_pixels.md), after [plan_editor_view.md](plan_editor_view.md);
+  [ADR 99](adr/0099_editors_3d_view_is_a_hosted_view_sharing_frames_as_pixels.md), [ADR 100](adr/0100_headless_view_renders_offscreen.md).
+  The editor's 3D View pane is an ngen-view in its own process (`--host`), with its own ImGui in the frame. Its frames reach the editor as pixels
+  in shared memory, byte-identical to a standalone view's, and the editor shows them as an SDL texture; input goes over RPC. A crash, kill or
+  hang in the view leaves the editor standing with the last frame, and *Reconnect* starts a new one at the same camera. `ngen-view --headless`
+  renders with no window and no SDL video driver. A first version shared GPU images across processes; it was replaced before it was
+  committed.
 
 - **Editor, minimal** (vertical slice step 3) — [plan_editor.md](plan_editor.md); [ADR 98](adr/0098_editor_owns_the_stage_edits_reach_views_as_saved_layers.md).
   `ngen-editor` in the app shell: the USD stage with Scene, Properties, Layers and History panes, transform and visibility edits with exact

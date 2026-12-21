@@ -3,6 +3,7 @@
 #include "consolecommands.h"
 #include "gizmorender.h"
 #include "ground.h"
+#include "hostedview.h"
 #include "imguibackendvulkan.h"
 #include "jobsystem.h"
 #include "log.h"
@@ -33,6 +34,7 @@
 #include <SDL3/SDL_vulkan.h>
 
 #include <glm/glm.hpp>
+#include <imgui.h>
 
 #include <algorithm>
 #include <chrono>
@@ -42,6 +44,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <optional>
 #include <print>
 #include <sstream>
 #include <string>
@@ -81,26 +84,38 @@ struct WindowInput {
     bool mouseLook = false;
     CameraMove move;
     bool orbitHeld = false;
+    // With no window SDL keeps no keyboard or mouse state, so the view keeps it from the events (a hosted view's come from the editor).
+    std::array<bool, SDL_SCANCODE_COUNT> keysHeld = {};
+    glm::vec2 mouse = {0.0f, 0.0f};
 };
 
-// SDL's events this frame: quitting and resizing; then the hooks (the UI's ImGui and shortcuts, the tools' gizmos and keys), which may take
-// an event; then the view's controls. Z deselects, R selects the parent, F frames the selection, G toggles following the ground, Left Alt
-// starts orbiting, the right button looks, the wheel sets the fly speed, a left click picks. Then the keys held, as a camera move.
+// SDL's events this frame (a hosted view's are the editor's): quitting and resizing; then the hooks (the UI's ImGui and shortcuts, the tools'
+// gizmos and keys), which may take an event; then the view's controls. Z deselects, R selects the parent, F frames the selection, G toggles
+// following the ground, Left Alt starts orbiting, the right button looks, the wheel sets the fly speed, a left click picks. Then the keys
+// held, as a camera move. With no window, points are pixels.
 auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInput& input) -> void {
     static const uint32_t pollZoneId = profile::registerSourceLocation("PollEvents", profile::Group::Frame);
     profile::beginZone(pollZoneId);
     uint64_t polledEvents = 0;
     // A framebuffer pixel from a point in the window (they differ on high-density displays).
     auto toPixel = [&](float pointX, float pointY) -> glm::uvec2 {
-        int pointsW = 0;
-        int pointsH = 0;
-        SDL_GetWindowSize(window, &pointsW, &pointsH);
+        int pointsW = (int) frame.width;
+        int pointsH = (int) frame.height;
+        if (window != nullptr) {
+            SDL_GetWindowSize(window, &pointsW, &pointsH);
+        }
         return {(uint32_t) std::max(0.0f, pointX * (float) frame.width / (float) std::max(pointsW, 1)),
                 (uint32_t) std::max(0.0f, pointY * (float) frame.height / (float) std::max(pointsH, 1))};
     };
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         polledEvents++;
+        if (window == nullptr && (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) && ev.key.scancode < SDL_SCANCODE_COUNT) {
+            input.keysHeld[ev.key.scancode] = ev.key.down;
+        }
+        if (window == nullptr && ev.type == SDL_EVENT_MOUSE_MOTION) {
+            input.mouse = {ev.motion.x, ev.motion.y};
+        }
         if (ev.type == SDL_EVENT_QUIT) {
             LOG_EVENT("Engine", "QuitRequested", "view").text("quitting");
             frame.quit = true;
@@ -138,10 +153,11 @@ auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInp
             continue;
         }
         if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_LALT && !ev.key.repeat) {
-            float pointX = 0.0f;
-            float pointY = 0.0f;
-            SDL_GetMouseState(&pointX, &pointY);
-            frame.startOrbit(toPixel(pointX, pointY));
+            glm::vec2 point = input.mouse;
+            if (window != nullptr) {
+                SDL_GetMouseState(&point.x, &point.y);
+            }
+            frame.startOrbit(toPixel(point.x, point.y));
             continue;
         }
 
@@ -166,7 +182,7 @@ auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInp
     profile::endZone();
 
     // The keys as a camera move: WASD across, E/Q up and down, Shift fast; none while Ctrl is held, which the shortcuts use.
-    const auto* keys = SDL_GetKeyboardState(nullptr);
+    const auto* keys = window != nullptr ? SDL_GetKeyboardState(nullptr) : input.keysHeld.data();
     input.move = {};
     if (!keys[SDL_SCANCODE_LCTRL] && !keys[SDL_SCANCODE_RCTRL]) {
         input.move = {
@@ -177,7 +193,11 @@ auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInp
         };
     }
     input.orbitHeld = keys[SDL_SCANCODE_LALT];
-    SDL_GetMouseState(&frame.mouse.x, &frame.mouse.y);
+    if (window != nullptr) {
+        SDL_GetMouseState(&frame.mouse.x, &frame.mouse.y);
+    } else {
+        frame.mouse = input.mouse;
+    }
 }
 
 } // namespace
@@ -204,6 +224,10 @@ auto main(int argc, char* argv[]) -> int {
     std::string startCamera;
     std::string startFrameTarget;
     uint16_t editorPort = 0;
+    // --headless: no window; the view renders into images of its own (RhiDevice::createOffscreenSwapchain), at the window's size.
+    bool headless = false;
+    // --host=<fd>: the editor that started this view hosts it; the fd is the frames they share. Headless.
+    int hostFd = -1;
     auto flagValue = [](std::string_view arg, std::string_view flag) -> std::string {
         return std::string(arg.substr(flag.size()));
     };
@@ -249,6 +273,10 @@ auto main(int argc, char* argv[]) -> int {
         } else if (arg.starts_with("--editor=")) {
             // An ngen-editor's endpoint port: the view attaches to it once its own endpoint listens.
             editorPort = (uint16_t) std::stoul(flagValue(arg, "--editor="));
+        } else if (arg == "--headless") {
+            headless = true;
+        } else if (arg.starts_with("--host=")) {
+            hostFd = std::stoi(flagValue(arg, "--host="));
         } else if (arg.starts_with("--script=")) {
             if (!session.loadFile(flagValue(arg, "--script=").c_str(), sessionError)) {
                 std::println(stderr, "--script: {}", sessionError);
@@ -314,28 +342,49 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
-    // SDL init and window
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    // A hosted view (src/view/hostedview.h): the frames it shares with the editor that started it. Headless; the editor's 3D View pane shows
+    // the frames and gives the input.
+    bool hosted = hostFd >= 0;
+    if (hosted) {
+        headless = true;
+    }
+    HostedView hostedView;
+    if (hosted) {
+        auto opened = hostedView.open(hostFd);
+        if (!opened) {
+            LOG_ERROR("Engine", "HostFramesFailed", "hostedview").text(std::format("--host={}: {}", hostFd, opened.error()));
+            return 1;
+        }
+    }
+
+    // SDL and the window. A headless view has SDL's events and no video: its input (a hosted view's) and SIGTERM's quit come as events.
+    SDL_Window* window = nullptr;
+    // The size the log last reported; SDL also sends a size event for the size the window starts with.
+    int loggedWindowWidth = 2560;
+    int loggedWindowHeight = 1440;
+    if (!SDL_Init(headless ? SDL_INIT_EVENTS : SDL_INIT_VIDEO)) {
         LOG_ERROR("Engine", "SdlInitFailed", "window").text(std::format("SDL_Init failed: {}", SDL_GetError()));
         return 1;
     }
-
-    auto windowProps = SDL_CreateProperties();
-    SDL_SetStringProperty(windowProps, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "ngen");
-    SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, 2560);
-    SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, 1440);
-    SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, 1);
-    SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, 1);
-    auto* window = SDL_CreateWindowWithProperties(windowProps);
-    if (window == nullptr) {
-        LOG_ERROR("Engine", "WindowCreateFailed", "window").text(std::format("SDL_CreateWindowWithProperties failed: {}", SDL_GetError()));
-        return 1;
+    if (hosted) {
+        loggedWindowWidth = (int) hostedView.size().width;
+        loggedWindowHeight = (int) hostedView.size().height;
     }
-    SDL_DestroyProperties(windowProps);
-    // The size the log last reported; SDL also sends a size event for the size the window starts with.
-    int loggedWindowWidth = 0;
-    int loggedWindowHeight = 0;
-    {
+    if (!headless) {
+        auto windowProps = SDL_CreateProperties();
+        SDL_SetStringProperty(windowProps, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "ngen");
+        SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, 2560);
+        SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, 1440);
+        SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, 1);
+        SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, 1);
+        window = SDL_CreateWindowWithProperties(windowProps);
+        if (window == nullptr) {
+            LOG_ERROR("Engine", "WindowCreateFailed", "window").text(std::format("SDL_CreateWindowWithProperties failed: {}", SDL_GetError()));
+            return 1;
+        }
+        SDL_DestroyProperties(windowProps);
+    }
+    if (window != nullptr) {
         SDL_GetWindowSizeInPixels(window, &loggedWindowWidth, &loggedWindowHeight);
         const char* driver = SDL_GetCurrentVideoDriver();
         LOG_EVENT("Engine", "WindowCreated", "window")
@@ -360,7 +409,9 @@ auto main(int argc, char* argv[]) -> int {
     auto failAfterInit = [&] -> int {
         profile::stopStallWatch();
         JobSystem::shutdown();
-        SDL_DestroyWindow(window);
+        if (window != nullptr) {
+            SDL_DestroyWindow(window);
+        }
         SDL_Quit();
         return 1;
     };
@@ -388,18 +439,13 @@ auto main(int argc, char* argv[]) -> int {
                 }
             },
     };
-    if (!rhiDevice.init(makeRhiWindowSdl(window), deviceOptions)) {
+    // A headless view's device has no window: it renders into images of its own.
+    if (!rhiDevice.init(headless ? RhiWindow{} : makeRhiWindowSdl(window), deviceOptions)) {
         return failAfterInit();
     }
 
     // Renderer
-    RhiExtent2D initialExtent = {};
-    {
-        int w = 0;
-        int h = 0;
-        SDL_GetWindowSizeInPixels(window, &w, &h);
-        initialExtent = {.width = (uint32_t) w, .height = (uint32_t) h};
-    }
+    RhiExtent2D initialExtent = {.width = (uint32_t) loggedWindowWidth, .height = (uint32_t) loggedWindowHeight};
     ImGuiBackendVulkan imguiBackend(window);
     Renderer renderer;
     // What joins the renderer's frame from outside its core, in order: the instrumentation, the tools' gizmos, the UI (last on the
@@ -411,11 +457,18 @@ auto main(int argc, char* argv[]) -> int {
     renderer.addExtension(gizmoRender, "Gizmos");
     renderer.addExtension(uiRender, "Ui");
     renderer.setPreviewTextures(&imguiBackend);
+    // A hosted view's frames, the UI in them, go to the editor.
+    if (hosted) {
+        renderer.addExtension(hostedView.publisher(), "HostedView");
+    }
     renderTools.setValidationEnabled(enableValidation);
     renderTools.setScreenshotsShowUi(screenshotsShowUi);
     StatusBarGatherer statusBar;
     auto rendererInitStart = std::chrono::steady_clock::now();
-    if (!renderer.init(&rhiDevice, &assetClient, initialExtent)) {
+    // A window's swapchain, or a headless view's images of its own.
+    RhiOffscreenSwapchain* offscreen = headless ? rhiDevice.createOffscreenSwapchain(initialExtent) : nullptr;
+    RhiSwapchain* swapchain = headless ? offscreen : rhiDevice.createSwapchain(initialExtent);
+    if (!renderer.init(&rhiDevice, &assetClient, swapchain)) {
         LOG_ERROR("Render", "RendererInitFailed", "renderer").text("renderer init failed");
         rhiDevice.waitIdle();
         return failAfterInit();
@@ -455,7 +508,8 @@ auto main(int argc, char* argv[]) -> int {
     viewUI.setAssetPrimCount([&scene](const std::string& assetId) { return scene.primCountUsing(assetId); });
     viewUI.bindTools(tools, frame.cameraModes);
     ToolsHooks toolsHooks(tools, gizmoRender);
-    UiHooks uiHooks({
+    // The UI's hooks wrap the tools': ImGui takes the events it wants first, hosted or not.
+    UiHooks uiHooks(UiHooks::Parts{
         .ui = viewUI,
         .tools = toolsHooks,
         .imgui = imguiBackend,
@@ -510,10 +564,16 @@ auto main(int argc, char* argv[]) -> int {
         .editorLink = frame.editorLink,
         .sceneLabel = positional.size() >= 2 ? std::string(positional[1]) : std::string("(new scene)"),
     };
+    if (hosted) {
+        viewContext.hosted = &hostedView;
+    }
     // Each layer adds its methods, console commands and records: the engine's, the tools', the UI's.
     ConsoleCommands console;
     RpcRecords records;
     registerViewCommands(registry, console, records, viewContext);
+    if (hosted) {
+        registerHostCommands(registry, hostedView);
+    }
     registerToolCommands(registry, console, records, viewContext, tools);
     registerUiCommands(registry, console, records, viewUI);
     registerRpcRecords(registry, records);
@@ -552,6 +612,15 @@ auto main(int argc, char* argv[]) -> int {
     while (!frame.quit) {
         PROFILE_FRAME_MARK();
         PROFILE_ZONE("MainFrame", Frame);
+        // A hosted view starts a frame once the editor took the last one, as a window's view waits for the display; it ends with its editor.
+        if (hosted) {
+            hostedView.waitForTurn();
+            if (hostedView.editorGone()) {
+                LOG_EVENT("Engine", "HostClosed", "hostedview").text("the editor that hosted the view is gone; quitting");
+                frame.quit = true;
+                break;
+            }
+        }
         frame.updateScene();
         {
             PROFILE_ZONE_DETAIL("Hooks.afterScene", Frame);
@@ -567,9 +636,18 @@ auto main(int argc, char* argv[]) -> int {
             hooks.cameras(frame);
         }
 
-        int width = 0;
-        int height = 0;
-        SDL_GetWindowSizeInPixels(window, &width, &height);
+        int width = (int) initialExtent.width;
+        int height = (int) initialExtent.height;
+        if (hosted) {
+            auto size = hostedView.followSize(*offscreen);
+            width = (int) size.width;
+            height = (int) size.height;
+        }
+        if (window != nullptr) {
+            SDL_GetWindowSizeInPixels(window, &width, &height);
+        } else {
+            imguiBackend.setDisplaySize((uint32_t) width, (uint32_t) height);
+        }
         frame.setViewport(width, height);
         frame.sendSceneInputs();
         frame.updateReadiness();
@@ -620,6 +698,10 @@ auto main(int argc, char* argv[]) -> int {
             renderTools.fillSnapshot(snapshot);
             hooks.fillSnapshot(frame, snapshot);
         }
+        if (hosted) {
+            std::array<float, 5> camera = {frame.cam.position.x, frame.cam.position.y, frame.cam.position.z, frame.cam.yaw, frame.cam.pitch};
+            hostedView.fillSnapshot(snapshot, frame.frameCounter, camera, (int) ImGui::GetMouseCursor(), ImGui::GetIO().WantTextInput);
+        }
         {
             PROFILE_ZONE("SubmitSnapshot", Wait);
             renderThread.submitSnapshot(std::move(snapshot));
@@ -635,7 +717,9 @@ auto main(int argc, char* argv[]) -> int {
     bool pipelinesFailed = renderer.pipelinesFailed();
     renderer.destroy();
     rhiDevice.destroy();
-    SDL_DestroyWindow(window);
+    if (window != nullptr) {
+        SDL_DestroyWindow(window);
+    }
     SDL_Quit();
 
     // The endpoint goes last, so subscribers get the log up to here: the last events are sent before the

@@ -58,6 +58,26 @@ auto WindowBackendSdl::present() -> void {
     SDL_RenderPresent(renderer);
 }
 
+auto WindowBackendSdl::createTexture(uint32_t width, uint32_t height) -> ImTextureID {
+    // ARGB8888 is B, G, R, A in memory on a little-endian machine; SDL draws it as the window's bytes, so sRGB stays sRGB.
+    auto* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, (int) width, (int) height);
+    if (texture == nullptr) {
+        return ImTextureID_Invalid;
+    }
+    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+    return (ImTextureID) (intptr_t) texture;
+}
+
+auto WindowBackendSdl::updateTexture(ImTextureID texture, const void* pixels, uint32_t pitch) -> bool {
+    return SDL_UpdateTexture((SDL_Texture*) (intptr_t) texture, nullptr, pixels, (int) pitch);
+}
+
+auto WindowBackendSdl::destroyTexture(ImTextureID texture) -> void {
+    if (texture != ImTextureID_Invalid) {
+        SDL_DestroyTexture((SDL_Texture*) (intptr_t) texture);
+    }
+}
+
 auto WindowBackendSdl::stop() -> void {
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
