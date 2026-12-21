@@ -1,6 +1,6 @@
 #include "usddiagnostics.h"
 
-#include "trace.h"
+#include "log.h"
 
 #include <pxr/base/tf/diagnosticMgr.h>
 #include <pxr/base/tf/error.h>
@@ -30,17 +30,17 @@ auto describe(const TfDiagnosticBase& diagnostic) -> std::string {
 }
 
 // While a delegate is registered OpenUSD prints nothing itself, so every diagnostic it doesn't mark quiet comes here.
-class TraceDelegate : public TfDiagnosticMgr::Delegate {
+class LogDelegate : public TfDiagnosticMgr::Delegate {
 public:
     void IssueError(const TfError& error) override {
         if (error.GetQuiet()) {
             return;
         }
-        TRACE_ERROR("Scene", "UsdError", source(error)).text(describe(error));
+        LOG_ERROR("Editor", "UsdError", source(error)).text(describe(error));
     }
 
     void IssueFatalError(const TfCallContext& context, const std::string& message) override {
-        TRACE_ERROR("Scene", "UsdFatalError", context.GetFunction() != nullptr ? context.GetFunction() : "usd").text(std::format("USD fatal error: {}", message));
+        LOG_ERROR("Editor", "UsdFatalError", context.GetFunction() != nullptr ? context.GetFunction() : "usd").text(std::format("USD fatal error: {}", message));
         _UnhandledAbort();
     }
 
@@ -48,14 +48,14 @@ public:
         if (status.GetQuiet()) {
             return;
         }
-        TRACE_EVENT("Scene", "UsdStatus", source(status)).text(describe(status));
+        LOG_EVENT("Editor", "UsdStatus", source(status)).text(describe(status));
     }
 
     void IssueWarning(const TfWarning& warning) override {
         if (warning.GetQuiet()) {
             return;
         }
-        TRACE_WARNING("Scene", "UsdWarning", source(warning)).text(describe(warning));
+        LOG_WARNING("Editor", "UsdWarning", source(warning)).text(describe(warning));
     }
 };
 
@@ -63,6 +63,6 @@ public:
 
 auto installUsdDiagnostics() -> void {
     // Lives as long as the process: OpenUSD keeps the pointer.
-    static TraceDelegate delegate;
+    static LogDelegate delegate;
     TfDiagnosticMgr::GetInstance().AddDelegate(&delegate);
 }

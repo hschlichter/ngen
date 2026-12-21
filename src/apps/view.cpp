@@ -203,6 +203,7 @@ auto main(int argc, char* argv[]) -> int {
     std::string sessionError;
     std::string startCamera;
     std::string startFrameTarget;
+    uint16_t editorPort = 0;
     auto flagValue = [](std::string_view arg, std::string_view flag) -> std::string {
         return std::string(arg.substr(flag.size()));
     };
@@ -245,6 +246,9 @@ auto main(int argc, char* argv[]) -> int {
         } else if (arg.starts_with("--screenshot=")) {
             // Taken on the last frame of --frames, or frame 3 when unbounded; resolved below.
             session.add(UINT64_MAX, "screenshot", flagValue(arg, "--screenshot="));
+        } else if (arg.starts_with("--editor=")) {
+            // An ngen-editor's endpoint port: the view attaches to it once its own endpoint listens.
+            editorPort = (uint16_t) std::stoul(flagValue(arg, "--editor="));
         } else if (arg.starts_with("--script=")) {
             if (!session.loadFile(flagValue(arg, "--script=").c_str(), sessionError)) {
                 std::println(stderr, "--script: {}", sessionError);
@@ -503,6 +507,7 @@ auto main(int argc, char* argv[]) -> int {
         .cameraModes = frame.cameraModes,
         .startCamera = frame.startCamera,
         .autoFrame = frame.autoFrame,
+        .editorLink = frame.editorLink,
         .sceneLabel = positional.size() >= 2 ? std::string(positional[1]) : std::string("(new scene)"),
     };
     // Each layer adds its methods, console commands and records: the engine's, the tools', the UI's.
@@ -517,6 +522,12 @@ auto main(int argc, char* argv[]) -> int {
 #ifdef NGEN_INTROSPECTION
     if (rpcEnabled) {
         endpoint.start(&registry, "view", viewContext.sceneLabel);
+        frame.editorLink.setViewPort(endpoint.port());
+        if (editorPort != 0) {
+            if (auto error = frame.editorLink.attach(editorPort, frame.selectedPath)) {
+                LOG_WARNING("Engine", "EditorAttachFailed", "view").text(*error);
+            }
+        }
     }
 #else
     (void) rpcEnabled;
@@ -547,6 +558,8 @@ auto main(int argc, char* argv[]) -> int {
             hooks.afterScene(frame);
         }
         runFrameCommands(viewContext, session, registry, console, endpoint);
+        // The selection, when the view changed it by its own hand, to an attached editor, which owns it.
+        frame.editorLink.update(frame.selectedPath);
         frame.advanceTime(SDL_GetTicksNS());
         frame.resetCameras();
         {

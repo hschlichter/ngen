@@ -1,4 +1,5 @@
 #include "viewcommands.h"
+#include "vieweditorlink.h"
 
 #include "assetclient.h"
 #include "camera.h"
@@ -442,7 +443,8 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     registry.add(
         {
             .name = "view.translate",
-            .summary = "Offset a prim's local position, as a gizmo drag does: the view's own opinion until it closes, never saved.",
+            .summary = "Offset a prim's local position, as a gizmo drag and release do: the view's own opinion, sent to the editor when one is "
+                       "attached, until a changed layer of the scene arrives.",
             .params = {
                 requiredField("prim", RpcType::String, "prim path"),
                 requiredField("offset", RpcType::Vec3, "added to the local position"),
@@ -460,7 +462,43 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
             auto local = decomposeTransform(xf->local);
             local.position += glm::vec3(o[0].get<float>(), o[1].get<float>(), o[2].get<float>());
             view.scene.setLocalTransform(path, local.toMat4());
+            view.editorLink.sendTransform(path, local.toMat4());
             responder.respond(Json::object());
+        });
+    registry.add(
+        {
+            .name = "view.editor.attach",
+            .summary = "Attach to the ngen-editor at this endpoint port, as --editor does: the view sends it its selections and gizmo edits, and "
+                       "takes its selection.",
+            .params = {requiredField("port", RpcType::Int, "the editor's endpoint port")},
+            .result = "{}: attached once the editor answers (the editorlink record)",
+        },
+        [&view](const Json& p, RpcResponder responder) {
+            auto port = p["port"].get<int>();
+            if (port <= 0 || port > 65535) {
+                responder.fail(rpc::invalidParams, "port must be 1 to 65535");
+                return;
+            }
+            if (auto error = view.editorLink.attach((uint16_t) port, view.selectedPath)) {
+                responder.fail(rpc::appError, *error);
+                return;
+            }
+            responder.respond(Json::object());
+        });
+    registry.add(
+        {
+            .name = "view.editor.select",
+            .summary = "The editor's selection, by prim path: selected without being sent back to the editor. A prim this view doesn't draw "
+                       "deselects.",
+            .params = {requiredField("prim", RpcType::String, "prim path, or empty")},
+            .result = "{prim}: what the view selected",
+        },
+        [&view](const Json& p, RpcResponder responder) {
+            auto path = p["prim"].get<std::string>();
+            bool drawn = !path.empty() && (view.scene.transform(path) || view.scene.bounds(path).valid());
+            view.selectedPath = drawn ? path : std::string();
+            view.editorLink.selectedByEditor(view.selectedPath);
+            responder.respond({{"prim", view.selectedPath}});
         });
     registry.add(
         {
@@ -593,6 +631,21 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     console.add("wait-ready", "view.waitReady", ConsoleCommands::none);
     console.add("quit", "view.quit", ConsoleCommands::none);
 
+    records.add("editorlink", "the link to ngen-editor: attached or not, its pid and port, edits and selections sent and received, and the view's local opinions (gizmo moves) held and dropped", [&view](RpcResponder responder) {
+        auto link = view.editorLink.stats();
+        const auto& t = view.scene.threadStats();
+        responder.respond({
+            {"attached", link.attached},
+            {"pid", link.pid},
+            {"port", link.port},
+            {"editsSent", link.editsSent},
+            {"editsFailed", link.editsFailed},
+            {"selectionsSent", link.selectionsSent},
+            {"selectionsReceived", link.selectionsReceived},
+            {"localOpinions", t.localOpinions},
+            {"localOpinionsDropped", t.localOpinionsDropped},
+        });
+    });
     records.add("status", "frame counter, scene, selection, the main camera and the camera modes; the render settings are the cvars record's, the debug camera's the debugcamera record", [&view](RpcResponder responder) {
         responder.respond(statusRecord(view));
     });

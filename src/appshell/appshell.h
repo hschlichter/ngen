@@ -130,6 +130,10 @@ public:
     auto runCommand(const std::string& name, const std::string& args) -> void;
     // Writes the frame being drawn as a PNG once it is rendered.
     auto requestScreenshot(std::string path) -> void;
+    // Ends the run after this frame, as closing the window does (a tool's Quit).
+    auto requestQuit() -> void {
+        quitRequested = true;
+    }
     // Frames counted since the tool was ready, as the script's clock counts them.
     auto readyFrames() const -> uint64_t {
         return readyFrame;
@@ -156,6 +160,7 @@ private:
     uint64_t readyFrame = 0;
     PaneSet paneSet;
     History* selections = nullptr;
+    bool quitRequested = false;
     // For app.window: the window's size in pixels, the frames drawn and the last frame's time, whether the tool is ready, the clock runs.
     int windowWidth = 0;
     int windowHeight = 0;

@@ -27,6 +27,7 @@ class RenderThread;
 class RenderTools;
 class RenderDocCapture;
 class ViewDumps;
+class ViewEditorLink;
 class ViewPicking;
 class ViewScene;
 struct Camera;
@@ -89,6 +90,7 @@ struct ViewContext {
     CameraModesState& cameraModes;  // the camera modes' state (ground.h)
     const std::string& startCamera; // the start camera not placed yet (ViewFrame::startCamera); empty once placed
     const bool& autoFrame;          // the camera follows the scene as it arrives, until it is first ready or moved
+    ViewEditorLink& editorLink;
     std::string sceneLabel;
     // The camera a `camera: "debug"` parameter moves: the tools' debug camera while it is on; unset (or null) without one.
     std::function<Camera*()> debugCamera;

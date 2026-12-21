@@ -26,9 +26,8 @@ the sections below.
 
 1. **Streaming, minimal.** Landed (see Landed). Its follow-ups are under Engine features, Streaming.
 2. **Meshlets, with occlusion culling.** Landed (see Landed). Its follow-ups are under Rendering, Culling.
-3. **Editor, minimal.** `ngen-editor` as its own process: opens the USD stage (the code in `src/editor/`), selects, transforms and saves to a
-   layer; the view takes the edit through the asset change notices that already exist. No deltas, live unsaved edits or cross-process undo yet.
-   Every edit is an RPC call an AI can make too. [plan_editor_split.md](plan_editor_split.md), rewritten small.
+3. **Editor, minimal.** Landed (see Landed). Next: the editor's 3D view ([plan_editor_view.md](plan_editor_view.md)) and the view's
+   windows as editor panes ([plan_view_windows.md](plan_view_windows.md)); deltas stay in [plan_editor_split.md](plan_editor_split.md).
 4. **Gameplay framework, minimal.** Entities and components on top of the World, a fixed-timestep game loop, input, and game code apart from the
    engine. How game code is hosted (a module the engine loads, or scripting) and what a component is are the plan's decisions; they shape
    everything after. New plan.
@@ -49,10 +48,10 @@ Networking, remote connections, shipping and the other parked items stay parked 
 The umbrella is [plan_tool_architecture.md](plan_tool_architecture.md): a USD-free ngen-view fed by packed data, an editor that owns USD, an asset
 server that packs, and an introspection tool. What has landed of it is under [Landed](#landed).
 
-1. **Editor split (step 3)** — [plan_editor_split.md](plan_editor_split.md), draft. Deltas and incremental GPU scene, then `ngen-editor` as its
-   own process. View gizmos as local opinions and ngen-view without pxr landed with the scene pack; the plan needs revising for that
-   (it assumes the editor still runs in the view).
-   - Open: how unsaved editor edits reach packed data.
+1. **Editor split (step 3)** — [plan_editor_split.md](plan_editor_split.md), draft. Deltas and incremental GPU scene. `ngen-editor` as its own
+   process landed with [plan_editor.md](plan_editor.md), edits reaching views as saved layers; what is left is the deltas, and the plan needs
+   revising for that (it assumes the editor still runs in the view).
+   - Open: how unsaved editor edits reach packed data. Trigger: the 200 ms an edit takes to reach the views gets in the way.
    - Fix: the plan still says "build server" in places.
 2. **Everything async** — *from the objective.* The view opens a scene and draws its first frame at once, and the scene arrives while it runs,
    with no start-up shaders (since [plan_async_scene.md](plan_async_scene.md), under Landed). What is left:
@@ -209,6 +208,11 @@ Known gaps, all trigger-gated ([src/rhi/README.md](../src/rhi/README.md)):
 ## Landed
 
 Moved here from the sections above when they landed, newest first; the plan holds what was built.
+
+- **Editor, minimal** (vertical slice step 3) — [plan_editor.md](plan_editor.md); [ADR 98](adr/0098_editor_owns_the_stage_edits_reach_views_as_saved_layers.md).
+  `ngen-editor` in the app shell: the USD stage with Scene, Properties, Layers and History panes, transform and visibility edits with exact
+  undo, autosave, and the selection it owns. A view started with `--editor=<port>` attaches: its gizmo edits and selections go to the editor,
+  and an edit reaches every view as a saved, repacked layer, which drops the view's local opinion. A view crash leaves the editor's state.
 
 - **Frame budget overlay** — [plan_pass_budget_overlay.md](plan_pass_budget_overlay.md); [ADR 85](adr/0085_frame_budget_overlay.md). A
   draggable viewport overlay for content developers (View menu, Ctrl+B, `ui.overlay.budget`): the GPU's frame graph passes summed by group in

@@ -127,7 +127,7 @@ Each library documents its design and rules in a README next to the code:
 - [`src/code/README.md`](src/code/README.md) — `ngen-code`: the code as a graph from the build's targets and libclang, its layout, the canvas and its commands.
 - [`src/build/README.md`](src/build/README.md) — the self-hosted build system: framework, IR, runner, bootstrap.
 - [`src/scene/README.md`](src/scene/README.md) — the plain types the renderer and ngen-view share for what is drawn.
-- [`src/editor/README.md`](src/editor/README.md) — the USD editor code, unbuilt until `ngen-editor` is built from it.
+- [`src/editor/README.md`](src/editor/README.md) — `ngen-editor`, the USD editor: the stage, edits with undo, saving, the views attached to it.
 - [`src/asset/README.md`](src/asset/README.md) — the asset system: asset ids, `ngen-asset-server`, its cache and stream, `AssetClient`, and packing (`pack.cpp` rules, packers, meshlet building).
 - [`src/view/README.md`](src/view/README.md) — ngen-view's scene: the World composed from packs and flattened into the renderer's inputs; its commands and dumps.
 - [`src/tools/README.md`](src/tools/README.md) — the tools: the LOD and Streaming tools and the debug camera, their data and state, apart from the UI that draws them.
@@ -240,6 +240,7 @@ on your `PATH`). It works from any directory: `../ngen-cli` from `src/` behaves 
 | `ngen-cli view [args]` | Run the set variant's `ngen-view` with your arguments, in your working directory. |
 | `ngen-cli introspect [args]` | Run the set variant's `ngen-introspect`: with no arguments its window; `list` running tools and their records, `get` a record, `describe` a tool, `call` its methods (`src/introspect/README.md`). |
 | `ngen-cli asset-server` | Run the set variant's `ngen-asset-server` in the foreground, until Ctrl-C. `view` needs it running (`src/asset/README.md`). |
+| `ngen-cli editor [scene] [args]` | Run the set variant's `ngen-editor`, the USD editor, on a scene; a view started with `--editor=<its port>` attaches to it (`src/editor/README.md`). |
 | `ngen-cli code [args]` | Run the set variant's `ngen-code`: with no arguments its window; `index`, `find`, `node`, `edges`, `source`, `layout` answer on the command line (`src/code/README.md`). |
 | `ngen-cli pack <scene>...` | Run the set variant's `ngen-pack`: the asset server packs everything the scenes can reach (every LOD level and variant), so a view opens them from a full cache (`src/asset/README.md`). |
 | `ngen-cli help` | The commands, the set variant, and which tools are built for it. |

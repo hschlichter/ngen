@@ -184,6 +184,9 @@ struct SceneThreadStats {
     uint64_t releasedContents = 0;
     uint64_t releasedMeshes = 0;
     uint64_t releasedMeshBytes = 0;
+    // The view's local opinions (gizmo moves) held now, and those dropped since the scene opened, when a changed layer pack arrived.
+    uint32_t localOpinions = 0;
+    uint64_t localOpinionsDropped = 0;
     double lodEvaluateMs = 0.0;
     uint64_t lodEvaluations = 0;
     uint64_t relinks = 0;
@@ -347,8 +350,10 @@ public:
     // changed at its source is packed again (a change notice), and ids that aren't the scene's are left alone. With it, an asset that isn't
     // the scene's (a shader) is repacked only on the server.
     auto refresh(const std::vector<std::string>& ids, bool force = true) -> void;
-    // Replaces a prim's local transform, as a gizmo drag does: a session opinion of the view, kept until it closes, never saved. Moves
-    // what is drawn under the prim; false for a prim that isn't there or takes no transform (as the current snapshot has it).
+    // Replaces a prim's local transform, as a gizmo drag does: a session opinion of the view, never saved. It is kept until a layer pack of
+    // the scene, asked for again after the opinion was set, arrives changed (an editor saved the edit, or the file changed at its source):
+    // then the layer's value shows, and the prim doesn't jump back while the layer repacks. Moves what is drawn under the prim; false for a
+    // prim that isn't there or takes no transform (as the current snapshot has it).
     auto setLocalTransform(const std::string& path, const glm::mat4& local) -> bool;
     // Session opinions on the composition (WorldComposer's), kept until the view closes or opens another scene, never saved; each composes the
     // scene again. A variant selection for a prim's set, by its full path; reset with an empty path drops every selection.
@@ -799,6 +804,12 @@ private:
     bool fullPass = false;                           // a placed content was composed again: the pass looks into every placement
     SceneThreadStats stats;                          // the counters; publish() fills in the rest
     std::map<std::string, glm::mat4> localOverrides; // setLocalTransform's, applied by every walk under them
+    // Each local opinion's sequence (moved on by every setLocalTransform), and per layer pack asked for again, the sequence when it was:
+    // the opinions it drops when it arrives changed.
+    std::map<std::string, uint64_t> overrideSequence;
+    std::map<std::string, uint64_t> refreshSequence;
+    uint64_t overrideCounter = 0;
+    auto dropLocalOpinions(uint64_t upTo, const std::string& layer) -> void;
     glm::mat4 unitScale = glm::mat4(1.0f);
     uint64_t inputsRevision = 0;
 

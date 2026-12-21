@@ -150,6 +150,23 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> &          # keeps running; no
 - With several views running, `view` is ambiguous: use `view:<pid>` from `ngen-cli introspect list`.
 - Exit codes: 0 ok, 1 the call returned an error (printed as JSON), 2 no endpoint.
 
+## Editing the scene
+
+Scene edits go through `ngen-editor` (`src/editor/README.md`), never by writing the scene's files: every edit is a method, with undo. Autosave
+writes the edit target layer at once, so edit a copy of a tracked test scene, or a layer that sublayers it.
+
+```sh
+SDL_VIDEODRIVER=offscreen ./ngen-cli editor assets/three_cubes.usda &                  # its port: .ngen-discovery/editor-<pid>.json
+SDL_VIDEODRIVER=offscreen ./ngen-cli view assets/three_cubes.usda --editor=<port> &    # attaches; selections and gizmo edits go to the editor
+./ngen-cli introspect call editor prim.setTransform '{"prim":"/World/Cube","translate":[0,3,0]}'
+./ngen-cli introspect call view view.transform '{"prim":"/World/Cube"}'                # the view's value, once the layer is repacked
+./ngen-cli introspect get view editorlink                                               # attached, edits sent, local opinions held and dropped
+./ngen-cli introspect call editor edit.undo
+```
+
+A script drives the editor alone: `ngen-editor <scene> --script=FILE` with `select`, `transform <prim> x y z`, `visible <prim> on|off`, `undo`,
+`redo`, `save`, `record editor <file>` and `screenshot <file>` lines.
+
 ## Inspect
 
 Read the records and the log with `jq`. Typical checks:

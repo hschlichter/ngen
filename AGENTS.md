@@ -124,8 +124,9 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
   dumps, screenshots). Rules in `src/rendertools/README.md`.
 - `src/scene/` — the plain types the renderer and ngen-view share for what is drawn (`MeshDesc`, `MaterialDesc`, `Transform`, handles). No USD;
   `src/scene/README.md`.
-- `src/editor/` — the USD editor code (`USDScene`, the asset resolver, edits and undo, the editor windows), unchanged and unbuilt until
-  `ngen-editor` is built from it. What it is and what it relied on in `src/editor/README.md`.
+- `src/editor/` — `ngen-editor`, the USD editor, in the app shell: the stage (`EditorStage`, the only file with OpenUSD, C++20), edits with
+  undo and autosave (`EditorSession`), the views attached to it (`--editor`), its panes. Edits are RPC methods; agents edit through them, not by
+  writing the scene's files. `src/editor/README.md`.
 - `src/world/` — the runtime scene: `World`, composed from scene packs by `WorldComposer` as USD composes a stage, with no OpenUSD. Composition,
   instancing, LOD loading and the `ngen-worldcheck` / `ngen-usdcheck` comparison in `src/world/README.md`.
 - `src/rpc/` — how processes and agents talk: the RPC core (`core/`, no engine code, shared with the build server) and the engine layer (method
@@ -188,6 +189,8 @@ section documents it:
 - `./ngen-cli asset-server` — run the set variant's `ngen-asset-server` in the foreground; start it in the background before `view`
 - `./ngen-cli set` — print the set variant. **Agents don't change it** (`ngen-cli set <platform> <config>`) unless asked: `_out/set` is shared with
   the human's session. For another variant, pass `-p`/`-c` to `build` and run that variant's binary directly.
+- `./ngen-cli editor [scene]` — run the set variant's `ngen-editor`; views attach with `--editor=<its port>` and show its edits through the asset
+  server, all in the same directory (`src/editor/README.md`)
 - `./ngen-cli introspect list|get|describe|call …` — read the records of, and call, a running ngen-view or asset server (live investigation;
   see the `run-headless` skill and `src/introspect/README.md`)
 - After changing `src/apps/cli.cpp`: `./ngen-cli build ngen-cli`

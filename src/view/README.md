@@ -496,7 +496,26 @@ Assets windows, and Ctrl+W closes the focused window (`uistyle::beginWindow`); 1
 overlays; Ctrl+B the frame budget overlay (`src/profile/README.md`, "At runtime"); Ctrl+3 and Ctrl+4 the mip level and LOD level views; Ctrl+5 turns every view and overlay off for the plain lit image, and pressed
 again restores them. The menus show each key. The camera's keys are in "Camera modes" and "The debug camera" (G, C, Left Alt).
 
-A gizmo drag is the view's own opinion on the prim's local transform (`setLocalTransform`), kept until the view closes and never saved: the
-placements holding the prim are built again in the next pass, walking it afresh with the opinion, and what is drawn under it moves with them;
-every later pass applies it too. The `translate` console command and `view.translate` offset a local position the same way; `view.transform` answers a
-drawn prim's local and world transforms. Editing the scene for real is the editor's (`src/editor/`).
+A gizmo drag is the view's own opinion on the prim's local transform (`setLocalTransform`), never saved: the placements holding the prim are
+built again in the next pass, walking it afresh with the opinion, and what is drawn under it moves with them; every later pass applies it too.
+The `translate` console command and `view.translate` offset a local position the same way; `view.transform` answers a drawn prim's local and
+world transforms.
+
+Each opinion carries a sequence number. A refresh of a layer pack (a change notice, or Repack) notes the sequence when it is asked for; when
+that layer pack arrives changed, the opinions at or below the noted sequence are dropped in the same pass that composes the new pack
+(`LocalOpinionsDropped`), so the layer's value shows. An opinion set since, a drag still under way, stays. So an opinion lasts until a layer of
+the scene changes at its source, or until the view closes.
+
+### The editor link
+
+Editing the scene for real is `ngen-editor`'s (`src/editor/README.md`). A view started with `--editor=<port>`, or asked with
+`view.editor.attach {port}`, attaches to the editor at that endpoint port (`ViewEditorLink`, `src/view/vieweditorlink.*`, held by `ViewFrame`):
+
+- a gizmo release and `view.translate` send `prim.setTransform` to the editor, which authors and saves it; the saved layer then drops the
+  opinion as above, with nothing moving, since the layer holds what the opinion did;
+- a selection the view makes by its own hand (a click, a key, `view.select`) goes to the editor (`selection.set`), which owns the selection;
+  the editor's selection comes back as `view.editor.select`, taken without being sent back.
+
+Without an editor, gizmo moves stay local opinions. The `editorlink` record has the link (attached, the editor's pid and port, edits and
+selections sent and received) and the opinions held and dropped; the log has `EditorAttached`, `EditorDetached`, `EditSent`, `EditFailed`,
+`EditorAttachFailed` and `EditorSelectFailed`.

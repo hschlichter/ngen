@@ -72,7 +72,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [55](0055_reversed_z_infinite_far.md) | 2026-10-13 | Reversed-Z with an infinite far plane | Accepted |
 | [56](0056_cutout_buckets.md) | 2026-10-13 | Cutout materials in their own buckets and pipelines | Accepted |
 | [57](0057_asset_change_notices.md) | 2026-10-13 | Asset change notices: the server notifies, the client requests again | Accepted |
-| [58](0058_editor_process_owns_usd.md) | 2026-10-13 | `ngen-editor` owns USD; changes reach views as deltas | Proposed |
+| [58](0058_editor_process_owns_usd.md) | 2026-10-13 | `ngen-editor` owns USD; changes reach views as deltas | Proposed; the editor owning USD and the selection, and gizmo edits as local opinions, accepted in 98 |
 | [59](0059_districts_streaming.md) | 2026-10-15 | Districts streaming: kept contents and a whole-world extract | Superseded by 67 |
 | [60](0060_time_based_unload_delay.md) | 2026-10-15 | A time-based unload delay | Superseded by 70 |
 | [61](0061_switch_when_complete.md) | 2026-10-15 | Switch only when the finer level is complete; no frustum in the heuristic | Accepted |
@@ -112,13 +112,14 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [95](0095_code_layout_kept_between_runs.md) | 2026-12-17 | ngen-code keeps its panes' layout between runs; every pane opens on its own | Accepted |
 | [96](0096_tools_in_an_app_shell_with_shared_widgets.md) | 2026-12-21 | Windowed tools run in an app shell and draw with shared widgets; the shell draws through a backend, SDL's renderer for now | Accepted |
 | [97](0097_app_names_every_tool_answers.md) | 2026-12-21 | Every tool in the app shell answers the same names: `app.*` for its window, `introspect.record` for a record at a frame | Accepted |
+| [98](0098_editor_owns_the_stage_edits_reach_views_as_saved_layers.md) | 2026-12-21 | `ngen-editor` owns the stage in the app shell; edits reach views as saved layers; views attach with `--editor` | Accepted |
 
 ## By area
 
 - **Build:** 11, 12, 13, 14, 15, 16, 17, 18, 32, 33, 40
 - **RHI:** 2, 19, 20, 21, 25, 64
 - **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79
-- **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88
+- **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88, 98
 - **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73
 - **Observability, configuration and layering:** 10, 23, 24, 31, 46, 47, 48, 62, 63, 74, 75, 76, 78, 81, 82, 83, 84, 85

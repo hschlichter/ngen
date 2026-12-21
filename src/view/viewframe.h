@@ -10,6 +10,7 @@
 #include "ground.h"
 #include "rendersnapshot.h"
 #include "shadowcascades.h"
+#include "vieweditorlink.h"
 #include "viewpicking.h"
 
 #include <glm/glm.hpp>
@@ -149,6 +150,8 @@ public:
     // Prims selected together with it (the Hierarchy window's multi-selection, which holds selectedPath); frameSelected frames them all.
     std::vector<std::string> selectionGroup;
     ViewPicking picking;
+    // The link to an attached ngen-editor, which owns the selection and authors gizmo edits; unused without one.
+    ViewEditorLink editorLink;
 
     SceneReadiness readiness;
 

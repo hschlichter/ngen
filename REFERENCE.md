@@ -41,6 +41,7 @@ The entry point for humans and agents. Runs the set variant's binaries.
 | `ngen-cli view [args]` | Run `ngen-view` (replaces the process, so signals and exit codes are the view's). |
 | `ngen-cli asset-server [args]` | Run `ngen-asset-server` in the foreground. |
 | `ngen-cli code [args]` | Run `ngen-code`: no arguments opens the window; `index`, `find`, `node`, `edges`, `source`, `layout` for the command line. |
+| `ngen-cli editor [scene] [args]` | Run `ngen-editor`, the USD editor, on a scene. |
 | `ngen-cli introspect [args]` | Run `ngen-introspect`: no arguments opens the window; `list`, `get`, `describe`, `call`, `log` for the command line. |
 | `ngen-cli pack <scene>...` | Run `ngen-pack`: pack everything a scene can reach, so the view opens it from the cache. |
 | `ngen-cli help` | Usage, the set variant and which tools are built. |
@@ -73,6 +74,7 @@ substring of a library, program, tool or alias name.
 |---|---|
 | `ngen-view`, `ngen-asset-server`, `ngen-introspect`, `ngen-cli` | The main programs. |
 | `ngen-code` | The code browser. |
+| `ngen-editor` | The USD editor. |
 | `ngen-pack`, `ngen-packdump`, `ngen-worldcheck`, `ngen-usdcheck` | Asset and scene check tools. |
 | `ngen-packer-usd`, `-texture`, `-exr`, `-shader`, `-copy` | Packers, run by the asset server. |
 | `examples` | Every RHI example (`ngen-example-triangle` … `ngen-example-mipchain`). |
@@ -102,6 +104,7 @@ substring of a library, program, tool or alias name.
 | `--render-debug` | Keep the render debug snapshot and draw log on without the window. |
 | `--renderdoc` | Load RenderDoc before the device so `renderdoc-capture` works. |
 | `--no-rpc` | No RPC endpoint and no discovery file. |
+| `--editor=<port>` | Attach to the `ngen-editor` at this endpoint port: selections and gizmo edits go to it, its selection comes back. |
 
 Headless: set `SDL_VIDEODRIVER=offscreen`.
 
@@ -375,9 +378,29 @@ Options: `--json`, `--targets=FILE`, `--only=TEXT`, `--platform=`, `--config=`, 
 `--script=FILE` (frames counted from when the index is ready), `--select=NAME`, `--layout=PATH`. Records `code.index`, `code.canvas`, `code.selection`;
 methods and console commands in `src/code/README.md`.
 
+## ngen-editor
+
+`ngen-editor [scene] [--frames=N] [--screenshot=PATH] [--script=FILE] [--layout=PATH]`, run from the asset server's directory: the scene is a USD
+file relative to it. The layout is kept in `.ngen-editor/layout.ini`.
+
+| Console | Method | Does |
+|---|---|---|
+| `open <path>` | `scene.open {path}` | Open a USD file. |
+| `save` | `scene.save` | Save every dirty layer. |
+| `autosave on\|off` | `scene.autosave {on}` | Save on every edit (on at the start), or not. |
+| `edit-target <layer>` | `layer.setEditTarget {layer}` | The layer edits go into. |
+| | `prim.get {prim}`, `prim.children {prim}` | A prim; the prims under one (`/` for the root's). |
+| `transform <prim> <x> <y> <z>` | `prim.setTransform {prim, translate?, rotate?, scale?, matrix?}` | Author a local transform. |
+| `visible <prim> on\|off` | `prim.setVisible {prim, visible}` | Author visibility. |
+| `select <prim>` | `selection.set {prim}` | Select, in the editor and every attached view. |
+| `undo`, `redo` | `edit.undo`, `edit.redo` | Undo or redo the last edit. |
+| | `view.editor.attach {port, pid}` | A view attaching (`ngen-view --editor`). |
+
+Records `editor` and `history`; the view's side is its `editorlink` record (`src/editor/README.md`).
+
 ## Every tool in the app shell
 
-`ngen-code` and `ngen-introspect` answer these beside their own (`src/appshell/README.md`).
+`ngen-code`, `ngen-editor` and `ngen-introspect` answer these beside their own (`src/appshell/README.md`).
 
 | Console | Method | Does |
 |---|---|---|

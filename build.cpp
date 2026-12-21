@@ -285,6 +285,7 @@ auto main(int argc, char** argv) -> int {
                 "src/view/cameraflight.cpp",
                 "src/view/assetgoto.cpp",
                 "src/view/viewframe.cpp",
+                "src/view/vieweditorlink.cpp",
                 "src/view/primquery.cpp",
             })
             .public_include({"src/view"})
@@ -729,6 +730,62 @@ auto main(int argc, char** argv) -> int {
             .link_flags(sdl3_libs)
             .link_flag("-lclang");
 
+    // ngen-editor (src/editor/README.md): the USD stage, edits with undo, saving, the views attached to it, and its panes in the app shell.
+    // It links OpenUSD; the files that include OpenUSD build as C++20, as its headers require, and the rest as C++23.
+    auto editorLib =
+        cxx::static_library("editor")
+            .sources(glob({.include = "src/editor/*.cpp"}))
+            .public_include({
+                "src/editor",
+                "external/glm",
+            })
+            .include({"external/openusd_build/include"})
+            .warning_off("deprecated-declarations")
+            .for_source("src/editor/editorstage.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
+            .for_source("src/editor/usddiagnostics.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
+            .link(appshell)
+            .link(rpc)
+            .link(rpccore)
+            .link(logLib)
+            .link(uistyle)
+            .link(freetype)
+            .link(imgui);
+    auto editorTool =
+        cxx::program("ngen-editor")
+            .sources({"src/apps/editor.cpp"})
+            .link(appshell)
+            .link(editorLib)
+            .link(session)
+            .link(rpc)
+            .link(rpccore)
+            .link(logLib)
+            .link(profile)
+            .link(tracy)
+            .link(cvar)
+            .link(uistyle)
+            .link(freetype)
+            .link(imgui)
+            .link_flags(sdl3_libs)
+            .lib_search("external/openusd_build/lib")
+            .rpath((std::filesystem::current_path() / "external/openusd_build/lib").string())
+            .link_flag("-lusd_usd")
+            .link_flag("-lusd_usdGeom")
+            .link_flag("-lusd_sdf")
+            .link_flag("-lusd_pcp")
+            .link_flag("-lusd_tf")
+            .link_flag("-lusd_vt")
+            .link_flag("-lusd_gf")
+            .link_flag("-lusd_ar")
+            .link_flag("-lusd_arch")
+            .link_flag("-lusd_plug")
+            .link_flag("-lusd_js")
+            .link_flag("-lusd_work")
+            .link_flag("-lusd_trace")
+            .link_flag("-lusd_ts")
+            .link_flag("-lusd_pegtl")
+            .link_flag("-lusd_kind")
+            .link_flag("-ltbb");
+
     // ngen-cli: one front door to the tools of the set variant (src/apps/cli.cpp). Standard library only.
     auto cli = cxx::program("ngen-cli").sources({"src/apps/cli.cpp"});
 
@@ -810,6 +867,7 @@ auto main(int argc, char** argv) -> int {
     p.target(cli);
     p.target(introspectTool);
     p.target(codeTool);
+    p.target(editorTool);
     p.target(packerShader);
     p.target(packerCopy);
     p.target(packerTexture);

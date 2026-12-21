@@ -40,7 +40,7 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **ngen-worldcheck** / **ngen-usdcheck** — print a scene's *fingerprint* from the engine's World and from OpenUSD, to compare as files.
 - **ngen-packer-\*** — one packer program per asset type: `usd`, `texture`, `exr`, `shader`, `copy`. Run by the asset server, never by hand.
 - **ngen-example-\*** — the RHI example programs, one feature each, with `--check --validation`.
-- **ngen-editor** — the USD editor process; its code is in `src/editor/`, unbuilt until the editor is built from it.
+- **ngen-editor** — the USD editor process (`src/editor/`): the stage, edits with undo, saving; views attach to it with `--editor`.
 - **App shell** (`src/appshell`) — what a windowed tool runs in: the window and its backend, the frame loop, the RPC endpoint, `--script`,
   screenshots, the *panes* and their layout kept between runs, back and forward, and the methods every tool answers (`app.*`, the record
   `app.window`). `ngen-code` and `ngen-introspect` run in it; ngen-view keeps its own loop.
@@ -152,6 +152,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Content** (`WorldContent`) — a separately composed, immutable piece of the World: the stage, a prototype, or a LOD level. Kept across
   composes at a stable index, with a `version` that changes each time it is composed.
 - **Default prim** — the prim a reference or payload naming no prim targets.
+- **Edit target** (ngen-editor) — the layer the editor authors edits into: the root layer unless another of the layer stack is set. With
+  *autosave* (on by default) each edit, undo and redo saves it at once, so the asset server repacks it and every view shows the edit.
 - **Fingerprint** — one line per prim (path, type, point count, optionally its world matrix) printed by `ngen-worldcheck` and `ngen-usdcheck`.
 - **Gap** — an arc to a pack not held yet, composed as nothing for now; the content is composed again once the pack arrives.
 - **Instance / instanceable** — an instanceable prim with arcs that bring specs; it names a shared *prototype* and has no children of its own.
@@ -175,7 +177,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   (`WorldComposer::relink`).
 - **Release** — a kept content the resolution no longer reaches is emptied in place at once.
 - **Session opinion** — a value the view holds over the scene for this run only: a gizmo drag, `translate`, the LOD tuning, a variant
-  selection or a payload load rule (composed as a session layer's would be). Never saved.
+  selection or a payload load rule (composed as a session layer's would be). Never saved. A gizmo drag or `translate` (a *local opinion*)
+  lasts until a changed layer pack of the scene arrives, which holds the edit once an editor saved it.
 - **Load rule** — which payloads outside LOD levels load, by prim path: `All` (the prim and its descendants), `Only` (the prim alone),
   `None`; the most specific at or above a prim decides, as `UsdStageLoadRules` (`src/world/loadrules.h`). A session opinion of the view.
 - **Open policy** — whether a payload no load rule covers loads (load all, the default) or not (load none, `--unloaded`).
@@ -189,8 +192,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Stand-in** — the prim in a LOD root's content for one of its levels, linked to the level's own content.
 - **Table** (World) — data beside the prims, per content: lights, LOD roots, point instancers, payload placements. Other engines would
   not call these components: a component is a gameplay object's part, and that framework is a roadmap step.
-- **USD / OpenUSD** — the scene format the worlds are authored in; OpenUSD (`pxr`) is linked only by the USD packer, `ngen-usdcheck` and the
-  editor code.
+- **USD / OpenUSD** — the scene format the worlds are authored in; OpenUSD (`pxr`) is linked only by the USD packer, `ngen-usdcheck` and
+  `ngen-editor`.
 - **Variant set / variant / selection** — named alternatives on a prim; the strongest `variants` opinion selects one. A set with no selection
   composes no variant.
 - **World** — the runtime scene: every prim composed from layer packs, with no USD in it. `World::visit` walks it with full paths.

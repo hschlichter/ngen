@@ -74,7 +74,7 @@ auto ToolsHooks::event(ViewFrame& frame, const SDL_Event& event) -> bool {
         return true;
     }
 
-    // A gizmo drag in progress: the new local transform is the view's own opinion on the prim, until the view closes.
+    // A gizmo drag in progress: the new local transform is the view's own opinion on the prim.
     auto extent = RhiExtent2D{.width = (uint32_t) frame.width, .height = (uint32_t) frame.height};
     auto view = frame.cameras.view->viewMatrix();
     bool dragging = translateGizmo.isDragging() || rotateGizmo.isDragging() || scaleGizmo.isDragging();
@@ -93,9 +93,11 @@ auto ToolsHooks::event(ViewFrame& frame, const SDL_Event& event) -> bool {
         }
         return true;
     }
+    // The release: an attached editor authors the move, and its saved layer replaces the local opinion when it arrives.
     if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT && dragging) {
         if (auto local = dragTo(event.button.x, event.button.y)) {
             frame.scene.setLocalTransform(frame.selectedPath, local->toMat4());
+            frame.editorLink.sendTransform(frame.selectedPath, local->toMat4());
         }
         translateGizmo.release();
         rotateGizmo.release();

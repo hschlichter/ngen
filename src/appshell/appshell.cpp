@@ -235,6 +235,9 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
         }
         screenshots.clear();
         backend->present();
+        if (quitRequested) {
+            quit = true;
+        }
         if (ready && tool.clockRuns()) {
             readyFrame++;
         }
