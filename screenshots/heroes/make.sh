@@ -33,6 +33,26 @@ startView() {
     done
 }
 
+# Waits until the introspect window answers RPC calls.
+waitForWindow() {
+    until ./ngen-cli introspect call introspect rpc.version > /dev/null 2>&1; do
+        sleep 0.5
+    done
+}
+
+# Takes the introspect window's picture to $1 a second after it answers, so what it shows has arrived, then closes it. Its frames run
+# faster than the processes it shows, so a frame count would not do.
+windowShot() {
+    waitForWindow
+    sleep 1
+    ./ngen-cli introspect call introspect app.screenshot "{\"path\": \"$1\"}" > /dev/null
+    until [ -s "$1" ]; do
+        sleep 0.2
+    done
+    kill $window
+    wait $window || true
+}
+
 # A thumbnail of $1 with the label $2 under it, $3 wide, written to $4.
 labelled() {
     magick "$1" -resize "$3x" -background "$background" -fill "$ink" -font DejaVu-Sans -pointsize 15 \
@@ -81,25 +101,28 @@ hero_view() {
         -r 6 -loop 0 $shots/view_hero.gif
 }
 
-# The introspect window's Records tab on the view's assets record, the castle loaded.
+# The introspect window's Record pane on the view's assets record, the castle loaded.
 hero_introspect() {
     fresh introspect
     startView "$world" --camera=/cameras/castle
     call view.waitReady '{}' > /dev/null
-    SDL_VIDEODRIVER=offscreen ./ngen-cli introspect --select=view/assets --frames=900 --screenshot="$out/introspect/shot.png" > "$out/introspect.log" 2>&1
+    SDL_VIDEODRIVER=offscreen ./ngen-cli introspect --select=view/assets --layout="$out/introspect/layout.ini" > "$out/introspect.log" 2>&1 &
+    window=$!
+    windowShot "$out/introspect/shot.png"
     call view.quit > /dev/null
     wait
     magick "$out/introspect/shot.png" -strip -depth 8 $shots/introspect_hero.png
 }
 
-# The introspect window's Log tab across a short run of the layered scene: the view's and the asset server's events merged by time.
+# The introspect window's Log pane across a short run of the layered scene: the view's and the asset server's events merged by time.
+# The window runs until the view is done, and its picture is taken over RPC.
 hero_log() {
     fresh log
-    SDL_VIDEODRIVER=offscreen ./ngen-cli introspect --log --frames=9000 --screenshot="$out/log/shot.png" > "$out/log.log" 2>&1 &
+    SDL_VIDEODRIVER=offscreen ./ngen-cli introspect --log --layout="$out/log/layout.ini" > "$out/log.log" 2>&1 &
     window=$!
-    sleep 1
+    waitForWindow
     view assets/layered/root.usda --frames=400 > /dev/null 2>&1
-    wait $window
+    windowShot "$out/log/shot.png"
     magick "$out/log/shot.png" -strip -depth 8 $shots/log_hero.png
 }
 

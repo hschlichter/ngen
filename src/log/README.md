@@ -5,7 +5,7 @@ what happened and in what order (a process started, a scene opened, a file was w
 `ngen-introspect` subscribes to every process in its directory and merges their events by time: in its Log pane, or as JSON lines from
 `ngen-introspect log` (`src/introspect/README.md`).
 
-![ngen-introspect's Log tab: ngen-view's and the asset servers' events merged by time](../../screenshots/log_hero.png)
+![ngen-introspect's Log pane: ngen-view's, the asset server's and the window's own events merged by time, the view's warnings in orange](../../screenshots/log_hero.png)
 
 **The log is not for data.** Counts, statistics, timings, pass lists, what is resident on the GPU, the camera: anything that can be asked
 for is a record (`src/rpc/README.md`, "Records"), read when it is needed with `ngen-introspect get`, or at an exact frame with the `record`

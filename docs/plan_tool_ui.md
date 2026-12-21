@@ -273,6 +273,6 @@ Also fixed on the way: the code pane's *Changes only* tooltip showed on the sele
   in a shell window.
 - **ngen-view's windows on the widgets:** when a view window needs a canvas or a text view; the frame graph's node view
   (`src/ui/framegraphnodeview.cpp`) is the first candidate.
-- **`ngen-introspect`'s README picture** (`screenshots/introspect_hero.png`) shows the two tabs it had; a new one needs a view and an asset
-  server running.
+- ~~**`ngen-introspect`'s README pictures**~~ (`introspect_hero.png`, `log_hero.png`): done. `screenshots/heroes/make.sh` takes them over
+  RPC (`app.screenshot`) once the window shows the processes, because its frames outrun them.
 - **ngen-view on the shell:** with the editor split ([plan_editor_split.md](plan_editor_split.md)), when the view's frame loop is reworked.
