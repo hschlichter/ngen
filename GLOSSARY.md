@@ -41,6 +41,11 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **ngen-packer-\*** — one packer program per asset type: `usd`, `texture`, `exr`, `shader`, `copy`. Run by the asset server, never by hand.
 - **ngen-example-\*** — the RHI example programs, one feature each, with `--check --validation`.
 - **ngen-editor** — the USD editor process; its code is in `src/editor/`, unbuilt until the editor is built from it.
+- **App shell** (`src/appshell`) — what a windowed tool runs in: the window and its backend, the frame loop, the RPC endpoint, `--script`,
+  screenshots, the *panes* and their layout kept between runs, back and forward, and the methods every tool answers (`app.*`, the record
+  `app.window`). `ngen-code` and `ngen-introspect` run in it; ngen-view keeps its own loop.
+- **Widgets** (`src/uiwidgets`) — what a tool draws with: the canvas (zoomed and dragged, with a minimap and *canvas lines*) and the text view
+  (rows selected and copied). Dear ImGui only.
 
 ## Build
 
@@ -56,24 +61,27 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   did to the graph (*Structure*); a tab with the Outline.
 - **Build log** — the runner's record of each edge's inputs and outputs by content hash; `_out/<platform>/<config>/.ngen-buildlog` (project)
   and `_out/.system/.ngen-buildlog` (self-build).
+- **Canvas line** (the widgets) — a curve on a canvas that a hover highlights and a click opens, with its near end, the box that end is in,
+  its far end and a label (`uiwidgets::CanvasLine`). A click returns its index; the tool opens what the index stands for.
 - **Code graph** — `ngen-code`'s `CodeGraph`: targets, header groups, files (one per *stem*: `.h` and `.cpp` together) and symbols as nodes;
   links, includes, references and inheritance as edges. Built from `--dump-targets` and libclang.
 - **Config** (build configuration) — `debug`, `release` or `gamerelease`; with the platform it names a variant. `gamerelease` compiles out
   the RPC endpoint (`NGEN_INTROSPECTION`) and Tracy's client.
 - **Detail** (ngen-code) — what the canvas shows at a zoom: *Targets*, *Files* or *Symbols*.
-- **Drawn edge** (ngen-code) — a line the canvas drew this frame for the selection or Follow, which a hover highlights and a click opens: a
-  link, include or base jumps to its far end; a reference or a Follow call opens a flow at the call (`DrawnEdge`, `code.canvas`'s `edges`).
+- **Drawn edge** (ngen-code) — a line the canvas drew this frame for the selection or Follow, as a *canvas line*, which a hover highlights
+  and a click opens: a link, include or base jumps to its far end; a reference or a Follow call opens a flow at the call (`DrawnEdge`,
+  `code.canvas`'s `edges`).
 - **Entry function** (ngen-code) — the function a thread starts in: the program's `main` for the main thread, the callable given to a
   `std::thread`/`std::jthread`, `JobSystem::workerLoop` for the workers.
-- **Exit label** (ngen-code) — the label where a *drawn edge* leaves the box its near end is in, naming the far end ("to log",
-  "from ui").
+- **Exit label** (the widgets) — the label where a *canvas line* leaves the box its near end is in, naming the far end; for ngen-code's
+  *drawn edges* "to log", "from ui".
 - **Flow** (ngen-code) — what a function does, in order: its *steps*, from the libclang walk. The flow pane shows it as its *flow outline*:
   calls by name in groups headed in words (loops, branches, comment-led blocks), numbered through the function, a column per call level as
   calls are stepped into; *Follow* draws its calls as edges to where they land.
-- **Pane** (ngen-code) — one of the window's docked windows: Outline, Changes, Canvas, Flow (the flow pane), Code (the code drawer) and
-  Inspector.
-  Dragged by its tab it docks elsewhere or floats; all but the canvas close. Open until closed, empty or not; where they are is kept between
-  runs in `.ngen-code/layout.ini`.
+- **Pane** (the app shell) — one of a tool's docked windows, declared to the shell (`appshell::PaneDesc`). Dragged by its tab it docks
+  elsewhere or floats; a closable one closes, and opens again where it was. Open until closed, empty or not; where they are is kept between
+  runs in the tool's layout file (`.ngen-code/layout.ini`, `.ngen-introspect/layout.ini`). `ngen-code`'s are Outline, Changes, Canvas, Flow
+  (the flow pane), Code (the code drawer) and Inspector, all but the canvas closable; `ngen-introspect`'s are Processes, Record and Log.
 - **Hand-off** (ngen-code) — work passed from one thread to another through a member: written in a function only one thread runs, read or
   taken in one only the other runs, under a common lock or atomically. Inferred from the code, not proven.
 - **Edge** — one command in the IR: a compile, archive, link, tool run or phony.
@@ -451,7 +459,7 @@ sense of a map; that is a scene.
 | frame | the main thread's `ViewFrame`; a render frame on a frame context; an RPC frame (length-prefixed message); a script's frame number |
 | graph | the frame graph (passes and resources); the project graph (`build.cpp`) and the IR's build graph; the code graph (`ngen-code`) |
 | group | a LOD group (a LOD root placed, its level picked on the GPU); a profile group (zone colour); a cvar group (name prefix); a workgroup of 256 culling slots (group box) |
-| history | occlusion culling's per-instance visibility from last frame; the profiler's seconds of zones (`profile.history.seconds`) |
+| history | occlusion culling's per-instance visibility from last frame; the profiler's seconds of zones (`profile.history.seconds`); a tool's selections, back and forward (`app.history.*`) |
 | hooks | `ViewHooks` (main-thread frame steps); `RenderExtension` hooks (render-thread frame points) |
 | instance | a USD instance (shares a prototype); an instance the renderer draws (one prim's submesh, `RenderMeshInstance`) and its GPU record; a point of a PointInstancer is neither |
 | level | a LOD level; a mip level; a profile level (guide/detail); a depth pyramid level |
@@ -471,5 +479,5 @@ sense of a map; that is a scene.
 | step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function; its calls numbered through the function) |
 | tag | the LOD tag (normal alpha); a GPU zone's tag (its source location's id) |
 | variant | a build variant (platform/config); a USD variant (of a variant set) |
-| view | ngen-view; the `view` library; a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command) |
+| view | ngen-view; the `view` library; a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command); a canvas's camera for one frame (`uiwidgets::CanvasView`) |
 | version | a World content's version (each compose); a pack rule's version; the IR and scene-pack format versions |

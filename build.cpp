@@ -628,12 +628,39 @@ auto main(int argc, char** argv) -> int {
             .depend_on(assetServer)
             .depend_on(scenePack);
 
-    // ngen-introspect (src/introspect/README.md): sees into and calls the running processes, as a window drawn with
-    // SDL's renderer and Dear ImGui, or from the command line. An RPC client only; nothing of the engine.
+    // The app shell (src/appshell/README.md): the window, Dear ImGui with the tools' style, the frame loop, the RPC endpoint, the --script
+    // clock and screenshots, for every windowed tool. Draws through a backend; SDL's renderer is the one there is.
+    auto appshell =
+        cxx::static_library("appshell")
+            .sources(glob({.include = "src/appshell/*.cpp"}))
+            .public_include({"src/appshell"})
+            .include({"external/stb"})
+            .link(rpc)
+            .link(rpccore)
+            .link(logLib)
+            .link(session)
+            .link(uistyle)
+            .link(freetype)
+            .link(imgui);
+
+    // The tools' widgets (src/uiwidgets/README.md): a canvas the mouse zooms and drags, with a minimap and lines a click opens, and a text
+    // view with a row selection. Dear ImGui only: no SDL, no RPC. The camera and the selection are header-only and without ImGui, for the
+    // tools' state.
+    auto uiwidgets =
+        cxx::static_library("uiwidgets")
+            .sources(glob({.include = "src/uiwidgets/*.cpp"}))
+            .public_include({"src/uiwidgets"})
+            .link(uistyle)
+            .link(freetype)
+            .link(imgui);
+
+    // ngen-introspect (src/introspect/README.md): sees into and calls the running processes, as a window in the app shell, or from the
+    // command line. An RPC client, with an endpoint of its own for its window; nothing of the engine.
     auto introspectLib =
         cxx::static_library("introspect")
             .sources(glob({.include = "src/introspect/*.cpp"}))
             .public_include({"src/introspect"})
+            .link(appshell)
             .link(rpccore)
             .link(uistyle)
             .link(freetype)
@@ -641,8 +668,11 @@ auto main(int argc, char** argv) -> int {
     auto introspectTool =
         cxx::program("ngen-introspect")
             .sources({"src/apps/introspect.cpp"})
-            .include({"external/stb"})
+            .link(appshell)
             .link(introspectLib)
+            .link(session)
+            .link(rpc)
+            .link(logLib)
             .link(rpccore)
             .link(profile)
             .link(tracy)
@@ -659,7 +689,9 @@ auto main(int argc, char** argv) -> int {
         cxx::static_library("code")
             .sources(glob({.include = "src/code/*.cpp"}))
             .public_include({"src/code"})
-            .include({"src/asset"})
+            // The app shell's SelectionHistory and the widgets' CanvasCamera and TextSelection, header-only and without ImGui: the canvas
+            // state keeps the selections, the camera and the code pane's selected lines in them.
+            .include({"src/asset", "src/appshell", "src/uiwidgets"})
             .link(rpc)
             .link(rpccore)
             .link(logLib)
@@ -670,6 +702,8 @@ auto main(int argc, char** argv) -> int {
         cxx::static_library("codeui")
             .sources(glob({.include = "src/code/ui/*.cpp"}))
             .public_include({"src/code/ui"})
+            .link(appshell)
+            .link(uiwidgets)
             .link(codeLib)
             .link(uistyle)
             .link(freetype)
@@ -677,8 +711,9 @@ auto main(int argc, char** argv) -> int {
     auto codeTool =
         cxx::program("ngen-code")
             .sources({"src/apps/code.cpp"})
-            .include({"external/stb"})
+            .link(appshell)
             .link(codeUi)
+            .link(uiwidgets)
             .link(session)
             .link(codeLib)
             .link(rpc)

@@ -38,7 +38,7 @@ auto withAlpha(ImU32 color, uint8_t alpha) -> ImU32 {
     return (color & ~IM_COL32_A_MASK) | ((ImU32) alpha << IM_COL32_A_SHIFT);
 }
 
-auto curvePoints(const CanvasView& view, ImVec2 from, ImVec2 to) -> std::array<ImVec2, 4> {
+auto curvePoints(const uiwidgets::CanvasView& view, ImVec2 from, ImVec2 to) -> std::array<ImVec2, 4> {
     auto a = view.toScreen(from.x, from.y);
     auto d = view.toScreen(to.x, to.y);
     float bend = std::max(40.0f, std::abs(d.x - a.x) * 0.35f);
@@ -51,7 +51,7 @@ auto bezier(const std::array<ImVec2, 4>& p, float t) -> ImVec2 {
 }
 
 // A curve from a row's right end to another's left end; dashed for a call made only before or after the loop.
-auto drawEdge(ImDrawList* list, const CanvasView& view, ImVec2 from, ImVec2 to, ImU32 color, float thickness, bool dashed) -> void {
+auto drawEdge(ImDrawList* list, const uiwidgets::CanvasView& view, ImVec2 from, ImVec2 to, ImU32 color, float thickness, bool dashed) -> void {
     auto points = curvePoints(view, from, to);
     if (!dashed) {
         list->AddBezierCubic(points[0], points[1], points[2], points[3], color, thickness);
@@ -106,7 +106,7 @@ auto FlowLayer::placeOf(const CodeModel& model, NodeId symbol) -> std::optional<
     return place;
 }
 
-auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list, std::vector<DrawnEdge>& edges, std::vector<EdgeShape>& shapes) -> uint32_t {
+auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, const uiwidgets::CanvasView& view, ImDrawList* list, std::vector<DrawnEdge>& edges, std::vector<uiwidgets::CanvasLine>& lines) -> uint32_t {
     places.clear();
     unfoldedInChip.clear();
     const auto& graph = model.graph;
@@ -203,13 +203,13 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
                                           .label = edgeLabel(model, followed, owner),
                                           .flowFunction = followed,
                                           .flowStep = destination.step});
-                shapes.push_back(EdgeShape{.points = curvePoints(view, from, to),
-                                           .nearAtStart = true,
-                                           .nearBox = fromRect,
-                                           .nearEnd = fromRect,
-                                           .farEnd = ImVec4(min.x, min.y, max.x, max.y),
-                                           .color = color,
-                                           .thickness = thickness});
+                lines.push_back(uiwidgets::CanvasLine{.points = curvePoints(view, from, to),
+                                                      .nearAtStart = true,
+                                                      .nearBox = fromRect,
+                                                      .nearEnd = fromRect,
+                                                      .farEnd = ImVec4(min.x, min.y, max.x, max.y),
+                                                      .color = color,
+                                                      .thickness = thickness});
             }
             if (destination.threadStart) {
                 drawPill(list, min + ImVec2(4.0f, 4.0f), threadColor(1), "starts a thread");
@@ -265,13 +265,13 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
                                       .label = edgeLabel(model, followed, symbol),
                                       .flowFunction = followed,
                                       .flowStep = destination.step});
-            shapes.push_back(EdgeShape{.points = curvePoints(view, rowMid(*source, true), rowMid(*place, false)),
-                                       .nearAtStart = true,
-                                       .nearBox = nearBox,
-                                       .nearEnd = ImVec4(sourceMin.x, sourceMin.y, sourceMax.x, sourceMax.y),
-                                       .farEnd = ImVec4(min.x, min.y, max.x, max.y),
-                                       .color = color,
-                                       .thickness = thickness});
+            lines.push_back(uiwidgets::CanvasLine{.points = curvePoints(view, rowMid(*source, true), rowMid(*place, false)),
+                                                  .nearAtStart = true,
+                                                  .nearBox = nearBox,
+                                                  .nearEnd = ImVec4(sourceMin.x, sourceMin.y, sourceMax.x, sourceMax.y),
+                                                  .farEnd = ImVec4(min.x, min.y, max.x, max.y),
+                                                  .color = color,
+                                                  .thickness = thickness});
         }
         if (!destination.numbers.empty() && detail == Detail::Symbols) {
             auto text = destination.numbers;
@@ -322,7 +322,7 @@ auto FlowLayer::overlayProgram(const CodeModel& model, const CanvasState& canvas
     return threadsProgramFor(model, canvas, focus != rootNode && isSymbol(graph.node(focus).kind) ? focus : rootNode);
 }
 
-auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> void {
+auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, const uiwidgets::CanvasView& view, ImDrawList* list) -> void {
     const auto& graph = model.graph;
     const auto* program = overlayProgram(model, canvas);
     if (program == nullptr) {
@@ -460,7 +460,7 @@ auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, c
     }
 }
 
-auto FlowLayer::drawThreadLegend(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> std::optional<ImVec4> {
+auto FlowLayer::drawThreadLegend(const CodeModel& model, const CanvasState& canvas, const uiwidgets::CanvasView& view, ImDrawList* list) -> std::optional<ImVec4> {
     const auto& graph = model.graph;
     const auto* program = overlayProgram(model, canvas);
     if (program == nullptr) {

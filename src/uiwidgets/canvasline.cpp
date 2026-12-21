@@ -1,9 +1,11 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
-#include "canvasedge.h"
+#include "canvasline.h"
 
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+
+namespace uiwidgets {
 
 namespace {
 
@@ -39,7 +41,7 @@ auto verticalCurve(ImVec2 from, ImVec2 to) -> std::array<ImVec2, 4> {
     return {from, ImVec2(from.x, from.y + bend * sign), ImVec2(to.x, to.y - bend * sign), to};
 }
 
-auto distanceToEdge(const EdgeShape& shape, ImVec2 point) -> float {
+auto distanceToLine(const CanvasLine& shape, ImVec2 point) -> float {
     if (inside(shape.nearEnd, point, 0.0f) || inside(shape.farEnd, point, 0.0f)) {
         return FLT_MAX;
     }
@@ -53,7 +55,7 @@ auto distanceToEdge(const EdgeShape& shape, ImVec2 point) -> float {
     return best;
 }
 
-auto exitPoint(const EdgeShape& shape, float margin) -> std::optional<ImVec2> {
+auto exitPoint(const CanvasLine& shape, float margin) -> std::optional<ImVec2> {
     for (int i = 0; i <= samples; i++) {
         float t = (float) i / (float) samples;
         auto point = bezierAt(shape.points, shape.nearAtStart ? t : 1.0f - t);
@@ -63,3 +65,10 @@ auto exitPoint(const EdgeShape& shape, float margin) -> std::optional<ImVec2> {
     }
     return std::nullopt;
 }
+
+auto brighter(ImU32 color) -> ImU32 {
+    auto c = ImGui::ColorConvertU32ToFloat4(color);
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x + (1.0f - c.x) * 0.45f, c.y + (1.0f - c.y) * 0.45f, c.z + (1.0f - c.z) * 0.45f, 1.0f));
+}
+
+} // namespace uiwidgets

@@ -6,12 +6,7 @@
 
 namespace {
 
-// The most selections kept; the oldest go first.
-constexpr size_t mostKept = 200;
-
-auto goTo(const CodeModel& model, CanvasState& canvas, size_t at, const char* direction) -> void {
-    canvas.historyAt = at;
-    auto id = canvas.history[at];
+auto goTo(const CodeModel& model, CanvasState& canvas, NodeId id, const char* direction) -> void {
     canvas.selected = id;
     if (isSymbol(model.graph.node(id).kind)) {
         canvas.flyRequested = true;
@@ -21,52 +16,40 @@ auto goTo(const CodeModel& model, CanvasState& canvas, size_t at, const char* di
         canvas.frameNode = id;
     }
     LOG_EVENT("Code", "CodeHistoryMoved", model.graph.node(id).fullName)
-        .text(std::format("went {} to {} ({} of {})", direction, model.graph.node(id).fullName, at + 1, canvas.history.size()))
-        .field("at", (uint64_t) at);
+        .text(std::format("went {} to {} ({} of {})", direction, model.graph.node(id).fullName, canvas.history.at() + 1, canvas.history.size()))
+        .field("at", (uint64_t) canvas.history.at());
 }
 
 } // namespace
 
 auto noteSelection(CanvasState& canvas) -> void {
-    auto selected = canvas.selected;
-    if (selected == rootNode) {
-        return;
-    }
-    if (!canvas.history.empty() && canvas.history[canvas.historyAt] == selected) {
-        return;
-    }
-    if (!canvas.history.empty()) {
-        canvas.history.resize(canvas.historyAt + 1);
-    }
-    canvas.history.push_back(selected);
-    if (canvas.history.size() > mostKept) {
-        canvas.history.erase(canvas.history.begin());
-    }
-    canvas.historyAt = canvas.history.size() - 1;
+    canvas.history.note(canvas.selected, rootNode);
 }
 
 auto goBack(const CodeModel& model, CanvasState& canvas) -> bool {
     noteSelection(canvas);
-    if (canvas.history.empty() || canvas.historyAt == 0) {
+    auto id = canvas.history.back();
+    if (!id) {
         return false;
     }
-    goTo(model, canvas, canvas.historyAt - 1, "back");
+    goTo(model, canvas, *id, "back");
     return true;
 }
 
 auto goForward(const CodeModel& model, CanvasState& canvas) -> bool {
     noteSelection(canvas);
-    if (canvas.historyAt + 1 >= canvas.history.size()) {
+    auto id = canvas.history.forward();
+    if (!id) {
         return false;
     }
-    goTo(model, canvas, canvas.historyAt + 1, "forward");
+    goTo(model, canvas, *id, "forward");
     return true;
 }
 
 auto backNode(const CanvasState& canvas) -> NodeId {
-    return canvas.history.empty() || canvas.historyAt == 0 ? rootNode : canvas.history[canvas.historyAt - 1];
+    return canvas.history.peekBack().value_or(rootNode);
 }
 
 auto forwardNode(const CanvasState& canvas) -> NodeId {
-    return canvas.historyAt + 1 < canvas.history.size() ? canvas.history[canvas.historyAt + 1] : rootNode;
+    return canvas.history.peekForward().value_or(rootNode);
 }

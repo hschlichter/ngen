@@ -62,5 +62,10 @@ Rejected:
   (`layout-reset`); `code.canvas`'s `panes`, `outline_open`, `inspector_open` and `history`.
 - `src/ui/imguibackend.*`: `ImGuiFrameSnapshot::ownerViewport`. ngen-view runs `three_cubes.usda` and `layered/root.usda` for 120 frames
   with validation, exit 0.
+- Since [ADR 96](0096_tools_in_an_app_shell_with_shared_widgets.md) (2026-12-21), the panes, their buttons and back and forward are the app
+  shell's: `CodeWindow::declarePanes` declares the panes to `appshell::PaneSet` (`src/appshell/panes.*`), which builds the layout and docks a
+  closed pane where it was; the arrows are `appshell::drawHistoryArrows`; the methods are `app.pane`, `app.layout.reset` and
+  `app.history.*` ([ADR 97](0097_app_names_every_tool_answers.md)), and the panes and history are in `app.window`. `selectionhistory.*`
+  keeps `noteSelection`, `goBack` and `goForward`, over `appshell::SelectionHistory`.
 - Checked headless: the flow pane and the drawer dock under the canvas at 340 and 320 pixels, close, and dock there again when opened; the
   outline and the inspector close and come back; back twice and forward once select GeometryPass, Renderer::render, GeometryPass.

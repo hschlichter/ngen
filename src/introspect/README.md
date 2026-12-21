@@ -45,6 +45,8 @@ records with `registerRpcRecords` (engine layer); the asset server answers the t
 | asset | `cache` | every packed asset: hash, packer, inputs, packed file |
 | asset | `requests` | requests in flight and the 64 most recent finished ones |
 | asset | `clients` | connected clients, bytes queued, assets waiting to stream |
+| introspect | `app.window` | the window: size, frames, its panes (open, docked, size), the layout file and whether it was restored (the app shell's, as in every tool on it) |
+| introspect | `introspect.window` | the selected process and record, auto refresh and its interval, the Log pane's rows (held and shown), Pause, Follow and its filters |
 
 Records are data and the log is flow and messages (`src/log/README.md`): a record never goes into the log.
 
@@ -81,15 +83,22 @@ A target is a kind (`view`), `kind:pid`, or a pid; a kind with several live proc
 
 ## Window
 
-`./ngen-cli introspect` with no command opens the window with two tabs. Records has the processes and their records on the left and the selected
-record on the right; Log has every process's events, the full width, with any process the tool can't reach named in its toolbar. Objects show as a tree, arrays of objects as tables (click a header to sort, again to reverse, a third time for the record's own
-order). Refresh fetches the record again; Auto refreshes it on an interval. The Log tab holds the last 200,000 events of every process, merged by
+`./ngen-cli introspect` with no command opens the window, which runs in the [app shell](../appshell/README.md). It has three panes: Processes on
+the left, with each process's records; Record, the selected record; and Log, every process's events, as a tab beside Record, with any process
+the tool can't reach named in its toolbar. The buttons at the top right show or hide each pane, and *Reset* puts them back; a pane dragged by
+its tab docks elsewhere or floats. Objects show as a tree, arrays of objects as tables (click a header to sort, again to reverse, a third time for the record's own
+order). Refresh fetches the record again; Auto refreshes it on an interval. The Log pane holds the last 200,000 events of every process, merged by
 time, with a severity column (warnings yellow, errors red), filters by severity, process, category, type and name, text or fields, Pause, Follow, and
 the selected event below. It is drawn with SDL's
-renderer and Dear ImGui — no Vulkan device, nothing of the renderer — and keeps no `imgui.ini`.
+renderer and Dear ImGui — no Vulkan device, nothing of the renderer. The panes' layout is kept in `.ngen-introspect/layout.ini` in the working
+directory; a run with `--script` or `--frames` keeps none unless `--layout=PATH` names a file.
+
+**The window is a process too.** It has an RPC endpoint of kind `introspect`, so `list` shows it (and its own Processes pane, marked *this
+window*), and an agent can read its records and call the methods every tool in the shell answers: `app.pane`, `app.layout.reset`,
+`app.screenshot`, `introspect.record`. `--script=FILE` runs console commands at frames, as in `ngen-code`.
 
 For a look without a display: `SDL_VIDEODRIVER=offscreen ./ngen-cli introspect --select=view/culling --frames=60 --screenshot=out.png`.
-`--select=<target>/<record>` shows a record as soon as its process is there; `--log` opens the Log tab.
+`--select=<target>/<record>` shows a record as soon as its process is there; `--log` brings the Log pane to the front.
 
 ## Layout
 
@@ -98,8 +107,8 @@ For a look without a display: `SDL_VIDEODRIVER=offscreen ./ngen-cli introspect -
 | Targets | `introspecttarget.*` — process names (`kind:pid`) and resolving a target |
 | Command line | `introspectcommands.*` — `list`, `get`, `describe`, `call` over a blocking `RpcClient`; `introspectlog.*` — `log` |
 | Session | `introspectsession.*` — the connections: polls discovery, connects to new processes, fetches records and subscribes to logs on an `RpcServer` that only connects out |
-| Window | `introspectwindow.*` — the ImGui layout and the generic JSON view |
-| Program | `src/apps/introspect.cpp` — arguments, SDL and the frame loop |
+| Window | `introspectwindow.*` — the panes, the generic JSON view, the `introspect.window` record |
+| Program | `src/apps/introspect.cpp` — arguments, and the window as a tool in the app shell |
 
 ## Known gaps
 

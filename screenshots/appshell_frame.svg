@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="812" viewBox="0 0 1000 812" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <style>
+    .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
+    .h { font-size: 14px; font-weight: 700; fill: #1f2733; }
+    .lib { font-size: 13.5px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .t { font-size: 12.5px; fill: #3a4452; }
+    .s { font-size: 11px; fill: #5a6575; }
+    .n { font-size: 11px; font-weight: 700; fill: #2563eb; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="812" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="28" y="40" class="title">One frame of the app shell</text>
+  <text x="28" y="62" class="s" style="font-size:12px">Shell::run, on the main thread. The tool's calls are Tool::start, update, clockRuns and draw; everything else is the shell's.</text>
+  <rect x="40" y="84" width="840" height="70" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="56" y="108" class="h">before the first frame</text>
+  <text x="56" y="128" class="s">SDL and the window, ImGui and uistyle, the backend; rpc.* and the shell's app.* and introspect.record; Tool::start (the tool's</text>
+  <text x="56" y="144" class="s">methods, records and panes); the layout file; introspect.list and introspect.get; then the endpoint starts, with everything registered</text>
+  <line x1="460" y1="154" x2="460" y2="178" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="40" y="180" width="840" height="524" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-opacity="0.45"/>
+  <text x="56" y="202" class="h">each frame, until a quit, the window closes, or --frames are done</text>
+  <rect x="64" y="214" width="792" height="40" rx="7" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="80" y="239" class="n">1</text>
+  <text x="100" y="239" class="lib">SDL events</text>
+  <text x="197" y="239" class="s">SDL_PollEvent: input for ImGui; closing the window quits</text>
+  <line x1="460" y1="254" x2="460" y2="261" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="64" y="262" width="792" height="40" rx="7" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="80" y="287" class="n">2</text>
+  <text x="100" y="287" class="lib">RpcEndpoint::drain</text>
+  <text x="263" y="287" class="s">the RPC calls that arrived run here, on the main thread</text>
+  <line x1="460" y1="302" x2="460" y2="309" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="64" y="310" width="792" height="40" rx="7" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="80" y="335" class="n">3</text>
+  <text x="100" y="335" class="lib">Tool::update</text>
+  <text x="214" y="335" class="s">polls the tool's background work: Starting, Ready or Failed</text>
+  <line x1="460" y1="350" x2="460" y2="357" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="64" y="358" width="792" height="40" rx="7" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="80" y="383" class="n">4</text>
+  <text x="100" y="383" class="lib">the script's commands</text>
+  <text x="288" y="383" class="s">the --script lines due at this ready frame; quit ends the run</text>
+  <line x1="460" y1="398" x2="460" y2="405" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="64" y="406" width="792" height="40" rx="7" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="80" y="431" class="n">5</text>
+  <text x="100" y="431" class="lib">WindowBackend::beginFrame, ImGui::NewFrame</text>
+  <text x="463" y="431" class="s">the backend's and ImGui's new frame</text>
+  <line x1="460" y1="446" x2="460" y2="453" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="64" y="454" width="792" height="40" rx="7" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="80" y="479" class="n">6</text>
+  <text x="100" y="479" class="lib">Tool::draw</text>
+  <text x="197" y="479" class="s">the main window (toolbar, dockspace, status), then each pane through PaneSet::drawPane</text>
+  <line x1="460" y1="494" x2="460" y2="501" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="64" y="502" width="792" height="40" rx="7" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="80" y="527" class="n">7</text>
+  <text x="100" y="527" class="lib">PaneSet::endFrame</text>
+  <text x="255" y="527" class="s">which panes were drawn, docked, and how large: app.window's panes</text>
+  <line x1="460" y1="542" x2="460" y2="549" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="64" y="550" width="792" height="40" rx="7" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="80" y="575" class="n">8</text>
+  <text x="100" y="575" class="lib">ImGui::Render, WindowBackend::render</text>
+  <text x="413" y="575" class="s">ImGui's draw data, drawn by the backend</text>
+  <line x1="460" y1="590" x2="460" y2="597" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="64" y="598" width="792" height="40" rx="7" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="80" y="623" class="n">9</text>
+  <text x="100" y="623" class="lib">screenshots</text>
+  <text x="205" y="623" class="s">app.screenshot's and, on the last frame, --screenshot's: read back and written as PNG</text>
+  <line x1="460" y1="638" x2="460" y2="645" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="64" y="646" width="792" height="40" rx="7" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="80" y="671" class="n">10</text>
+  <text x="100" y="671" class="lib">WindowBackend::present</text>
+  <text x="297" y="671" class="s">then the ready frame counts up, when the tool is ready and its clock runs</text>
+  <path d="M856,666 L912,666 L912,234 L858,234" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="920" y="444" class="s">next</text>
+  <text x="920" y="458" class="s">frame</text>
+  <line x1="460" y1="704" x2="460" y2="728" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="40" y="730" width="840" height="54" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="56" y="752" class="h">after the last frame</text>
+  <text x="56" y="770" class="s">the layout file is written (LayoutSaved), the log finishes, the endpoint, the backend, ImGui and SDL stop; Shell::run returns the status</text>
+</svg>

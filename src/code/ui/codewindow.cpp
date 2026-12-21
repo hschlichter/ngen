@@ -6,9 +6,7 @@
 #include "diffjson.h"
 #include "flowlayer.h"
 #include "flownav.h"
-#include "layoutsettings.h"
 #include "log.h"
-#include "selectionhistory.h"
 #include "uistyle.h"
 
 #include <imgui_internal.h>
@@ -249,13 +247,65 @@ auto CodeWindow::nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id,
     ImGui::PopID();
 }
 
-auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
-    const auto* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(viewport->WorkPos);
-    ImGui::SetNextWindowSize(viewport->WorkSize);
-    auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
-                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking;
-    uistyle::beginWindow("ngen-code", nullptr, flags);
+auto CodeWindow::declarePanes(appshell::Shell& shell, CodeProject& project, CanvasState& canvas) -> void {
+    auto& panes = shell.panes();
+    panes.declare({.name = "Outline", .dock = appshell::PaneDock::Left, .open = &canvas.outlineOpen, .extent = 250.0f, .startsOpen = true, .tooltip = "The targets by row, and what was found"});
+    panes.declare({.name = "Changes",
+                   .dock = appshell::PaneDock::Left,
+                   .open = &canvas.changesOpen,
+                   .extent = 250.0f,
+                   .focusWhenOpened = true,
+                   .tooltip = "Compare with a base: HEAD, the last commit, the branch against main or a revision, and its changes"});
+    // The canvas has no close button: the panes are around it. It fills its window, drawing its own background.
+    panes.declare({.name = "Canvas", .dock = appshell::PaneDock::Centre, .fillsWindow = true, .flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse});
+    // The flow pane opens on the selected function's flow when it has one, empty otherwise; it takes half the canvas's column, at least its
+    // height.
+    panes.declare({.name = "Flow",
+                   .dock = appshell::PaneDock::Below,
+                   .open = &canvas.flowOpen,
+                   .setOpen =
+                       [&project, &canvas](bool open) {
+                           const auto* model = project.model().get();
+                           if (!open) {
+                               closeFlow(canvas);
+                           } else if (model != nullptr && canvas.selected != rootNode && model->flow.flowOf(canvas.selected) != nullptr) {
+                               openFlow(*model, canvas, canvas.selected);
+                           } else {
+                               canvas.flowOpen = true;
+                           }
+                       },
+                   .extent = canvas.flowPaneHeight,
+                   .minShare = 0.5f,
+                   .under = {"Canvas"},
+                   .flags = ImGuiWindowFlags_NoScrollbar,
+                   .tooltip = "A function's calls, under the canvas: the selected one's when it has calls"});
+    // The code drawer opens on the selection's code, empty with nothing selected; under the flow pane when that is docked.
+    panes.declare({.name = "Code",
+                   .dock = appshell::PaneDock::Below,
+                   .open = &canvas.drawerOpen,
+                   .setOpen =
+                       [&canvas](bool open) {
+                           if (open) {
+                               canvas.showCode(canvas.selected);
+                           } else {
+                               canvas.drawerOpen = false;
+                           }
+                       },
+                   .extent = canvas.drawerHeight,
+                   .under = {"Flow", "Canvas"},
+                   .flags = ImGuiWindowFlags_NoScrollbar,
+                   .tooltip = "The selection's code, under the canvas (C)"});
+    panes.declare({.name = "Inspector",
+                   .dock = appshell::PaneDock::Right,
+                   .open = &canvas.inspectorOpen,
+                   .extent = 340.0f,
+                   .startsOpen = true,
+                   .tooltip = "The selection: where it is, its edges, its flow and threads, its change"});
+}
+
+auto CodeWindow::draw(appshell::Shell& shell, CodeProject& project, CanvasState& canvas) -> void {
+    auto& panes = shell.panes();
+    appshell::beginMainWindow("ngen-code");
     const auto* model = project.model().get();
     // The changes against the base, for the drawer's Diff mode; the marks on the canvas, the flow pane and the inspector unless hidden.
     auto changesHeld = project.changes();
@@ -263,280 +313,56 @@ auto CodeWindow::draw(CodeProject& project, CanvasState& canvas) -> void {
     changesShown = changesHeld;
     const auto* marks = shownChanges(changes, canvas.showChanges);
 
-    drawToolbar(project, canvas);
+    drawToolbar(shell, project, canvas);
     float statusHeight = ImGui::GetFrameHeightWithSpacing();
     ImVec2 dockSize(ImGui::GetContentRegionAvail().x, std::max(120.0f, ImGui::GetContentRegionAvail().y - statusHeight));
-    auto dockspace = ImGui::GetID("##panes");
-    // The layout kept from the last run (the ini file's dock nodes, read before the first frame): the panes that were open dock where they
-    // were, so they are not docked again where they start.
-    if (!layoutBuilt && !canvas.layoutResetRequested && ImGui::DockBuilderGetNode(dockspace) != nullptr) {
-        canvas.layoutRestored = true;
-        layoutBuilt = true;
-        restoring = true;
-    }
-    if (!layoutBuilt || canvas.layoutResetRequested) {
-        buildLayout(dockspace, dockSize, canvas);
-    }
-    dockClosedPanes(dockspace, canvas, model);
-    // A pane closes by its tab's close button: the dock nodes have none of their own, nor the window menu.
-    ImGui::DockSpace(dockspace, dockSize, ImGuiDockNodeFlags_NoCloseButton | ImGuiDockNodeFlags_NoWindowMenuButton);
+    panes.dockspace(dockSize);
     drawStatus(project, canvas);
     ImGui::End();
-    noteLayoutChanges(canvas);
 
-    canvas.panesDrawn.clear();
-    auto paneFlags = ImGuiWindowFlags_NoCollapse;
-    if (canvas.outlineOpen) {
-        if (beginPane("Outline", &canvas.outlineOpen, paneFlags, canvas)) {
-            if (uistyle::beginPanel("##outline") && model != nullptr) {
-                drawOutline(*model, canvas, marks);
-            }
-            uistyle::endPanel();
+    panes.drawPane("Outline", [&] {
+        if (uistyle::beginPanel("##outline") && model != nullptr) {
+            drawOutline(*model, canvas, marks);
         }
-        ImGui::End();
-    }
-    if (canvas.changesOpen) {
-        // A tab with the outline: it comes to the front when it opens.
-        if (!changesWasOpen) {
-            ImGui::SetNextWindowFocus();
+        uistyle::endPanel();
+    });
+    panes.drawPane("Changes", [&] {
+        if (uistyle::beginPanel("##changes")) {
+            changesPane.draw(project, canvas);
         }
-        if (beginPane("Changes", &canvas.changesOpen, paneFlags, canvas)) {
-            if (uistyle::beginPanel("##changes")) {
-                changesPane.draw(project, canvas);
-            }
-            uistyle::endPanel();
-        }
-        ImGui::End();
-    }
-    changesWasOpen = canvas.changesOpen;
-    // The canvas has no close button: the panes are around it. It fills its window, drawing its own background.
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    bool canvasShown = beginPane("Canvas", nullptr, paneFlags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse, canvas);
-    ImGui::PopStyleVar();
-    if (canvasShown) {
+        uistyle::endPanel();
+    });
+    panes.drawPane("Canvas", [&] {
         canvasView.draw(model, canvas, ImGui::GetContentRegionAvail(), marks);
-    }
-    ImGui::End();
+    });
     // The canvas, drawn above, and the outline select: the flow pane and the drawer show what they selected.
     if (model != nullptr) {
         followSelection(*model, canvas);
     }
-    if (canvas.flowOpen) {
-        bool open = true;
-        if (beginPane("Flow", &open, paneFlags | ImGuiWindowFlags_NoScrollbar, canvas)) {
-            if (uistyle::beginPanel("##flowpane", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse) &&
-                model != nullptr) {
-                flowPane.draw(*model, canvas, marks);
-            }
-            uistyle::endPanel();
+    panes.drawPane("Flow", [&] {
+        if (uistyle::beginPanel("##flowpane", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse) && model != nullptr) {
+            flowPane.draw(*model, canvas, marks);
         }
-        ImGui::End();
-        if (!open) {
-            closeFlow(canvas);
-        }
-    }
-    if (canvas.drawerOpen) {
-        if (beginPane("Code", &canvas.drawerOpen, paneFlags | ImGuiWindowFlags_NoScrollbar, canvas) && model != nullptr) {
+        uistyle::endPanel();
+    });
+    panes.drawPane("Code", [&] {
+        if (model != nullptr) {
             drawDrawer(*model, canvas, changes);
         }
-        ImGui::End();
-    }
-    if (canvas.inspectorOpen) {
-        if (beginPane("Inspector", &canvas.inspectorOpen, paneFlags, canvas)) {
-            if (uistyle::beginPanel("##inspector") && model != nullptr) {
-                drawInspector(*model, canvas, marks);
-            }
-            uistyle::endPanel();
+    });
+    panes.drawPane("Inspector", [&] {
+        if (uistyle::beginPanel("##inspector") && model != nullptr) {
+            drawInspector(*model, canvas, marks);
         }
-        ImGui::End();
-    }
+        uistyle::endPanel();
+    });
 }
 
-auto CodeWindow::beginPane(const char* name, bool* open, ImGuiWindowFlags flags, CanvasState& canvas) -> bool {
-    bool shown = uistyle::beginWindow(name, open, flags);
-    auto size = ImGui::GetWindowSize();
-    bool docked = ImGui::IsWindowDocked();
-    canvas.panesDrawn.push_back(CanvasState::PaneDrawn{.name = name, .docked = docked, .width = size.x, .height = size.y});
-    paneDocked[name] = docked;
-    return shown;
-}
-
-// The layout the window starts with: the outline on the left (the Changes pane a tab beside it), the inspector on the right, the canvas
-// between them. The flow pane and
-// the code drawer dock under the canvas when they open (dockClosedPanes).
-auto CodeWindow::buildLayout(ImGuiID dockspace, ImVec2 size, CanvasState& canvas) -> void {
-    ImGui::DockBuilderRemoveNode(dockspace);
-    ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
-    ImGui::DockBuilderSetNodeSize(dockspace, size);
-    ImGuiID left = 0;
-    ImGuiID rest = 0;
-    ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Left, 250.0f / size.x, &left, &rest);
-    ImGuiID right = 0;
-    ImGuiID centre = 0;
-    ImGui::DockBuilderSplitNode(rest, ImGuiDir_Right, 340.0f / std::max(1.0f, size.x - 250.0f), &right, &centre);
-    ImGui::DockBuilderDockWindow("Outline", left);
-    ImGui::DockBuilderDockWindow("Changes", left);
-    ImGui::DockBuilderDockWindow("Canvas", centre);
-    ImGui::DockBuilderDockWindow("Inspector", right);
-    ImGui::DockBuilderFinish(dockspace);
-    canvas.outlineOpen = true;
-    canvas.inspectorOpen = true;
-    canvas.layoutResetRequested = false;
-    // Every pane docks where it starts when it next opens; those docked here are, though their windows are made only when drawn.
-    paneDocked.clear();
-    paneShown.clear();
-    dockPending.clear();
-    paneShown["Outline"] = canvas.outlineOpen;
-    paneShown["Changes"] = canvas.changesOpen;
-    paneShown["Inspector"] = canvas.inspectorOpen;
-    layoutBuilt = true;
-}
-
-// ImGui drops a dock node whose only window closes, and a window that opens again with no node floats. A pane that was docked when it
-// closed docks again where it starts: the outline and the inspector at the dockspace's left and right (the Changes pane a tab with the
-// outline), the flow pane and the code drawer under the canvas, the flow pane above the drawer. One that floated when it closed floats again.
-auto CodeWindow::dockClosedPanes(ImGuiID dockspace, CanvasState& canvas, const CodeModel* model) -> void {
-    struct Pane {
-        const char* name;
-        bool open;
-    };
-    std::array<Pane, 5> panes{{
-        {"Outline", canvas.outlineOpen},
-        {"Changes", canvas.changesOpen},
-        {"Inspector", canvas.inspectorOpen},
-        {"Flow", canvas.flowOpen},
-        {"Code", canvas.drawerOpen},
-    }};
-    auto* root = ImGui::DockBuilderGetNode(dockspace);
-    if (root == nullptr) {
-        return;
-    }
-    // Restored panes are where the ini file put them.
-    struct RestoreDone {
-        bool& restoring;
-        ~RestoreDone() {
-            restoring = false;
-        }
-    } restoreDone{restoring};
-    for (const auto& pane : panes) {
-        bool wasShown = paneShown[pane.name] || restoring;
-        paneShown[pane.name] = pane.open;
-        if (!pane.open || wasShown) {
-            continue;
-        }
-        // A pane that floated when it closed floats again; one waiting to dock was drawn floating only while it waited.
-        auto docked = paneDocked.find(pane.name);
-        if (docked != paneDocked.end() && !docked->second && !dockPending.contains(pane.name)) {
-            continue;
-        }
-        const auto* window = ImGui::FindWindowByName(pane.name);
-        if (window != nullptr && window->DockId != 0) {
-            const auto* node = ImGui::DockBuilderGetNode(window->DockId);
-            if (node != nullptr && !node->IsSplitNode() && node->Windows.Size > 0) {
-                continue;
-            }
-        }
-        std::string_view name = pane.name;
-        // The Changes pane joins the outline's node as a tab when the outline is docked.
-        if (name == "Changes") {
-            const auto* outline = ImGui::FindWindowByName("Outline");
-            if (canvas.outlineOpen && outline != nullptr && outline->DockNode != nullptr) {
-                ImGui::DockBuilderDockWindow(pane.name, outline->DockNode->ID);
-                ImGui::DockBuilderFinish(dockspace);
-                continue;
-            }
-        }
-        ImGuiID target = dockspace;
-        ImGuiID flowNode = 0;
-        ImGuiDir direction = ImGuiDir_Down;
-        float extent = 0.0f;
-        float space = 0.0f;
-        if (name == "Outline" || name == "Changes" || name == "Inspector") {
-            direction = name == "Inspector" ? ImGuiDir_Right : ImGuiDir_Left;
-            extent = name == "Inspector" ? 340.0f : 250.0f;
-            space = root->Size.x;
-        } else {
-            // Under the canvas. The drawer goes under the flow pane when that is docked, splitting the node that holds the canvas and
-            // the flow pane, so it takes its height from both.
-            const auto* canvasWindow = ImGui::FindWindowByName("Canvas");
-            if (canvasWindow == nullptr || canvasWindow->DockNode == nullptr) {
-                // Not laid out yet: tried again next frame, so the pane does not float at ImGui's default size.
-                paneShown[pane.name] = false;
-                dockPending.insert(pane.name);
-                continue;
-            }
-            const ImGuiDockNode* anchor = canvasWindow->DockNode;
-            flowNode = 0;
-            if (name == "Code" && canvas.flowOpen) {
-                const auto* flow = ImGui::FindWindowByName("Flow");
-                auto flowDocked = paneDocked.find("Flow");
-                if (flow != nullptr && flow->DockNode != nullptr) {
-                    flowNode = flow->DockNode->ID;
-                    anchor = flow->DockNode;
-                    if (anchor->ParentNode != nullptr && anchor->ParentNode->SplitAxis == ImGuiAxis_Y) {
-                        anchor = anchor->ParentNode;
-                    }
-                } else if (flowDocked == paneDocked.end() || flowDocked->second) {
-                    // The flow pane is not in its node yet (it opened this frame): the drawer docks under it next frame. One that floats
-                    // leaves the drawer under the canvas.
-                    paneShown[pane.name] = false;
-                    dockPending.insert(pane.name);
-                    continue;
-                }
-            }
-            target = anchor->ID;
-            space = anchor->Size.y;
-            // The flow pane takes half the canvas's column, at least its height; the drawer its height.
-            extent = name == "Code" ? canvas.drawerHeight : std::max(canvas.flowPaneHeight, space * 0.5f);
-        }
-        if (space <= 0.0f) {
-            paneShown[pane.name] = false;
-            dockPending.insert(pane.name);
-            continue;
-        }
-        dockPending.erase(pane.name);
-        ImGuiID at = 0;
-        float share = std::clamp(extent / space, 0.15f, 0.6f);
-        ImGui::DockBuilderSplitNode(target, direction, share, &at, nullptr);
-        ImGui::DockBuilderDockWindow(pane.name, at);
-        // The drawer under the flow pane: the canvas and the flow pane share what is left above it, half each.
-        if (flowNode != 0) {
-            if (auto* flowDock = ImGui::DockBuilderGetNode(flowNode); flowDock != nullptr) {
-                ImGui::DockBuilderSetNodeSize(flowNode, ImVec2(flowDock->Size.x, space * (1.0f - share) * 0.5f));
-            }
-        }
-        ImGui::DockBuilderFinish(dockspace);
-    }
-}
-
-auto CodeWindow::drawToolbar(CodeProject& project, CanvasState& canvas) -> void {
+auto CodeWindow::drawToolbar(appshell::Shell& shell, CodeProject& project, CanvasState& canvas) -> void {
     const auto* model = project.model().get();
     // Back and forward through the selections: the arrows, the mouse's back and forward buttons, Alt+Left and Alt+Right.
-    if (model != nullptr) {
-        auto back = backNode(canvas);
-        auto forward = forwardNode(canvas);
-        ImGui::BeginDisabled(back == rootNode);
-        bool goingBack = ImGui::ArrowButton("##back", ImGuiDir_Left);
-        ImGui::EndDisabled();
-        if (back != rootNode && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("Back to %s (Alt+Left)", model->graph.node(back).fullName.c_str());
-        }
-        ImGui::SameLine();
-        ImGui::BeginDisabled(forward == rootNode);
-        bool goingForward = ImGui::ArrowButton("##forward", ImGuiDir_Right);
-        ImGui::EndDisabled();
-        if (forward != rootNode && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("Forward to %s (Alt+Right)", model->graph.node(forward).fullName.c_str());
-        }
-        auto& io = ImGui::GetIO();
-        bool typing = io.WantTextInput;
-        goingBack = goingBack || ImGui::IsMouseClicked(3) || (!typing && io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_LeftArrow));
-        goingForward = goingForward || ImGui::IsMouseClicked(4) || (!typing && io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_RightArrow));
-        if (goingBack) {
-            goBack(*model, canvas);
-        } else if (goingForward) {
-            goForward(*model, canvas);
-        }
+    if (model != nullptr && shell.history() != nullptr) {
+        appshell::drawHistoryArrows(*shell.history());
         ImGui::SameLine();
     }
     std::array<char, 256> buffer{};
@@ -611,89 +437,8 @@ auto CodeWindow::drawToolbar(CodeProject& project, CanvasState& canvas) -> void 
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", project.lastError().c_str());
     }
-    drawPaneButtons(project, canvas, hasFlow);
-}
-
-// The panes, at the toolbar's right end: a button each that shows or hides it (lit while shown), and Reset, which puts every pane back
-// where it starts. Changes opens the pane that compares with a base.
-auto CodeWindow::drawPaneButtons(CodeProject& project, CanvasState& canvas, bool hasFlow) -> void {
-    const auto* model = project.model().get();
-    bool flowOpen = canvas.flowOpen;
-    struct PaneButton {
-        const char* label;
-        bool open;
-        bool enabled;
-        const char* tooltip;
-    };
-    std::array<PaneButton, 5> buttons{{
-        {"Outline", canvas.outlineOpen, true, "The targets by row, and what was found"},
-        {"Changes", canvas.changesOpen, true, "Compare with a base: HEAD, the last commit, the branch against main or a revision, and its changes"},
-        {"Flow", flowOpen, true, "A function's calls, under the canvas: the selected one's when it has calls"},
-        {"Code", canvas.drawerOpen, true, "The selection's code, under the canvas (C)"},
-        {"Inspector", canvas.inspectorOpen, true, "The selection: where it is, its edges, its flow and threads, its change"},
-    }};
-    const auto& style = ImGui::GetStyle();
-    float width = ImGui::CalcTextSize("Reset").x + style.FramePadding.x * 2.0f;
-    for (const auto& button : buttons) {
-        width += ImGui::CalcTextSize(button.label).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
-    }
-    ImGui::SameLine();
-    float right = ImGui::GetContentRegionMax().x - width;
-    if (ImGui::GetCursorPosX() < right) {
-        ImGui::SetCursorPosX(right);
-    }
-    for (size_t i = 0; i < buttons.size(); i++) {
-        const auto& button = buttons[i];
-        if (i > 0) {
-            ImGui::SameLine();
-        }
-        if (button.open) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        }
-        ImGui::BeginDisabled(!button.enabled);
-        bool clicked = ImGui::Button(button.label);
-        ImGui::EndDisabled();
-        if (button.open) {
-            ImGui::PopStyleColor();
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("%s", button.tooltip);
-        }
-        if (!clicked) {
-            continue;
-        }
-        std::string_view label = button.label;
-        if (label == "Outline") {
-            canvas.outlineOpen = !canvas.outlineOpen;
-        } else if (label == "Changes") {
-            canvas.changesOpen = !canvas.changesOpen;
-        } else if (label == "Inspector") {
-            canvas.inspectorOpen = !canvas.inspectorOpen;
-        } else if (label == "Flow") {
-            // Opens on the selected function's flow when it has one, empty otherwise.
-            if (flowOpen) {
-                closeFlow(canvas);
-            } else if (hasFlow) {
-                openFlow(*model, canvas, canvas.selected);
-            } else {
-                canvas.flowOpen = true;
-            }
-        } else if (label == "Code") {
-            // Opens on the selection's code, empty with nothing selected.
-            if (canvas.drawerOpen) {
-                canvas.drawerOpen = false;
-            } else {
-                canvas.showCode(canvas.selected);
-            }
-        }
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Reset")) {
-        canvas.layoutResetRequested = true;
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Put every pane back where it starts; drag a pane by its tab to dock it elsewhere");
-    }
+    // The panes, at the toolbar's right end: a button each that shows or hides it (lit while shown), and Reset.
+    shell.panes().drawButtons();
 }
 
 auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas, const ChangeSet* marks) -> void {
@@ -1388,13 +1133,10 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const C
         }
         canvas.drawerHunk = -1;
         canvas.drawerHunks = 0;
-        drawSelectionBar(canvas);
-        ImGui::PushFont(uistyle::monoFont(), 0.0f);
-        if (ImGui::BeginChild("##code", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
-            // Rows with no spacing between them, so each is exactly the height the clipper is given: a row taller than that makes the
-            // content's height depend on the rows drawn, and the view jumps when scrolled at its end.
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
-            float lineHeight = ImGui::GetTextLineHeight();
+        if (uiwidgets::drawSelectionBar(canvas.drawerSelection, dimText)) {
+            copySelection(canvas, uiwidgets::CopyRequest::WithLocation);
+        }
+        if (textView.begin("##code")) {
             // The focused flow column's selected step, when the drawer shows its function.
             uint32_t stepLine = 0;
             uint32_t stepEnd = 0;
@@ -1408,43 +1150,36 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const C
             if (stepLine != drawerStepLine) {
                 drawerStepLine = stepLine;
                 if (stepLine != 0) {
-                    ImGui::SetScrollY(std::max(0.0f, ((float) stepLine - 6.0f) * lineHeight));
+                    textView.scrollToRow((float) stepLine - 6.0f);
                 }
             }
             if (drawerScroll) {
                 drawerScroll = false;
-                ImGui::SetScrollY(std::max(0.0f, ((float) (stepLine != 0 ? stepLine - 2 : drawerFocusLine) - 4.0f) * lineHeight));
+                textView.scrollToRow((float) (stepLine != 0 ? stepLine - 2 : drawerFocusLine) - 4.0f);
             }
-            float originY = ImGui::GetCursorScreenPos().y;
-            const ImU32 selectedFill = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
-            ImGuiListClipper clipper;
-            clipper.Begin((int) drawerLines.size(), lineHeight);
-            while (clipper.Step()) {
-                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
-                    auto number = (uint32_t) i + 1;
-                    bool focused = number >= drawerFocusLine && drawerFocusEnd != 0 && number <= drawerFocusEnd;
-                    auto pos = ImGui::GetCursorScreenPos();
-                    ImVec2 rowEnd = pos + ImVec2(ImGui::GetWindowWidth() + ImGui::GetScrollX(), lineHeight);
-                    if (focused) {
-                        ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, IM_COL32(0x70, 0xba, 0xfa, 0x22));
-                    }
-                    if (stepLine != 0 && number >= stepLine && number <= stepEnd) {
-                        ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, IM_COL32(0x70, 0xba, 0xfa, 0x55));
-                    }
-                    if (number >= canvas.drawerSelectFirst && number <= canvas.drawerSelectLast) {
-                        ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, selectedFill);
-                    }
-                    ImGui::TextColored(dimText, "%5u", number);
-                    ImGui::SameLine();
-                    drawCodeLine(drawerLines[(size_t) i], IM_COL32(0xcd, 0xcf, 0xd2, 0xff));
+            // The node's own lines faintly, the focused flow step's more strongly; each line's number, then its code.
+            auto background = [&](uint32_t row, ImVec2 min, ImVec2 max) {
+                auto number = row + 1;
+                bool focused = number >= drawerFocusLine && drawerFocusEnd != 0 && number <= drawerFocusEnd;
+                if (focused) {
+                    ImGui::GetWindowDrawList()->AddRectFilled(min, max, IM_COL32(0x70, 0xba, 0xfa, 0x22));
                 }
-            }
+                if (stepLine != 0 && number >= stepLine && number <= stepEnd) {
+                    ImGui::GetWindowDrawList()->AddRectFilled(min, max, IM_COL32(0x70, 0xba, 0xfa, 0x55));
+                }
+            };
+            auto foreground = [&](uint32_t row, ImVec2, ImVec2) {
+                ImGui::TextColored(dimText, "%5u", row + 1);
+                ImGui::SameLine();
+                drawCodeLine(drawerLines[row], IM_COL32(0xcd, 0xcf, 0xd2, 0xff));
+            };
+            textView.rows((uint32_t) drawerLines.size(), canvas.drawerSelection, background, foreground);
             auto view = "current " + drawerPath;
-            auto request = selectLines(canvas, view, originY, lineHeight, (uint32_t) drawerLines.size());
-            if (view != excerptView || canvas.drawerSelectFirst != excerptFirst || canvas.drawerSelectLast != excerptLast) {
+            auto request = textView.select(canvas.drawerSelection, view);
+            if (view != excerptView || canvas.drawerSelection.first != excerptFirst || canvas.drawerSelection.last != excerptLast) {
                 excerptView = view;
-                excerptFirst = canvas.drawerSelectFirst;
-                excerptLast = canvas.drawerSelectLast;
+                excerptFirst = canvas.drawerSelection.first;
+                excerptLast = canvas.drawerSelection.last;
                 std::vector<std::string_view> lines;
                 for (auto number = excerptFirst; number != 0 && number <= excerptLast && number <= drawerLines.size(); number++) {
                     lines.push_back(drawerLines[number - 1]);
@@ -1452,10 +1187,8 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const C
                 canvas.drawerExcerpt = codeExcerpt(drawerPath, excerptFirst, lines);
             }
             copySelection(canvas, request);
-            ImGui::PopStyleVar();
         }
-        ImGui::EndChild();
-        ImGui::PopFont();
+        textView.end();
     }
     uistyle::endPanel();
 }
@@ -1625,19 +1358,17 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
     lineCounts(file->added, file->removed);
     ImGui::SameLine();
     uistyle::checkbox("Changes only", &canvas.drawerChangesOnly);
-    drawSelectionBar(canvas);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Only the changes, with three lines around each (git's hunks); off, the whole file with the changes in place");
     }
-    ImGui::PushFont(uistyle::monoFont(), 0.0f);
-    if (ImGui::BeginChild("##diff", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
-        // Rows with no spacing between them, as in Current mode.
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
-        float lineHeight = ImGui::GetTextLineHeight();
+    if (uiwidgets::drawSelectionBar(canvas.drawerSelection, dimText)) {
+        copySelection(canvas, uiwidgets::CopyRequest::WithLocation);
+    }
+    if (textView.begin("##diff")) {
         // A change in the whole file shows a few lines above it; a hunk starts with its head.
         if (diffScrollTo >= 0 && diffScrollTo < hunkCount) {
             float above = whole ? 6.0f : 1.0f;
-            ImGui::SetScrollY(std::max(0.0f, ((float) diffHunks[(size_t) diffScrollTo] - above) * lineHeight));
+            textView.scrollToRow((float) diffHunks[(size_t) diffScrollTo] - above);
             diffScrollTo = -1;
         }
         const ImU32 addedFill = changeColor(Change::Added, 0.16f);
@@ -1653,59 +1384,53 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
             }
         }
         const ImU32 nodeFill = IM_COL32(0x70, 0xba, 0xfa, 0x14);
-        const ImU32 selectedFill = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
-        float originY = ImGui::GetCursorScreenPos().y;
-        ImGuiListClipper clipper;
-        clipper.Begin((int) diffLines.size(), lineHeight);
-        while (clipper.Step()) {
-            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
-                const auto& line = diffLines[(size_t) i];
-                auto pos = ImGui::GetCursorScreenPos();
-                ImVec2 rowEnd = pos + ImVec2(ImGui::GetWindowWidth() + ImGui::GetScrollX(), lineHeight);
-                if (line.kind == '+' || line.kind == '-' || line.kind == '@') {
-                    ImU32 fill = line.kind == '+' ? addedFill : line.kind == '-' ? removedFill
-                                                                                 : hunkFill;
-                    ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, fill);
-                } else if (line.kind == ' ' && drawerFocusEnd != 0 && line.newLine >= drawerFocusLine && line.newLine <= drawerFocusEnd) {
-                    // The drawer's node's own lines, faintly, as in Current mode.
-                    ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, nodeFill);
-                }
-                if ((uint32_t) i + 1 >= canvas.drawerSelectFirst && (uint32_t) i + 1 <= canvas.drawerSelectLast) {
-                    ImGui::GetWindowDrawList()->AddRectFilled(pos, rowEnd, selectedFill);
-                }
-                if ((uint32_t) i >= shownHead && (uint32_t) i < shownEnd) {
-                    ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + ImVec2(3.0f, lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0xff));
-                }
-                if (line.kind == '@') {
-                    ImGui::TextColored(accent, "%s", line.text.c_str());
-                    continue;
-                }
-                auto number = [](uint32_t value) {
-                    return value == 0 ? std::string("     ") : std::format("{:>5}", value);
-                };
-                ImGui::TextColored(dimText, "%s %s", number(line.oldLine).c_str(), number(line.newLine).c_str());
-                ImGui::SameLine();
-                // The monospace font has no minus sign: a hyphen, as git writes it.
-                const char* glyph = line.kind == '+' ? "+" : line.kind == '-' ? "-"
-                                                                              : " ";
-                ImGui::TextColored(changeColorVec(line.kind == '+' ? Change::Added : line.kind == '-' ? Change::Removed
-                                                                                                      : Change::None),
-                                   "%s",
-                                   glyph);
-                ImGui::SameLine();
-                if (line.kind == '\\') {
-                    ImGui::TextColored(dimText, "%s", line.text.c_str());
-                } else {
-                    drawCodeLine(line.text, IM_COL32(0xcd, 0xcf, 0xd2, 0xff));
-                }
+        float lineHeight = textView.lineHeight();
+        auto background = [&](uint32_t row, ImVec2 min, ImVec2 max) {
+            const auto& line = diffLines[row];
+            if (line.kind == '+' || line.kind == '-' || line.kind == '@') {
+                ImU32 fill = line.kind == '+' ? addedFill : line.kind == '-' ? removedFill
+                                                                             : hunkFill;
+                ImGui::GetWindowDrawList()->AddRectFilled(min, max, fill);
+            } else if (line.kind == ' ' && drawerFocusEnd != 0 && line.newLine >= drawerFocusLine && line.newLine <= drawerFocusEnd) {
+                // The drawer's node's own lines, faintly, as in Current mode.
+                ImGui::GetWindowDrawList()->AddRectFilled(min, max, nodeFill);
             }
-        }
+        };
+        auto foreground = [&](uint32_t row, ImVec2 min, ImVec2) {
+            const auto& line = diffLines[row];
+            if (row >= shownHead && row < shownEnd) {
+                ImGui::GetWindowDrawList()->AddRectFilled(min, min + ImVec2(3.0f, lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0xff));
+            }
+            if (line.kind == '@') {
+                ImGui::TextColored(accent, "%s", line.text.c_str());
+                return;
+            }
+            auto number = [](uint32_t value) {
+                return value == 0 ? std::string("     ") : std::format("{:>5}", value);
+            };
+            ImGui::TextColored(dimText, "%s %s", number(line.oldLine).c_str(), number(line.newLine).c_str());
+            ImGui::SameLine();
+            // The monospace font has no minus sign: a hyphen, as git writes it.
+            const char* glyph = line.kind == '+' ? "+" : line.kind == '-' ? "-"
+                                                                          : " ";
+            ImGui::TextColored(changeColorVec(line.kind == '+' ? Change::Added : line.kind == '-' ? Change::Removed
+                                                                                                  : Change::None),
+                               "%s",
+                               glyph);
+            ImGui::SameLine();
+            if (line.kind == '\\') {
+                ImGui::TextColored(dimText, "%s", line.text.c_str());
+            } else {
+                drawCodeLine(line.text, IM_COL32(0xcd, 0xcf, 0xd2, 0xff));
+            }
+        };
+        textView.rows((uint32_t) diffLines.size(), canvas.drawerSelection, background, foreground);
         auto view = std::format("diff {} {} {}", drawerPath, changes.tree.revision, whole ? "whole" : "changes");
-        auto request = selectLines(canvas, view, originY, lineHeight, (uint32_t) diffLines.size());
-        if (view != excerptView || canvas.drawerSelectFirst != excerptFirst || canvas.drawerSelectLast != excerptLast) {
+        auto request = textView.select(canvas.drawerSelection, view);
+        if (view != excerptView || canvas.drawerSelection.first != excerptFirst || canvas.drawerSelection.last != excerptLast) {
             excerptView = view;
-            excerptFirst = canvas.drawerSelectFirst;
-            excerptLast = canvas.drawerSelectLast;
+            excerptFirst = canvas.drawerSelection.first;
+            excerptLast = canvas.drawerSelection.last;
             std::vector<ExcerptDiffLine> rows;
             for (auto row = excerptFirst; row != 0 && row <= excerptLast && row <= diffLines.size(); row++) {
                 const auto& line = diffLines[row - 1];
@@ -1714,123 +1439,22 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
             canvas.drawerExcerpt = diffExcerpt(drawerPath, std::format("{} ({})", changes.tree.label, changes.tree.revision.substr(0, 10)), rows);
         }
         copySelection(canvas, request);
-        ImGui::PopStyleVar();
     }
-    ImGui::EndChild();
-    ImGui::PopFont();
+    textView.end();
 }
 
-auto CodeWindow::selectLines(CanvasState& canvas, const std::string& view, float originY, float lineHeight, uint32_t rows) -> CopyRequest {
-    if (view != selectionView) {
-        selectionView = view;
-        canvas.drawerSelectFirst = 0;
-        canvas.drawerSelectLast = 0;
-        selectionAnchor = -1;
-        selectionDragging = false;
-    }
-    if (rows == 0) {
-        return CopyRequest::None;
-    }
-    // A selection a command made starts at its first row.
-    if (canvas.drawerSelectFirst != 0 && selectionAnchor < 0) {
-        selectionAnchor = (int32_t) canvas.drawerSelectFirst;
-    }
-    auto& io = ImGui::GetIO();
-    auto rowAt = [&](float y) {
-        return (int32_t) std::clamp((y - originY) / lineHeight, 0.0f, (float) rows - 1.0f) + 1;
-    };
-    auto select = [&](int32_t from, int32_t to) {
-        canvas.drawerSelectFirst = (uint32_t) std::min(from, to);
-        canvas.drawerSelectLast = (uint32_t) std::max(from, to);
-    };
-    // Over the rows, not the scrollbars.
-    bool hovered = ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive();
-    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        auto row = rowAt(io.MousePos.y);
-        if (!io.KeyShift || selectionAnchor < 0) {
-            selectionAnchor = row;
-        }
-        select(selectionAnchor, row);
-        selectionDragging = true;
-    }
-    if (selectionDragging) {
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-            select(selectionAnchor, rowAt(io.MousePos.y));
-            // Past the view's top or bottom, it scrolls a line a frame.
-            float top = ImGui::GetWindowPos().y;
-            float bottom = top + ImGui::GetWindowHeight();
-            if (io.MousePos.y < top) {
-                ImGui::SetScrollY(ImGui::GetScrollY() - lineHeight);
-            } else if (io.MousePos.y > bottom) {
-                ImGui::SetScrollY(ImGui::GetScrollY() + lineHeight);
-            }
-        } else {
-            selectionDragging = false;
-        }
-    }
-    auto request = CopyRequest::None;
-    if (ImGui::IsWindowFocused() && canvas.drawerSelectFirst != 0) {
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) {
-            request = CopyRequest::WithLocation;
-        }
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            canvas.drawerSelectFirst = 0;
-            canvas.drawerSelectLast = 0;
-            selectionAnchor = -1;
-        }
-    }
-    // A right click copies: on a row outside the selection, it selects that row first.
-    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
-        auto row = (uint32_t) rowAt(io.MousePos.y);
-        if (row < canvas.drawerSelectFirst || row > canvas.drawerSelectLast) {
-            selectionAnchor = (int32_t) row;
-            select((int32_t) row, (int32_t) row);
-        }
-        ImGui::OpenPopup("##copylines");
-    }
-    if (ImGui::BeginPopup("##copylines")) {
-        ImGui::PushFont(nullptr, 0.0f);
-        if (ImGui::MenuItem("Copy with location", "Ctrl+C")) {
-            request = CopyRequest::WithLocation;
-        }
-        if (ImGui::MenuItem("Copy location")) {
-            request = CopyRequest::Location;
-        }
-        ImGui::PopFont();
-        ImGui::EndPopup();
-    }
-    return request;
-}
-
-auto CodeWindow::copySelection(const CanvasState& canvas, CopyRequest request) -> void {
-    if (request == CopyRequest::None || canvas.drawerExcerpt.empty()) {
+auto CodeWindow::copySelection(const CanvasState& canvas, uiwidgets::CopyRequest request) -> void {
+    if (request == uiwidgets::CopyRequest::None || canvas.drawerExcerpt.empty()) {
         return;
     }
     // The excerpt's first line is its location.
     auto location = canvas.drawerExcerpt.substr(0, canvas.drawerExcerpt.find('\n'));
-    if (request == CopyRequest::Location) {
+    if (request == uiwidgets::CopyRequest::Location) {
         ImGui::SetClipboardText(location.c_str());
     } else {
         ImGui::SetClipboardText(canvas.drawerExcerpt.c_str());
     }
-    LOG_EVENT("Code", "CodeCopied", location).text(std::format("copied {}{}", location, request == CopyRequest::Location ? " (the location)" : ""));
-}
-
-auto CodeWindow::drawSelectionBar(CanvasState& canvas) -> void {
-    ImGui::SameLine();
-    if (canvas.drawerSelectFirst == 0) {
-        ImGui::TextColored(dimText, "· drag over lines to select, Ctrl+C copies them with their location");
-        return;
-    }
-    auto count = canvas.drawerSelectLast - canvas.drawerSelectFirst + 1;
-    ImGui::TextColored(dimText, "· %u %s selected", count, count == 1 ? "line" : "lines");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Copy")) {
-        copySelection(canvas, CopyRequest::WithLocation);
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Copy the lines with their file and line numbers, in a fenced block, to paste into a chat (Ctrl+C)");
-    }
+    LOG_EVENT("Code", "CodeCopied", location).text(std::format("copied {}{}", location, request == uiwidgets::CopyRequest::Location ? " (the location)" : ""));
 }
 
 auto CodeWindow::drawStatus(const CodeProject& project, const CanvasState& canvas) -> void {
@@ -1849,8 +1473,8 @@ auto CodeWindow::drawStatus(const CodeProject& project, const CanvasState& canva
                        stats.targets,
                        stats.files,
                        stats.symbols,
-                       canvas.zoom,
-                       std::string(detailName(detailFor(canvas.zoom))).c_str(),
+                       canvas.camera.zoom,
+                       std::string(detailName(detailFor(canvas.camera.zoom))).c_str(),
                        canvas.visibleBoxes,
                        canvas.visibleChips,
                        canvas.visibleEdges,

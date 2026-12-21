@@ -626,40 +626,18 @@ auto layoutJson(const CodeModel& model) -> Json {
 
 auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     Json out{
-        {"centre", Json::array({round1(canvas.centreX), round1(canvas.centreY)})},
-        {"zoom", std::round((double) canvas.zoom * 1000.0) / 1000.0},
-        {"detail", detailName(detailFor(canvas.zoom))},
+        {"centre", Json::array({round1(canvas.camera.centreX), round1(canvas.camera.centreY)})},
+        {"zoom", std::round((double) canvas.camera.zoom * 1000.0) / 1000.0},
+        {"detail", detailName(detailFor(canvas.camera.zoom))},
         {"viewport", Json::array({canvas.viewportWidth, canvas.viewportHeight})},
         {"visible", Json{{"boxes", canvas.visibleBoxes}, {"chips", canvas.visibleChips}, {"edges", canvas.visibleEdges}}},
         {"draw_ms", canvas.drawMs},
         {"frame_ms", canvas.frameMs},
         {"frame", canvas.frame},
         {"show_covered_links", canvas.showCoveredLinks},
-        {"drawer_open", canvas.drawerOpen},
-        {"pan_pending", Json::array({round1(canvas.panX), round1(canvas.panY)})},
+        {"pan_pending", Json::array({round1(canvas.camera.panX), round1(canvas.camera.panY)})},
     };
-    // The panes as the window drew them last frame, and which can be opened.
-    Json panes = Json::array();
-    for (const auto& pane : canvas.panesDrawn) {
-        panes.push_back(Json{{"name", pane.name}, {"docked", pane.docked}, {"width", round1(pane.width)}, {"height", round1(pane.height)}});
-    }
-    out["panes"] = panes;
-    out["outline_open"] = canvas.outlineOpen;
-    out["inspector_open"] = canvas.inspectorOpen;
-    out["changes_open"] = canvas.changesOpen;
-    out["flow_open"] = canvas.flowOpen;
     out["show_changes"] = canvas.showChanges;
-    // Where the panes' layout is kept between runs (null: not kept, as in a scripted run), and whether this run's came from there.
-    out["layout"] = Json{{"file", canvas.layoutFile.empty() ? Json(nullptr) : Json(canvas.layoutFile)}, {"restored", canvas.layoutRestored}};
-    // Back and forward through the selections.
-    Json history{{"at", canvas.historyAt}, {"count", canvas.history.size()}};
-    if (model != nullptr) {
-        auto back = backNode(canvas);
-        auto forward = forwardNode(canvas);
-        history["back"] = back != rootNode ? briefJson(model->graph, back) : Json(nullptr);
-        history["forward"] = forward != rootNode ? briefJson(model->graph, forward) : Json(nullptr);
-    }
-    out["history"] = history;
     if (model != nullptr && canvas.drawerOpen) {
         out["drawer"] = briefJson(model->graph, canvas.drawerNode);
         auto file = drawerCodeFile(model->graph, canvas);
@@ -671,9 +649,9 @@ auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         out["drawer_files"] = files;
         out["drawer_mode"] = canvas.drawerMode == DrawerMode::Diff ? "diff" : "current";
         // The lines selected, and where they are as a copy names them.
-        if (canvas.drawerSelectFirst != 0) {
-            out["drawer_selection"] = Json{{"first", canvas.drawerSelectFirst},
-                                           {"last", canvas.drawerSelectLast},
+        if (canvas.drawerSelection.first != 0) {
+            out["drawer_selection"] = Json{{"first", canvas.drawerSelection.first},
+                                           {"last", canvas.drawerSelection.last},
                                            {"location", canvas.drawerExcerpt.substr(0, canvas.drawerExcerpt.find('\n'))}};
         }
         if (canvas.drawerMode == DrawerMode::Diff) {
@@ -1022,14 +1000,6 @@ auto queryParser(const std::string& args) -> std::expected<rpc::Json, std::strin
     return rpc::Json{{"query", query}};
 }
 
-auto pathParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
-    auto path = trim(args);
-    if (path.empty()) {
-        return std::unexpected("needs a path");
-    }
-    return rpc::Json{{"path", path}};
-}
-
 // "targets", "files", "symbols" or a number.
 auto zoomParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     auto text = trim(args);
@@ -1105,25 +1075,6 @@ auto stepParser(const std::string& args) -> std::expected<rpc::Json, std::string
 }
 
 // "<n>": a flow pane column, from 1.
-// "<name>", "<name> open", "<name> close": the outline, the inspector or the Changes pane.
-auto paneParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
-    auto text = trim(args);
-    rpc::Json out = rpc::Json::object();
-    auto space = text.find(' ');
-    out["name"] = text.substr(0, space);
-    if (space != std::string::npos) {
-        auto state = trim(text.substr(space + 1));
-        if (state != "open" && state != "close") {
-            return std::unexpected("pane outline|inspector|changes|flow|code [open|close]");
-        }
-        out["open"] = state == "open";
-    }
-    if (out["name"].get<std::string>().empty()) {
-        return std::unexpected("pane outline|inspector|changes|flow|code [open|close]");
-    }
-    return out;
-}
-
 auto columnParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     auto text = trim(args);
     uint32_t value = 0;
@@ -1188,19 +1139,6 @@ auto threadsParser(const std::string& args) -> std::expected<rpc::Json, std::str
         out["program"] = trim(text.substr(space + 1));
     }
     return out;
-}
-
-// "<name> [file]"
-auto recordParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
-    auto text = trim(args);
-    if (text.empty()) {
-        return std::unexpected("needs a record name");
-    }
-    auto space = text.find(' ');
-    if (space == std::string::npos) {
-        return rpc::Json{{"name", text}};
-    }
-    return rpc::Json{{"name", text.substr(0, space)}, {"file", trim(text.substr(space + 1))}};
 }
 
 // "<revision>", "head", "last", "branch" or "off"
@@ -1465,9 +1403,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             auto& canvas = *context->canvas;
             canvas.fitRequested = false;
             canvas.frameRequested = false;
-            canvas.centreX = params.value("x", canvas.centreX);
-            canvas.centreY = params.value("y", canvas.centreY);
-            canvas.zoom = std::clamp(params.value("zoom", canvas.zoom), 0.01f, 8.0f);
+            canvas.camera.centreX = params.value("x", canvas.camera.centreX);
+            canvas.camera.centreY = params.value("y", canvas.camera.centreY);
+            canvas.camera.zoom = std::clamp(params.value("zoom", canvas.camera.zoom), 0.01f, 8.0f);
             responder.respond(canvasJson(context->project->model().get(), canvas));
         });
     registry.add(
@@ -1480,8 +1418,8 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         },
         [context](const rpc::Json& params, RpcResponder responder) {
             auto& canvas = *context->canvas;
-            canvas.panX += params.value("dx", 0.0f);
-            canvas.panY += params.value("dy", 0.0f);
+            canvas.camera.panX += params.value("dx", 0.0f);
+            canvas.camera.panY += params.value("dy", 0.0f);
             responder.respond(canvasJson(context->project->model().get(), canvas));
         });
     registry.add(
@@ -1586,9 +1524,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 responder.fail(rpc::appError, "last comes before first");
                 return;
             }
-            canvas.drawerSelectFirst = first;
-            canvas.drawerSelectLast = first != 0 ? last : 0;
-            responder.respond(Json{{"first", canvas.drawerSelectFirst}, {"last", canvas.drawerSelectLast}});
+            canvas.drawerSelection.first = first;
+            canvas.drawerSelection.last = first != 0 ? last : 0;
+            responder.respond(Json{{"first", canvas.drawerSelection.first}, {"last", canvas.drawerSelection.last}});
         });
     registry.add(
         {
@@ -1628,17 +1566,6 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             bool started = !context->project->indexing();
             context->project->reindex(params.value("fresh", false));
             responder.respond(Json{{"started", started}});
-        });
-    registry.add(
-        {
-            .name = "code.screenshot",
-            .summary = "Write the window as a PNG after the next frame",
-            .params = {requiredField("path", RpcType::String, "the PNG to write")},
-            .result = "{path}",
-        },
-        [context](const rpc::Json& params, RpcResponder responder) {
-            context->canvas->screenshotPath = params.value("path", "");
-            responder.respond(Json{{"path", context->canvas->screenshotPath}});
         });
     registry.add(
         {
@@ -1747,92 +1674,6 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 return;
             }
             responder.respond(flowStateJson(model, *context->canvas, context->project->changes().get()));
-        });
-    registry.add(
-        {
-            .name = "code.history.back",
-            .summary = "Select what was selected before the one shown, and fly to it (the toolbar's back arrow, Alt+Left)",
-            .params = {},
-            .result = "the code.canvas record",
-        },
-        [context, producers](const rpc::Json& /*params*/, RpcResponder responder) {
-            const auto* model = requireModel(*context, responder);
-            if (model == nullptr) {
-                return;
-            }
-            if (!goBack(*model, *context->canvas)) {
-                responder.fail(rpc::appError, "nothing to go back to");
-                return;
-            }
-            responder.respond(producers->at("code.canvas")());
-        });
-    registry.add(
-        {
-            .name = "code.history.forward",
-            .summary = "Select what was selected after the one shown, and fly to it (the toolbar's forward arrow, Alt+Right)",
-            .params = {},
-            .result = "the code.canvas record",
-        },
-        [context, producers](const rpc::Json& /*params*/, RpcResponder responder) {
-            const auto* model = requireModel(*context, responder);
-            if (model == nullptr) {
-                return;
-            }
-            if (!goForward(*model, *context->canvas)) {
-                responder.fail(rpc::appError, "nothing to go forward to");
-                return;
-            }
-            responder.respond(producers->at("code.canvas")());
-        });
-    registry.add(
-        {
-            .name = "code.pane",
-            .summary = "Show or hide a pane; the flow pane opens on the selected function's flow and the drawer on the selection's code, or empty",
-            .params = {enumField("name", "the pane", {"outline", "inspector", "changes", "flow", "code"}), optionalField("open", RpcType::Bool, "show or hide it; no open toggles it")},
-            .result = "the code.canvas record",
-        },
-        [context, producers](const rpc::Json& params, RpcResponder responder) {
-            auto& canvas = *context->canvas;
-            auto name = params.value("name", "");
-            bool* open = nullptr;
-            if (name == "outline") {
-                open = &canvas.outlineOpen;
-            } else if (name == "inspector") {
-                open = &canvas.inspectorOpen;
-            } else if (name == "changes") {
-                open = &canvas.changesOpen;
-            } else if (name == "flow") {
-                open = &canvas.flowOpen;
-            } else if (name == "code") {
-                open = &canvas.drawerOpen;
-            }
-            if (open == nullptr) {
-                responder.fail(rpc::appError, std::format("no pane {}: outline, inspector, changes, flow or code", name));
-                return;
-            }
-            bool wanted = params.value("open", !*open);
-            const auto* model = context->project->model().get();
-            if (name == "flow" && !wanted) {
-                closeFlow(canvas);
-            } else if (name == "flow" && !*open && model != nullptr && canvas.selected != rootNode && model->flow.flowOf(canvas.selected) != nullptr) {
-                openFlow(*model, canvas, canvas.selected);
-            } else if (name == "code" && wanted && !*open) {
-                canvas.showCode(canvas.selected);
-            } else {
-                *open = wanted;
-            }
-            responder.respond(producers->at("code.canvas")());
-        });
-    registry.add(
-        {
-            .name = "code.layout.reset",
-            .summary = "Put every pane back where it starts: the outline left, the inspector right, the flow pane and the drawer under the canvas",
-            .params = {},
-            .result = "{}",
-        },
-        [context](const rpc::Json& /*params*/, RpcResponder responder) {
-            context->canvas->layoutResetRequested = true;
-            responder.respond(Json::object());
         });
     registry.add(
         {
@@ -1990,32 +1831,6 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         });
     registry.add(
         {
-            .name = "code.record",
-            .summary = "Write a record as one JSON line to a file, or into the log",
-            .params = {requiredField("name", RpcType::String, "code.index, code.canvas, code.selection, code.flow, code.threads or code.changes"),
-                       optionalField("file", RpcType::String, "a file to append the line to")},
-            .result = "the record",
-        },
-        [producers](const rpc::Json& params, RpcResponder responder) {
-            auto name = params.value("name", "");
-            auto it = producers->find(name);
-            if (it == producers->end()) {
-                responder.fail(rpc::appError, std::format("no record named '{}'", name));
-                return;
-            }
-            auto value = it->second();
-            auto file = params.value("file", "");
-            if (file.empty()) {
-                LOG_EVENT("Code", "CodeRecord", name).text(value.dump());
-            } else {
-                std::ofstream out(file, std::ios::app);
-                out << Json{{"record", name}, {"value", value}}.dump() << "\n";
-                LOG_EVENT("Code", "CodeRecordWritten", file).text(std::format("record {} written to {}", name, file));
-            }
-            responder.respond(value);
-        });
-    registry.add(
-        {
             .name = "code.diff",
             .summary = "Compare the working tree with a base: a revision, head (HEAD), last (HEAD~1) or branch (the merge base with main); off drops "
                        "it. The base is checked out in a worktree under .ngen-code/base and indexed there, on a thread of its own; the "
@@ -2169,8 +1984,6 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("drawer-select", "code.drawer.select", selectLinesParser);
     console.add("drawer-copy", "code.drawer.copy", ConsoleCommands::none);
     console.add("reindex", "code.reindex", reindexParser);
-    console.add("screenshot", "code.screenshot", pathParser);
-    console.add("record", "code.record", recordParser);
     console.add("flow", "code.flow.open", nameParser);
     console.add("flow-close", "code.flow.close", ConsoleCommands::none);
     console.add("step", "code.flow.step", stepParser);
@@ -2178,10 +1991,6 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("column", "code.flow.focus", columnParser);
     console.add("edge-open", "code.edge.open", edgeOpenParser);
     console.add("edge-hover", "code.edge.hover", edgeHoverParser);
-    console.add("go-back", "code.history.back", ConsoleCommands::none);
-    console.add("go-forward", "code.history.forward", ConsoleCommands::none);
-    console.add("pane", "code.pane", paneParser);
-    console.add("layout-reset", "code.layout.reset", ConsoleCommands::none);
     console.add("group", "code.flow.group", groupParser);
     console.add("follow", "code.follow", optionalNameParser);
     console.add("threads", "code.threads.show", threadsParser);

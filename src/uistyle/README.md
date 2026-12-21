@@ -8,7 +8,8 @@ both use it, so the two tools look the same. It depends on ImGui and on FreeType
 ## Where it sits
 
 `uistyle::apply()` runs once at start-up, right after `ImGui::CreateContext()` and before the first frame: in `ImGuiBackendVulkan::init`
-for the view (`src/imguibackendvulkan.cpp`) and in `runWindow` for introspect (`src/apps/introspect.cpp`). It replaces ImGui's style,
+for the view (`src/imguibackendvulkan.cpp`) and in `Shell::run` for the tools in the app shell, `ngen-code` and `ngen-introspect`
+(`src/appshell/appshell.cpp`). It replaces ImGui's style,
 sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothing changes it afterwards. No record shows the style and no method changes it.
 
 ## The style

@@ -121,6 +121,8 @@ Each library documents its design and rules in a README next to the code:
   changes, and how they are read and set at runtime.
 - [`src/rpc/README.md`](src/rpc/README.md) — how ngen processes and agents talk: JSON-RPC over loopback TCP, discovery, threading, adding a method, records.
 - [`src/uistyle/README.md`](src/uistyle/README.md) — the tools' ImGui style: palette, shapes, the embedded fonts, rasterized by FreeType.
+- [`src/appshell/README.md`](src/appshell/README.md) — the app shell every windowed tool runs in: window, frame loop, endpoint, panes and their layout, back and forward, `app.*`.
+- [`src/uiwidgets/README.md`](src/uiwidgets/README.md) — the widgets a tool draws with: the canvas and the text view.
 - [`src/introspect/README.md`](src/introspect/README.md) — `ngen-introspect`: every running process's records in a window or on the command line, and calling their methods.
 - [`src/code/README.md`](src/code/README.md) — `ngen-code`: the code as a graph from the build's targets and libclang, its layout, the canvas and its commands.
 - [`src/build/README.md`](src/build/README.md) — the self-hosted build system: framework, IR, runner, bootstrap.

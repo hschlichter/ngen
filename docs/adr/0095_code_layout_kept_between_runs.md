@@ -52,6 +52,11 @@ Rejected:
 - `src/code/ui/codewindow.cpp`: `draw` (restoring), `buildLayout`, `dockClosedPanes`, `drawPaneButtons`, `drawDrawer`'s empty state;
   `src/code/ui/flowpane.cpp`: `drawEmpty`; `src/code/flownav.*`: `closeFlow`, `clearFlow`.
 - Records: `code.canvas`'s `layout` (`file`, `restored`) and `flow_open`; `code.pane` takes `flow` and `code`.
+- Since [ADR 96](0096_tools_in_an_app_shell_with_shared_widgets.md) (2026-12-21), the layout is the app shell's, for every tool on it:
+  `ShellOptions::defaultLayoutFile` and `--layout` (`src/appshell/appshell.*`), the `[NgenCode][Panes]` section and the restore in
+  `appshell::PaneSet` (`src/appshell/panes.*`); `layoutsettings.*` is gone. The log events are `LayoutRestored` and `LayoutSaved` in
+  category `Engine`, and `app.window`'s `layout` replaces `code.canvas`'s ([ADR 97](0097_app_names_every_tool_answers.md)).
+  `ngen-introspect` keeps its layout the same way, in `.ngen-introspect/layout.ini`.
 - Checked headless with `--layout`: a first run opened the flow and code panes empty and closed the outline; with the drawer's node edited to
   200 pixels in the file, a second run restored it (`restored: true`, the outline closed, the drawer 200 pixels high).
 

@@ -54,7 +54,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [37](0037_packing_inside_build_system.md) | 2026-09-29 | Packing inside the build system (`pack_rule`) | Superseded by 42 |
 | [38](0038_one_packer_program_per_type.md) | 2026-09-29 | One packer program per asset type, with a fixed contract | Accepted |
 | [39](0039_asset_ids_are_paths.md) | 2026-09-29 | Asset ids are paths; the version is the content hash | Accepted |
-| [40](0040_program_mains_in_src_apps.md) | 2026-09-29 | Every program's `main` in `src/apps/` | Accepted |
+| [40](0040_program_mains_in_src_apps.md) | 2026-09-29 | Every program's `main` in `src/apps/` | Accepted; the shared shell's place superseded by 96 |
 | [41](0041_pipeline_registry.md) | 2026-09-29 | A pipeline registry: nothing waits for a shader | Accepted |
 | [42](0042_separate_asset_server.md) | 2026-10-01 | A separate `ngen-asset-server`; the build stays one-shot | Accepted |
 | [43](0043_packed_data_streamed_over_rpc.md) | 2026-10-01 | Packed data streamed over RPC; the view needs a server | Accepted |
@@ -110,6 +110,8 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [93](0093_code_panes_dock_on_imgui_docking_branch.md) | 2026-12-17 | ngen-code's panes dock, on Dear ImGui's docking branch; a double click opens one pane | Accepted; the layout not saved superseded by 95 |
 | [94](0094_code_changes_against_a_base_worktree.md) | 2026-12-17 | ngen-code compares the working tree with a base commit indexed in its own worktree, through a cache seeded by the working tree's | Accepted |
 | [95](0095_code_layout_kept_between_runs.md) | 2026-12-17 | ngen-code keeps its panes' layout between runs; every pane opens on its own | Accepted |
+| [96](0096_tools_in_an_app_shell_with_shared_widgets.md) | 2026-12-21 | Windowed tools run in an app shell and draw with shared widgets; the shell draws through a backend, SDL's renderer for now | Accepted |
+| [97](0097_app_names_every_tool_answers.md) | 2026-12-21 | Every tool in the app shell answers the same names: `app.*` for its window, `introspect.record` for a record at a frame | Accepted |
 
 ## By area
 
@@ -117,7 +119,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 - **RHI:** 2, 19, 20, 21, 25, 64
 - **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79
 - **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88
-- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95
+- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73
 - **Observability, configuration and layering:** 10, 23, 24, 31, 46, 47, 48, 62, 63, 74, 75, 76, 78, 81, 82, 83, 84, 85
 

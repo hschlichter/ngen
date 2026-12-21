@@ -2,7 +2,9 @@
 
 #include <imgui.h>
 
-// The canvas's camera for one frame: world units to screen pixels and back, for the canvas and the layers drawn over it.
+namespace uiwidgets {
+
+// A canvas's camera for one frame: world units to screen pixels and back, for the canvas and what a tool draws on it.
 struct CanvasView {
     ImVec2 origin;
     ImVec2 size;
@@ -25,3 +27,5 @@ struct CanvasView {
         return point.x >= origin.x && point.x <= origin.x + size.x && point.y >= origin.y && point.y <= origin.y + size.y;
     }
 };
+
+} // namespace uiwidgets

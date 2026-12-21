@@ -6,8 +6,9 @@ folders. The layout follows only the structure, so its patterns show: the fan of
 
 ![ngen-code at Targets detail: every target in its row by link order, renderer selected with its links out in blue and in in yellow](../../screenshots/code_targets.png)
 
-`ngen-code` reads and shows code; it does not edit code. It has a window (SDL renderer and Dear ImGui, as `ngen-introspect`) and a command
-line for agents.
+`ngen-code` reads and shows code; it does not edit code. It has a window and a command line for agents. The window runs in the
+[app shell](../appshell/README.md), as `ngen-introspect`'s does: the shell has the window, the frame loop, the panes and their layout, back and
+forward, and the methods every tool answers (`app.*`). The canvas and the code pane draw with the [widgets](../uiwidgets/README.md).
 
 ## Where it sits
 
@@ -103,7 +104,7 @@ or the threads legend.
 | F | Fits the whole graph |
 | C, *Show code*, toolbar *Code* | Opens the selection's code |
 | Escape | Clears the selection |
-| Toolbar arrows, mouse back and forward, Alt+Left, Alt+Right | Go back and forward through earlier selections (`selectionhistory.*`, `CanvasState::history`); a new selection drops those ahead; 200 are kept |
+| Toolbar arrows, mouse back and forward, Alt+Left, Alt+Right | Go back and forward through earlier selections (`selectionhistory.*`, on the app shell's `SelectionHistory` in `CanvasState::history`); a new selection drops those ahead; 200 are kept |
 | Drag in the minimap (bottom right) | Moves the view |
 
 **A selection draws its edges.**
@@ -114,8 +115,8 @@ or the threads legend.
 - A class stands for its members (`edgesWithMembers`). It draws its own references and those of each member, except those between its
   members. The inspector's USES and USED BY list them with the member they go through ("via addPass").
 
-**The lines open.** The selection's lines and Follow's lines are drawn edges (`DrawnEdge` in `CanvasState::drawnEdges`; their shapes on
-screen and the hit test in `ui/canvasedge.*`). A hover within
+**The lines open.** The selection's lines and Follow's lines are drawn edges (`DrawnEdge` in `CanvasState::drawnEdges`), each a line on the
+widgets' canvas (`uiwidgets::CanvasLine`, which has the hover, the label and the tip). A hover within
 6 pixels of one, or 3 pixels over a symbol's row, highlights it. A click on it opens it (`openEdge` in `flownav.*`):
 
 | Line | A click |
@@ -141,6 +142,7 @@ first.
 ### Panes
 
 The panes are windows in a Dear ImGui dockspace (the `docking` branch): Outline, Changes, Canvas, Flow, Code and Inspector.
+`CodeWindow::declarePanes` declares them to the app shell's pane set, which docks, closes, reopens and keeps them.
 
 - **Outline** (left) lists the find results and the targets by row. Against a base, it lists the changed targets first under CHANGED, and
   shows each changed row's glyph, colour and line counts.
@@ -160,7 +162,7 @@ Each pane except the canvas closes by its tab's close button. The buttons at the
 
 - At the start, the outline (with the Changes pane as a tab) is left, the inspector right, and the canvas between them.
 - The flow pane and the code pane dock under the canvas when they open, the code pane lowest.
-- A closed pane opens again where it was docked, or floats if it floated (`CodeWindow::dockClosedPanes`).
+- A closed pane opens again where it was docked, or floats if it floated (`appshell::PaneSet`).
 - A pane stays open until you close it. An empty pane says what fills it.
 
 **Following the selection.** Once a frame, `followSelection` updates the open flow pane and code pane to a new selection. A selection made in
@@ -170,7 +172,7 @@ the flow pane does not count. The camera does not move.
 
 Focusing an existing column keeps the columns stepped into. The code pane also follows the flow pane's focused column.
 
-**The layout is kept between runs** in `.ngen-code/layout.ini` (`layoutsettings.*`): Dear ImGui's ini file plus a `[NgenCode][Panes]`
+**The layout is kept between runs** in `.ngen-code/layout.ini`, by the app shell: Dear ImGui's ini file plus a `[NgenCode][Panes]`
 section that lists the open panes. A run with `--script` or `--frames` keeps no layout unless `--layout=PATH` names a file, so a scripted
 run always starts from the same layout.
 
@@ -383,7 +385,7 @@ Each command is an RPC method. The console commands call the same methods, and `
 | Record | Holds |
 |---|---|
 | `code.index` | variant; libclang's version; counts of targets, header groups, files, symbols and edges by kind; units done and with errors (the first error of each); the index cache (folder, units from it and parsed, stale entries, bytes read and written); times of import, units (wall and work), merge and layout |
-| `code.canvas` | the view: centre, zoom, detail, viewport, `pan_pending`, visible boxes, chips and edges, draw and frame time; the panes as drawn (name, docked, size) and which are open; the layout file and whether this run restored it; the code pane: node, file, files, mode, *Changes only*, current change or hunk and their count, selected lines and their location; the unfolded class and its member count; whether change marks show; the history (position, length, what back and forward select); the drawn edges (`edges`: index, kind, direction, near and far end, label, whether it leaves its box and its exit label shows, and what a click opens: a flow and call number, or a jump), the hovered edge and the edge a command holds |
+| `code.canvas` | the view: centre, zoom, detail, viewport, `pan_pending`, visible boxes, chips and edges, draw and frame time; the code pane: node, file, files, mode, *Changes only*, current change or hunk and their count, selected lines and their location; the unfolded class and its member count; whether change marks show; the drawn edges (`edges`: index, kind, direction, near and far end, label, whether it leaves its box and its exit label shows, and what a click opens: a flow and call number, or a jump), the hovered edge and the edge a command holds |
 | `code.selection` | the selected node, its parent and children, its edge counts by kind and direction, a class's counts with its members' (`with_members`), its code files; against a base, its change (as `code.change`) |
 | `code.flow` | the flow pane: open or not, its columns (function, selected step), the focused column; for the focused column: the function, calls, groups (row, heading, kind, calls, calls in its head, open), the program and threads, the selected step (number, code, line, targets, hand-offs, inferred); the function followed; against a base: each column's calls added, removed and moved, the focused column's changed steps and rows and removed calls, *Changed only* |
 | `code.threads` | the threads overlay: on or off, the program, its threads (name, entry, functions reached), the number of hand-offs and of shared ones (inferred) |
@@ -410,12 +412,7 @@ Each command is an RPC method. The console commands call the same methods, and `
 | `code.drawer.mode {mode, changes_only?}` | `drawer-mode current\|diff [whole\|changes]` | Sets the code pane's mode; Diff shows the whole file or only git's hunks |
 | `code.drawer.hunk {step?, index?}` | `hunk next\|prev\|<n>` | In Diff mode, steps to a change (or hunk, with *Changes only*) |
 | `code.links.covered {show}` | — | The *All links* switch |
-| `code.history.back`, `code.history.forward` | `go-back`, `go-forward` | Selects the previous or next selection and flies to it |
-| `code.pane {name, open?}` | `pane outline\|inspector\|changes\|flow\|code [open\|close]` | Shows or hides a pane; without `open`, toggles it |
-| `code.layout.reset` | `layout-reset` | Puts every pane back where it starts |
 | `code.reindex {fresh?}` | `reindex [fresh]` | Imports and indexes again through the cache; `fresh` parses every unit |
-| `code.screenshot {path}` | `screenshot <path>` | Writes the next frame as PNG |
-| `code.record {name, file?}` | `record <record> [file]` | Appends a record to a file as one JSON line, or logs it |
 | `code.flow {name}` | — | A function's flow: steps (with call numbers), groups, main loop, member uses, threads |
 | `code.flow.open {name}` | `flow <name>` | Opens the flow pane on a function as its only column, follows it, flies there |
 | `code.flow.close` | `flow-close` | Closes the flow pane |
@@ -433,6 +430,12 @@ Each command is an RPC method. The console commands call the same methods, and `
 | `code.changes.view {view}` | `changes-view lines\|structure` | The Changes pane's view |
 | `code.change {name}` | — | One node's change: status, lines, hunks, members, edges and calls added and removed, its users; also a node only the base has |
 
+The window's own are the app shell's, as in every tool (`src/appshell/README.md`): the record `app.window` (the panes, open and docked, the
+layout file and whether this run restored it, the history and what back and forward select), `app.history.back` and `app.history.forward`
+(`go-back`, `go-forward`: select the previous or next selection and fly to it), `app.pane {name, open?}` (`pane outline|changes|flow|code|inspector
+[open|close]`), `app.layout.reset` (`layout-reset`), `app.screenshot {path}` (`screenshot <path>`) and `introspect.record {name, path?}`
+(`record <record> [path]`).
+
 A name is `#<id>`, a full name (`FrameGraph::addPass`, `src/renderer/framegraph`, `renderer`) or a short name. If several nodes share a short
 name, it resolves in this order: target, header group, file, type, function, method, alias, variable, field.
 
@@ -444,15 +447,16 @@ The log category is `Code`:
 | `CodeUnitFailed` | A unit did not parse (warning) |
 | `CodeLayoutFinished` | The layout is done |
 | `CodeFlowFinished` | Flows are done: functions with a flow, calls, thread starts, programs with threads, hand-offs |
-| `CodeSelected`, `CodeFound`, `CodeRecord`, `CodeHistoryMoved` | A selection, a find, a record, a move through the history |
+| `CodeSelected`, `CodeFound`, `CodeHistoryMoved` | A selection, a find, a move through the history |
 | `CodeFlowOpened`, `CodeFlowSteppedIn`, `CodeFollowed` | The flow pane opens, steps in; Follow starts |
 | `CodeEdgeOpened` | A drawn edge is opened: its kind, and the flow and call it opened or the node it jumped to |
 | `CodeDiffStarted`, `CodeDiffFinished`, `CodeDiffFailed` | A comparison starts, ends (counts of changes; the base's units from its cache, the seed and parsed), fails |
 | `CodeBasePrepared` | The base worktree is made or moved: submodules linked, checked out and missing |
 | `CodeBaseSubmoduleMissing` | A submodule commit is missing (warning) |
 | `CodeBuildModelRebased` | The base took the head's targets |
-| `CodeLayoutRestored`, `CodeLayoutSaved` | The pane layout is read or written |
 | `CodeCopied` | Lines are copied from the code pane, with their location |
+
+The shell logs the window's events in category `Engine`: `LayoutRestored`, `LayoutSaved`, `ScreenshotWritten`, `Record`, `RecordWritten`.
 
 ## Command line
 

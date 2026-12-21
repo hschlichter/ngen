@@ -3,8 +3,9 @@
 #include "canvasstate.h"
 #include "codeproject.h"
 
-// Back and forward through the selections, as a browser through pages: what the toolbar's arrows, the mouse's back and forward buttons,
-// Alt+Left and Alt+Right and the commands do, on CanvasState alone (no ImGui). See src/code/README.md, "The window".
+// Back and forward through the selections, as a browser through pages, on CanvasState alone (no ImGui): what the app shell's arrows, the
+// mouse's back and forward buttons, Alt+Left and Alt+Right and app.history.* do in ngen-code, through its History. See src/code/README.md,
+// "The window".
 
 // Records the selection when it changed since the last call: a new selection drops what was ahead of the one shown, as a browser does. A
 // cleared selection is not recorded. Call once a frame.

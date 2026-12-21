@@ -1,10 +1,12 @@
 #pragma once
 
+#include "appshell.h"
 #include "canvasstate.h"
 #include "changespane.h"
 #include "codecanvas.h"
 #include "codeproject.h"
 #include "flowpane.h"
+#include "textview.h"
 
 #include <nlohmann/json.hpp>
 
@@ -22,11 +24,13 @@
 
 class CodeWindow {
 public:
+    // Declares the panes in the shell's pane set, their open flags in `canvas`. Once, before the first frame.
+    auto declarePanes(appshell::Shell& shell, CodeProject& project, CanvasState& canvas) -> void;
     // Fills the program's window. Main thread, once a frame.
-    auto draw(CodeProject& project, CanvasState& canvas) -> void;
+    auto draw(appshell::Shell& shell, CodeProject& project, CanvasState& canvas) -> void;
 
 private:
-    auto drawToolbar(CodeProject& project, CanvasState& canvas) -> void;
+    auto drawToolbar(appshell::Shell& shell, CodeProject& project, CanvasState& canvas) -> void;
     auto drawOutline(const CodeModel& model, CanvasState& canvas, const ChangeSet* marks) -> void;
     auto drawInspector(const CodeModel& model, CanvasState& canvas, const ChangeSet* changes) -> void;
     // The selected node's change against the base: lines per path, changed and removed members, edges and calls added and removed, and
@@ -39,45 +43,17 @@ private:
     auto drawDrawer(const CodeModel& model, CanvasState& canvas, const ChangeSet* changes) -> void;
     // The drawer's Diff mode: the file's unified diff against the base, read once per file and base, at the node's first hunk.
     auto drawDiff(const CodeModel& model, CanvasState& canvas, const ChangeSet& changes, const FileDiff* file) -> void;
-    // Begins a pane's window (end it with ImGui::End) and notes how it is drawn in canvas.panesDrawn.
-    auto beginPane(const char* name, bool* open, ImGuiWindowFlags flags, CanvasState& canvas) -> bool;
-    auto buildLayout(ImGuiID dockspace, ImVec2 size, CanvasState& canvas) -> void;
-    // Docks a pane that opens again where it starts, when it was docked as it closed.
-    auto dockClosedPanes(ImGuiID dockspace, CanvasState& canvas, const CodeModel* model) -> void;
     auto drawStatus(const CodeProject& project, const CanvasState& canvas) -> void;
-    // Line selection in the drawer's code, called in its child after the rows: a press on a row starts it, a drag or a Shift press extends
-    // it, Escape clears it; Ctrl+C or the context menu asks for a copy. `view` names what the rows are (a new one clears the selection),
-    // `originY` is the first row's top on screen.
-    enum class CopyRequest {
-        None,
-        WithLocation,
-        Location,
-    };
-    auto selectLines(CanvasState& canvas, const std::string& view, float originY, float lineHeight, uint32_t rows) -> CopyRequest;
     // Puts the selection's excerpt, or its location alone, on the clipboard.
-    auto copySelection(const CanvasState& canvas, CopyRequest request) -> void;
-    // The selection's header line in the drawer: how many lines, and a Copy button.
-    auto drawSelectionBar(CanvasState& canvas) -> void;
-    // The panes' buttons at the toolbar's right end.
-    auto drawPaneButtons(CodeProject& project, CanvasState& canvas, bool hasFlow) -> void;
+    auto copySelection(const CanvasState& canvas, uiwidgets::CopyRequest request) -> void;
     // A row naming a node: click selects it, double-click opens it (openNode).
     // A row naming a node: a click selects it, a double click opens it. With `marks`, a changed node has its glyph before its name and its
     // line counts after it.
     auto nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id, const char* suffix, const ChangeSet* marks = nullptr) -> void;
 
     CodeCanvas canvasView;
-    // The dockspace's layout is built on the first frame; then each pane by name, whether it was open last frame and whether it was docked
-    // when last drawn.
-    bool layoutBuilt = false;
-    // The first frame of a layout restored from the ini file: every open pane is where it was.
-    bool restoring = false;
-    std::map<std::string, bool> paneShown;
-    std::map<std::string, bool> paneDocked;
-    // Panes that opened before the node they dock under was ready: they dock on a later frame.
-    std::set<std::string> dockPending;
     FlowPane flowPane;
     ChangesPane changesPane;
-    bool changesWasOpen = false;
     std::string findText;
     std::vector<NodeId> findResults;
     // The file the drawer shows, read when the drawer's node changes.
@@ -105,11 +81,8 @@ private:
     std::string diffRevision;
     std::string diffError;
     bool diffWhole = false;
-    // The drawer's line selection: what its rows are, the row it started at (from 1, -1 for none), whether a drag extends it, and what
-    // the excerpt was made from.
-    std::string selectionView;
-    int32_t selectionAnchor = -1;
-    bool selectionDragging = false;
+    // The drawer's rows, in Current or Diff mode, and what the selection's excerpt was made from.
+    uiwidgets::TextView textView;
     std::string excerptView;
     uint32_t excerptFirst = 0;
     uint32_t excerptLast = 0;

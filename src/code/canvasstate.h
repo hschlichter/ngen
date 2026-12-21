@@ -1,6 +1,9 @@
 #pragma once
 
+#include "canvascamera.h"
 #include "codegraph.h"
+#include "history.h"
+#include "textselection.h"
 
 #include <cstdint>
 #include <string>
@@ -36,9 +39,6 @@ enum class Detail : uint8_t {
     Symbols,
 };
 
-// The frames a camera flight takes: the same every time, so a script's screenshot after one is the same picture.
-inline constexpr uint32_t flyFrameCount = 15;
-
 // An edge the canvas drew for the selection or for Follow, which a hover highlights and a click opens. A click on a link, an include or a
 // base selects the far end and flies there; on a reference or a Follow call it opens the flow of the function that makes the call, at
 // that call's step (flowFunction and flowStep), and selects the far end when no call made it (a type used, a field read).
@@ -60,19 +60,12 @@ struct DrawnEdge {
 };
 
 struct CanvasState {
-    // The world point at the viewport's centre, and screen pixels per world unit.
-    float centreX = 0.0f;
-    float centreY = 0.0f;
-    float zoom = 0.1f;
+    // The world point at the viewport's centre, screen pixels per world unit, a flight under way and a pan a command asked for.
+    uiwidgets::CanvasCamera camera;
     // Requests, taken by the canvas at its next frame.
     bool fitRequested = true;
     bool frameRequested = false;
     NodeId frameNode = rootNode;
-    // A move of the view by screen pixels, right and down, as a drag the other way would make; taken once no fit, frame or flight is pending,
-    // so it moves from where they end.
-    float panX = 0.0f;
-    float panY = 0.0f;
-    std::string screenshotPath;
     // 0 when nothing is selected.
     NodeId selected = rootNode;
     bool drawerOpen = false;
@@ -104,19 +97,13 @@ struct CanvasState {
     bool flyRequested = false;
     NodeId flySymbol = 0;
 
-    // Back and forward through what was selected: every node selected, oldest first, and the one shown (an index into it). Written by
-    // noteSelection() once a frame.
-    std::vector<NodeId> history;
-    size_t historyAt = 0;
+    // Back and forward through what was selected. Written by noteSelection() once a frame.
+    appshell::SelectionHistory<NodeId> history;
 
-    // The window's panes, each a docked window open until closed (the flow pane and the code drawer above, empty until they show something),
-    // and a request to put every pane back where it starts.
+    // Which of the window's panes are open, each a docked window open until closed (the flow pane and the code drawer above, empty until
+    // they show something). The app shell's pane set opens, closes and keeps them; the commands here open them without a window.
     bool outlineOpen = true;
     bool inspectorOpen = true;
-    bool layoutResetRequested = false;
-    // The file the panes' layout is kept in between runs (empty: not kept), and whether this run's came from it.
-    std::string layoutFile;
-    bool layoutRestored = false;
     // Changes against a base (CodeProject::setBase): whether the canvas, the flow pane and the inspector mark them, the Changes pane
     // (open from when a base is set until closed) and its view, and the flow pane's Changed only, which leaves out calls and groups the
     // change did not touch.
@@ -133,22 +120,12 @@ struct CanvasState {
     // The lines selected in the drawer, from 1, in the rows it shows (the file's lines, or the diff's rows in Diff mode); 0 for none. A new
     // file or mode clears them. The selection as it is copied, its location and its lines in a fenced block, written by the drawer when
     // the selection changes.
-    uint32_t drawerSelectFirst = 0;
-    uint32_t drawerSelectLast = 0;
+    uiwidgets::TextSelection drawerSelection;
     std::string drawerExcerpt;
     int32_t drawerHunkStep = 0;
     int32_t drawerHunkGoTo = -1;
     int32_t drawerHunk = -1;
     uint32_t drawerHunks = 0;
-
-    // Each pane as the window drew it last frame.
-    struct PaneDrawn {
-        std::string name;
-        bool docked = false;
-        float width = 0.0f;
-        float height = 0.0f;
-    };
-    std::vector<PaneDrawn> panesDrawn;
 
     // Written by the canvas each frame.
     float viewportWidth = 0.0f;
@@ -167,11 +144,6 @@ struct CanvasState {
     double drawMs = 0.0;
     double frameMs = 0.0;
     uint64_t frame = 0;
-    // The camera's flight: frames left, and where it ends.
-    uint32_t flyFrames = 0;
-    float flyX = 0.0f;
-    float flyY = 0.0f;
-    float flyZoom = 1.0f;
 
     // Opens the code drawer on a node, at one of its files (empty: the first).
     auto showCode(NodeId node, std::string file = {}) -> void {

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "canvasedge.h"
+#include "canvasline.h"
 #include "canvasstate.h"
 #include "canvasview.h"
 #include "codeproject.h"
@@ -20,12 +20,12 @@ auto threadColor(uint32_t thread) -> ImU32;
 
 class FlowLayer {
 public:
-    // Returns the edges drawn, and adds each to `edges` and its shape to `shapes`, for its hover, its click and its exit label.
-    auto drawFollow(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list, std::vector<DrawnEdge>& edges, std::vector<EdgeShape>& shapes) -> uint32_t;
-    auto drawThreads(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> void;
+    // Returns the edges drawn, and adds each to `edges` and its line to `lines`, index for index, for its hover, its click and its exit label.
+    auto drawFollow(const CodeModel& model, const CanvasState& canvas, const uiwidgets::CanvasView& view, ImDrawList* list, std::vector<DrawnEdge>& edges, std::vector<uiwidgets::CanvasLine>& lines) -> uint32_t;
+    auto drawThreads(const CodeModel& model, const CanvasState& canvas, const uiwidgets::CanvasView& view, ImDrawList* list) -> void;
     // The threads' legend, top right under the level of detail. Returns the rectangle it covers (min x, min y, max x, max y), none when no
     // program has threads; the canvas keeps box labels out of it.
-    auto drawThreadLegend(const CodeModel& model, const CanvasState& canvas, const CanvasView& view, ImDrawList* list) -> std::optional<ImVec4>;
+    auto drawThreadLegend(const CodeModel& model, const CanvasState& canvas, const uiwidgets::CanvasView& view, ImDrawList* list) -> std::optional<ImVec4>;
 
 private:
     // Where a symbol draws this frame: its row, or a row unfolded under its chip's bars (each chip's unfolded rows one under another).

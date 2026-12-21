@@ -366,10 +366,7 @@ auto jumpTo(const CodeModel& model, CanvasState& canvas, NodeId node) -> void {
     } else {
         return;
     }
-    canvas.flyX = x;
-    canvas.flyY = y;
-    canvas.flyZoom = canvas.zoom;
-    canvas.flyFrames = flyFrameCount;
+    canvas.camera.flyTo(x, y, canvas.camera.zoom);
 }
 
 auto openEdge(const CodeModel& model, CanvasState& canvas, const DrawnEdge& edge) -> void {

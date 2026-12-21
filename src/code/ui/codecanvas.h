@@ -1,6 +1,6 @@
 #pragma once
 
-#include "canvasedge.h"
+#include "canvas.h"
 #include "canvasstate.h"
 #include "codediff.h"
 #include "codeproject.h"
@@ -51,23 +51,13 @@ private:
     auto updateMemberPanel(const CodeModel& model, const CanvasState& canvas) -> void;
     // The member (or the class) under a world point in the member panel, or 0 when the point is outside it.
     auto memberAt(float worldX, float worldY) const -> NodeId;
-    auto frameRect(CanvasState& canvas, ImVec2 size, float x, float y, float width, float height, float maxZoom) -> void;
 
     // The changes drawn this frame, or null.
     const ChangeSet* marked = nullptr;
     FlowLayer flowLayer;
     MemberPanel memberPanel;
-    bool dragging = false;
-    // The press is the right button's: a drag pans, a release selects nothing.
-    bool panHeld = false;
-    // The press started on the minimap: the view follows the mouse until release.
-    bool minimapHeld = false;
-    ImVec2 dragStart;
-    float dragCentreX = 0.0f;
-    float dragCentreY = 0.0f;
-    // The shapes of CanvasState::drawnEdges, index for index, and the edge under the mouse last frame (-1 for none): a click on it opens it.
-    std::vector<EdgeShape> edgeShapes;
-    int32_t mouseEdge = -1;
+    // The canvas's input, its lines and their labels, and the minimap.
+    uiwidgets::Canvas surface;
     // The selected symbol's references by far file and direction, as a click opens them; made again for another selection or model.
     const CodeModel* referencesModel = nullptr;
     NodeId referencesOf = 0;

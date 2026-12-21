@@ -1,7 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "codecanvas.h"
 
-#include "canvasview.h"
 #include "changemarks.h"
 #include "flownav.h"
 
@@ -18,6 +17,8 @@
 #include <optional>
 #include <set>
 #include <tuple>
+
+using uiwidgets::CanvasView;
 
 namespace {
 
@@ -58,7 +59,7 @@ auto chipCentre(const LayoutChip& chip) -> ImVec2 {
 }
 
 auto drawCurve(ImDrawList* list, const CanvasView& view, ImVec2 from, ImVec2 to, ImU32 color, float thickness) -> std::array<ImVec2, 4> {
-    auto points = verticalCurve(view.toScreen(from.x, from.y), view.toScreen(to.x, to.y));
+    auto points = uiwidgets::verticalCurve(view.toScreen(from.x, from.y), view.toScreen(to.x, to.y));
     list->AddBezierCubic(points[0], points[1], points[2], points[3], color, thickness);
     return points;
 }
@@ -67,11 +68,6 @@ auto rectOf(const CanvasView& view, float x, float y, float width, float height)
     auto min = view.toScreen(x, y);
     auto max = view.toScreen(x + width, y + height);
     return ImVec4(min.x, min.y, max.x, max.y);
-}
-
-auto brighter(ImU32 color) -> ImU32 {
-    auto c = ImGui::ColorConvertU32ToFloat4(color);
-    return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x + (1.0f - c.x) * 0.45f, c.y + (1.0f - c.y) * 0.45f, c.z + (1.0f - c.z) * 0.45f, 1.0f));
 }
 
 // A curve as drawCurve draws it, dashed: an edge a change added or removed.
@@ -127,21 +123,13 @@ auto kindColor(NodeKind kind) -> ImU32 {
     }
 }
 
-auto CodeCanvas::frameRect(CanvasState& canvas, ImVec2 size, float x, float y, float width, float height, float maxZoom) -> void {
-    float zoomX = size.x * 0.8f / std::max(width, 1.0f);
-    float zoomY = size.y * 0.8f / std::max(height, 1.0f);
-    canvas.zoom = std::clamp(std::min({zoomX, zoomY, maxZoom}), 0.02f, 6.0f);
-    canvas.centreX = x + width * 0.5f;
-    canvas.centreY = y + height * 0.5f;
-}
-
 auto CodeCanvas::applyRequests(const CodeModel& model, CanvasState& canvas, ImVec2 size) -> void {
     const auto& layout = model.layout;
+    auto& camera = canvas.camera;
     if (canvas.fitRequested) {
         canvas.fitRequested = false;
-        frameRect(canvas, size, 0.0f, 0.0f, layout.worldWidth, layout.worldHeight, 6.0f);
         // The whole graph, not 80 % of it: fitting is the overview.
-        canvas.zoom = std::min(size.x / layout.worldWidth, size.y / layout.worldHeight) * 0.97f;
+        camera.fitRect(size.x, size.y, 0.0f, 0.0f, layout.worldWidth, layout.worldHeight);
     }
     // A flight to a symbol's row (opening a flow, stepping in or back): the same frames every time, so a script's screenshot after it is
     // the same picture.
@@ -149,28 +137,16 @@ auto CodeCanvas::applyRequests(const CodeModel& model, CanvasState& canvas, ImVe
         canvas.flyRequested = false;
         if (auto place = rowOf(model.graph, layout, canvas.flySymbol)) {
             const auto& chip = layout.chips[place->chip];
-            canvas.flyZoom = std::clamp(canvas.zoom, 1.2f, 2.0f);
+            float zoom = std::clamp(camera.zoom, 1.2f, 2.0f);
             // The chip in the middle, its calls' edges fanning out either side; never further left than the chip's left edge 24 pixels in.
-            float chipLeft = (24.0f - size.x * 0.5f) / canvas.flyZoom;
-            canvas.flyX = std::min(chip.x + chip.width * 0.5f, chip.x - chipLeft);
-            canvas.flyY = (place->y0 + place->y1) * 0.5f;
-            canvas.flyFrames = flyFrameCount;
+            float chipLeft = (24.0f - size.x * 0.5f) / zoom;
+            camera.flyTo(std::min(chip.x + chip.width * 0.5f, chip.x - chipLeft), (place->y0 + place->y1) * 0.5f, zoom);
         }
     }
-    if (canvas.flyFrames > 0) {
-        float t = 1.0f / (float) canvas.flyFrames;
-        canvas.centreX += (canvas.flyX - canvas.centreX) * t;
-        canvas.centreY += (canvas.flyY - canvas.centreY) * t;
-        canvas.zoom *= std::pow(canvas.flyZoom / canvas.zoom, t);
-        canvas.flyFrames--;
-    }
+    camera.stepFlight();
+    // A pan waits for a frame request, so it moves from where the frame ends.
     if (!canvas.frameRequested) {
-        if (!canvas.fitRequested && !canvas.flyRequested && canvas.flyFrames == 0 && (canvas.panX != 0.0f || canvas.panY != 0.0f)) {
-            canvas.centreX += canvas.panX / canvas.zoom;
-            canvas.centreY += canvas.panY / canvas.zoom;
-            canvas.panX = 0.0f;
-            canvas.panY = 0.0f;
-        }
+        camera.takePan();
         return;
     }
     canvas.frameRequested = false;
@@ -182,21 +158,21 @@ auto CodeCanvas::applyRequests(const CodeModel& model, CanvasState& canvas, ImVe
     }
     const auto& node = graph.node(id);
     if (const auto* box = layout.findBox(id)) {
-        frameRect(canvas, size, box->x, box->y, box->width, box->height, zoomFor(Detail::Files));
+        camera.frameRect(size.x, size.y, box->x, box->y, box->width, box->height, zoomFor(Detail::Files));
         return;
     }
     if (node.kind == NodeKind::File) {
         if (const auto* chip = layout.findChip(id)) {
-            frameRect(canvas, size, chip->x - 260.0f, chip->y - 120.0f, chip->width + 520.0f, chip->height + 240.0f, 1.6f);
+            camera.frameRect(size.x, size.y, chip->x - 260.0f, chip->y - 120.0f, chip->width + 520.0f, chip->height + 240.0f, 1.6f);
         }
         return;
     }
     if (isSymbol(node.kind)) {
         auto top = topLevelSymbol(graph, id);
         if (const auto* chip = layout.findChip(graph.fileOf(top))) {
-            canvas.zoom = std::max(canvas.zoom, 1.6f);
-            canvas.centreX = chip->x + chip->width * 0.5f;
-            canvas.centreY = chip->y + chip->height * 0.5f;
+            camera.zoom = std::max(camera.zoom, 1.6f);
+            camera.centreX = chip->x + chip->width * 0.5f;
+            camera.centreY = chip->y + chip->height * 0.5f;
         }
     }
 }
@@ -229,7 +205,7 @@ auto CodeCanvas::updateMemberPanel(const CodeModel& model, const CanvasState& ca
     const auto& graph = model.graph;
     memberPanel = MemberPanel{};
     auto selected = canvas.selected;
-    if (selected == rootNode || !isSymbol(graph.node(selected).kind) || detailFor(canvas.zoom) != Detail::Symbols) {
+    if (selected == rootNode || !isSymbol(graph.node(selected).kind) || detailFor(canvas.camera.zoom) != Detail::Symbols) {
         return;
     }
     auto top = topLevelSymbol(graph, selected);
@@ -321,28 +297,21 @@ auto CodeCanvas::memberAt(float worldX, float worldY) const -> NodeId {
 auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, const ChangeSet* changes) -> void {
     auto start = std::chrono::steady_clock::now();
     marked = changes;
-    auto& io = ImGui::GetIO();
     size.x = std::max(size.x, 64.0f);
     size.y = std::max(size.y, 64.0f);
-    ImVec2 origin = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("##canvas", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
-    bool hovered = ImGui::IsItemHovered();
-    bool active = ImGui::IsItemActive();
-    bool activated = ImGui::IsItemActivated();
-    bool released = ImGui::IsItemDeactivated();
-    auto* list = ImGui::GetWindowDrawList();
-    list->PushClipRect(origin, origin + size, true);
-    list->AddRectFilled(origin, origin + size, backgroundColor);
+    surface.begin("##canvas", size, backgroundColor);
+    auto origin = surface.origin();
+    auto* list = surface.drawList();
     canvas.viewportWidth = size.x;
     canvas.viewportHeight = size.y;
     canvas.frame++;
-    canvas.frameMs = io.DeltaTime * 1000.0;
+    canvas.frameMs = ImGui::GetIO().DeltaTime * 1000.0;
 
     if (model == nullptr) {
         const char* text = "Indexing the code...";
         auto textSize = ImGui::CalcTextSize(text);
         list->AddText(origin + (size - textSize) * 0.5f, dimTextColor, text);
-        list->PopClipRect();
+        surface.end();
         return;
     }
     applyRequests(*model, canvas, size);
@@ -350,79 +319,29 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
     const auto& layout = model->layout;
     LayoutRules rules;
 
-    // The minimap's rectangle, bottom right; a press there moves the view while held.
-    float miniWidth = 220.0f;
-    float miniHeight = miniWidth * layout.worldHeight / std::max(layout.worldWidth, 1.0f);
-    if (miniHeight > 180.0f) {
-        miniHeight = 180.0f;
-        miniWidth = miniHeight * layout.worldWidth / std::max(layout.worldHeight, 1.0f);
-    }
-    ImVec2 miniMin(origin.x + size.x - miniWidth - 12.0f, origin.y + size.y - miniHeight - 12.0f);
-    ImVec2 miniMax = miniMin + ImVec2(miniWidth, miniHeight);
-    auto inMinimap = [&](ImVec2 point) {
-        return point.x >= miniMin.x && point.x <= miniMax.x && point.y >= miniMin.y && point.y <= miniMax.y;
-    };
-
-    // Input: wheel zooms about the cursor, a right-button drag pans, a click selects, a double-click frames or opens the code.
-    CanvasView view{origin, size, canvas.centreX, canvas.centreY, canvas.zoom};
-    if (hovered && io.MouseWheel != 0.0f) {
-        canvas.flyFrames = 0;
-        auto before = view.toWorld(io.MousePos);
-        canvas.zoom = std::clamp(canvas.zoom * std::pow(1.15f, io.MouseWheel), 0.02f, 6.0f);
-        canvas.centreX = before.x - (io.MousePos.x - origin.x - size.x * 0.5f) / canvas.zoom;
-        canvas.centreY = before.y - (io.MousePos.y - origin.y - size.y * 0.5f) / canvas.zoom;
-    }
-    // The right button drags the view; the left selects, and moves the view while held on the minimap.
-    if (activated) {
-        dragging = false;
-        panHeld = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
-        dragStart = io.MousePos;
-        dragCentreX = canvas.centreX;
-        dragCentreY = canvas.centreY;
-        minimapHeld = !panHeld && inMinimap(io.MousePos);
-    }
-    if (active && minimapHeld) {
-        float u = std::clamp((io.MousePos.x - miniMin.x) / miniWidth, 0.0f, 1.0f);
-        float v = std::clamp((io.MousePos.y - miniMin.y) / miniHeight, 0.0f, 1.0f);
-        canvas.centreX = u * layout.worldWidth;
-        canvas.centreY = v * layout.worldHeight;
-        dragging = true;
-    } else if (active && !panHeld && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
-        // A left press that moved is no click.
-        dragging = true;
-    } else if (active && panHeld && ImGui::IsMouseDragging(ImGuiMouseButton_Right, 3.0f)) {
-        dragging = true;
-        canvas.flyFrames = 0;
-        auto delta = io.MousePos - dragStart;
-        canvas.centreX = dragCentreX - delta.x / canvas.zoom;
-        canvas.centreY = dragCentreY - delta.y / canvas.zoom;
-    }
-    view = CanvasView{origin, size, canvas.centreX, canvas.centreY, canvas.zoom};
+    // Input: wheel zooms about the cursor, a right-button drag pans, a click selects or opens the line under it, a double-click frames or
+    // opens the code.
+    auto input = surface.input(canvas.camera, uiwidgets::MinimapDesc{.worldWidth = layout.worldWidth, .worldHeight = layout.worldHeight});
+    auto view = input.view;
     // The member panel drawn last frame is over the chips: a click there picks a member.
     updateMemberPanel(*model, canvas);
     auto pick = [&](ImVec2 world) {
         auto member = memberAt(world.x, world.y);
         return member != rootNode ? member : hitTest(*model, world.x, world.y);
     };
-    // A click on an edge drawn last frame opens it; a click anywhere else selects what is under it.
-    bool onEdge = mouseEdge >= 0 && mouseEdge < (int32_t) canvas.drawnEdges.size();
-    if (released && !panHeld && !dragging && !minimapHeld) {
-        if (onEdge) {
-            openEdge(*model, canvas, canvas.drawnEdges[(size_t) mouseEdge]);
-        } else {
-            auto world = view.toWorld(io.MousePos);
-            canvas.selected = pick(world);
-        }
+    if (input.clickedLine >= 0) {
+        openEdge(*model, canvas, canvas.drawnEdges[(size_t) input.clickedLine]);
+    } else if (input.clicked) {
+        canvas.selected = pick(input.mouseWorld);
     }
-    if (hovered && !onEdge && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !inMinimap(io.MousePos)) {
-        auto world = view.toWorld(io.MousePos);
-        auto hit = pick(world);
+    if (input.doubleClicked) {
+        auto hit = pick(input.mouseWorld);
         if (hit != rootNode) {
             openNode(*model, canvas, hit);
         }
     }
     // Keys while the canvas is focused: F fits, C opens the selection's code, Escape clears the selection.
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !io.WantTextInput) {
+    if (input.keys) {
         if (ImGui::IsKeyPressed(ImGuiKey_F)) {
             canvas.fitRequested = true;
         }
@@ -434,8 +353,8 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         }
     }
 
-    auto detail = detailFor(canvas.zoom);
-    float zoom = canvas.zoom;
+    auto detail = detailFor(canvas.camera.zoom);
+    float zoom = canvas.camera.zoom;
     auto selected = canvas.selected;
     NodeId selectedOwner = selected != rootNode ? graph.ownerOf(selected) : rootNode;
     NodeId selectedFile = selected != rootNode ? graph.fileOf(selected) : rootNode;
@@ -447,11 +366,15 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
     uint32_t visibleChips = 0;
     uint32_t visibleEdges = 0;
 
+    // The edges drawn for the selection and Follow, and their lines on the canvas, index for index: a line's label names its far end.
     canvas.drawnEdges.clear();
-    edgeShapes.clear();
-    auto addEdge = [&](DrawnEdge edge, EdgeShape shape) {
+    surface.clearLines();
+    auto addEdge = [&](DrawnEdge edge, uiwidgets::CanvasLine line) {
+        if (!edge.label.empty()) {
+            line.label = std::format("{} {}", edge.outgoing ? "to" : "from", edge.label);
+        }
         canvas.drawnEdges.push_back(std::move(edge));
-        edgeShapes.push_back(shape);
+        surface.addLine(std::move(line));
     };
     // The box a node is in, on screen.
     auto boxRectOf = [&](NodeId id) {
@@ -646,7 +569,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             auto other = outgoing ? edge.to : edge.from;
             auto home = boxRectOf(selected);
             addEdge(DrawnEdge{.kind = "link", .outgoing = outgoing, .near = selected, .far = other, .label = edgeLabel(*model, selected, other)},
-                    EdgeShape{.points = points, .nearAtStart = outgoing, .nearBox = home, .nearEnd = home, .farEnd = boxRectOf(other), .color = color, .thickness = 2.5f});
+                    uiwidgets::CanvasLine{.points = points, .nearAtStart = outgoing, .nearBox = home, .nearEnd = home, .farEnd = boxRectOf(other), .color = color, .thickness = 2.5f});
         }
     }
     // Edges from the selection's chip to other chips, each with what a click on it does (`edgeFor`, by the far file).
@@ -671,7 +594,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             auto cmax = view.toScreen(chip->x + chip->width, chip->y + chip->height);
             list->AddRect(cmin, cmax, color, 3.0f * zoom, 0, 1.5f);
             visibleEdges++;
-            addEdge(edgeFor(file), EdgeShape{.points = points, .nearAtStart = outgoing, .nearBox = boxRectOf(from), .nearEnd = fromRect, .farEnd = ImVec4(cmin.x, cmin.y, cmax.x, cmax.y), .color = color, .thickness = 2.0f});
+            addEdge(edgeFor(file), uiwidgets::CanvasLine{.points = points, .nearAtStart = outgoing, .nearBox = boxRectOf(from), .nearEnd = fromRect, .farEnd = ImVec4(cmin.x, cmin.y, cmax.x, cmax.y), .color = color, .thickness = 2.0f});
         }
     };
     if (selectedIsFile) {
@@ -814,39 +737,29 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
     }
 
     // The flow and the threads, over the selection's edges.
-    visibleEdges += flowLayer.drawFollow(*model, canvas, view, list, canvas.drawnEdges, edgeShapes);
+    {
+        std::vector<DrawnEdge> followEdges;
+        std::vector<uiwidgets::CanvasLine> followLines;
+        visibleEdges += flowLayer.drawFollow(*model, canvas, view, list, followEdges, followLines);
+        for (size_t i = 0; i < followEdges.size(); i++) {
+            addEdge(std::move(followEdges[i]), std::move(followLines[i]));
+        }
+    }
 
     // The edge under the mouse, within 6 pixels and not over either end, or the one a command holds: drawn brighter and thicker, its far
-    // end outlined. Its name and what a click does show by the mouse, after the labels.
-    mouseEdge = -1;
-    if (hovered && !dragging && !panHeld && !inMinimap(io.MousePos) && !edgeShapes.empty()) {
-        // Over a symbol's row the mouse must be closer, so a row a line crosses can still be clicked.
-        auto world = view.toWorld(io.MousePos);
-        auto under = memberAt(world.x, world.y);
+    // end outlined. Its name and what a click does show by the mouse, after the labels. Over a symbol's row the mouse must be closer, so a
+    // row a line crosses can still be clicked.
+    float tolerance = 6.0f;
+    if (input.hovered) {
+        auto under = memberAt(input.mouseWorld.x, input.mouseWorld.y);
         if (under == rootNode) {
-            under = hitTest(*model, world.x, world.y);
+            under = hitTest(*model, input.mouseWorld.x, input.mouseWorld.y);
         }
-        bool overRow = under != rootNode && isSymbol(graph.node(under).kind);
-        float best = overRow ? 3.0f : 6.0f;
-        for (size_t i = 0; i < edgeShapes.size(); i++) {
-            float distance = distanceToEdge(edgeShapes[i], io.MousePos);
-            if (distance < best) {
-                best = distance;
-                mouseEdge = (int32_t) i;
-            }
+        if (under != rootNode && isSymbol(graph.node(under).kind)) {
+            tolerance = 3.0f;
         }
     }
-    canvas.hoveredEdge = mouseEdge;
-    if (canvas.hoveredEdge < 0 && canvas.heldEdge >= 0 && canvas.heldEdge < (int32_t) edgeShapes.size()) {
-        canvas.hoveredEdge = canvas.heldEdge;
-    }
-    if (canvas.hoveredEdge >= 0) {
-        const auto& shape = edgeShapes[(size_t) canvas.hoveredEdge];
-        const auto& p = shape.points;
-        auto bright = brighter(shape.color);
-        list->AddBezierCubic(p[0], p[1], p[2], p[3], bright, shape.thickness + 2.5f);
-        list->AddRect(ImVec2(shape.farEnd.x, shape.farEnd.y), ImVec2(shape.farEnd.z, shape.farEnd.w), bright, 3.0f, 0, 2.5f);
-    }
+    canvas.hoveredEdge = surface.hoverLines(tolerance, canvas.heldEdge);
     if (canvas.showThreads) {
         flowLayer.drawThreads(*model, canvas, view, list);
     }
@@ -918,11 +831,11 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
 
     // What the canvas draws over its top corners (the breadcrumb, the level of detail, the threads' legend), over the member panel. Box
     // labels stay out of it.
-    std::vector<ImVec4> covered;
+    uiwidgets::LabelPlacer placer;
     if (canvas.showThreads) {
         auto legend = flowLayer.drawThreadLegend(*model, canvas, view, list);
         if (legend) {
-            covered.push_back(*legend);
+            placer.cover(*legend);
         }
     }
 
@@ -939,13 +852,13 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         }
         auto textSize = ImGui::CalcTextSize(crumbs.c_str());
         list->AddRectFilled(origin + ImVec2(8.0f, 8.0f), origin + ImVec2(24.0f, 16.0f) + textSize, IM_COL32(0x1e, 0x22, 0x29, 0xe0), 4.0f);
-        covered.emplace_back(origin.x + 8.0f, origin.y + 8.0f, origin.x + 24.0f + textSize.x, origin.y + 16.0f + textSize.y);
+        placer.cover(ImVec4(origin.x + 8.0f, origin.y + 8.0f, origin.x + 24.0f + textSize.x, origin.y + 16.0f + textSize.y));
         list->AddText(origin + ImVec2(16.0f, 12.0f), textColor, crumbs.c_str());
         auto detailText = std::format("{} · {:.0f} %", detailName(detail), zoom * 100.0f);
         auto detailSize = ImGui::CalcTextSize(detailText.c_str());
         ImVec2 detailPos(origin.x + size.x - detailSize.x - 20.0f, origin.y + 12.0f);
         list->AddRectFilled(detailPos - ImVec2(8.0f, 4.0f), detailPos + detailSize + ImVec2(8.0f, 4.0f), IM_COL32(0x1e, 0x22, 0x29, 0xe0), 4.0f);
-        covered.emplace_back(detailPos.x - 8.0f, detailPos.y - 4.0f, detailPos.x + detailSize.x + 8.0f, detailPos.y + detailSize.y + 4.0f);
+        placer.cover(ImVec4(detailPos.x - 8.0f, detailPos.y - 4.0f, detailPos.x + detailSize.x + 8.0f, detailPos.y + detailSize.y + 4.0f));
         list->AddText(detailPos, textColor, detailText.c_str());
     }
 
@@ -960,69 +873,15 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             }
             return boxA.width * boxA.height > boxB.width * boxB.height;
         });
-        std::vector<ImVec4> taken = covered;
         float labelSize = 13.0f;
-        auto overlaps = [&](const ImVec4& rect) {
-            for (const auto& other : taken) {
-                if (rect.x < other.z && rect.z > other.x && rect.y < other.w && rect.w > other.y) {
-                    return true;
-                }
-            }
-            return false;
-        };
         // Where each drawn edge leaves the box of its near end: a label naming its far end, after the selected box's own label and before
         // the other boxes'. One that would cover another label is left out; the hovered edge's goes first.
         bool exitLabelsPlaced = false;
-        auto placeExitLabels = [&]() {
-            exitLabelsPlaced = true;
-            std::vector<size_t> order;
-            for (size_t i = 0; i < edgeShapes.size(); i++) {
-                order.push_back(i);
-            }
-            std::stable_partition(order.begin(), order.end(), [&](size_t i) {
-                return (int32_t) i == canvas.hoveredEdge;
-            });
-            for (auto i : order) {
-                auto& edge = canvas.drawnEdges[i];
-                const auto& shape = edgeShapes[i];
-                if (edge.label.empty() || shape.nearBox.z <= shape.nearBox.x) {
-                    continue;
-                }
-                if (!exitPoint(shape, 14.0f)) {
-                    continue;
-                }
-                edge.leaves = true;
-                auto text = std::format("{} {}", edge.outgoing ? "to" : "from", edge.label);
-                auto textSize = font()->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, text.c_str());
-                // Just outside the box, or further along the line when that is taken, so labels of lines leaving side by side spread out.
-                std::optional<ImVec4> placed;
-                for (float margin : {14.0f, 40.0f, 70.0f, 105.0f, 145.0f}) {
-                    auto exit = exitPoint(shape, margin);
-                    if (!exit || !view.contains(*exit)) {
-                        continue;
-                    }
-                    ImVec4 rect(exit->x - textSize.x * 0.5f - 4.0f, exit->y - textSize.y * 0.5f - 2.0f, exit->x + textSize.x * 0.5f + 4.0f, exit->y + textSize.y * 0.5f + 2.0f);
-                    if (!overlaps(rect)) {
-                        placed = rect;
-                        break;
-                    }
-                }
-                if (!placed) {
-                    continue;
-                }
-                auto rect = *placed;
-                taken.push_back(rect);
-                edge.exitLabel = true;
-                bool lit = (int32_t) i == canvas.hoveredEdge;
-                list->AddRectFilled(ImVec2(rect.x, rect.y), ImVec2(rect.z, rect.w), IM_COL32(0x17, 0x1a, 0x21, 0xe8), 3.0f);
-                list->AddRect(ImVec2(rect.x, rect.y), ImVec2(rect.z, rect.w), lit ? brighter(shape.color) : shape.color, 3.0f, 0, lit ? 1.5f : 1.0f);
-                list->AddText(font(), 12.0f, ImVec2(rect.x + 4.0f, rect.y + 2.0f), lit ? IM_COL32_WHITE : titleColor, text.c_str());
-            }
-        };
         for (auto boxIndex : labelled) {
             const auto& box = layout.boxes[boxIndex];
             if (box.node != selected && !exitLabelsPlaced) {
-                placeExitLabels();
+                surface.placeLineLabels(placer);
+                exitLabelsPlaced = true;
             }
             const auto& node = graph.node(box.node);
             auto textSize = font()->CalcTextSizeA(labelSize, FLT_MAX, 0.0f, node.name.c_str());
@@ -1033,30 +892,26 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             shift = std::max(shift, view.origin.x + 4.0f - rect.x);
             rect.x += shift;
             rect.z += shift;
-            bool covers = false;
-            for (const auto& other : taken) {
-                if (rect.x < other.z && rect.z > other.x && rect.y < other.w && rect.w > other.y) {
-                    covers = true;
-                    break;
-                }
-            }
-            if (covers) {
+            if (!placer.place(rect)) {
                 continue;
             }
-            taken.push_back(rect);
             list->AddRectFilled(ImVec2(rect.x, rect.y), ImVec2(rect.z, rect.w), IM_COL32(0x17, 0x1a, 0x21, 0xd0), 3.0f);
             ImU32 color = box.node == selected ? accentColor : titleColor;
             list->AddText(font(), labelSize, ImVec2(rect.x + 3.0f, rect.y + 2.0f), color, node.name.c_str());
         }
         if (!exitLabelsPlaced) {
-            placeExitLabels();
+            surface.placeLineLabels(placer);
+        }
+        const auto& lines = surface.lines();
+        for (size_t i = 0; i < lines.size(); i++) {
+            canvas.drawnEdges[i].leaves = lines[i].leaves;
+            canvas.drawnEdges[i].exitLabel = lines[i].labelShown;
         }
     }
 
     // The hovered edge's far end and what a click on it does, by the mouse (or, held by a command, where it leaves its box).
     if (canvas.hoveredEdge >= 0) {
         const auto& edge = canvas.drawnEdges[(size_t) canvas.hoveredEdge];
-        const auto& shape = edgeShapes[(size_t) canvas.hoveredEdge];
         auto title = std::format("{} {}", edge.outgoing ? "to" : "from", edge.label);
         std::string action;
         if (edge.flowFunction != rootNode && edge.flowStep >= 0) {
@@ -1068,40 +923,24 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         } else {
             action = std::format("click: go to {}", graph.node(edge.far).name);
         }
-        ImVec2 at = io.MousePos + ImVec2(16.0f, 18.0f);
-        if (canvas.hoveredEdge != mouseEdge) {
-            at = exitPoint(shape, 14.0f).value_or(bezierAt(shape.points, 0.5f)) + ImVec2(12.0f, 14.0f);
-        }
-        auto titleSize = font()->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, title.c_str());
-        auto actionSize = font()->CalcTextSizeA(11.5f, FLT_MAX, 0.0f, action.c_str());
-        ImVec2 boxSize(std::max(titleSize.x, actionSize.x) + 16.0f, titleSize.y + actionSize.y + 12.0f);
-        at.x = std::min(at.x, origin.x + size.x - boxSize.x - 4.0f);
-        at.y = std::min(at.y, origin.y + size.y - boxSize.y - 4.0f);
-        list->AddRectFilled(at, at + boxSize, IM_COL32(0x1e, 0x22, 0x29, 0xf4), 4.0f);
-        list->AddRect(at, at + boxSize, brighter(shape.color), 4.0f, 0, 1.2f);
-        list->AddText(font(), 13.0f, at + ImVec2(8.0f, 5.0f), IM_COL32_WHITE, title.c_str());
-        list->AddText(font(), 11.5f, at + ImVec2(8.0f, 7.0f + titleSize.y), dimTextColor, action.c_str());
+        surface.drawLineTip(title, action);
     }
 
     // The minimap: every box, and the view's rectangle.
     {
-        list->AddRectFilled(miniMin - ImVec2(4.0f, 4.0f), miniMax + ImVec2(4.0f, 4.0f), IM_COL32(0x1e, 0x22, 0x29, 0xf0), 4.0f);
-        float scale = miniWidth / layout.worldWidth;
+        std::vector<uiwidgets::MinimapItem> items;
+        items.reserve(layout.boxes.size());
         for (const auto& box : layout.boxes) {
             auto color = box.node == selectedOwner ? accentColor : IM_COL32(0x46, 0x4e, 0x5f, 0xff);
             if (box.node != selectedOwner && changes != nullptr && changeOf(*changes, box.node) != Change::None) {
                 color = changeColor(changeOf(*changes, box.node));
             }
-            list->AddRectFilled(miniMin + ImVec2(box.x, box.y) * scale, miniMin + ImVec2(box.x + box.width, box.y + box.height) * scale, color);
+            items.push_back(uiwidgets::MinimapItem{.x = box.x, .y = box.y, .width = box.width, .height = box.height, .color = color});
         }
-        auto topLeft = view.toWorld(origin);
-        auto bottomRight = view.toWorld(origin + size);
-        ImVec2 vmin(std::max(miniMin.x + topLeft.x * scale, miniMin.x), std::max(miniMin.y + topLeft.y * scale, miniMin.y));
-        ImVec2 vmax(std::min(miniMin.x + bottomRight.x * scale, miniMax.x), std::min(miniMin.y + bottomRight.y * scale, miniMax.y));
-        list->AddRect(vmin, vmax, accentColor, 0.0f, 0, 1.5f);
+        surface.drawMinimap(items, accentColor);
     }
 
-    list->PopClipRect();
+    surface.end();
     canvas.visibleBoxes = visibleBoxes;
     canvas.visibleChips = visibleChips;
     canvas.visibleEdges = visibleEdges;

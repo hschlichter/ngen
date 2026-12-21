@@ -278,6 +278,9 @@ Finds processes through `.ngen-discovery/` in the working directory. A target is
 | `call <target> <method> [params-json]` | Call a method. |
 | `log [options]` | Record the log of every process, merged by time. |
 
+The window runs in the app shell: `--frames=N`, `--screenshot=PATH`, `--script=FILE`, `--layout=PATH` (default `.ngen-introspect/layout.ini`),
+`--select=TARGET/RECORD`, `--log`. It is a process of kind `introspect` with records `app.window` and `introspect.window`.
+
 | Log option | Does |
 |---|---|
 | `--output=FILE` | Write the log to a file (sorted, when done). |
@@ -367,8 +370,21 @@ Run from the repository root. A name is `#<id>`, a full name (`FrameGraph::addPa
 
 Options: `--json`, `--targets=FILE`, `--only=TEXT`, `--platform=`, `--config=`, `--fresh` (parse every unit past the index cache in
 `.ngen-code/`), `--no-cache`, and for the window `--frames=N`, `--screenshot=PATH`,
-`--script=FILE` (frames counted from when the index is ready), `--select=NAME`. Records `code.index`, `code.canvas`, `code.selection`;
+`--script=FILE` (frames counted from when the index is ready), `--select=NAME`, `--layout=PATH`. Records `code.index`, `code.canvas`, `code.selection`;
 methods and console commands in `src/code/README.md`.
+
+## Every tool in the app shell
+
+`ngen-code` and `ngen-introspect` answer these beside their own (`src/appshell/README.md`).
+
+| Console | Method | Does |
+|---|---|---|
+| | record `app.window` | The window: size, frames, panes (open, docked, size), the layout file and whether it was restored, the history. |
+| `pane <name> [open\|close]` | `app.pane {name, open?}` | Show or hide a pane; without `open`, toggle it. |
+| `layout-reset` | `app.layout.reset` | Put every pane back where it starts. |
+| `screenshot <path>` | `app.screenshot {path}` | Write the next frame as a PNG. |
+| `go-back`, `go-forward` | `app.history.back`, `app.history.forward` | Back and forward through the tool's selections. |
+| `record <record> [path]` | `introspect.record {name, path?}` | Append a record to a file as one JSON line, or log it. |
 
 ## Other programs
 
