@@ -48,6 +48,13 @@ auto drawViewMode(ImDrawList* drawList, const Square& square, ImU32 colour, floa
     drawList->PathFillConvex(colour);
 }
 
+// A filled arrowhead with its point at `tip`, pointing along `direction` (a unit vector), `length` long and as wide.
+auto arrowhead(ImDrawList* drawList, ImVec2 tip, ImVec2 direction, float length, ImU32 colour) -> void {
+    auto base = ImVec2(tip.x - direction.x * length, tip.y - direction.y * length);
+    auto side = ImVec2(-direction.y * length * 0.5f, direction.x * length * 0.5f);
+    drawList->AddTriangleFilled(tip, ImVec2(base.x + side.x, base.y + side.y), ImVec2(base.x - side.x, base.y - side.y), colour);
+}
+
 auto drawReconnect(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
     // Most of a circle, clockwise on screen from just right of the top, and an arrowhead where it ends.
     auto centre = square.at(0.5f, 0.52f);
@@ -67,6 +74,56 @@ auto drawReconnect(ImDrawList* drawList, const Square& square, ImU32 colour, flo
     drawList->AddTriangleFilled(point, outer, inner, colour);
 }
 
+auto drawSelect(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A mouse pointer leaning left: its head a triangle, its tail a bar down and to the right.
+    drawList->AddTriangleFilled(square.at(0.22f, 0.04f), square.at(0.22f, 0.80f), square.at(0.78f, 0.60f), colour);
+    drawList->AddQuadFilled(square.at(0.38f, 0.62f), square.at(0.54f, 0.56f), square.at(0.72f, 0.90f), square.at(0.56f, 0.96f), colour);
+    (void) thickness;
+}
+
+auto drawMove(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A cross with an arrowhead at each end.
+    float head = 0.24f * square.size;
+    drawList->AddLine(square.at(0.5f, 0.18f), square.at(0.5f, 0.82f), colour, thickness);
+    drawList->AddLine(square.at(0.18f, 0.5f), square.at(0.82f, 0.5f), colour, thickness);
+    arrowhead(drawList, square.at(0.5f, 0.0f), ImVec2(0.0f, -1.0f), head, colour);
+    arrowhead(drawList, square.at(0.5f, 1.0f), ImVec2(0.0f, 1.0f), head, colour);
+    arrowhead(drawList, square.at(0.0f, 0.5f), ImVec2(-1.0f, 0.0f), head, colour);
+    arrowhead(drawList, square.at(1.0f, 0.5f), ImVec2(1.0f, 0.0f), head, colour);
+}
+
+auto drawRotate(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // An axis upright through the middle, and an orbit round it seen from a little above, most of the way round, with an arrowhead where it
+    // ends at the front.
+    drawList->AddLine(square.at(0.5f, 0.02f), square.at(0.5f, 0.98f), colour, thickness);
+    auto centre = square.at(0.5f, 0.55f);
+    float radiusX = 0.46f * square.size;
+    float radiusY = 0.22f * square.size;
+    float pi = std::numbers::pi_v<float>;
+    float start = pi * 0.75f;
+    float end = start + pi * 1.55f;
+    constexpr int segments = 24;
+    for (int i = 0; i <= segments; i++) {
+        float angle = start + (end - start) * (float) i / (float) segments;
+        drawList->PathLineTo(ImVec2(centre.x + std::cos(angle) * radiusX, centre.y + std::sin(angle) * radiusY));
+    }
+    drawList->PathStroke(colour, ImDrawFlags_None, thickness);
+    auto tip = ImVec2(centre.x + std::cos(end) * radiusX, centre.y + std::sin(end) * radiusY);
+    auto along = ImVec2(-std::sin(end) * radiusX, std::cos(end) * radiusY);
+    float length = std::sqrt(along.x * along.x + along.y * along.y);
+    float head = 0.30f * square.size;
+    auto direction = ImVec2(along.x / length, along.y / length);
+    arrowhead(drawList, ImVec2(tip.x + direction.x * head * 0.6f, tip.y + direction.y * head * 0.6f), direction, head, colour);
+}
+
+auto drawScale(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // The large box's outline, the small box filled in its lower left corner, and an arrow from the small one's corner to the large one's.
+    drawList->AddRect(square.at(0.06f, 0.06f), square.at(0.94f, 0.94f), colour, 0.0f, ImDrawFlags_None, thickness);
+    drawList->AddRectFilled(square.at(0.06f, 0.56f), square.at(0.44f, 0.94f), colour);
+    drawList->AddLine(square.at(0.44f, 0.56f), square.at(0.70f, 0.30f), colour, thickness);
+    arrowhead(drawList, square.at(0.80f, 0.20f), ImVec2(0.7071f, -0.7071f), 0.26f * square.size, colour);
+}
+
 } // namespace
 
 auto drawIcon(ImDrawList* drawList, ImVec2 min, float size, Icon icon, ImU32 colour) -> void {
@@ -84,6 +141,18 @@ auto drawIcon(ImDrawList* drawList, ImVec2 min, float size, Icon icon, ImU32 col
             break;
         case Icon::Reconnect:
             drawReconnect(drawList, square, colour, thickness);
+            break;
+        case Icon::Select:
+            drawSelect(drawList, square, colour, thickness);
+            break;
+        case Icon::Move:
+            drawMove(drawList, square, colour, thickness);
+            break;
+        case Icon::Rotate:
+            drawRotate(drawList, square, colour, thickness);
+            break;
+        case Icon::Scale:
+            drawScale(drawList, square, colour, thickness);
             break;
     }
 }

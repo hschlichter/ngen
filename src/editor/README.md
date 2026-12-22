@@ -232,7 +232,7 @@ the shortcuts. The view keeps what acts on the picture: flying, picking, the giz
 - **Menu bar**: File (Open, Save, Autosave, Quit), Edit (Undo, Redo, Deselect, Frame Selected, Frame Scene), Window (every pane, and Reset
   Layout). It holds what the editor does; what the view does is on the 3D View's line.
 - **Toolbar**: back and forward through the selections (the shell's arrows, Alt+Left and Alt+Right), the gizmo tool (Select, Move, Rotate,
-  Scale), Undo, Redo, Save, the scene and its edit target (or what runs on the stage's thread), and the views attached (hover for each). The
+  Scale, as icon buttons with their names as tooltips; the tool in use drawn pressed), Undo, Redo, Save, the scene and its edit target (or what runs on the stage's thread), and the views attached (hover for each). The
   panes open and close from the Window menu. Ctrl+S, Ctrl+Z, Ctrl+Y and Esc work while no field has the keyboard.
 - **Status line**: the hosted view's status (`view.status`: frame time, the scene's state) and the asset server's (packing, queued, packer
   runs).

@@ -57,9 +57,11 @@ a Copy button for the tool's toolbar.
 ## Icons
 
 `Icon` names an icon drawn as lines and shapes into the draw list, in the text colour, at any size, so no font or image file holds it:
-`Windows` (two windows), `Overlays` (three stacked layers), `ViewMode` (a sphere half in shadow) and `Reconnect` (a circular arrow).
+`Windows` (two windows), `Overlays` (three stacked layers), `ViewMode` (a sphere half in shadow), `Reconnect` (a circular arrow), and the
+gizmo tools': `Select` (a mouse pointer), `Move` (arrows to the four sides), `Rotate` (an orbit round an upright axis) and `Scale` (a small
+box in a large one, an arrow between their corners).
 `drawIcon` draws one in a square; `iconButton(id, icon, tooltip, on)` is a square button the frame's height with the icon in it, drawn pressed
-when `on`. ngen-editor's 3D View pane uses them for the view's toolbar. A new icon is a case in `drawIcon`, drawn in the unit square.
+when `on`. ngen-editor's toolbar uses them for the gizmo tools, and its 3D View pane for the view's toolbar. A new icon is a case in `drawIcon`, drawn in the unit square.
 
 ## Files
 

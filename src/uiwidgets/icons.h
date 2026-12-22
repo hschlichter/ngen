@@ -10,6 +10,10 @@ enum class Icon {
     Overlays,  // three stacked layers: what is drawn over the picture
     ViewMode,  // a sphere lit from one side: how the picture is shaded
     Reconnect, // a circle of arrow: start again
+    Select,    // a mouse pointer: pick, nothing to drag
+    Move,      // arrows to the four sides: the move gizmo
+    Rotate,    // two curved arrows round a centre: the rotate gizmo
+    Scale,     // a small box in a large one, an arrow from one corner to the other: the scale gizmo
 };
 
 // Draws the icon in the square at `min`, `size` pixels a side.

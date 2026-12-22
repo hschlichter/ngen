@@ -3,6 +3,7 @@
 #include "appshell.h"
 #include "editorsession.h"
 #include "editorviews.h"
+#include "icons.h"
 #include "uistyle.h"
 #include "viewcontrols.h"
 #include "viewpane.h"
@@ -381,30 +382,20 @@ auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, co
     // The gizmo tool: the 3D View draws it on the selection, and a drag there is authored as a transform edit.
     struct Tool {
         const char* name;
-        const char* label;
+        uiwidgets::Icon icon;
         const char* tooltip;
     };
     static constexpr std::array<Tool, 4> tools = {{
-        {"select", "Select", "Click to select in the 3D View; no gizmo"},
-        {"translate", "Move", "The move gizmo on the selection in the 3D View"},
-        {"rotate", "Rotate", "The rotate gizmo on the selection in the 3D View"},
-        {"scale", "Scale", "The scale gizmo on the selection in the 3D View"},
+        {"select", uiwidgets::Icon::Select, "Select: click to select in the 3D View; no gizmo"},
+        {"translate", uiwidgets::Icon::Move, "Move: the move gizmo on the selection in the 3D View"},
+        {"rotate", uiwidgets::Icon::Rotate, "Rotate: the rotate gizmo on the selection in the 3D View"},
+        {"scale", uiwidgets::Icon::Scale, "Scale: the scale gizmo on the selection in the 3D View"},
     }};
     auto current = controls.tool();
     for (const auto& tool : tools) {
         ImGui::SameLine();
-        bool on = current == tool.name;
-        if (on) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        }
-        if (ImGui::Button(tool.label)) {
+        if (uiwidgets::iconButton(tool.name, tool.icon, tool.tooltip, current == tool.name)) {
             lastError = controls.setTool(tool.name).value_or("");
-        }
-        if (on) {
-            ImGui::PopStyleColor();
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", tool.tooltip);
         }
     }
     ImGui::SameLine();
