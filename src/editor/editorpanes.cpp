@@ -4,10 +4,12 @@
 #include "editorsession.h"
 #include "editorviews.h"
 #include "uistyle.h"
+#include "viewcontrols.h"
 #include "viewpane.h"
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <format>
 
 namespace {
@@ -75,6 +77,53 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .under = {"Properties"},
                    .startsOpen = true,
                    .tooltip = "The edits, oldest first; undone ones greyed until a new edit drops them"});
+    panes.declare({.name = "LOD",
+                   .dock = appshell::PaneDock::Below,
+                   .open = &lodOpen,
+                   .extent = 300.0f,
+                   .under = {"3D View"},
+                   .focusWhenOpened = true,
+                   .tooltip = "The scene's LOD heuristics: their thresholds, authored where the heuristic is"});
+    panes.declare({.name = "Streaming",
+                   .dock = appshell::PaneDock::Below,
+                   .open = &streamingOpen,
+                   .extent = 300.0f,
+                   .under = {"3D View"},
+                   .focusWhenOpened = true,
+                   .tooltip = "The scene's streaming heuristics: their load and unload radii, authored where the heuristic is"});
+    panes.declare({.name = "Camera",
+                   .dock = appshell::PaneDock::Right,
+                   .open = &cameraOpen,
+                   .extent = 380.0f,
+                   .focusWhenOpened = true,
+                   .tooltip = "The 3D View's camera: its pose, framing, the scene's cameras and the bookmarks"});
+    panes.declare({.name = "Assets",
+                   .dock = appshell::PaneDock::Below,
+                   .open = &assetsOpen,
+                   .extent = 300.0f,
+                   .under = {"3D View"},
+                   .focusWhenOpened = true,
+                   .tooltip = "The asset server: what it packs, what waits, what it packed and what failed, the clients' requests, the cache"});
+    panes.declare({.name = "Console",
+                   .dock = appshell::PaneDock::Below,
+                   .open = &consoleOpen,
+                   .extent = 300.0f,
+                   .under = {"3D View"},
+                   .focusWhenOpened = true,
+                   .tooltip = "The log of the editor, its 3D View's ngen-view and the asset server, as one list; the editor's console commands"});
+}
+
+auto EditorPanes::assetsDetail() const -> std::string {
+    if (!assetsOpen) {
+        return std::string();
+    }
+    if (assetsTab == "Requests") {
+        return "requests";
+    }
+    if (assetsTab == "Cache") {
+        return "cache";
+    }
+    return std::string();
 }
 
 auto EditorPanes::refresh(EditorSession& session) -> void {
@@ -120,12 +169,17 @@ auto EditorPanes::childrenOf(EditorSession& session, const std::string& path) ->
     return &childrenCache.emplace(path, session.stage().children(path)).first->second;
 }
 
-auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane) -> void {
+auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console) -> void {
     refresh(session);
     auto& panes = shell.panes();
+    // The menu bar takes the top of the viewport; the main window fills what is left.
+    drawMenuBar(shell, session, controls);
     appshell::beginMainWindow("ngen-editor");
-    drawToolbar(shell, session, views);
-    panes.dockspace(ImGui::GetContentRegionAvail());
+    drawToolbar(shell, session, views, controls);
+    auto avail = ImGui::GetContentRegionAvail();
+    float statusHeight = ImGui::GetFrameHeightWithSpacing();
+    panes.dockspace(ImVec2(avail.x, std::max(1.0f, avail.y - statusHeight)));
+    drawStatusLine(controls, assets);
     ImGui::End();
     shortcuts(session);
 
@@ -172,17 +226,53 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         }
         uistyle::endPanel();
     });
+    panes.drawPane("LOD", [&] {
+        if (uistyle::beginPanel("##lod")) {
+            busyLine();
+            ImGui::BeginDisabled(busy);
+            drawHeuristics(session, false);
+            ImGui::EndDisabled();
+        }
+        uistyle::endPanel();
+    });
+    panes.drawPane("Streaming", [&] {
+        if (uistyle::beginPanel("##streaming")) {
+            busyLine();
+            ImGui::BeginDisabled(busy);
+            drawHeuristics(session, true);
+            ImGui::EndDisabled();
+        }
+        uistyle::endPanel();
+    });
+    panes.drawPane("Camera", [&] {
+        if (uistyle::beginPanel("##camera")) {
+            drawCamera(session, controls);
+        }
+        uistyle::endPanel();
+    });
+    panes.drawPane("Assets", [&] {
+        if (uistyle::beginPanel("##assets")) {
+            drawAssets(assets);
+        }
+        uistyle::endPanel();
+    });
+    panes.drawPane("Console", [&] {
+        if (uistyle::beginPanel("##console")) {
+            drawConsole(shell, console);
+        }
+        uistyle::endPanel();
+    });
 }
 
-auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, const EditorViews& views) -> void {
-    if (shell.history() != nullptr) {
-        appshell::drawHistoryArrows(*shell.history());
-        ImGui::SameLine();
+auto EditorPanes::drawMenuBar(appshell::Shell& shell, EditorSession& session, ViewControls& controls) -> void {
+    if (!ImGui::BeginMainMenuBar()) {
+        return;
     }
-    if (ImGui::Button("File")) {
-        ImGui::OpenPopup("##file");
-    }
-    if (ImGui::BeginPopup("##file")) {
+    bool openRequested = false;
+    if (ImGui::BeginMenu("File")) {
+        if (ImGui::MenuItem("Open...")) {
+            openRequested = true;
+        }
         if (ImGui::MenuItem("Save", "Ctrl+S", false, session.stage().isOpen())) {
             session.save();
         }
@@ -194,24 +284,169 @@ auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, co
         if (ImGui::MenuItem("Quit")) {
             quit = true;
         }
-        ImGui::EndPopup();
+        ImGui::EndMenu();
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Edit")) {
-        ImGui::OpenPopup("##edit");
-    }
-    if (ImGui::BeginPopup("##edit")) {
+    if (ImGui::BeginMenu("Edit")) {
         if (ImGui::MenuItem("Undo", "Ctrl+Z", false, !session.undoEntries().empty())) {
             lastError = session.undo().value_or("");
         }
         if (ImGui::MenuItem("Redo", "Ctrl+Y", false, !session.redoEntries().empty())) {
             lastError = session.redo().value_or("");
         }
+        ImGui::Separator();
         if (ImGui::MenuItem("Deselect", "Esc", false, !session.selection().empty())) {
             session.select("");
         }
+        if (ImGui::MenuItem("Frame Selected", nullptr, false, !session.selection().empty())) {
+            controls.call("view.camera.frame", {{"target", session.selection()}});
+        }
+        if (ImGui::MenuItem("Frame Scene")) {
+            controls.call("view.camera.frame", {{"target", "scene"}});
+        }
+        ImGui::EndMenu();
+    }
+    // The hosted view's windows, by the menu they are in there: they open in the 3D View's frame, as the running engine's.
+    auto view = controls.snapshot();
+    if (ImGui::BeginMenu("Debug")) {
+        if (view.pid == 0) {
+            ImGui::TextDisabled("The 3D View's ngen-view isn't attached.");
+        } else if (view.windows.empty()) {
+            ImGui::TextDisabled("Asking the 3D View for its windows...");
+        }
+        std::string menu;
+        for (const auto& window : view.windows) {
+            if (window.menu != menu) {
+                if (!menu.empty()) {
+                    ImGui::Separator();
+                }
+                menu = window.menu;
+                ImGui::TextDisabled("%s", menu.c_str());
+            }
+            bool open = window.open;
+            if (ImGui::MenuItem(window.title.c_str(), nullptr, &open)) {
+                controls.openWindow(window.name, open);
+            }
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Window")) {
+        auto& panes = shell.panes();
+        for (const auto& name : panes.names()) {
+            bool open = panes.isOpen(name);
+            if (ImGui::MenuItem(name.c_str(), nullptr, &open)) {
+                panes.setOpen(name, open);
+            }
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Reset Layout")) {
+            panes.requestReset();
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::EndMainMenuBar();
+    if (openRequested) {
+        auto current = session.sceneId();
+        auto length = std::min(current.size(), openPath.size() - 1);
+        current.copy(openPath.data(), length);
+        openPath[length] = '\0';
+        ImGui::OpenPopup("Open scene");
+    }
+    if (ImGui::BeginPopupModal("Open scene", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("A USD file, relative to the editor's directory:");
+        ImGui::SetNextItemWidth(480.0f);
+        bool entered = ImGui::InputText("##path", openPath.data(), openPath.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+        if (ImGui::Button("Open") || entered) {
+            lastError = session.open(openPath.data()).value_or("");
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) {
+            ImGui::CloseCurrentPopup();
+        }
         ImGui::EndPopup();
     }
+}
+
+auto EditorPanes::drawStatusLine(ViewControls& controls, EditorAssets& assets) -> void {
+    auto view = controls.snapshot();
+    ImGui::Separator();
+    if (view.pid == 0) {
+        ImGui::TextDisabled("3D View: no view attached");
+    } else if (view.status.is_object()) {
+        auto text = view.status.value("text", std::string());
+        ImGui::TextColored(ImVec4(0.25f, 0.67f, 0.78f, 1.0f), "ngen-view %d", view.pid);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", text.empty() ? std::format("{:.1f} ms", view.status.value("frameMs", 0.0)).c_str() : text.c_str());
+    } else {
+        ImGui::TextDisabled("ngen-view %d", view.pid);
+    }
+    auto server = assets.snapshot();
+    ImGui::SameLine();
+    ImGui::TextDisabled("   |   ");
+    ImGui::SameLine();
+    if (!server.connected) {
+        ImGui::TextDisabled("asset server: %s", server.error.empty() ? "connecting" : server.error.c_str());
+    } else if (server.status.is_object()) {
+        ImGui::TextDisabled("asset server %d: %lld packing, %lld queued, %lld packer runs", server.pid, (long long) server.status.value("tasksRunning", (int64_t) 0), (long long) server.status.value("tasksQueued", (int64_t) 0), (long long) server.status.value("packerRuns", (int64_t) 0));
+    } else {
+        ImGui::TextDisabled("asset server %d", server.pid);
+    }
+}
+
+auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewControls& controls) -> void {
+    if (shell.history() != nullptr) {
+        appshell::drawHistoryArrows(*shell.history());
+        ImGui::SameLine();
+    }
+    // The gizmo tool: the 3D View draws it on the selection, and a drag there is authored as a transform edit.
+    struct Tool {
+        const char* name;
+        const char* label;
+        const char* tooltip;
+    };
+    static constexpr std::array<Tool, 4> tools = {{
+        {"select", "Select", "Click to select in the 3D View; no gizmo"},
+        {"translate", "Move", "The move gizmo on the selection in the 3D View"},
+        {"rotate", "Rotate", "The rotate gizmo on the selection in the 3D View"},
+        {"scale", "Scale", "The scale gizmo on the selection in the 3D View"},
+    }};
+    auto current = controls.tool();
+    for (const auto& tool : tools) {
+        ImGui::SameLine();
+        bool on = current == tool.name;
+        if (on) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        }
+        if (ImGui::Button(tool.label)) {
+            lastError = controls.setTool(tool.name).value_or("");
+        }
+        if (on) {
+            ImGui::PopStyleColor();
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", tool.tooltip);
+        }
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("|");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(session.undoEntries().empty());
+    if (ImGui::Button("Undo")) {
+        lastError = session.undo().value_or("");
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(session.redoEntries().empty());
+    if (ImGui::Button("Redo")) {
+        lastError = session.redo().value_or("");
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!session.stage().isOpen());
+    if (ImGui::Button("Save")) {
+        session.save();
+    }
+    ImGui::EndDisabled();
     ImGui::SameLine();
     if (auto running = session.stage().busy()) {
         auto title = std::format("{}   {} ... {:.1f} s{}", session.sceneId(), *running, session.stage().busyMs() / 1000.0, session.queuedCount() > 0 ? std::format(", {} queued", session.queuedCount()) : std::string());
@@ -239,7 +474,7 @@ auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, co
         ImGui::SameLine();
         ImGui::TextColored(errorText, "%s", lastError.c_str());
     }
-    shell.panes().drawButtons();
+    // The panes open and close from the Window menu, not here.
 }
 
 auto EditorPanes::shortcuts(EditorSession& session) -> void {

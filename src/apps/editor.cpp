@@ -7,7 +7,9 @@
 //       View pane hosts; the shell's flags as every tool has them
 
 #include "appshell.h"
+#include "editorassets.h"
 #include "editorcommands.h"
+#include "editorconsole.h"
 #include "editorpanes.h"
 #include "editorsession.h"
 #include "editorviews.h"
@@ -16,6 +18,7 @@
 #include "profile.h"
 #include "profilecommands.h"
 #include "usddiagnostics.h"
+#include "viewcontrols.h"
 #include "viewpane.h"
 #include "windowbackendsdl.h"
 
@@ -53,6 +56,7 @@ public:
         registerEditorMethods(shell.registry(), session, views);
         registerEditorConsoleCommands(shell.console());
         registerEditorRecords(shell.records(), session, views);
+        registerEditorToolCommands(shell.registry(), shell.console(), shell.records(), session, controls, assets, console);
         // The profiler's records: the 3D View pane's upload is a zone, its frames shown and input to shown are plots.
         profile::registerProfileRecords(shell.records());
         panes.declare(shell);
@@ -64,12 +68,15 @@ public:
         session.update();
         views.update(session);
         viewPane.update(shell, session.sceneId());
+        controls.update(views, viewPane.viewPid(), panes.cameraShown());
+        assets.update(panes.assetsDetail());
+        console.update(viewPane.viewPid());
         selections.note(session.selection(), std::string());
         return session.opening() ? appshell::ToolState::Starting : appshell::ToolState::Ready;
     }
 
     auto draw(appshell::Shell& shell) -> void override {
-        panes.draw(shell, session, views, viewPane);
+        panes.draw(shell, session, views, viewPane, controls, assets, console);
         if (panes.quitRequested()) {
             shell.requestQuit();
         }
@@ -113,6 +120,10 @@ private:
     std::string scene;
     ViewProcess::Options viewOptions;
     EditorSession session;
+    // Declared before the views, so they go after them: the views' endpoint thread answers the hosted view's calls into the controls.
+    ViewControls controls;
+    EditorAssets assets;
+    EditorConsole console;
     EditorViews views;
     EditorPanes panes;
     ViewPane viewPane;

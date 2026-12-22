@@ -23,8 +23,12 @@ stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
 | `editorstage.*` | `EditorStage`: the stage, opened and its payloads loaded on a thread of its own, its layer stack and edit target, prims by path, local transforms and visibility authored into the edit target, a prim's specs in a layer captured and put back (for undo), saving. The only file that includes OpenUSD; it builds as C++20, as OpenUSD's headers require, and its header has no USD types |
 | `editorsession.*` | `EditorSession`: the stage, the undo history, the selection, autosave, the calls queued while the stage is busy, the previews for the views. The panes and the RPC methods call the same functions |
 | `editorcommands.*` | the RPC methods, console commands and the `editor` and `history` records |
-| `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them |
-| `editorpanes.*` | `EditorPanes`: the toolbar and the Scene, 3D View, Properties, Layers and History panes |
+| `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them; calls to a view, with or without an answer |
+| `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar, toolbar and status line, and the Scene, 3D View, Properties, Layers, History, LOD, Streaming, Camera and Assets panes |
+| `viewcontrols.*` | `ViewControls`: what the editor sets and reads of the hosted view: the gizmo tool, its windows, its status, the camera and bookmarks |
+| `editorassets.*` | `EditorAssets`: the link to the asset server (its records) the Assets pane shows, and repacks |
+| `editorconsole.*` | `EditorConsole`: the Console pane's log (the editor's ring, the hosted view's and the asset server's streams) and its command line |
+| `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `editor.debugWindow`, `editor.console`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`) |
 | `viewpane.*` | `ViewPane`: the 3D View pane. It shows the newest frame as a texture, forwards input, keeps the camera a new view starts at, and has the `viewpane.*` methods and the `viewpane` record |
 | `viewprocess.*` | `ViewProcess`: the hosted view's life. It makes the shared frames, starts the view, sees it attach and end, and stops it for a new one |
 | `childprocess.*` | `ChildProcess`: a process started in its own session (`posix_spawn`), its output in a file, one fd passed as fd 3, and its end seen through a pidfd |
@@ -136,11 +140,9 @@ goes on with gizmo moves as local opinions.
   every attached view as `view.editor.preview {prim, matrix}`, which the view holds as the same local opinion. The prim moves in the views
   at once (about 75 ms on the stream world, a frame of each), and the saved layer replaces the opinion without a move. Visibility, attributes
   and variants have no preview: the view keeps no local opinion of them, and they show when the layer arrives.
-- **LOD and streaming tuning.** Thresholds and radii tuned in a view's LOD or Streaming window are the view's overrides. *Author* there (or
-  the view's `view.lod.author`) sends each overridden value as `prim.setAttribute` on the heuristic's prim, and the editor authors it where
-  the heuristic is authored ("Attributes", below). The view drops the override when the saved layer arrives holding its values.
-- **Variants.** A variant picked in an attached view's Hierarchy window is sent as `prim.setVariant`, in place of the view's session
-  selection.
+- **The gizmo tool.** The editor's toolbar picks Select, Move, Rotate or Scale and sets it in the hosted view (`view.gizmo.tool`); a view
+  draws gizmos only while it is attached to an editor. Its LOD and Streaming windows show the runtime's levels and residency and tune
+  nothing: thresholds and radii are edited in the editor's LOD and Streaming panes ("The tools", below), and variants in Properties.
 
 ## Attributes and variants
 
@@ -182,6 +184,10 @@ a payload not loaded: the call is made once the stage is back, and the log says 
 | `view.editor.attach {port, pid}` | | a view attaching: the editor connects to its port; answers the editor's pid |
 | `viewpane.reconnect` | `view-reconnect` | start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame |
 | `viewpane.resize {width, height}` | `view-resize <w> <h>` | the size the view renders at, in pixels, for a script; `0 0` follows the pane again |
+| `editor.tool {tool?}` | `tool [select\|translate\|rotate\|scale]` | the gizmo tool the 3D View draws; without one answers it |
+| `assets.repack {ids}` | `repack <asset>...` | has the asset server pack the assets again, though their cache is up to date |
+| `editor.debugWindow {name, open}` | | opens or closes one of the 3D View's debugging windows, as the Debug menu does |
+| `editor.console {line}` | | runs a console line as the Console pane's command line does; its answer is logged (`ConsoleAnswered`), not returned |
 
 The shell adds `app.window`, `app.pane`, `app.layout.reset`, `app.screenshot`, `app.history.back`, `app.history.forward` and
 `introspect.record` (`record <name> <file>`), as every tool has them.
@@ -191,7 +197,11 @@ target and whether each is in the layer stack, autosave, selection, history dept
 sent), `history` (each entry's kind, prim, layer and path in it, the attribute or variant set, before and after), and `viewpane`: the pane's view (state, pid, how the last one ended, its last line if it never
 attached, the starts, its log), the shared frames (generation, bytes, largest size), the frame shown (its seq, frame, size, camera, the input
 it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown and skipped, input events sent, the pane's size
-and a size fixed by `viewpane.resize`, and the camera a new view starts at. How the pane keeps up is in the profiler's records (`zones`,
+and a size fixed by `viewpane.resize`, and the camera a new view starts at; `hostedview` (what the editor sets and reads of the 3D View's view:
+its pid, the tool and whether the view draws it, its windows open, its status, the calls sent and failed), `assetserver` (the link to the
+asset server: connected, pid, tasks running and queued, packed, failed and answered from the cache, repacks asked for), `console` (the
+Console pane's lines kept, the editor's events it missed, the commands run, and its subscriptions to the hosted view and the asset server) and
+`heuristics` (the scene's LOD heuristics as the LOD and Streaming panes list them, and how long reading them took). How the pane keeps up is in the profiler's records (`zones`,
 `plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and `3D View input to frame ms`.
 
 ```sh
@@ -202,8 +212,9 @@ and a size fixed by `viewpane.resize`, and the camera a new view starts at. How 
 
 The log (category `Editor`): `EditorSceneOpened`, `PayloadLoaded` and `PayloadUnloaded` (each with its time), `EditQueued`, `EditAuthored`,
 `EditUndone`, `EditRedone` (each with its kind and its time, `ms`, of which `captureMs` the undo snapshots), `LayerSaved` (with its time),
-`AutosaveChanged`, `SelectionChanged`, `ViewAttached`, `ViewDetached`; warnings `EditFailed`, `QueuedCallFailed`, `ViewUnreachable`,
-`ViewSelectFailed`, `ViewPreviewFailed`; errors `EditorSceneOpenFailed`,
+`AutosaveChanged`, `SelectionChanged`, `ViewAttached`, `ViewDetached`, `ToolChanged`, `AssetServerConnected`, `RepackRequested`,
+`ConsoleCommand` (a line run from the Console, `> line`), `ConsoleAnswered` (its answer; an error when it failed); warnings
+`EditFailed`, `QueuedCallFailed`, `ViewUnreachable`, `ViewSelectFailed`, `ViewPreviewFailed`, `AssetServerLost`, `RepackFailed`; errors `EditorSceneOpenFailed`,
 `LayerSaveFailed`, and OpenUSD's own (`UsdError`, `UsdWarning`). The 3D View pane adds `ViewStarted`, `HostedViewAttached`, `ViewStopRequested`,
 `ViewKilled`, `ViewStopped` (a warning when the view ended badly), the warning `ViewCallFailed` (a call to a view failed), and the errors
 `ViewStartFailed` and `ViewTextureFailed`. The view's side (category `Engine`) is `EditorAttached`, `EditorDetached`,
@@ -212,12 +223,22 @@ record.
 
 ## The panes
 
-- **Toolbar**: back and forward through the selections (the shell's arrows, Alt+Left and Alt+Right), File (Save, Autosave, Quit), Edit (Undo,
-  Redo, Deselect), the scene and its edit target, the views attached (hover for each), and the pane buttons. Ctrl+S, Ctrl+Z, Ctrl+Y and Esc
-  work while no field has the keyboard.
-- **3D View**: the hosted view's newest frame, its state, *Reconnect*. The mouse over the image and the keys while the pane has
-  focus go to the view, which takes them as its window's: fly with the right button and WASD, click to pick, the gizmos. A size fixed by
-  `viewpane.resize` is fitted into the pane, its aspect kept.
+**Where the editor stops and the view starts.** Inside the 3D View's frame is the running engine, for debugging; everything outside it is the
+editor, which edits the scene and manages the project. The frame and the view's line in the pane are in the view's colour (teal), and the
+hosted view draws its windows in a darker style of its own; it draws no menu bar or status bar, and takes no window shortcut: its windows open
+from the editor's Debug menu, its status is in the editor's status line, and the editor owns the shortcuts. The view keeps what acts on the
+picture: flying, picking, the gizmos' drags and the debug views (1 to 5).
+
+- **Menu bar**: File (Open, Save, Autosave, Quit), Edit (Undo, Redo, Deselect, Frame Selected, Frame Scene), Debug (the hosted view's windows,
+  by the menu they are in there, from `view.ui.windows`; ticked while open), Window (every pane, and Reset Layout).
+- **Toolbar**: back and forward through the selections (the shell's arrows, Alt+Left and Alt+Right), the gizmo tool (Select, Move, Rotate,
+  Scale), Undo, Redo, Save, the scene and its edit target (or what runs on the stage's thread), and the views attached (hover for each). The
+  panes open and close from the Window menu. Ctrl+S, Ctrl+Z, Ctrl+Y and Esc work while no field has the keyboard.
+- **Status line**: the hosted view's status (`view.status`: frame time, the scene's state) and the asset server's (packing, queued, packer
+  runs).
+- **3D View**: the hosted view's newest frame, framed in its colour, its state, *Reconnect*. The mouse over the image and the keys while the
+  pane has focus go to the view: fly with the right button and WASD, click to pick, the gizmos. A size fixed by `viewpane.resize` is fitted
+  into the pane, its aspect kept.
 - **Scene**: the prim tree, a visibility box per imageable prim, *load* or *unload* on a prim with payloads (marked "not loaded" until they
   are). Only expanded prims are read from the stage, and only again when it changed, so a large scene costs what is open, and a frame with
   nothing changed reads nothing from USD. A selection from a view or an agent opens the tree down to it.
@@ -229,14 +250,43 @@ record.
   wrote to.
 - **History**: the edits, oldest first; undone ones greyed until a new edit drops them.
 
+### The tools
+
+Every tool that changes the scene or manages the project is a pane of the editor; the view keeps the windows that show what the runtime does.
+
+- **LOD** and **Streaming**: the scene's LOD heuristics in what is loaded (`EditorStage::heuristics`), the streaming domain's in Streaming,
+  the rest in LOD. One row per place a heuristic is authored, however many placements reach it (an instanced asset's is one row, `xN`): the
+  root naming it (a click selects it), its type, its values (thresholds, blend thresholds, a streaming heuristic's load and unload radii, the
+  projection) and the file it is authored in. A value is authored on Enter, where the heuristic is authored, as `prim.setAttribute`: one edit
+  in the history, and every placement of the asset takes it once the layer is repacked (no preview). Heuristics inside payloads not loaded
+  are listed once the Scene pane loads them. The list is read on the stage's thread after an open or a load (250 ms on the stream world, so
+  the main thread never reads every prim); an edit reads again only the values at or under its prim, and a variant selection, which may change
+  which heuristics there are, the whole list when it is next shown.
+- **Camera**: the 3D View's main camera (its pose, edited when a field is let go; Copy as flag), Frame scene and Frame selected, follow
+  ground and the debug camera (their cvars), the scene's cameras (*Use*), and the bookmarks the view keeps (*Go*, remove, *Add current*):
+  `view.camera.*` and `cvar.*` on the hosted view (`ViewControls`). The view's own Camera window does the same.
+- **Assets**: the asset server in the editor's directory (`EditorAssets`, found in `.ngen-discovery`, connected again when it restarts):
+  Packing (the tasks running and queued, and the last 200 that ran a packer or failed, newest first, with *Repack*: the server's `packs`
+  record), Requests (every client's, in flight and finished) and Cache (the packed assets, their inputs, *Repack*); the server's log is in the
+  Console. A repack is a forced `asset.request` holding the cached hash, so no bytes come back to the editor; every client holding the
+  asset is sent it if it changed. The view keeps its Assets window, on its own client's requests.
+- **Console**: the log of the editor (read from its ring), the hosted view and the asset server (each subscribed to with `log.subscribe`, again
+  after a restart from the last event received) as one list in the order the events arrive, each line with its time, process, category and
+  type; filtered by process, severity and text, and followed while scrolled to the bottom (`EditorConsole`, 20,000 lines kept). Under it a
+  command line runs the editor's console commands, as a `--script` line does (`help` lists them; Up and Down go through those run); the line
+  and its answer are logged, so they are in the list and in `ngen-cli introspect log`. The view's console commands are not reachable from it:
+  the view has no method that runs one.
+
 The layout is kept in `.ngen-editor/layout.ini` (or `--layout=PATH`; none for a `--script` or `--frames` run). Headless:
 `SDL_VIDEODRIVER=offscreen ngen-editor <scene> --script=<file>` with `screenshot` and `record` lines.
 
 ## Known gaps
 
-- Only transforms and visibility. Creating, removing and referencing prims, display colour, and muting and adding layers aren't there yet.
+- Transforms, visibility, the engine's attributes and variant selections only. Creating, removing and referencing prims, display colour, and
+  muting and adding layers aren't there yet.
 - Layers changed on disk by someone else while the editor has them open aren't reloaded.
 - One editor per scene: a view keeps the link of the editor it attached to last.
-- The stage opens with every payload loaded, so the editor holds a large world in memory as a whole, besides the view's streamed copy.
+- The LOD and Streaming panes list the heuristics in what the editor has loaded, not in what the view streams.
+- File > Open takes a typed path; there is no file browser.
 - A GPU reset takes the editor's device too: the editor saves its edited layers and quits (`EditorDeviceLost`).
 - A drag isn't shown in other views until it is released and saved.

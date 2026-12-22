@@ -411,7 +411,7 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     registry.add(
         {
             .name = "view.select",
-            .summary = "Select a prim by its full path (instances expanded), as clicking it does or the Hierarchy window: a drawn prim, or one with something drawn under it. An empty path deselects.",
+            .summary = "Select a prim by its full path (instances expanded), as clicking it does or the World window: a drawn prim, or one with something drawn under it. An empty path deselects.",
             .params = {requiredField("prim", RpcType::String, "prim path, or empty")},
             .result = "{}",
         },
@@ -660,7 +660,7 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     console.add("wait-ready", "view.waitReady", ConsoleCommands::none);
     console.add("quit", "view.quit", ConsoleCommands::none);
 
-    records.add("editorlink", "the link to ngen-editor: attached or not, its pid and port, edits and selections sent and received, and the view's local opinions (gizmo moves) held and dropped", [&view](RpcResponder responder) {
+    records.add("editorlink", "the link to ngen-editor: attached or not, its pid and port, edits and selections sent and received, previews received, the gizmo tool the editor set, and the view's local opinions (gizmo moves) held and dropped", [&view](RpcResponder responder) {
         auto link = view.editorLink.stats();
         const auto& t = view.scene.threadStats();
         responder.respond({
@@ -674,7 +674,7 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
             {"previewsReceived", link.previewsReceived},
             {"localOpinions", t.localOpinions},
             {"localOpinionsDropped", t.localOpinionsDropped},
-            {"lodOverridesDropped", t.lodOverridesDropped},
+            {"gizmoTool", link.gizmoTool},
         });
     });
     records.add("status", "frame counter, scene, selection, the main camera and the camera modes; the render settings are the cvars record's, the debug camera's the debugcamera record", [&view](RpcResponder responder) {

@@ -6,7 +6,8 @@
 
 #include <cstdint>
 
-// What a click and a drag do in the viewport: select, or move the selection with a gizmo.
+// What a click and a drag do in the viewport: select, or move the selection with a gizmo. The editor sets it (view.gizmo.tool); the gizmos
+// are drawn only while the view is attached to an editor.
 enum class ViewTool : uint8_t {
     Select,
     Translate,
@@ -20,5 +21,5 @@ struct ToolsState {
     LodToolState lod;
     StreamingToolState streaming;
     DebugCameraState debugCamera;
-    ViewTool activeTool = ViewTool::Select; // the menu's; set by the UI each frame
+    ViewTool activeTool = ViewTool::Select; // the editor's (view.gizmo.tool)
 };

@@ -4,6 +4,7 @@
 #include "culling.h"
 #include "debugview.h"
 #include "drawlists.h"
+#include "log.h"
 #include "primpath.h"
 #include "rendercvars.h"
 #include "viewscene.h"
@@ -22,19 +23,37 @@ namespace {
 
 using rpc::Json;
 
-// `<root> [heuristic]`.
-auto parseLodAuthor(const std::string& args) -> std::expected<Json, std::string> {
-    std::istringstream in(args);
-    std::string root;
-    if (!(in >> root)) {
-        return std::unexpected("needs <root> [heuristic]");
+auto viewToolName(ViewTool tool) -> const char* {
+    switch (tool) {
+        case ViewTool::Select:
+            return "select";
+        case ViewTool::Translate:
+            return "translate";
+        case ViewTool::Rotate:
+            return "rotate";
+        case ViewTool::Scale:
+            return "scale";
     }
-    Json out = {{"root", root}};
-    uint32_t heuristic = 0;
-    if (in >> heuristic) {
-        out["heuristic"] = heuristic;
+    return "select";
+}
+
+auto viewToolFromName(const std::string& name) -> std::optional<ViewTool> {
+    for (auto tool : {ViewTool::Select, ViewTool::Translate, ViewTool::Rotate, ViewTool::Scale}) {
+        if (name == viewToolName(tool)) {
+            return tool;
+        }
     }
-    return out;
+    return std::nullopt;
+}
+
+auto parseGizmoTool(const std::string& args) -> std::expected<Json, std::string> {
+    if (args.empty()) {
+        return Json::object();
+    }
+    if (!viewToolFromName(args)) {
+        return std::unexpected(std::format("expected select, translate, rotate or scale, got '{}'", args));
+    }
+    return Json{{"tool", args}};
 }
 
 auto parseDebugCamera(const std::string& args) -> std::expected<Json, std::string> {
@@ -156,7 +175,6 @@ auto streamingInspectionJson(const StreamingInspection& in) -> Json {
         {"residentWhy", row.residentWhy},
         {"drawn", row.drawn >= 0 ? Json(row.drawn) : Json(nullptr)},
         {"streaming", row.streamingHeuristic >= 0 ? Json{{"heuristic", row.streamingHeuristic}, {"kind", row.kind}, {"measureMetres", row.measure}, {"loadMetres", row.load}, {"unloadMetres", row.unload}} : Json(nullptr)},
-        {"tuned", row.tuned},
         {"levels", levels},
         {"heuristics", heuristics},
         {"findings", row.findings},
@@ -173,10 +191,8 @@ auto lodInspectionJson(const LodInspection& in, double metersPerUnit) -> Json {
             {"path", heuristic.path},
             {"used", heuristic.used},
             {"why", heuristic.why},
-            {"authored", {{"thresholds", heuristic.authored}, {"blendThresholds", heuristic.authoredBlends}}},
             {"thresholds", heuristic.thresholds},
             {"blendThresholds", heuristic.blendThresholds},
-            {"overridden", heuristic.overridden},
             {"measure", heuristic.measure >= 0.0f ? Json(heuristic.measure) : Json(nullptr)},
             {"picks", heuristic.picks >= 0 ? Json(heuristic.picks) : Json(nullptr)},
             {"blend", heuristic.blend},
@@ -255,6 +271,29 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
 
     registry.add(
         {
+            .name = "view.gizmo.tool",
+            .summary = "The gizmo tool on the selection: select (no gizmo), translate, rotate or scale. The editor sets it from its toolbar; the gizmos "
+                       "are drawn and dragged only while the view is attached to an editor, which authors the move.",
+            .params = {optionalField("tool", RpcType::String, "select, translate, rotate or scale; the tool is only answered when absent")},
+            .result = "{tool, drawn}: the tool, and whether its gizmo is drawn (attached to an editor)",
+        },
+        [&view, &tools](const Json& p, RpcResponder responder) {
+            if (p.contains("tool")) {
+                auto tool = viewToolFromName(p["tool"].get<std::string>());
+                if (!tool) {
+                    responder.fail(rpc::invalidParams, std::format("tool is select, translate, rotate or scale, not '{}'", p["tool"].get<std::string>()));
+                    return;
+                }
+                if (*tool != tools.activeTool) {
+                    LOG_EVENT("Tools", "GizmoToolChanged", "view").text(std::format("gizmo tool {}", viewToolName(*tool))).field("tool", std::string(viewToolName(*tool)));
+                }
+                tools.activeTool = *tool;
+                view.editorLink.setGizmoTool(viewToolName(*tool));
+            }
+            responder.respond({{"tool", viewToolName(tools.activeTool)}, {"drawn", view.editorLink.stats().attached}});
+        });
+    registry.add(
+        {
             .name = "view.camera.debug",
             .summary = "The debug camera's actions: place puts it 15 m behind and 10 m above the main camera, clearTrail forgets the main camera's trail. Its switches are cvars (tools.debugcamera.on, controlMain, lod, cull, shadows, trail); the switches here set them, as the debug-camera console command does.",
             .params = {optionalField("place", RpcType::Bool, "put it behind and above the main camera"),
@@ -288,7 +327,7 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "view.lod.inspect",
-            .summary = "One LOD root as the LOD window's inspector shows it: kind, authored root, state (desired, drawn, fade, why), every heuristic (used or why not, thresholds authored and in force, its measure from the camera now and the level it would pick) and every level (triangles, instances).",
+            .summary = "One LOD root as the LOD window's inspector shows it: kind, authored root, state (desired, drawn, fade, why), every heuristic (used or why not, its thresholds as authored, its measure from the camera now and the level it would pick) and every level (triangles, instances).",
             .params = {requiredField("root", RpcType::String, "a LOD root's full path")},
             .result = "the inspection",
         },
@@ -303,29 +342,6 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                                                  }
                                                  responder.respond(lodInspectionJson(*inspection, view.scene.lodMetersPerUnit()));
                                              }});
-        });
-    registry.add(
-        {
-            .name = "view.lod.author",
-            .summary = "Has the attached editor author a LOD root's overrides (view.lod.override, the LOD and Streaming windows' tuning) where its "
-                       "heuristic is authored: the asset's file for a root the scene references, so every placement takes them. The override goes "
-                       "when the saved layer arrives holding it (lodOverridesDropped in the editorlink record).",
-            .params = {
-                requiredField("root", RpcType::String, "a LOD root's full path"),
-                optionalField("heuristic", RpcType::Int, "the heuristic's index; every overridden one when left out"),
-            },
-            .result = "{}",
-        },
-        [&view](const Json& p, RpcResponder responder) {
-            std::optional<uint32_t> heuristic;
-            if (p.contains("heuristic")) {
-                heuristic = p["heuristic"].get<uint32_t>();
-            }
-            if (auto error = authorLodOverrides(view.scene, view.editorLink, p["root"].get<std::string>(), heuristic)) {
-                responder.fail(rpc::appError, *error);
-                return;
-            }
-            responder.respond(Json::object());
         });
     registry.add(
         {
@@ -345,8 +361,8 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         });
 
     console.add("debug-camera", "view.camera.debug", parseDebugCamera);
+    console.add("gizmo-tool", "view.gizmo.tool", parseGizmoTool);
     console.add("lod-show", "cvar.set", parseLodShow);
-    console.add("lod-author", "view.lod.author", parseLodAuthor);
     console.add("streaming-show", "cvar.set", parseStreamingShow);
 
     records.add("debugcamera", "the debug camera: its position, yaw and pitch, and the main camera's trail points; its switches are the cvars record's tools.debugcamera.*", [&tools](RpcResponder responder) {

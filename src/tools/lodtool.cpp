@@ -4,10 +4,7 @@
 #include "drawlists.h"
 #include "lodgroups.h"
 #include "primpath.h"
-#include "vieweditorlink.h"
 #include "viewscene.h"
-
-#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -25,18 +22,15 @@ auto kindName(const LodHeuristic& heuristic) -> std::string {
     return heuristic.type;
 }
 
-// Every heuristic a root names, the one used marked: "distance [49.3, 70.8]* | screen [0.25]"; the thresholds as the view picks with them,
-// before the bias.
-auto heuristicText(const std::vector<LodHeuristic>& heuristics, int32_t used, const std::string& key, const LodTuning& tuning) -> std::string {
+// Every heuristic a root names, the one used marked: "distance [49.3, 70.8]* | screen [0.25]"; the thresholds as authored, before the bias.
+auto heuristicText(const std::vector<LodHeuristic>& heuristics, int32_t used) -> std::string {
     std::string text;
     for (size_t h = 0; h < heuristics.size(); h++) {
-        const auto* override = lodOverrideOf(tuning, key, (uint32_t) h);
-        const auto& thresholds = override != nullptr && override->thresholds ? *override->thresholds : heuristics[h].thresholds;
         std::string list;
-        for (float threshold : thresholds) {
+        for (float threshold : heuristics[h].thresholds) {
             list += std::format("{}{:g}", list.empty() ? "" : ", ", threshold);
         }
-        text += std::format("{}{} [{}]{}{}", text.empty() ? "" : " | ", kindName(heuristics[h]), list, override != nullptr ? " tuned" : "", (int32_t) h == used ? "*" : "");
+        text += std::format("{}{} [{}]{}", text.empty() ? "" : " | ", kindName(heuristics[h]), list, (int32_t) h == used ? "*" : "");
     }
     return text;
 }
@@ -221,102 +215,6 @@ auto drawGizmo(const LodRow& row, DebugDraw& draw, const glm::vec3& up, float wi
 
 } // namespace
 
-namespace {
-
-// A heuristic's path on the stage, from its path in its root's content (LodHeuristic::path) and the root's: the content's own prim is where
-// the root's path on the stage ends in the root's path in the content (lodRootKey, "<content>:<path>"). The stage's content is the stage
-// itself; a prototype's paths are relative to an instance, here the root's.
-auto heuristicStagePath(const std::string& rootPath, const std::string& rootKey, const std::string& heuristicPath) -> std::optional<std::string> {
-    auto colon = rootKey.find(':');
-    if (colon == std::string::npos) {
-        return std::nullopt;
-    }
-    auto rootInContent = rootKey.substr(colon + 1);
-    if (rootInContent == rootPath) {
-        return heuristicPath;
-    }
-    std::string base;
-    if (rootInContent == "/") {
-        base = rootPath;
-    } else if (rootPath.ends_with(rootInContent)) {
-        base = rootPath.substr(0, rootPath.size() - rootInContent.size());
-    } else {
-        return std::nullopt;
-    }
-    return heuristicPath == "/" ? base : base + heuristicPath;
-}
-
-auto thresholdsJson(const std::vector<float>& values) -> nlohmann::json {
-    // Each as the double its shortest text reads as (49.3, not 49.29999923706055), which the editor authors back as the same float.
-    auto out = nlohmann::json::array();
-    for (float value : values) {
-        out.push_back(std::stod(std::format("{}", value)));
-    }
-    return out;
-}
-
-} // namespace
-
-auto authorLodOverrides(const ViewScene& scene, ViewEditorLink& link, const std::string& root, std::optional<uint32_t> heuristic) -> std::optional<std::string> {
-    if (!link.stats().attached) {
-        return std::format("{}: no editor attached to author its overrides", root);
-    }
-    // The root's authored root and heuristics: a LOD group's, else a streaming root's.
-    std::string key;
-    const std::vector<LodHeuristic>* heuristics = nullptr;
-    const auto& placedScene = *scene.snapshot().placedScene;
-    for (uint32_t g = 0; g < placedScene.lodGroupPaths.size(); g++) {
-        if (placedScene.lodGroupPaths[g] == root && placedScene.lodGroupSources[g] != nullptr) {
-            key = placedScene.lodGroupSources[g]->key;
-            heuristics = &placedScene.lodGroupSources[g]->heuristics;
-            break;
-        }
-    }
-    if (heuristics == nullptr) {
-        for (const auto& placed : scene.lodRoots()) {
-            if (placed.path == root) {
-                key = placed.key;
-                heuristics = &placed.heuristics;
-                break;
-            }
-        }
-    }
-    if (heuristics == nullptr) {
-        return std::format("no LOD root placed at {}", root);
-    }
-    uint32_t sent = 0;
-    for (uint32_t h = 0; h < heuristics->size(); h++) {
-        if (heuristic && *heuristic != h) {
-            continue;
-        }
-        const auto* override = lodOverrideOf(scene.lodTuning(), key, h);
-        if (override == nullptr) {
-            continue;
-        }
-        const auto& authored = (*heuristics)[h];
-        auto path = heuristicStagePath(root, key, authored.path);
-        if (!path) {
-            return std::format("{}: can't tell where its heuristic {} is on the stage (authored root {})", root, authored.path, key);
-        }
-        if (override->thresholds) {
-            link.sendAttribute(*path, "thresholds", thresholdsJson(*override->thresholds));
-            sent++;
-        }
-        if (override->blendThresholds) {
-            link.sendAttribute(*path, "blendThresholds", thresholdsJson(*override->blendThresholds));
-            sent++;
-        }
-        if (override->unloadThresholds) {
-            link.sendAttribute(*path, "streaming:unloadThresholds", thresholdsJson(*override->unloadThresholds));
-            sent++;
-        }
-    }
-    if (sent == 0) {
-        return heuristic ? std::format("{}: heuristic {} has no override to author", root, *heuristic) : std::format("{} has no override to author", root);
-    }
-    return std::nullopt;
-}
-
 auto lodUnitName(double metersPerUnit) -> const char* {
     if (std::abs(metersPerUnit - 1.0) < 1e-9) {
         return "m";
@@ -362,7 +260,7 @@ auto buildLodRows(const ViewScene& scene, LodToolState& state) -> void {
         LodShape shape;
         shape.toWorld = root.worldTransform;
         if (used >= 0) {
-            auto tuned = tunedLodHeuristic(root.heuristics[(size_t) used], lodOverrideOf(tuning, root.key, (uint32_t) used), tuning);
+            auto tuned = tunedLodHeuristic(root.heuristics[(size_t) used], tuning);
             shape = shapeOf(tuned, root.worldTransform, metersPerUnit);
         }
         rows.push_back({
@@ -370,9 +268,8 @@ auto buildLodRows(const ViewScene& scene, LodToolState& state) -> void {
             .depth = root.depth,
             .levels = root.levels,
             .levelPayloads = root.levelPayloads,
-            .heuristic = heuristicText(root.heuristics, used, root.key, tuning),
+            .heuristic = heuristicText(root.heuristics, used),
             .key = root.key,
-            .overridden = tuning.overrides.contains(root.key),
             .defaultIndex = root.defaultIndex,
             .desired = root.desired,
             .drawn = root.drawn ? (int32_t) *root.drawn : -1,
@@ -409,9 +306,8 @@ auto buildLodRows(const ViewScene& scene, LodToolState& state) -> void {
             .group = (int32_t) g,
             .depth = source.depth,
             .levels = source.levels,
-            .heuristic = heuristicText(source.heuristics, used, source.key, tuning),
+            .heuristic = heuristicText(source.heuristics, used),
             .key = source.key,
-            .overridden = tuning.overrides.contains(source.key),
             .defaultIndex = group.defaultLevel,
             .desired = group.forcedLevel >= 0 ? (uint32_t) group.forcedLevel : group.defaultLevel,
             .drawn = -1,
@@ -520,16 +416,12 @@ auto inspectLodRoot(const ViewScene& scene, const CullResult& cull, const std::s
     auto levelCount = (uint32_t) levelNames.size();
     for (size_t h = 0; h < heuristics->size(); h++) {
         const auto& authored = (*heuristics)[h];
-        const auto* override = lodOverrideOf(tuning, out.key, (uint32_t) h);
         LodInspection::Heuristic entry;
         entry.kind = kindName(authored);
         entry.path = authored.path;
         entry.used = (int32_t) h == used;
-        entry.authored = authored.thresholds;
-        entry.authoredBlends = authored.blendThresholds;
-        entry.thresholds = override != nullptr && override->thresholds ? *override->thresholds : authored.thresholds;
-        entry.blendThresholds = override != nullptr && override->blendThresholds ? *override->blendThresholds : authored.blendThresholds;
-        entry.overridden = override != nullptr;
+        entry.thresholds = authored.thresholds;
+        entry.blendThresholds = authored.blendThresholds;
         if (!authored.usable()) {
             entry.why = std::format("unusable: {}", authored.unusable);
         } else if (entry.used) {
@@ -539,7 +431,7 @@ auto inspectLodRoot(const ViewScene& scene, const CullResult& cull, const std::s
         }
         if (authored.usable() && levelCount > 0) {
             entry.measure = lodMeasure(authored, toWorld, metersPerUnit, camera.eye, windowArea);
-            auto tuned = tunedLodHeuristic(authored, override, tuning);
+            auto tuned = tunedLodHeuristic(authored, tuning);
             auto pick = pickLodLevel(tuned.kind, tuned.thresholds, tuned.blendThresholds, entry.measure, levelCount, 0, tuning.hysteresis);
             entry.picks = (int32_t) pick.level;
             entry.blend = pick.blend;

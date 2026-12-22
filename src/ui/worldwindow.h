@@ -12,9 +12,9 @@
 
 class ViewScene;
 
-// The Hierarchy window's state: the prims fetched so far, by full path, which rows are open, the prim inspected and the requests it made
+// The World window's state: the prims fetched so far, by full path, which rows are open, the prim inspected and the requests it made
 // this frame for the view to carry out. What it shows comes from ViewScene::queryPrim, a prim and a page of children at a time.
-struct HierarchyWindowState {
+struct WorldWindowState {
     struct Node {
         PrimInfo prim;                     // without details
         std::vector<std::string> children; // full paths, in order, as far as fetched
@@ -36,7 +36,7 @@ struct HierarchyWindowState {
     std::string scrollTo;          // a row to scroll to once it is listed
     // The rows selected (Ctrl and Shift click, box select), by full path; the inspected prim is the one clicked last.
     std::set<std::string> selected;
-    std::set<std::string> revealSelection; // what is selected once the reveal is done (view.hierarchy.select); empty: the revealed prim alone
+    std::set<std::string> revealSelection; // what is selected once the reveal is done (view.world.select); empty: the revealed prim alone
     // What the view draws at or under the inspected prim (bounds in metres, drawn prims and instances, assets used), read on the main thread
     // when the inspected prim changes, and again at most twice a second while the scene changes.
     struct Drawn {
@@ -75,17 +75,9 @@ struct HierarchyWindowState {
     std::optional<std::string> assetRequest;       // show this asset in the Assets window
     std::optional<std::string> assetsUnderRequest; // show the assets drawn at or under this prim in the Assets window
     bool lodWindowRequest = false;                 // open the LOD window
-    // Attached to an editor (set by the caller), a variant picked is an edit the editor authors, not the view's session selection.
-    bool editorAttached = false;
-    struct VariantPick {
-        std::string path;
-        std::string set;
-        std::string variant;
-    };
-    std::vector<VariantPick> variantRequests;
 };
 
-// The Hierarchy window: the World's prims as a tree (instances expanded and greyed, LOD levels stepped into, children fetched a page at a
+// The World window: the World's prims as a tree (instances expanded and greyed, LOD levels stepped into, children fetched a page at a
 // time; Ctrl and Shift click and box select select several), a path box and a name filter, and below a splitter an inspector of the prim
 // clicked: its type and state, its transforms, visibility and purpose in force, binding and material inputs, light, LOD state, instancer
 // prototypes and what the view draws under it, its variant sets (each a combo that sets a session variant selection), its payload (its state and a combo of
@@ -95,4 +87,4 @@ struct HierarchyWindowState {
 // inspector's controls and values, and Tab switches between the two. A value is selected by a click or Space and copied by Ctrl+C or its
 // context menu. The header holds the open policy and the session opinions
 // held, with a reset. `selectedPath` is the view's selection, revealed in the tree when it changes.
-auto drawHierarchyWindow(bool& show, HierarchyWindowState& state, ViewScene& scene, const std::string& selectedPath) -> void;
+auto drawWorldWindow(bool& show, WorldWindowState& state, ViewScene& scene, const std::string& selectedPath) -> void;

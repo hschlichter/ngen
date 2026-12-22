@@ -41,15 +41,43 @@ constexpr auto withAlpha(ImVec4 color, float alpha) -> ImVec4 {
 // The palette: a blue-grey base colour for the panels, two shades lighter for what stands out of
 // them (raised: buttons), three shades toward black for what sits behind or below them (dark2 is the background the panels stand on, dark3
 // the inset fields), white at low alpha for hover and lines, and one blue accent for what is checked, selected or active.
-constexpr ImVec4 base = rgb(54, 61, 74);
-constexpr ImVec4 baseLight = rgb(64, 71, 85);
-constexpr ImVec4 raised = rgb(70, 78, 95);
-constexpr ImVec4 raisedLight = rgb(84, 93, 112);
-constexpr ImVec4 dark1 = rgb(38, 43, 52);
-constexpr ImVec4 dark2 = rgb(30, 34, 41);
-constexpr ImVec4 dark3 = rgb(22, 24, 30);
-constexpr ImVec4 accent = rgb(112, 186, 250);
-constexpr ImVec4 accentLight = rgb(158, 207, 252);
+struct Palette {
+    ImVec4 base = rgb(54, 61, 74);
+    ImVec4 baseLight = rgb(64, 71, 85);
+    ImVec4 raised = rgb(70, 78, 95);
+    ImVec4 raisedLight = rgb(84, 93, 112);
+    ImVec4 dark1 = rgb(38, 43, 52);
+    ImVec4 dark2 = rgb(30, 34, 41);
+    ImVec4 dark3 = rgb(22, 24, 30);
+    ImVec4 fieldHovered = rgb(28, 31, 38);
+    ImVec4 fieldActive = rgb(32, 36, 44);
+    ImVec4 buttonActive = rgb(66, 104, 140);
+    ImVec4 accent = rgb(112, 186, 250);
+    ImVec4 accentLight = rgb(158, 207, 252);
+};
+
+// The hosted view's palette (applyHosted): near black, the windows a little see-through, so they read as overlays on the picture the editor
+// shows, and a teal accent, the colour the editor frames that picture in, apart from the editor's blue.
+constexpr auto hostedPalette() -> Palette {
+    return Palette{
+        .base = rgb(18, 20, 22, 0.94f),
+        .baseLight = rgb(28, 31, 34),
+        .raised = rgb(36, 40, 44),
+        .raisedLight = rgb(48, 54, 59),
+        .dark1 = rgb(12, 13, 15),
+        .dark2 = rgb(8, 9, 10, 0.90f),
+        .dark3 = rgb(4, 5, 6),
+        .fieldHovered = rgb(14, 17, 19),
+        .fieldActive = rgb(18, 22, 25),
+        .buttonActive = rgb(40, 110, 130),
+        .accent = rgb(64, 170, 200),
+        .accentLight = rgb(120, 200, 222),
+    };
+}
+
+Palette palette;
+// Ctrl+W closes the focused window; not in a hosted view, whose editor owns the Ctrl chords.
+bool closeShortcut = true;
 constexpr ImVec4 text = rgb(205, 207, 210);
 constexpr ImVec4 white = rgb(255, 255, 255);
 constexpr ImVec4 clear = rgb(0, 0, 0, 0.0f);
@@ -58,74 +86,74 @@ auto applyColors(ImGuiStyle& style) -> void {
     auto* colors = style.Colors;
     colors[ImGuiCol_Text] = text;
     colors[ImGuiCol_TextDisabled] = withAlpha(text, 0.45f);
-    colors[ImGuiCol_WindowBg] = base;
+    colors[ImGuiCol_WindowBg] = palette.base;
     colors[ImGuiCol_ChildBg] = clear;
-    colors[ImGuiCol_PopupBg] = dark1;
-    colors[ImGuiCol_Border] = dark3;
+    colors[ImGuiCol_PopupBg] = palette.dark1;
+    colors[ImGuiCol_Border] = palette.dark3;
     colors[ImGuiCol_BorderShadow] = clear;
     // Three kinds of widget, told apart: fields (text, numbers, sliders, a combo's value, an unchecked box) are inset, darker
     // than the window's background so they show on it and on a panel; buttons are raised, lighter than the panel; what is checked is filled
     // with the accent (uistyle::checkbox, uistyle::radioButton).
-    colors[ImGuiCol_FrameBg] = dark3;
-    colors[ImGuiCol_FrameBgHovered] = rgb(28, 31, 38);
-    colors[ImGuiCol_FrameBgActive] = rgb(32, 36, 44);
-    colors[ImGuiCol_TitleBg] = dark2;
-    colors[ImGuiCol_TitleBgActive] = dark1;
-    colors[ImGuiCol_TitleBgCollapsed] = dark2;
-    colors[ImGuiCol_MenuBarBg] = dark2;
+    colors[ImGuiCol_FrameBg] = palette.dark3;
+    colors[ImGuiCol_FrameBgHovered] = palette.fieldHovered;
+    colors[ImGuiCol_FrameBgActive] = palette.fieldActive;
+    colors[ImGuiCol_TitleBg] = palette.dark2;
+    colors[ImGuiCol_TitleBgActive] = palette.dark1;
+    colors[ImGuiCol_TitleBgCollapsed] = palette.dark2;
+    colors[ImGuiCol_MenuBarBg] = palette.dark2;
     colors[ImGuiCol_ScrollbarBg] = clear;
     colors[ImGuiCol_ScrollbarGrab] = withAlpha(white, 0.16f);
     colors[ImGuiCol_ScrollbarGrabHovered] = withAlpha(white, 0.26f);
-    colors[ImGuiCol_ScrollbarGrabActive] = withAlpha(accent, 0.8f);
-    colors[ImGuiCol_CheckMark] = accent;
-    colors[ImGuiCol_SliderGrab] = withAlpha(accent, 0.75f);
-    colors[ImGuiCol_SliderGrabActive] = accentLight;
-    colors[ImGuiCol_Button] = raised;
-    colors[ImGuiCol_ButtonHovered] = raisedLight;
-    colors[ImGuiCol_ButtonActive] = rgb(66, 104, 140);
-    colors[ImGuiCol_Header] = withAlpha(accent, 0.22f);
+    colors[ImGuiCol_ScrollbarGrabActive] = withAlpha(palette.accent, 0.8f);
+    colors[ImGuiCol_CheckMark] = palette.accent;
+    colors[ImGuiCol_SliderGrab] = withAlpha(palette.accent, 0.75f);
+    colors[ImGuiCol_SliderGrabActive] = palette.accentLight;
+    colors[ImGuiCol_Button] = palette.raised;
+    colors[ImGuiCol_ButtonHovered] = palette.raisedLight;
+    colors[ImGuiCol_ButtonActive] = palette.buttonActive;
+    colors[ImGuiCol_Header] = withAlpha(palette.accent, 0.22f);
     colors[ImGuiCol_HeaderHovered] = withAlpha(white, 0.08f);
-    colors[ImGuiCol_HeaderActive] = withAlpha(accent, 0.32f);
+    colors[ImGuiCol_HeaderActive] = withAlpha(palette.accent, 0.32f);
     colors[ImGuiCol_Separator] = withAlpha(white, 0.10f);
-    colors[ImGuiCol_SeparatorHovered] = withAlpha(accent, 0.6f);
-    colors[ImGuiCol_SeparatorActive] = accent;
+    colors[ImGuiCol_SeparatorHovered] = withAlpha(palette.accent, 0.6f);
+    colors[ImGuiCol_SeparatorActive] = palette.accent;
     colors[ImGuiCol_ResizeGrip] = withAlpha(white, 0.06f);
-    colors[ImGuiCol_ResizeGripHovered] = withAlpha(accent, 0.5f);
-    colors[ImGuiCol_ResizeGripActive] = accent;
+    colors[ImGuiCol_ResizeGripHovered] = withAlpha(palette.accent, 0.5f);
+    colors[ImGuiCol_ResizeGripActive] = palette.accent;
     colors[ImGuiCol_InputTextCursor] = text;
     // Tabs: the tabs behind are dark, the selected one is the panel's own colour with the accent above it. The tabs behind
     // are a shade lighter than the background, so they still show on it.
-    colors[ImGuiCol_Tab] = dark1;
-    colors[ImGuiCol_TabHovered] = baseLight;
-    colors[ImGuiCol_TabSelected] = base;
-    colors[ImGuiCol_TabSelectedOverline] = accent;
-    colors[ImGuiCol_TabDimmed] = dark2;
-    colors[ImGuiCol_TabDimmedSelected] = base;
-    colors[ImGuiCol_TabDimmedSelectedOverline] = withAlpha(accent, 0.5f);
+    colors[ImGuiCol_Tab] = palette.dark1;
+    colors[ImGuiCol_TabHovered] = palette.baseLight;
+    colors[ImGuiCol_TabSelected] = palette.base;
+    colors[ImGuiCol_TabSelectedOverline] = palette.accent;
+    colors[ImGuiCol_TabDimmed] = palette.dark2;
+    colors[ImGuiCol_TabDimmedSelected] = palette.base;
+    colors[ImGuiCol_TabDimmedSelectedOverline] = withAlpha(palette.accent, 0.5f);
     // Docking, in the tools that dock their panes: where a dragged pane would land, and a dockspace with nothing in it.
-    colors[ImGuiCol_DockingPreview] = withAlpha(accent, 0.35f);
-    colors[ImGuiCol_DockingEmptyBg] = dark2;
-    colors[ImGuiCol_PlotLines] = accent;
+    colors[ImGuiCol_DockingPreview] = withAlpha(palette.accent, 0.35f);
+    colors[ImGuiCol_DockingEmptyBg] = palette.dark2;
+    colors[ImGuiCol_PlotLines] = palette.accent;
     colors[ImGuiCol_PlotLinesHovered] = white;
-    colors[ImGuiCol_PlotHistogram] = accent;
-    colors[ImGuiCol_PlotHistogramHovered] = accentLight;
+    colors[ImGuiCol_PlotHistogram] = palette.accent;
+    colors[ImGuiCol_PlotHistogramHovered] = palette.accentLight;
     // Tables as trees: no grid between cells. The header stands apart by its background, rows by the alternate rows' tint, and the
     // outer edge and the line under the header are faint. A column's edge lights while hovered or dragged, as before.
-    colors[ImGuiCol_TableHeaderBg] = dark1;
+    colors[ImGuiCol_TableHeaderBg] = palette.dark1;
     colors[ImGuiCol_TableBorderStrong] = withAlpha(white, 0.06f);
     colors[ImGuiCol_TableBorderLight] = clear;
     colors[ImGuiCol_TableRowBg] = clear;
     colors[ImGuiCol_TableRowBgAlt] = withAlpha(white, 0.025f);
-    colors[ImGuiCol_TextLink] = accent;
-    colors[ImGuiCol_TextSelectedBg] = withAlpha(accent, 0.35f);
+    colors[ImGuiCol_TextLink] = palette.accent;
+    colors[ImGuiCol_TextSelectedBg] = withAlpha(palette.accent, 0.35f);
     colors[ImGuiCol_TreeLines] = withAlpha(white, 0.15f);
-    colors[ImGuiCol_DragDropTarget] = accent;
-    colors[ImGuiCol_DragDropTargetBg] = withAlpha(accent, 0.15f);
+    colors[ImGuiCol_DragDropTarget] = palette.accent;
+    colors[ImGuiCol_DragDropTargetBg] = withAlpha(palette.accent, 0.15f);
     colors[ImGuiCol_UnsavedMarker] = text;
-    colors[ImGuiCol_NavCursor] = accent;
+    colors[ImGuiCol_NavCursor] = palette.accent;
     colors[ImGuiCol_NavWindowingHighlight] = withAlpha(white, 0.7f);
-    colors[ImGuiCol_NavWindowingDimBg] = withAlpha(dark3, 0.5f);
-    colors[ImGuiCol_ModalWindowDimBg] = withAlpha(dark3, 0.6f);
+    colors[ImGuiCol_NavWindowingDimBg] = withAlpha(palette.dark3, 0.5f);
+    colors[ImGuiCol_ModalWindowDimBg] = withAlpha(palette.dark3, 0.6f);
 }
 
 auto applySizes(ImGuiStyle& style) -> void {
@@ -222,7 +250,7 @@ auto toggle(const char* label, bool on, bool round) -> bool {
 
     ImVec4 fill;
     if (on) {
-        fill = hovered || held ? accentLight : accent;
+        fill = hovered || held ? palette.accentLight : palette.accent;
     } else if (held) {
         fill = ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive);
     } else if (hovered) {
@@ -232,7 +260,7 @@ auto toggle(const char* label, bool on, bool round) -> bool {
     }
     // An unchecked toggle's fill barely lightens on hover, so hovering also outlines it in the accent; the label turns white either way.
     bool outlined = hovered && !on;
-    auto outline = ImGui::GetColorU32(ImVec4(accent.x, accent.y, accent.z, 0.8f));
+    auto outline = ImGui::GetColorU32(ImVec4(palette.accent.x, palette.accent.y, palette.accent.z, 0.8f));
     auto boxMin = ImVec2(pos.x, pos.y + (height - size) * 0.5f);
     auto boxMax = ImVec2(boxMin.x + size, boxMin.y + size);
     auto* drawList = ImGui::GetWindowDrawList();
@@ -243,7 +271,7 @@ auto toggle(const char* label, bool on, bool round) -> bool {
             drawList->AddCircle(centre, size * 0.5f - 0.5f, outline, 0, 1.0f);
         }
         if (on) {
-            drawList->AddCircleFilled(centre, size * 0.2f, ImGui::GetColorU32(dark3));
+            drawList->AddCircleFilled(centre, size * 0.2f, ImGui::GetColorU32(palette.dark3));
         }
     } else {
         drawList->AddRectFilled(boxMin, boxMax, ImGui::GetColorU32(fill), style.FrameRounding);
@@ -252,7 +280,7 @@ auto toggle(const char* label, bool on, bool round) -> bool {
         }
         if (on) {
             float pad = std::max(1.0f, std::floor(size / 5.0f));
-            ImGui::RenderCheckMark(drawList, ImVec2(boxMin.x + pad, boxMin.y + pad), ImGui::GetColorU32(dark3), size - pad * 2.0f);
+            ImGui::RenderCheckMark(drawList, ImVec2(boxMin.x + pad, boxMin.y + pad), ImGui::GetColorU32(palette.dark3), size - pad * 2.0f);
         }
     }
     if (textWidth > 0.0f) {
@@ -299,18 +327,28 @@ auto apply() -> void {
     ImGui::GetIO().ConfigDragClickToInputText = true;
 }
 
+auto applyHosted() -> void {
+    palette = hostedPalette();
+    closeShortcut = false;
+    applyColors(ImGui::GetStyle());
+}
+
+auto hostedAccent() -> ImVec4 {
+    return hostedPalette().accent;
+}
+
 auto monoFont() -> ImFont* {
     return mono;
 }
 
 auto beginWindow(const char* name, bool* open, ImGuiWindowFlags flags) -> bool {
     // The window's background is read when the window begins, so the colour can be popped at once.
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, dark2);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.dark2);
     bool visible = ImGui::Begin(name, open, flags);
     ImGui::PopStyleColor();
     // Ctrl+W closes a window that can be closed. The shortcut routes to the focused window (a panel's focus counts for its window), so only
     // that one closes.
-    if (open != nullptr && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_W)) {
+    if (open != nullptr && closeShortcut && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_W)) {
         *open = false;
     }
     return visible;
@@ -318,7 +356,7 @@ auto beginWindow(const char* name, bool* open, ImGuiWindowFlags flags) -> bool {
 
 auto beginPanel(const char* id, ImVec2 size, ImGuiWindowFlags flags, ImGuiChildFlags childFlags) -> bool {
     // ChildBg is read when the child begins, so the colour can be popped at once.
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, base);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.base);
     bool visible = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding | childFlags, flags);
     ImGui::PopStyleColor();
     return visible;
@@ -383,7 +421,7 @@ auto sliderScalar(const char* label, ImGuiDataType type, void* value, const void
     bool lit = ImGui::IsItemHovered() || ImGui::IsItemActive();
     auto* drawList = ImGui::GetWindowDrawList();
     drawList->AddRectFilled(ImVec2(left, top), ImVec2(right, bottom), ImGui::GetColorU32(withAlpha(white, 0.08f)), 1.0f);
-    drawList->AddRectFilled(ImVec2(left, top), ImVec2(left + (right - left) * ratio, bottom), ImGui::GetColorU32(lit ? accentLight : accent), 1.0f);
+    drawList->AddRectFilled(ImVec2(left, top), ImVec2(left + (right - left) * ratio, bottom), ImGui::GetColorU32(lit ? palette.accentLight : palette.accent), 1.0f);
     return changed;
 }
 

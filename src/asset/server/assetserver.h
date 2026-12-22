@@ -66,7 +66,26 @@ private:
         double ms = 0.0;     // the server's time for it: the cache check, and packing when it ran (waiting for the file's job included)
         uint64_t hash = 0;
         std::string path;
+        std::string packer; // the rule's packer, once a rule was found
         std::vector<std::string> errors;
+    };
+
+    // A pack task for the packs record: one per asset id in flight (subscribe), from queued to finished.
+    struct PackTask {
+        std::string id;
+        int64_t request = 0;
+        bool forced = false;
+        // queued (waiting for a worker), checking (the cache, or the file's job held by another task), packing (its packer runs).
+        std::string state = "queued";
+        std::string packer;
+        std::chrono::system_clock::time_point queuedAt;
+        std::chrono::steady_clock::time_point startedAt;
+        double waitedMs = 0.0;
+        double ms = 0.0;
+        bool ok = false;
+        bool packed = false;
+        std::string error;
+        uint64_t hash = 0;
     };
 
     struct Subscriber {
@@ -111,6 +130,9 @@ private:
     auto requestsRecord() -> rpc::Json;
     auto cacheRecord() -> rpc::Json;
     auto rulesRecord() const -> rpc::Json;
+    auto packsRecord() -> rpc::Json;
+    // The pack task of an id moved on: a worker took it, or its packer started.
+    auto taskState(const std::string& id, const std::string& state, const std::string& packer) -> void;
 
     // `forceRequest` is the request that forces a repack of the asset, 0 for none.
     auto subscribe(const std::string& id, Subscriber subscriber, int64_t forceRequest) -> void;
@@ -178,6 +200,16 @@ private:
     };
     std::deque<FinishedRequest> finishedRequests;
     static constexpr size_t finishedRequestsKept = 64;
+
+    // The pack tasks in flight by asset id, and the last finished ones that ran a packer or failed, oldest first; the tasks the cache answered
+    // are only counted.
+    std::mutex packsMutex;
+    std::unordered_map<std::string, PackTask> activePacks;
+    std::deque<PackTask> finishedPacks;
+    uint64_t upToDateTasks = 0;
+    uint64_t packedTasks = 0;
+    uint64_t failedTasks = 0;
+    static constexpr size_t finishedPacksKept = 200;
 
     // What each connection received, and the files watched for it (src/asset/README.md, "Change notices").
     FileWatcher watcher;

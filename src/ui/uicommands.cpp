@@ -1,6 +1,9 @@
 #include "uicommands.h"
 
+#include "log.h"
 #include "tabrequest.h"
+#include "viewcommands.h"
+#include "viewframe.h"
 #include "viewui.h"
 
 #include <nlohmann/json.hpp>
@@ -29,13 +32,13 @@ auto parseWindow(const std::string& args) -> std::expected<Json, std::string> {
     return out;
 }
 
-auto paneName(HierarchyWindowState::Pane pane) -> const char* {
+auto paneName(WorldWindowState::Pane pane) -> const char* {
     switch (pane) {
-        case HierarchyWindowState::Pane::Tree:
+        case WorldWindowState::Pane::Tree:
             return "tree";
-        case HierarchyWindowState::Pane::Inspector:
+        case WorldWindowState::Pane::Inspector:
             return "inspector";
-        case HierarchyWindowState::Pane::None:
+        case WorldWindowState::Pane::None:
             return "none";
     }
     return "none";
@@ -43,13 +46,64 @@ auto paneName(HierarchyWindowState::Pane pane) -> const char* {
 
 } // namespace
 
-auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewUI& ui) -> void {
+auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewUI& ui, const ViewContext& view) -> void {
+    registry.add(
+        {
+            .name = "view.ui.windows",
+            .summary = "Every window the view's menu bar opens, in its order: by name (view.window's), title and menu, and whether it is open. An editor hosting the view lists them in its Debug menu.",
+            .result = "{windows: [{name, title, menu, open}], hosted}",
+        },
+        [&ui](const Json&, RpcResponder responder) {
+            auto windows = Json::array();
+            for (const auto& window : ViewUI::menuWindows) {
+                windows.push_back({{"name", window.name}, {"title", window.title}, {"menu", window.menu}, {"open", *ui.windowFlag(window.name)}});
+            }
+            responder.respond({{"windows", windows}, {"hosted", ui.isHosted()}});
+        });
+    registry.add(
+        {
+            .name = "view.ui.window",
+            .summary = "Open or close a window by its name in view.ui.windows, as its menu item does.",
+            .params = {requiredField("name", RpcType::String, "the window's name"), requiredField("open", RpcType::Bool, "open or closed")},
+            .result = "{name, open}",
+        },
+        [&ui](const Json& p, RpcResponder responder) {
+            auto name = p["name"].get<std::string>();
+            auto* open = ui.windowFlag(name);
+            if (open == nullptr) {
+                responder.fail(rpc::invalidParams, std::format("unknown window '{}'", name));
+                return;
+            }
+            bool on = p["open"].get<bool>();
+            if (*open != on) {
+                LOG_EVENT("Ui", "WindowToggled", name).text(std::format("{} {}", name, on ? "opened" : "closed")).field("open", on);
+            }
+            *open = on;
+            responder.respond({{"name", name}, {"open", *open}});
+        });
+    registry.add(
+        {
+            .name = "view.status",
+            .summary = "What the status bar shows: the frame time and rate, the scene and whether it is ready, and the bar's line as text. An editor hosting the view shows it in its status line, as the hosted view draws no status bar.",
+            .result = "{frameMs, fps, gpuMs, scene, ready, text}",
+        },
+        [&ui, &view](const Json&, RpcResponder responder) {
+            const auto& data = ui.statusData();
+            responder.respond({
+                {"frameMs", data.frameMs},
+                {"fps", data.fps},
+                {"gpuMs", data.gpuMs},
+                {"scene", view.sceneLabel},
+                {"ready", view.readiness.ready},
+                {"text", ui.statusLine()},
+            });
+        });
     registry.add(
         {
             .name = "view.window",
             .summary = "Open or close a window.",
             .params = {
-                requiredField("name", RpcType::String, "a window: memory, capture, framedebugger, gpuscene, counters, shaders, culling, assets, lod, streaming, camera, renderdebug, framegraph, performance, cvars, hierarchy"),
+                requiredField("name", RpcType::String, "a window: memory, capture, framedebugger, gpuscene, counters, shaders, culling, assets, lod, streaming, camera, renderdebug, framegraph, performance, cvars, world"),
                 optionalField("open", RpcType::Bool, "default true"),
                 optionalField("tab", RpcType::String, "a tab to show, by its label: streaming roots|map, framegraph list|graph"),
             },
@@ -69,8 +123,8 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
     console.add("window", "view.window", parseWindow);
     registry.add(
         {
-            .name = "view.hierarchy.inspect",
-            .summary = "Open the Hierarchy window at a prim: its ancestors opened, the prim inspected and scrolled to, drawn or not.",
+            .name = "view.world.inspect",
+            .summary = "Open the World window at a prim: its ancestors opened, the prim inspected and scrolled to, drawn or not.",
             .params = {
                 requiredField("path", RpcType::String, "the prim's full path"),
             },
@@ -82,18 +136,18 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
                 responder.fail(rpc::invalidParams, "expected a full prim path");
                 return;
             }
-            auto [show, state] = ui.hierarchyWindow();
+            auto [show, state] = ui.worldWindow();
             show = true;
             state.reveal = path;
             responder.respond(Json::object());
         });
-    console.add("hierarchy-inspect", "view.hierarchy.inspect", [](const std::string& args) -> std::expected<Json, std::string> {
+    console.add("world-inspect", "view.world.inspect", [](const std::string& args) -> std::expected<Json, std::string> {
         return Json{{"path", args}};
     });
     registry.add(
         {
-            .name = "view.hierarchy.select",
-            .summary = "Select prims in the Hierarchy window, as Ctrl-clicking them does: the last is inspected, revealed and the view's selection; its load rule and variant set combos then apply to all of them.",
+            .name = "view.world.select",
+            .summary = "Select prims in the World window, as Ctrl-clicking them does: the last is inspected, revealed and the view's selection; its load rule and variant set combos then apply to all of them.",
             .params = {
                 requiredField("paths", RpcType::Array, "full prim paths"),
             },
@@ -112,14 +166,14 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
                 responder.fail(rpc::invalidParams, "expected at least one path");
                 return;
             }
-            auto [show, state] = ui.hierarchyWindow();
+            auto [show, state] = ui.worldWindow();
             show = true;
             state.reveal = paths.back();
             state.revealSelection = {paths.begin(), paths.end()};
             state.selectRequest = paths.back();
             responder.respond(Json::object());
         });
-    console.add("hierarchy-select", "view.hierarchy.select", [](const std::string& args) -> std::expected<Json, std::string> {
+    console.add("world-select", "view.world.select", [](const std::string& args) -> std::expected<Json, std::string> {
         std::istringstream in(args);
         Json paths = Json::array();
         std::string path;
@@ -132,8 +186,8 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
         return Json{{"paths", paths}};
     });
 
-    records.add("hierarchywindow", "the Hierarchy window: open, the prim inspected, the rows selected and open, the prims fetched, the inspector's height, the pane with the keyboard (tree, inspector, none)", [&ui](RpcResponder responder) {
-        auto [show, state] = ui.hierarchyWindow();
+    records.add("worldwindow", "the World window: open, the prim inspected, the rows selected and open, the prims fetched, the inspector's height, the pane with the keyboard (tree, inspector, none)", [&ui](RpcResponder responder) {
+        auto [show, state] = ui.worldWindow();
         std::vector<std::string> open;
         for (const auto& [path, node] : state.nodes) {
             if (node.expanded) {

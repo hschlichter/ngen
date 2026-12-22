@@ -23,6 +23,7 @@
 #include "uicommands.h"
 #include "uihooks.h"
 #include "uirender.h"
+#include "uistyle.h"
 #include "viewcommands.h"
 #include "viewdumps.h"
 #include "viewframe.h"
@@ -503,10 +504,16 @@ auto main(int argc, char* argv[]) -> int {
     ToolsState tools;
     ViewUI viewUI;
     if (positional.size() > 1) {
-        viewUI.setBookmarkPath(std::string(positional[1]) + ".cameras.txt");
+        frame.bookmarks.setPath(std::string(positional[1]) + ".cameras.txt");
     }
     viewUI.setAssetPrimCount([&scene](const std::string& assetId) { return scene.primCountUsing(assetId); });
-    viewUI.bindTools(tools, frame.cameraModes);
+    viewUI.bindTools(tools, frame.cameraModes, frame.bookmarks);
+    // Hosted, the view's UI is the engine's debugging over the editor's picture: no menu or status bar, the hosted style, and the editor's
+    // shortcuts (src/view/README.md, "Hosted by the editor").
+    if (hosted) {
+        viewUI.setHosted(true);
+        uistyle::applyHosted();
+    }
     ToolsHooks toolsHooks(tools, gizmoRender);
     // The UI's hooks wrap the tools': ImGui takes the events it wants first, hosted or not.
     UiHooks uiHooks(UiHooks::Parts{
@@ -559,6 +566,7 @@ auto main(int argc, char* argv[]) -> int {
         .lodPops = frame.lodPops,
         .flight = frame.flight,
         .cameraModes = frame.cameraModes,
+        .bookmarks = frame.bookmarks,
         .startCamera = frame.startCamera,
         .autoFrame = frame.autoFrame,
         .editorLink = frame.editorLink,
@@ -575,7 +583,7 @@ auto main(int argc, char* argv[]) -> int {
         registerHostCommands(registry, hostedView);
     }
     registerToolCommands(registry, console, records, viewContext, tools);
-    registerUiCommands(registry, console, records, viewUI);
+    registerUiCommands(registry, console, records, viewUI, viewContext);
     registerRpcRecords(registry, records);
     // The endpoint is tooling: debug and release only (NGEN_INTROSPECTION), off with --no-rpc.
     RpcEndpoint endpoint;

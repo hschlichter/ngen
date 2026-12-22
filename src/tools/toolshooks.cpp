@@ -124,7 +124,7 @@ auto ToolsHooks::event(ViewFrame& frame, const SDL_Event& event) -> bool {
     }
     auto local = decomposeTransform(xf->local);
     auto anchor = gizmoAnchor(frame, *xf);
-    switch (tools.activeTool) {
+    switch (gizmoTool(frame)) {
         case ViewTool::Translate:
             return translateGizmo.tryGrab(mx, my, extent, view, frame.proj, anchor, local, xf->world);
         case ViewTool::Rotate:
@@ -135,6 +135,13 @@ auto ToolsHooks::event(ViewFrame& frame, const SDL_Event& event) -> bool {
             return false;
     }
     return false;
+}
+
+auto ToolsHooks::gizmoTool(const ViewFrame& frame) const -> ViewTool {
+    if (!frame.editorLink.stats().attached) {
+        return ViewTool::Select;
+    }
+    return tools.activeTool;
 }
 
 auto ToolsHooks::afterCamera(ViewFrame& frame) -> void {
@@ -208,29 +215,16 @@ auto ToolsHooks::syncLodTool(ViewFrame& frame) -> void {
     lod.groupCounts.popped = cull.lodPopped;
     lod.groupCounts.pops = frame.lodPops;
     lod.groupCounts.slotsNotDrawn = cull.lodDropped;
-    // The tuning, and what the window asked to change.
+    // The tuning (bias, hysteresis, blending), and what the window asked to change.
     const auto& tuning = scene.lodTuning();
     lod.bias = tuning.bias;
     lod.hysteresis = tuning.hysteresis;
     lod.blending = tuning.blending;
-    lod.overrides = (uint32_t) tuning.overrides.size();
     auto bias = std::exchange(lod.biasRequested, std::nullopt);
     auto hysteresis = std::exchange(lod.hysteresisRequested, std::nullopt);
     auto blending = std::exchange(lod.blendingRequested, std::nullopt);
     if (bias || hysteresis || blending) {
         scene.setLodTuning(bias, hysteresis, blending);
-    }
-    for (auto& request : std::exchange(lod.overrideRequests, {})) {
-        scene.overrideLodThresholds(request.root, request.heuristic, LodOverride{.thresholds = std::move(request.thresholds), .blendThresholds = std::move(request.blendThresholds)});
-    }
-    for (const auto& root : std::exchange(lod.overrideResets, {})) {
-        scene.resetLodOverrides(root);
-    }
-    lod.editorAttached = frame.editorLink.stats().attached;
-    for (const auto& request : std::exchange(lod.authorRequests, {})) {
-        if (auto error = authorLodOverrides(scene, frame.editorLink, request.root, request.heuristic)) {
-            LOG_WARNING("Tools", "OverrideAuthorFailed", request.root).text(*error);
-        }
     }
     // The viewport's layers: the LOD Level view and the Triangle Size debug view are the view's modes.
     lod.levelView = rendercvars::viewMode.get() == (size_t) ViewMode::LodLevel && rendercvars::debugView.get() == 0;
@@ -322,18 +316,6 @@ auto ToolsHooks::syncStreamingTool(ViewFrame& frame) -> void {
     if (std::exchange(streaming.flyStopRequested, false)) {
         stopFlight(frame.flight);
     }
-    for (auto& request : std::exchange(streaming.radiiRequests, {})) {
-        scene.overrideLodThresholds(request.root, request.heuristic, LodOverride{.thresholds = std::move(request.load), .unloadThresholds = std::move(request.unload)});
-    }
-    for (const auto& root : std::exchange(streaming.radiiResets, {})) {
-        scene.resetLodOverrides(root);
-    }
-    streaming.editorAttached = frame.editorLink.stats().attached;
-    for (const auto& request : std::exchange(streaming.authorRequests, {})) {
-        if (auto error = authorLodOverrides(scene, frame.editorLink, request.root, request.heuristic)) {
-            LOG_WARNING("Tools", "OverrideAuthorFailed", request.root).text(*error);
-        }
-    }
     if (auto path = std::exchange(streaming.selectRequested, std::nullopt)) {
         frame.selectedPath = *path;
     }
@@ -380,7 +362,7 @@ auto ToolsHooks::fillSnapshot(ViewFrame& frame, RenderSnapshot& snapshot) -> voi
         auto extent = RhiExtent2D{.width = (uint32_t) frame.width, .height = (uint32_t) frame.height};
         const auto& camera = *frame.cameras.view;
         auto view = camera.viewMatrix();
-        auto tool = tools.activeTool;
+        auto tool = gizmoTool(frame);
         translateGizmo.update(extent, view, frame.proj, camera.position, frame.mouse.x, frame.mouse.y, shown && tool == ViewTool::Translate, anchor);
         rotateGizmo.update(extent, view, frame.proj, camera.position, frame.mouse.x, frame.mouse.y, shown && tool == ViewTool::Rotate, anchor);
         scaleGizmo.update(extent, view, frame.proj, camera.position, frame.mouse.x, frame.mouse.y, shown && tool == ViewTool::Scale, anchor);

@@ -6,9 +6,7 @@
 #include <imgui.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
-#include <cstring>
 #include <format>
 
 namespace {
@@ -56,29 +54,6 @@ auto listText(const std::vector<float>& values) -> std::string {
         text += std::format("{}{:g}", text.empty() ? "" : ", ", value);
     }
     return text;
-}
-
-// "1, 2.5, 4" to its numbers; none for text that isn't a list of numbers. An empty text is an empty list.
-auto parseList(const char* text) -> std::optional<std::vector<float>> {
-    std::vector<float> values;
-    const char* at = text;
-    const char* end = text + std::strlen(text);
-    while (at < end) {
-        while (at < end && (*at == ' ' || *at == ',')) {
-            at++;
-        }
-        if (at == end) {
-            break;
-        }
-        float value = 0.0f;
-        auto [next, error] = std::from_chars(at, end, value);
-        if (error != std::errc()) {
-            return std::nullopt;
-        }
-        values.push_back(value);
-        at = next;
-    }
-    return values;
 }
 
 // Whether the labels are on (tools.lod.labels).
@@ -136,8 +111,7 @@ auto drawRow(const LodRow& row, LodToolState& state) -> void {
     ImGui::AlignTextToFramePadding();
     bool selected = row.path == state.selectedRoot;
     auto selectableFlags = ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick;
-    auto label = row.overridden ? row.path + "  (tuned)" : row.path;
-    if (ImGui::Selectable(label.c_str(), selected, selectableFlags, ImVec2(0.0f, ImGui::GetFrameHeight()))) {
+    if (ImGui::Selectable(row.path.c_str(), selected, selectableFlags, ImVec2(0.0f, ImGui::GetFrameHeight()))) {
         state.selectRequested = row.path;
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
             state.frameRequested = row.path;
@@ -155,7 +129,7 @@ auto drawRow(const LodRow& row, LodToolState& state) -> void {
             }
         }
         auto heuristic = row.heuristic.empty() ? std::string("none (default level only)") : row.heuristic;
-        ImGui::SetTooltip("%s\nheuristic: %s%s\nlevels, finest first:%s", row.path.c_str(), heuristic.c_str(), row.overridden ? "\nthresholds tuned in this view" : "", levels.c_str());
+        ImGui::SetTooltip("%s\nheuristic: %s\nlevels, finest first:%s", row.path.c_str(), heuristic.c_str(), levels.c_str());
     }
 
     ImGui::TableSetColumnIndex(ColumnKind);
@@ -288,14 +262,7 @@ auto drawControls(LodToolState& state) -> void {
         }
         uistyle::endProperties();
     }
-    ImGui::BeginDisabled(state.overrides == 0);
-    if (ImGui::Button(std::format("Reset {} tuned roots###resettuned", state.overrides).c_str())) {
-        state.overrideResets.push_back({});
-    }
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Drops every threshold set in this view: each root picks with its authored thresholds again. Tuning is never saved.");
-    }
+    ImGui::TextDisabled("A root's thresholds are authored in USD: the editor's LOD pane edits them.");
 }
 
 // The viewport's layers.
@@ -360,27 +327,18 @@ auto drawLegend() -> void {
     ImGui::TextDisabled("  grey: no LOD root; stripes: forced; checker: falling back");
 }
 
-// The selected root: its state, its heuristics (thresholds editable), its levels.
-auto drawInspector(LodToolState& state, LodWindowState& window) -> void {
+// The selected root: its state, its heuristics (their thresholds as authored), its levels.
+auto drawInspector(LodToolState& state) -> void {
     if (!state.inspection) {
         ImGui::TextDisabled("Select a LOD root (in the list, the viewport or a label) to inspect it.");
         return;
     }
     const auto& in = *state.inspection;
-    if (window.editedRoot != in.path || window.thresholdText.size() != in.heuristics.size()) {
-        window.editedRoot = in.path;
-        window.thresholdText.assign(in.heuristics.size(), {});
-        window.blendText.assign(in.heuristics.size(), {});
-        for (size_t h = 0; h < in.heuristics.size(); h++) {
-            std::format_to_n(window.thresholdText[h].data(), window.thresholdText[h].size() - 1, "{}", listText(in.heuristics[h].thresholds));
-            std::format_to_n(window.blendText[h].data(), window.blendText[h].size() - 1, "{}", listText(in.heuristics[h].blendThresholds));
-        }
-    }
     ImGui::TextUnformatted(in.path.c_str());
     ImGui::SameLine();
     ImGui::TextDisabled("%s, authored as %s", in.isLodGroup ? "LOD group" : "streaming", in.key.c_str());
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Threshold edits apply to every placement of this authored root: every instance of an instanceable asset shares one.");
+        ImGui::SetTooltip("The authored root: every placement of it (every instance of an instanceable asset) shares its heuristics. The editor edits them.");
     }
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Desired %s, drawn %s", in.desired >= 0 ? std::format("{}", in.desired).c_str() : "-", in.drawn >= 0 ? std::format("{}", in.drawn).c_str() : "-");
@@ -401,13 +359,12 @@ auto drawInspector(LodToolState& state, LodWindowState& window) -> void {
     ImGui::PopID();
 
     auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchProp;
-    if (ImGui::BeginTable("##heuristics", 6, flags)) {
+    if (ImGui::BeginTable("##heuristics", 5, flags)) {
         ImGui::TableSetupColumn("Heuristic", ImGuiTableColumnFlags_WidthFixed, 150.0f);
         ImGui::TableSetupColumn("Now", ImGuiTableColumnFlags_WidthFixed, 80.0f);
         ImGui::TableSetupColumn("Picks", ImGuiTableColumnFlags_WidthFixed, 70.0f);
         ImGui::TableSetupColumn("Thresholds", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("Blend thresholds", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 50.0f);
         ImGui::TableHeadersRow();
         for (size_t h = 0; h < in.heuristics.size(); h++) {
             const auto& heuristic = in.heuristics[h];
@@ -455,48 +412,13 @@ auto drawInspector(LodToolState& state, LodWindowState& window) -> void {
             for (int column = 3; column <= 4; column++) {
                 bool blends = column == 4;
                 ImGui::TableSetColumnIndex(column);
-                auto& text = blends ? window.blendText[h] : window.thresholdText[h];
-                ImGui::SetNextItemWidth(-FLT_MIN);
-                bool edited = ImGui::InputText(blends ? "##blends" : "##thresholds", text.data(), text.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+                ImGui::AlignTextToFramePadding();
+                const auto& values = blends ? heuristic.blendThresholds : heuristic.thresholds;
+                ImGui::TextUnformatted(values.empty() ? "-" : listText(values).c_str());
                 if (ImGui::IsItemHovered()) {
-                    const auto& authored = blends ? heuristic.authoredBlends : heuristic.authored;
-                    ImGui::SetTooltip("Authored: %s\n%s, finest first, %s. Enter applies to every placement of this authored root.",
-                                      authored.empty() ? "none" : listText(authored).c_str(),
+                    ImGui::SetTooltip("%s, finest first, %s, as authored (before the bias). The editor's LOD pane edits them.",
                                       blends ? "Where each band ends, past its threshold" : "Where each level hands over to the next",
                                       distance ? "ascending, in the stage's units" : "descending, as a fraction of the view");
-                }
-                if (edited) {
-                    if (auto values = parseList(text.data())) {
-                        LodToolState::OverrideRequest request{.root = in.path, .heuristic = (uint32_t) h};
-                        if (blends) {
-                            request.blendThresholds = *values;
-                        } else {
-                            request.thresholds = *values;
-                        }
-                        state.overrideRequests.push_back(std::move(request));
-                        window.editedRoot.clear();
-                    }
-                }
-            }
-            ImGui::TableSetColumnIndex(5);
-            if (heuristic.overridden) {
-                if (ImGui::SmallButton("Reset")) {
-                    state.overrideResets.push_back(in.path);
-                    window.editedRoot.clear();
-                }
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Back to the authored thresholds for every heuristic of this authored root.");
-                }
-                if (state.editorAttached) {
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("Author")) {
-                        state.authorRequests.push_back({.root = in.path, .heuristic = (uint32_t) h});
-                    }
-                    if (ImGui::IsItemHovered()) {
-                        ImGui::SetTooltip("The editor authors these thresholds where the heuristic is authored (%s in its asset): every placement of the "
-                                          "asset takes them. The override goes when the saved layer arrives.",
-                                          heuristic.path.c_str());
-                    }
                 }
             }
             ImGui::PopID();
@@ -662,7 +584,7 @@ auto drawLodWindow(bool& show, LodToolState& state, LodWindowState& window) -> v
     }
     uistyle::endPanel();
     uistyle::beginPanel("##inspector");
-    drawInspector(state, window);
+    drawInspector(state);
     uistyle::endPanel();
     ImGui::End();
 }

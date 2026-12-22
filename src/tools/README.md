@@ -17,7 +17,7 @@ pan and zoom). Nothing here includes the UI, so the UI can be left out and the t
 | Streaming | `streamingtool.*` | `StreamingToolState`: the rows, totals, inspection, filters, selection, the strip chart's history, the cameras for the map, the flight, the requests | bounds, load and unload rings, labels (`tools.streaming.*`) |
 | Debug camera | `debugcamera.*` | `DebugCameraState`: its pose and the main camera's trail | the main camera's frustum, body and trail; its switches are `tools.debugcamera.*` |
 | Overlays | `overlays.*` | none: their switches are cvars (`tools.overlay.*`) | the grid, the origin, every instance's bounds, the bounds by cull result, the frozen frustum, the cascades' light frusta, the lights' directions, the selection's bounds |
-| Gizmos | `gizmo.h`, `axis3dgizmo.*`, `translategizmo.*`, `rotategizmo.*`, `scalegizmo.*`, `gizmopass.*`, `gizmorender.*` | the active tool (`ToolsState::activeTool`, the menu's) | the transform gizmos on the selection and their drags; the axis gizmo in the view's corner, whose click turns the camera rendered from. All on the main thread; the render thread only draws their lines (`GizmoRender`, a render extension: `GizmoPass` after the debug lines) |
+| Gizmos | `gizmo.h`, `axis3dgizmo.*`, `translategizmo.*`, `rotategizmo.*`, `scalegizmo.*`, `gizmopass.*`, `gizmorender.*` | the active tool (`ToolsState::activeTool`, which the editor sets: `view.gizmo.tool`, `gizmo-tool`); the gizmos are drawn and dragged only while an editor is attached | the transform gizmos on the selection and their drags; the axis gizmo in the view's corner, whose click turns the camera rendered from. All on the main thread; the render thread only draws their lines (`GizmoRender`, a render extension: `GizmoPass` after the debug lines) |
 
 `tools.h` holds the three as `ToolsState`, which `src/apps/view.cpp` owns and binds into `ViewUI` (`bindTools`).
 
@@ -28,10 +28,11 @@ and the gizmos' clicks and drags before the view's controls; after culling it ex
 draws the overlays and the tools' layers; in the UI step it carries out what the tools' windows asked for and refreshes what they show (the
 LOD-group counts, the tuning, the selected root, the inspectors four times a second, the chart, the flight); and it adds the tools' layers to
 the snapshot, and the gizmos' lines as `GizmoRender`'s data (`GizmoFrame`, src/renderer/README.md, "Extensions"). The UI's hooks wrap it (`src/ui/uihooks.*`) and tell it which windows are open (`windowOpen`).
-`toolcommands.*` registers the tools' methods, console commands and records over it: `view.camera.debug`, `view.lod.inspect`, `view.lod.author`,
-`view.streaming.inspect`; `debug-camera`, `lod-show`, `lod-author`, `streaming-show`; `debugcamera`, `lodtool`, `streamingtool`. With the
-view attached to an editor, the LOD and Streaming inspectors' *Author* has the editor author an override where its heuristic is authored
-(`authorLodOverrides`, `lodtool.*`; `src/view/README.md`, "The editor link"). It also gives the engine's camera commands the
+`toolcommands.*` registers the tools' methods, console commands and records over it: `view.camera.debug`, `view.lod.inspect`,
+`view.streaming.inspect`, `view.gizmo.tool`; `debug-camera`, `lod-show`, `streaming-show`, `gizmo-tool`; `debugcamera`, `lodtool`,
+`streamingtool`. The LOD and Streaming tools show a root's authored thresholds and radii and edit none of them: the editor's LOD and Streaming
+panes do, in USD (`src/editor/README.md`); the view keeps only the debug settings over every root (bias, hysteresis, blending, forced levels).
+The gizmo tool is the editor's choice too (`view.gizmo.tool {tool?}` answers `{tool, drawn}`; `src/view/README.md`, "The editor link"). It also gives the engine's camera commands the
 debug camera (`ViewContext::debugCamera`), so `camera: "debug"` reaches it, and `lodCamera` (`debugcamera.h`) says which camera LOD and
 streaming are decided from. How each tool works is in `src/view/README.md` ("The LOD tool", "The Streaming tool", "The debug camera").
 

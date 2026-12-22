@@ -43,13 +43,12 @@ struct StreamingRow {
     std::vector<uint32_t> resident;
     std::string why;         // why it selects its level
     std::string residentWhy; // why these levels are resident
-    std::string key;         // its authored root, which the radii's tuning names
+    std::string key;         // its authored root (lodRootKey)
     int32_t streamingHeuristic = -1;
     std::string kind; // the streaming heuristic's: "distance" or "screen"
     float measure = -1.0f;
     std::vector<float> load;
     std::vector<float> unload;
-    bool tuned = false;
     StreamingRootState rootState = StreamingRootState::None;
     bool late = false;
     bool hole = false;
@@ -147,21 +146,6 @@ struct StreamingToolState {
     bool resetRequested = false;
     bool flyRequested = false;
     bool flyStopRequested = false;
-    struct RadiiRequest {
-        std::string root;
-        uint32_t heuristic = 0;
-        std::optional<std::vector<float>> load;
-        std::optional<std::vector<float>> unload;
-    };
-    std::vector<RadiiRequest> radiiRequests;
-    std::vector<std::string> radiiResets; // a root's overrides dropped; an empty path drops every one
-    // Attached to an editor (set by the application), tuned radii can be authored, as the LOD tool's thresholds.
-    bool editorAttached = false;
-    struct AuthorRequest {
-        std::string root; // the inspected root's path
-        uint32_t heuristic = 0;
-    };
-    std::vector<AuthorRequest> authorRequests;
 };
 
 // A streaming state's colour, as the streaming view's (shaders/debugview.comp): none grey, drawn green, prefetched teal, requested blue,

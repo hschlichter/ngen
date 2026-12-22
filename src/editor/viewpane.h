@@ -47,6 +47,8 @@ public:
     // viewpane.resize: the frames' size in pixels, for a script; 0 by 0 follows the pane again.
     auto setFixedSize(uint32_t width, uint32_t height) -> void;
     auto record() const -> rpc::Json;
+    // The hosted view's pid while it runs and is attached; 0 otherwise.
+    auto viewPid() const -> int;
 
 private:
     auto takeFrame(appshell::Shell& shell) -> void;

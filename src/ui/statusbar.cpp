@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include <cstdio>
+#include <format>
 #include <fstream>
 #include <string>
 #include <unistd.h>
@@ -160,6 +161,28 @@ auto drawStatusBar(const StatusBarData& data) -> const StatusBarLink* {
     }
     ImGui::End();
     return clicked;
+}
+
+auto statusBarText(const StatusBarData& data) -> std::string {
+    auto text = std::format("{:.1f} fps   {:.2f} ms   GPU {}   {} / {} tris   camera {:.1f} m/s   CPU {}   GPU {}",
+                            data.fps,
+                            data.frameMs,
+                            data.gpuMs > 0.0 ? std::format("{:.2f} ms", data.gpuMs) : std::string("-"),
+                            countText(data.trianglesDrawn),
+                            countText(data.trianglesScene),
+                            data.cameraSpeed,
+                            bytesText(data.cpuMemoryBytes),
+                            bytesText(data.gpuMemoryBytes));
+    if (!data.assetsConnected) {
+        return text + "   no asset server";
+    }
+    return text + std::format("   assets {} requested  {} packed  {} cached  {} failed  {} in flight  {}",
+                              data.assetsRequested,
+                              data.assetsPacked,
+                              data.assetsCached,
+                              data.assetsFailed,
+                              data.assetsInFlight,
+                              bytesText(data.assetBytes));
 }
 
 auto StatusBarGatherer::gather(const RhiDevice& device, const AssetClient& assets, const CullResult& cull) -> StatusBarData {

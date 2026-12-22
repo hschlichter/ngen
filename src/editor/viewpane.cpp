@@ -20,6 +20,9 @@ using rpc::Json;
 
 namespace {
 
+// The colour of what is the hosted view's: the frame around its image and its line, as its own windows' accent (its hosted style).
+constexpr ImU32 hostedViewAccent = IM_COL32(64, 170, 200, 255);
+
 constexpr uint32_t buttonCount = 8;
 
 auto cameraText(const std::array<float, 5>& camera) -> std::string {
@@ -99,6 +102,13 @@ auto ViewPane::start(appshell::Shell& appShell, EditorViews& editorViews, ViewPr
 
 auto ViewPane::running() const -> bool {
     return process && process->state() == ViewProcess::State::Running;
+}
+
+auto ViewPane::viewPid() const -> int {
+    if (!running() || views == nullptr || !views->attached(process->pid())) {
+        return 0;
+    }
+    return process->pid();
 }
 
 auto ViewPane::record() const -> Json {
@@ -326,9 +336,14 @@ auto ViewPane::draw(appshell::Shell& appShell) -> void {
     auto state = process->state();
     bool alive = state != ViewProcess::State::Stopped;
 
-    // The pane's line: the view's state, and its buttons.
+    // The pane's line: the view's state, and its buttons. What is inside the frame (the line's colour) is the running engine, for debugging;
+    // what is outside is the editor.
     if (alive) {
-        ImGui::Text("ngen-view, pid %d", process->pid());
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(hostedViewAccent), "ngen-view, pid %d", process->pid());
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("The running engine: what is inside the frame is ngen-view's, for debugging (its windows are in the editor's Debug menu). "
+                              "The editor, outside it, edits the scene.");
+        }
         if (shown) {
             ImGui::SameLine();
             ImGui::TextDisabled("  %ux%u  frame %llu", shown->width, shown->height, (unsigned long long) shown->frame);
@@ -381,6 +396,7 @@ auto ViewPane::draw(appshell::Shell& appShell) -> void {
         auto imageMax = ImVec2(imageMin.x + imageSize.x, imageMin.y + imageSize.y);
         drawList->AddImage(texture, imageMin, imageMax, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), tint);
     }
+    drawList->AddRect(ImVec2(imageMin.x - 1.0f, imageMin.y - 1.0f), ImVec2(imageMin.x + imageSize.x + 1.0f, imageMin.y + imageSize.y + 1.0f), alive ? hostedViewAccent : IM_COL32(90, 90, 90, 255), 0.0f, 0, 2.0f);
     bool hovered = ImGui::IsItemHovered() && ImGui::IsMouseHoveringRect(imageMin, ImVec2(imageMin.x + imageSize.x, imageMin.y + imageSize.y));
     if (!alive || !shown) {
         const char* line = alive || process->wanted() ? "Starting the view..." : "The view is not running. Reconnect starts a new one.";

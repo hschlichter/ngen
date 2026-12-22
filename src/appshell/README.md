@@ -81,7 +81,8 @@ What the shell gives a tool beside the panes:
 ## Panes
 
 A pane is one of the tool's docked windows. `PaneDock` says where it docks when a layout is built: `Left` or `Right` (beside the centre, by its
-`extent` in pixels), `Centre`, or `Below` the first open pane named in `under`. Panes on the same side share a node as tabs; the first open one
+`extent` in pixels), `Centre`, or `Below` the first open pane named in `under`. Panes on the same side share a node as tabs, and so do Below
+panes with the same `under` (ngen-editor's LOD, Streaming and Assets under its 3D View); the first open one
 is in front, and `bringToFront` picks another. A pane closed and opened again docks where it was when it was closed docked. A pane with no open
 flag has no close button (ngen-code's canvas).
 

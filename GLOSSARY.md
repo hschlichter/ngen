@@ -46,7 +46,9 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   run the view (`src/view/README.md`).
 - **Hosted view** — an ngen-view started by the editor with `--host=<fd>`: headless, copying each frame, its own ImGui UI drawn in, into the
   *shared frames* the editor shows in its 3D View pane; input from the pane over RPC (`view.host.input`), as SDL events. A crash in it leaves
-  the editor standing (`HostedView`, `src/view/README.md`).
+  the editor standing (`HostedView`, `src/view/README.md`). Its UI has no menu or status bar and the darker hosted style
+  (`uistyle::applyHosted`); the editor opens its windows (`view.ui.windows`, `view.ui.window`) and shows its status (`view.status`). Inside
+  its frame is the running engine, for debugging; outside it, the editor.
 - **Shared frames** (`src/sharedframes`) — the memory a hosted view and the editor share: a memfd with three slots of pixels that go round as a
   triple buffer. The view's `Writer` publishes, the editor's `Reader` takes the newest.
 - **App shell** (`src/appshell`) — what a windowed tool runs in: the window and its backend, the frame loop, the RPC endpoint, `--script`,
@@ -165,8 +167,6 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Edit target** (ngen-editor) — the layer the editor authors edits into: the root layer unless another of the layer stack is set. With
   *autosave* (on by default) each edit, undo and redo saves it at once, so the asset server repacks it and every view shows the edit. An
   attribute edit goes where the attribute's *strongest opinion* is instead, which may be a referenced asset's file.
-- **Author** (an override) — have the editor write a view's LOD or streaming override into USD, where its heuristic is authored
-  (`view.lod.author`, *Author* in the inspectors); the view drops the override once the saved layer holds it.
 - **Fingerprint** — one line per prim (path, type, point count, optionally its world matrix) printed by `ngen-worldcheck` and `ngen-usdcheck`.
 - **Gap** — an arc to a pack not held yet, composed as nothing for now; the content is composed again once the pack arrives.
 - **Instance / instanceable** — an instanceable prim with arcs that bring specs; it names a shared *prototype* and has no children of its own.
@@ -199,9 +199,7 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Load rule** — which payloads outside LOD levels load, by prim path: `All` (the prim and its descendants), `Only` (the prim alone),
   `None`; the most specific at or above a prim decides, as `UsdStageLoadRules` (`src/world/loadrules.h`). A session opinion of the view.
 - **Open policy** — whether a payload no load rule covers loads (load all, the default) or not (load none, `--unloaded`).
-- **Hierarchy window** — the UI window that browses the World's prims (instances expanded), inspects one, and sets variant selections and
-  load rules on it (`src/ui/hierarchywindow.*`).
-- **Payload state** — a payload as the Hierarchy window and `view.prims.*` show it: loaded, loading, unloading, unloaded or failed; the World's
+- **Payload state** — a payload as the World window and `view.prims.*` show it: loaded, loading, unloading, unloaded or failed; the World's
   composition against the load rules in force (`payloadState`, `src/view/primquery.h`). Not the residency of a streaming LOD level.
   What USD keeps in a stage's session layer; the view holds no layer for it.
 - **Spec** — a prim's opinions in one layer (`def`, `over`, `class`).
@@ -215,6 +213,9 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   composes no variant.
 - **World** — the runtime scene: every prim composed from layer packs, with no USD in it. `World::visit` walks it with full paths.
 - **WorldComposer** — composes layer packs into a World as Pcp composes a stage.
+- **World window** — ngen-view's UI window that browses the World's prims (instances expanded), inspects one, and sets load rules on it; it
+  shows variant selections, which the editor authors (`src/ui/worldwindow.*`, `view.world.*`, the `worldwindow` record). Was the
+  *Hierarchy window*.
 
 ## LOD and streaming
 
@@ -255,7 +256,8 @@ sense of a map; that is a scene.
 - **LOD root** — a prim with `LODRootAPI`; its levels are its defined, active children. Either a *streaming root* or a *LOD-group root*,
   decided by whether its levels have payloads.
 - **LOD tag** — the drawn level plus flags written to the normal target's alpha, which the LOD Level view colours.
-- **LOD tuning** — session opinions: threshold overrides, bias, hysteresis and blending (`view.lod.tuning`); kept until the view closes.
+- **LOD tuning** — the view's debug settings over every LOD root, session opinions: bias, hysteresis and blending (`view.lod.tuning`);
+  kept until the view closes. A root's own thresholds and radii are authored in USD, by the editor.
 - **Pop** — a LOD group's drawn level changing without a fade; counted and flashed white for half a second.
 - **Prefetched** — a finer level resident ahead of being drawn.
 - **Ready** — a level whose placement waits for nothing: linked, and every mesh, material and texture its prims want held or failed.
@@ -321,7 +323,7 @@ sense of a map; that is a scene.
   cascades) unless switched.
 - **Flight** — `fly <prefix> <speed>`: the camera moving through the scene's authored cameras in path order; a test driver for streaming.
 - **Frozen frustum** — culling held at one camera matrix while the camera moves on.
-- **Gizmo** — the transform handles on the selection (translate, rotate, scale) and the corner axis gizmo; drawn by `GizmoRender`.
+- **Gizmo** — the transform handles on the selection (translate, rotate, scale) and the corner axis gizmo; drawn by `GizmoRender`. The transform handles show only while an editor is attached, which picks the tool (`view.gizmo.tool`).
 - **LOD camera** (`lodCamera`) — the camera LOD and streaming are decided from; the main camera unless switched.
 - **LOD tool / Streaming tool** — the tools' data and state for LOD and streaming inspection, switching and tuning (`LodToolState`,
   `StreamingToolState`); their windows are the LOD and Streaming windows.
@@ -420,7 +422,8 @@ sense of a map; that is a scene.
 `src/rpc/README.md`, `src/introspect/README.md`, `src/log/README.md`, `src/profile/README.md`, `src/cvar/README.md`.
 
 - **Console command** — a script line's and the command line's word (`camera`, `lod`, `record`) that maps to a method; script lines and live
-  calls run the same code. The engine has no console window: a script and `ngen-cli introspect call` are the console.
+  calls run the same code. ngen-view has no console window: a script and `ngen-cli introspect call` are its console. ngen-editor's Console pane
+  shows the log of the editor, its hosted view and the asset server, and runs the editor's console commands.
 - **Cvar** — a console variable: a typed setting (`cvar::Bool`, `Int`, `Float`, `Enum`, `Vec3`) declared in code by its owner with a dotted
   name (`render.shadow.cascades`), a default and a description. Read and set through the `cvars` record, the `cvar.*` methods, the `cvar`
   console command and the Cvars window. Its *group* is the name's first two parts.

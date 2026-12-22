@@ -1,4 +1,4 @@
-#include "hierarchywindow.h"
+#include "worldwindow.h"
 
 #include "uistyle.h"
 #include "viewscene.h"
@@ -73,7 +73,7 @@ auto sceneKeyOf(const ViewScene& scene) -> uint64_t {
     return key;
 }
 
-auto fetchChildren(HierarchyWindowState& state, ViewScene& scene, const std::string& path, uint32_t offset) -> void {
+auto fetchChildren(WorldWindowState& state, ViewScene& scene, const std::string& path, uint32_t offset) -> void {
     auto& node = state.nodes[path];
     if (node.fetching) {
         return;
@@ -101,7 +101,7 @@ auto fetchChildren(HierarchyWindowState& state, ViewScene& scene, const std::str
             bool listed = state.nodes.contains(child.path);
             auto& childNode = state.nodes[child.path];
             childNode.prim = child;
-            // The root prims open when first listed; their children are fetched by drawHierarchyWindow.
+            // The root prims open when first listed; their children are fetched by drawWorldWindow.
             if (path == "/" && !listed) {
                 childNode.expanded = true;
             }
@@ -112,7 +112,7 @@ auto fetchChildren(HierarchyWindowState& state, ViewScene& scene, const std::str
     });
 }
 
-auto fetchDetails(HierarchyWindowState& state, ViewScene& scene) -> void {
+auto fetchDetails(WorldWindowState& state, ViewScene& scene) -> void {
     if (state.inspected.empty() || state.detailsFetching) {
         return;
     }
@@ -137,7 +137,7 @@ auto fetchDetails(HierarchyWindowState& state, ViewScene& scene) -> void {
 }
 
 // Opens the reveal path's ancestors one page at a time; once they are listed, the path is inspected and scrolled to.
-auto advanceReveal(HierarchyWindowState& state, ViewScene& scene) -> void {
+auto advanceReveal(WorldWindowState& state, ViewScene& scene) -> void {
     if (state.reveal.empty()) {
         return;
     }
@@ -176,7 +176,7 @@ struct Row {
     int depth = 0;
 };
 
-auto flatten(const HierarchyWindowState& state, const std::string& path, int depth, std::vector<Row>& rows) -> void {
+auto flatten(const WorldWindowState& state, const std::string& path, int depth, std::vector<Row>& rows) -> void {
     auto it = state.nodes.find(path);
     if (it == state.nodes.end()) {
         return;
@@ -234,20 +234,20 @@ auto drawTags(const PrimInfo& prim, const LoadRules& rules) -> void {
 }
 
 // Makes a row the inspected prim, the one selected and the view's selection, as a click does.
-auto inspectRow(HierarchyWindowState& state, const std::string& path) -> void {
+auto inspectRow(WorldWindowState& state, const std::string& path) -> void {
     state.inspected = path;
     state.details.reset();
     state.selected = {path};
     state.selectRequest = path;
 }
 
-auto drawTree(HierarchyWindowState& state, ViewScene& scene) -> void {
+auto drawTree(WorldWindowState& state, ViewScene& scene) -> void {
     const auto& rules = scene.loadRules();
     std::vector<Row> rows;
     std::string filter = lowered(state.filterText.data());
     bool treeFocused = ImGui::IsWindowFocused();
     if (treeFocused) {
-        state.focusedPane = HierarchyWindowState::Pane::Tree;
+        state.focusedPane = WorldWindowState::Pane::Tree;
     }
     // Left on a closed row (or a leaf) steps to its parent, Right on an open one into its first child; ImGui opens and closes rows itself.
     // The tree as it was last frame decides, so a row the same key opens or closes isn't stepped through at once.
@@ -421,7 +421,7 @@ auto loadRuleName(LoadRule rule) -> const char* {
 
 // A value of the inspector, as an item the keyboard moves through: a click or Space selects it, Ctrl+C copies the one under the keyboard
 // cursor (else the one selected), and its context menu copies it. As wide as its text, so a button can follow it on the row.
-auto valueItem(HierarchyWindowState& state, const std::string& text, std::optional<ImVec4> color = std::nullopt) -> void {
+auto valueItem(WorldWindowState& state, const std::string& text, std::optional<ImVec4> color = std::nullopt) -> void {
     int id = state.valueCount++;
     auto key = std::format("{}\n{}", id, text);
     ImGui::PushID(id);
@@ -450,13 +450,13 @@ auto valueItem(HierarchyWindowState& state, const std::string& text, std::option
 }
 
 // A row of the inspector's property grid whose value is text.
-auto textProperty(HierarchyWindowState& state, const char* label, const std::string& value, std::string_view tooltip = {}) -> void {
+auto textProperty(WorldWindowState& state, const char* label, const std::string& value, std::string_view tooltip = {}) -> void {
     uistyle::property(label, tooltip);
     valueItem(state, value);
 }
 
 // A row naming an asset, with a button that shows it in the Assets window.
-auto assetProperty(HierarchyWindowState& state, const char* label, const std::string& asset) -> void {
+auto assetProperty(WorldWindowState& state, const char* label, const std::string& asset) -> void {
     if (asset.empty()) {
         return;
     }
@@ -469,12 +469,6 @@ auto assetProperty(HierarchyWindowState& state, const char* label, const std::st
         state.assetRequest = asset.substr(0, asset.find('?'));
     }
     ImGui::PopID();
-}
-
-// The width a combo leaves for a button after it on the same row.
-auto widthBeside(const char* button) -> float {
-    const auto& style = ImGui::GetStyle();
-    return ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(button).x - style.FramePadding.x * 2.0f - style.ItemSpacing.x;
 }
 
 // The variant sets several selected prims have, by name: each prim's own state of the set, the variants any of them offers (in the order
@@ -522,42 +516,22 @@ auto ruleAt(const LoadRules& rules, const std::string& path) -> std::optional<Lo
     return rule->second;
 }
 
-// A variant picked in the window: an edit for the editor when the view is attached to one, else the view's session selection.
-auto pickVariant(HierarchyWindowState& state, ViewScene& scene, const std::string& path, const std::string& set, const std::string& variant) -> void {
-    if (state.editorAttached) {
-        state.variantRequests.push_back({.path = path, .set = set, .variant = variant});
-        return;
-    }
-    scene.setVariantSelection(path, set, variant);
-}
-
-// A row of a variant set: a combo of `variants` whose preview is `preview`, and a Reset button beside it when `session`.
-// Returns the variant chosen, and sets `reset` when Reset is pressed.
-auto variantRow(const std::string& label, std::string_view tooltip, std::string preview, const std::vector<std::string>& variants, const std::string& selected, bool session, bool& reset) -> std::optional<std::string> {
-    std::optional<std::string> picked;
+// A row of a variant set: the variant selected, `preview`, and a Reset button beside it when a session selection (view.variant.set) is in
+// force; returns whether Reset was pressed. Selecting a variant is the editor's: its Properties pane authors it.
+auto variantRow(const std::string& label, std::string_view tooltip, const std::string& preview, bool session) -> bool {
     uistyle::property(label.c_str(), tooltip);
-    if (session) {
-        ImGui::SetNextItemWidth(widthBeside("Reset"));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(preview.c_str());
+    if (!session) {
+        return false;
     }
-    if (ImGui::BeginCombo("##set", preview.c_str())) {
-        for (const auto& variant : variants) {
-            bool chosen = variant == selected;
-            if (ImGui::Selectable(variant.c_str(), chosen) && !chosen) {
-                picked = variant;
-            }
-        }
-        ImGui::EndCombo();
-    }
-    if (session) {
-        ImGui::SameLine();
-        reset = ImGui::Button("Reset");
-    }
-    return picked;
+    ImGui::SameLine();
+    return ImGui::Button("Reset");
 }
 
 // With several prims selected: what applies to them all. The load rule of every one whose payload the rules decide, and the variant sets
-// they have, each a combo that selects the variant for every one offering it (instance proxies left out: USD ignores session opinions there).
-auto drawSelection(HierarchyWindowState& state, ViewScene& scene) -> void {
+// they have, each with the variant selected (instance proxies left out: USD ignores session opinions there).
+auto drawSelection(WorldWindowState& state, ViewScene& scene) -> void {
     const auto& rules = scene.loadRules();
     std::vector<std::string> withPayload;
     std::map<std::string, SharedVariantSet> sharedSets;
@@ -634,16 +608,9 @@ auto drawSelection(HierarchyWindowState& state, ViewScene& scene) -> void {
         if (shared.session > 0) {
             preview += std::format(" (session on {})", shared.session);
         }
-        std::string selected = shared.selected.size() == 1 ? *shared.selected.begin() : std::string();
-        bool reset = false;
         auto label = std::format("{} ({} of {})", name, shared.prims.size(), state.selected.size());
-        auto tooltip = state.editorAttached ? "A variant set the selected prims have. A choice applies to every one that offers the variant, authored by the editor."
-                                            : "A variant set the selected prims have. A choice applies to every one that offers the variant, as a session selection.";
-        auto picked = variantRow(label, tooltip, preview, shared.variants, selected, shared.session > 0, reset);
+        bool reset = variantRow(label, "A variant set the selected prims have, and what each selects. The editor's Properties pane selects variants.", preview, shared.session > 0);
         for (const auto& [path, variantSet] : shared.prims) {
-            if (picked && variantSet->selected != *picked && std::ranges::find(variantSet->variants, *picked) != variantSet->variants.end()) {
-                pickVariant(state, scene, path, name, *picked);
-            }
             if (reset && variantSet->session) {
                 scene.resetVariantSelection(path, name);
             }
@@ -693,14 +660,14 @@ auto section(const char* name) -> bool {
 }
 
 // A transform's rows: position, rotation (Euler angles in degrees, XYZ) and scale, as the gizmos decompose it (shear dropped).
-auto transformRows(HierarchyWindowState& state, const char* label, const glm::dmat4& matrix) -> void {
+auto transformRows(WorldWindowState& state, const char* label, const glm::dmat4& matrix) -> void {
     auto t = decomposeTransform(glm::mat4(matrix));
     textProperty(state, std::format("{} position", label).c_str(), vectorText(t.position));
     textProperty(state, std::format("{} rotation", label).c_str(), vectorText(glm::degrees(glm::eulerAngles(t.rotation))), "Euler angles in degrees, X then Y then Z.");
     textProperty(state, std::format("{} scale", label).c_str(), vectorText(t.scale));
 }
 
-auto drawComposition(HierarchyWindowState& state, ViewScene& scene, const PrimInfo& prim) -> void {
+auto drawComposition(WorldWindowState& state, ViewScene& scene, const PrimInfo& prim) -> void {
     if (prim.variantSets.empty() && !prim.payload) {
         return;
     }
@@ -714,16 +681,8 @@ auto drawComposition(HierarchyWindowState& state, ViewScene& scene, const PrimIn
         if (variantSet.session) {
             preview += " (session)";
         }
-        std::string_view tooltip = prim.instanceProxy ? "Inside an instance: USD ignores session opinions here." : (variantSet.session ? "A session selection: the strongest opinion, never saved." : "A variant set, as authored.");
-        if (state.editorAttached && !variantSet.session) {
-            tooltip = "A variant set: a choice is authored by the editor, in its edit target.";
-        }
-        bool reset = false;
-        auto picked = variantRow(variantSet.set, tooltip, preview, variantSet.variants, variantSet.selected, variantSet.session, reset);
-        if (picked) {
-            pickVariant(state, scene, prim.path, variantSet.set, *picked);
-        }
-        if (reset) {
+        std::string_view tooltip = variantSet.session ? "A session selection (view.variant.set): the strongest opinion, never saved." : "A variant set, as composed. The editor's Properties pane selects variants.";
+        if (variantRow(variantSet.set, tooltip, preview, variantSet.session)) {
             scene.resetVariantSelection(prim.path, variantSet.set);
         }
         ImGui::PopID();
@@ -764,7 +723,7 @@ auto drawComposition(HierarchyWindowState& state, ViewScene& scene, const PrimIn
     uistyle::endProperties();
 }
 
-auto drawTransform(HierarchyWindowState& state, const PrimInfo& prim) -> void {
+auto drawTransform(WorldWindowState& state, const PrimInfo& prim) -> void {
     if (!section("Transform") || !uistyle::beginProperties("##transform")) {
         return;
     }
@@ -781,7 +740,7 @@ auto drawTransform(HierarchyWindowState& state, const PrimInfo& prim) -> void {
     ImGui::PopStyleColor();
 }
 
-auto drawImaging(HierarchyWindowState& state, const PrimInfo& prim) -> void {
+auto drawImaging(WorldWindowState& state, const PrimInfo& prim) -> void {
     if (!section("Imaging") || !uistyle::beginProperties("##imaging")) {
         return;
     }
@@ -793,7 +752,7 @@ auto drawImaging(HierarchyWindowState& state, const PrimInfo& prim) -> void {
     uistyle::endProperties();
 }
 
-auto drawMaterial(HierarchyWindowState& state, const PrimInfo& prim) -> void {
+auto drawMaterial(WorldWindowState& state, const PrimInfo& prim) -> void {
     bool any = !prim.meshAsset.empty() || !prim.materialAsset.empty() || !prim.boundMaterial.empty() || !prim.materialInputs.empty();
     if (!any) {
         return;
@@ -822,7 +781,7 @@ auto drawMaterial(HierarchyWindowState& state, const PrimInfo& prim) -> void {
     uistyle::endProperties();
 }
 
-auto drawLight(HierarchyWindowState& state, const PrimInfo& prim) -> void {
+auto drawLight(WorldWindowState& state, const PrimInfo& prim) -> void {
     if (!prim.lightInputs || !section("Light") || !uistyle::beginProperties("##light")) {
         return;
     }
@@ -846,7 +805,7 @@ auto drawLight(HierarchyWindowState& state, const PrimInfo& prim) -> void {
     uistyle::endProperties();
 }
 
-auto drawLod(HierarchyWindowState& state, const PrimInfo& prim) -> void {
+auto drawLod(WorldWindowState& state, const PrimInfo& prim) -> void {
     if (!prim.lodRoot && !prim.lodLevel) {
         return;
     }
@@ -895,7 +854,7 @@ auto drawLod(HierarchyWindowState& state, const PrimInfo& prim) -> void {
     uistyle::endProperties();
 }
 
-auto drawInstancer(HierarchyWindowState& state, const PrimInfo& prim) -> void {
+auto drawInstancer(WorldWindowState& state, const PrimInfo& prim) -> void {
     if (!prim.pointInstancer || !section("Point instancer") || !uistyle::beginProperties("##instancer")) {
         return;
     }
@@ -907,7 +866,7 @@ auto drawInstancer(HierarchyWindowState& state, const PrimInfo& prim) -> void {
     uistyle::endProperties();
 }
 
-auto drawDrawn(HierarchyWindowState& state, const PrimInfo& prim) -> void {
+auto drawDrawn(WorldWindowState& state, const PrimInfo& prim) -> void {
     if (!section("Drawn under it")) {
         return;
     }
@@ -940,9 +899,9 @@ auto drawDrawn(HierarchyWindowState& state, const PrimInfo& prim) -> void {
     uistyle::endProperties();
 }
 
-auto drawInspector(HierarchyWindowState& state, ViewScene& scene) -> void {
+auto drawInspector(WorldWindowState& state, ViewScene& scene) -> void {
     if (ImGui::IsWindowFocused()) {
-        state.focusedPane = HierarchyWindowState::Pane::Inspector;
+        state.focusedPane = WorldWindowState::Pane::Inspector;
     }
     // Ctrl+C copies the value under the keyboard cursor, else the one selected: last frame's, as the values are drawn below. The focused
     // inspector's route wins over the Camera window's global Ctrl+C.
@@ -1000,7 +959,7 @@ auto drawInspector(HierarchyWindowState& state, ViewScene& scene) -> void {
 }
 
 // The toolbar above the tree: the open policy, the session opinions held, the legend, the path box and the filter.
-auto drawHeader(HierarchyWindowState& state, ViewScene& scene) -> void {
+auto drawHeader(WorldWindowState& state, ViewScene& scene) -> void {
     ImGui::TextDisabled("The World the scene thread composed. The controls are session opinions sent to it, never saved.");
     bool loadNone = scene.loadRules().policy == LoadPolicy::LoadNone;
     ImGui::AlignTextToFramePadding();
@@ -1067,7 +1026,7 @@ auto drawHeader(HierarchyWindowState& state, ViewScene& scene) -> void {
 
 // ImGui's keyboard navigation runs only while the window has the focus, so the arrows move through the tree and the inspector there and
 // every other window, and the viewport's keys, stay as they are. Set at the end of a frame, it applies from the next.
-auto setKeyboardNav(HierarchyWindowState& state, bool on) -> void {
+auto setKeyboardNav(WorldWindowState& state, bool on) -> void {
     if (on == state.keyboardNav) {
         return;
     }
@@ -1080,10 +1039,10 @@ auto setKeyboardNav(HierarchyWindowState& state, bool on) -> void {
     }
 }
 
-auto drawHierarchyWindow(bool& show, HierarchyWindowState& state, ViewScene& scene, const std::string& selectedPath) -> void {
+auto drawWorldWindow(bool& show, WorldWindowState& state, ViewScene& scene, const std::string& selectedPath) -> void {
     if (!show) {
         setKeyboardNav(state, false);
-        state.focusedPane = HierarchyWindowState::Pane::None;
+        state.focusedPane = WorldWindowState::Pane::None;
         return;
     }
     // The World changed: what is open and the inspected prim are fetched again (shown as they were until the answers arrive).
@@ -1101,7 +1060,7 @@ auto drawHierarchyWindow(bool& show, HierarchyWindowState& state, ViewScene& sce
             fetchDetails(state, scene);
         }
     }
-    // The view's selection is revealed when it changes, unless the window is revealing a prim of its own (view.hierarchy.inspect and select)
+    // The view's selection is revealed when it changes, unless the window is revealing a prim of its own (view.world.inspect and select)
     // or is about to make one the view's selection: that selection then counts as seen.
     if (!state.reveal.empty() || state.selectRequest) {
         state.followedSelection = selectedPath;
@@ -1130,7 +1089,7 @@ auto drawHierarchyWindow(bool& show, HierarchyWindowState& state, ViewScene& sce
         double now = ImGui::GetTime();
         bool stale = !state.drawn || state.drawn->path != state.inspected || (state.drawn->at != state.sceneKey && now - state.drawn->when > 0.5);
         if (stale) {
-            HierarchyWindowState::Drawn drawn;
+            WorldWindowState::Drawn drawn;
             drawn.path = state.inspected;
             drawn.at = state.sceneKey;
             drawn.when = now;
@@ -1146,10 +1105,10 @@ auto drawHierarchyWindow(bool& show, HierarchyWindowState& state, ViewScene& sce
         }
     }
     ImGui::SetNextWindowSize(ImVec2(600, 760), ImGuiCond_FirstUseEver);
-    if (!uistyle::beginWindow("Hierarchy", &show)) {
+    if (!uistyle::beginWindow("World", &show)) {
         ImGui::End();
         setKeyboardNav(state, false);
-        state.focusedPane = HierarchyWindowState::Pane::None;
+        state.focusedPane = WorldWindowState::Pane::None;
         return;
     }
     bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
@@ -1160,9 +1119,9 @@ auto drawHierarchyWindow(bool& show, HierarchyWindowState& state, ViewScene& sce
     }
     // Tab switches the keyboard between the tree and the inspector; the panels' items are no tab stops, so ImGui's own tabbing stays out.
     auto lastPane = state.focusedPane;
-    state.focusedPane = HierarchyWindowState::Pane::None;
+    state.focusedPane = WorldWindowState::Pane::None;
     if (focused && !typing && ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {
-        state.focusPane = lastPane == HierarchyWindowState::Pane::Tree ? HierarchyWindowState::Pane::Inspector : HierarchyWindowState::Pane::Tree;
+        state.focusPane = lastPane == WorldWindowState::Pane::Tree ? WorldWindowState::Pane::Inspector : WorldWindowState::Pane::Tree;
     }
     // Three panels: the toolbar, the tree, the inspector. The gap between the tree and the inspector drags to resize them.
     uistyle::beginPanel("##header", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_None, ImGuiChildFlags_AutoResizeY);
@@ -1177,9 +1136,9 @@ auto drawHierarchyWindow(bool& show, HierarchyWindowState& state, ViewScene& sce
         state.inspectorHeight = ImGui::GetWindowHeight() / 3.0f;
     }
     state.inspectorHeight = std::clamp(state.inspectorHeight, smallest, std::max(smallest, available - smallest - gap));
-    if (state.focusPane == HierarchyWindowState::Pane::Tree) {
+    if (state.focusPane == WorldWindowState::Pane::Tree) {
         ImGui::SetNextWindowFocus();
-        state.focusPane = HierarchyWindowState::Pane::None;
+        state.focusPane = WorldWindowState::Pane::None;
     }
     uistyle::beginPanel("##tree", ImVec2(0.0f, available - state.inspectorHeight - gap));
     ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
@@ -1205,9 +1164,9 @@ auto drawHierarchyWindow(bool& show, HierarchyWindowState& state, ViewScene& sce
     if (dragged) {
         state.inspectorHeight -= ImGui::GetIO().MouseDelta.y;
     }
-    if (state.focusPane == HierarchyWindowState::Pane::Inspector) {
+    if (state.focusPane == WorldWindowState::Pane::Inspector) {
         ImGui::SetNextWindowFocus();
-        state.focusPane = HierarchyWindowState::Pane::None;
+        state.focusPane = WorldWindowState::Pane::None;
     }
     uistyle::beginPanel("##inspector");
     ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);

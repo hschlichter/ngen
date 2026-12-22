@@ -131,37 +131,33 @@ auto UiHooks::drawUi(ViewFrame& frame) -> void {
         scene.refresh(repack.ids, true);
     }
     {
-        // The Hierarchy window, and what it asked for: a drawn prim selected (one that isn't drawn is only inspected), framed, its asset
+        // The World window, and what it asked for: a drawn prim selected (one that isn't drawn is only inspected), framed, its asset
         // shown in the Assets window, the LOD window opened.
-        PROFILE_ZONE("HierarchyWindow", Ui);
-        auto [showHierarchy, hierarchy] = ui.hierarchyWindow();
-        hierarchy.editorAttached = frame.editorLink.stats().attached;
-        drawHierarchyWindow(showHierarchy, hierarchy, scene, frame.selectedPath);
-        for (const auto& pick : std::exchange(hierarchy.variantRequests, {})) {
-            frame.editorLink.sendVariant(pick.path, pick.set, pick.variant);
-        }
+        PROFILE_ZONE("WorldWindow", Ui);
+        auto [showWorld, world] = ui.worldWindow();
+        drawWorldWindow(showWorld, world, scene, frame.selectedPath);
         // Any prim may be selected from the tree, as selecting a parent can: framing frames what is drawn under it.
-        if (auto select = std::exchange(hierarchy.selectRequest, std::nullopt)) {
+        if (auto select = std::exchange(world.selectRequest, std::nullopt)) {
             frame.selectedPath = *select;
-            hierarchy.followedSelection = *select;
+            world.followedSelection = *select;
         }
         // Several prims selected in the tree go with the view's selection, so F and Frame Selected frame them together.
         frame.selectionGroup.clear();
-        if (showHierarchy && hierarchy.selected.size() > 1 && hierarchy.selected.contains(frame.selectedPath)) {
-            frame.selectionGroup.assign(hierarchy.selected.begin(), hierarchy.selected.end());
+        if (showWorld && world.selected.size() > 1 && world.selected.contains(frame.selectedPath)) {
+            frame.selectionGroup.assign(world.selected.begin(), world.selected.end());
         }
-        if (std::exchange(hierarchy.frameRequest, false)) {
+        if (std::exchange(world.frameRequest, false)) {
             frame.frameSelected();
         }
-        if (auto asset = std::exchange(hierarchy.assetRequest, std::nullopt)) {
+        if (auto asset = std::exchange(world.assetRequest, std::nullopt)) {
             ui.selectAssets({*asset});
             ui.openAssetsWindow();
         }
-        if (auto under = std::exchange(hierarchy.assetsUnderRequest, std::nullopt)) {
+        if (auto under = std::exchange(world.assetsUnderRequest, std::nullopt)) {
             ui.selectAssets(scene.assetsUnder(*under));
             ui.openAssetsWindow();
         }
-        if (std::exchange(hierarchy.lodWindowRequest, false)) {
+        if (std::exchange(world.lodWindowRequest, false)) {
             ui.openLodWindow();
         }
     }
@@ -236,7 +232,6 @@ auto UiHooks::drawUi(ViewFrame& frame) -> void {
         }
     }
     // The tools carry out what their windows asked for this frame.
-    tools.state().activeTool = ui.activeTool();
     tools.drawUi(frame);
     {
         PROFILE_ZONE("ImGuiRender", Ui);

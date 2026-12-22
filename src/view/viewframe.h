@@ -94,7 +94,7 @@ public:
     auto deselect() -> void;
     auto selectParent() -> void;
     auto frameSelected() -> void;
-    // Frames what is drawn at and under these prims together (the Hierarchy window's selection); nothing when none draws anything.
+    // Frames what is drawn at and under these prims together (the World window's selection); nothing when none draws anything.
     auto framePaths(const std::vector<std::string>& paths) -> void;
     // Frames every instance of the scene.
     auto frameScene() -> void;
@@ -142,12 +142,14 @@ public:
     // the whole scene.
     std::string frameTarget;
     CameraModesState cameraModes;
+    // The camera bookmarks (`<scene>.cameras.txt`): the Camera window and view.camera.bookmark* use them.
+    CameraBookmarks bookmarks;
     CameraFlight flight;
     AssetGoToState goTo;
 
     // The selected prim, by full path (instances expanded); empty for none. A click picks it on the GPU.
     std::string selectedPath;
-    // Prims selected together with it (the Hierarchy window's multi-selection, which holds selectedPath); frameSelected frames them all.
+    // Prims selected together with it (the World window's multi-selection, which holds selectedPath); frameSelected frames them all.
     std::vector<std::string> selectionGroup;
     ViewPicking picking;
     // The link to an attached ngen-editor, which owns the selection and authors gizmo edits; unused without one.

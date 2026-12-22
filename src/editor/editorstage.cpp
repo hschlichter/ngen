@@ -33,6 +33,7 @@
 #include <pxr/usd/usdGeom/xformable.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -321,6 +322,110 @@ struct EditorSpecState {
     SdfPath missing;     // when it didn't: the highest prim at or above it that the layer had no spec for
 };
 
+namespace {
+
+auto describeAttributeOn(const UsdStageRefPtr& stage, const UsdAttribute& attribute) -> EditorAttribute {
+    EditorAttribute out;
+    out.name = attribute.GetName().GetString();
+    auto typeName = attribute.GetTypeName();
+    out.type = typeName.GetAsToken().GetString();
+    VtValue value;
+    attribute.Get(&value, UsdTimeCode::Default());
+    auto json = valueJson(value, typeName.GetType(), out.count);
+    out.editable = json.has_value() && out.count <= maxArrayValues;
+    out.value = json ? *json : Json(nullptr);
+    auto stack = attribute.GetPropertyStack(UsdTimeCode::Default());
+    if (!stack.empty()) {
+        out.authored = true;
+        out.layer = layerName(stack.front()->GetLayer()->GetIdentifier());
+        out.specPath = stack.front()->GetPath().GetPrimPath().GetString();
+    } else {
+        out.layer = layerName(stage->GetEditTarget().GetLayer()->GetIdentifier());
+        out.specPath = attribute.GetPrim().GetPath().GetString();
+    }
+    return out;
+}
+
+// The stage's LOD heuristics, one per place one is authored (EditorStage::heuristics). Reads every prim: on the stage's thread after an open or a
+// load, which hold the stage.
+auto scanHeuristics(const UsdStageRefPtr& stage) -> std::vector<EditorHeuristic> {
+    std::vector<EditorHeuristic> out;
+    if (!stage) {
+        return out;
+    }
+    static const TfToken heuristicsName("lod:heuristics");
+    static const TfToken domainName("lod:domain");
+    static const std::array<const char*, 4> valueNames = {"thresholds", "blendThresholds", "streaming:unloadThresholds", "projectionMethod"};
+    std::map<std::string, std::string> rootOf; // a heuristic's path: the first root naming it
+    std::map<std::string, size_t> byAuthored;  // "<layer> <spec path>": the row
+    std::vector<UsdPrim> found;
+    auto range = UsdPrimRange(stage->GetPseudoRoot(), UsdTraverseInstanceProxies(childPredicate()));
+    for (const auto& prim : range) {
+        if (auto relationship = prim.GetRelationship(heuristicsName)) {
+            SdfPathVector targets;
+            relationship.GetForwardedTargets(&targets);
+            for (const auto& target : targets) {
+                rootOf.try_emplace(target.GetString(), prim.GetPath().GetString());
+            }
+        }
+        auto type = prim.GetTypeName().GetString();
+        if (type == "LODDistanceHeuristic" || type == "LODScreenSizeHeuristic") {
+            found.push_back(prim);
+        }
+    }
+    for (const auto& prim : found) {
+        auto path = prim.GetPath().GetString();
+        auto thresholds = prim.GetAttribute(TfToken("thresholds"));
+        std::string layer;
+        std::string specPath;
+        if (thresholds) {
+            auto described = describeAttributeOn(stage, thresholds);
+            layer = described.layer;
+            specPath = described.specPath;
+        } else {
+            layer = layerName(stage->GetEditTarget().GetLayer()->GetIdentifier());
+            specPath = path;
+        }
+        auto key = layer + " " + specPath;
+        auto known = byAuthored.find(key);
+        if (known != byAuthored.end()) {
+            auto& row = out[known->second];
+            row.placements++;
+            if (row.root.empty()) {
+                if (auto root = rootOf.find(path); root != rootOf.end()) {
+                    row.root = root->second;
+                }
+            }
+            continue;
+        }
+        EditorHeuristic row;
+        row.path = path;
+        row.type = prim.GetTypeName().GetString();
+        TfToken domain;
+        if (auto attribute = prim.GetAttribute(domainName)) {
+            attribute.Get(&domain);
+        }
+        row.domain = domain.GetString();
+        row.placements = 1;
+        row.layer = layer;
+        row.specPath = specPath;
+        if (auto root = rootOf.find(path); root != rootOf.end()) {
+            row.root = root->second;
+        }
+        for (const auto* name : valueNames) {
+            auto attribute = prim.GetAttribute(TfToken(name));
+            if (attribute && attribute.HasValue()) {
+                row.values.push_back(describeAttributeOn(stage, attribute));
+            }
+        }
+        byAuthored[key] = out.size();
+        out.push_back(std::move(row));
+    }
+    return out;
+}
+
+} // namespace
+
 struct EditorStage::Impl {
     UsdStageRefPtr stage;
     uint64_t revision = 0;
@@ -356,6 +461,46 @@ struct EditorStage::Impl {
     }
     // Layers outside the layer stack that an attribute edit wrote to, by identifier: listed with the stack's, so they are seen and saved.
     std::map<std::string, SdfLayerRefPtr> outside;
+    // The stage's heuristics: read on the stage's thread after an open or a load (workHeuristics, taken by poll()), their values read again
+    // after an edit under them, and all of them again when an edit may have changed which prims there are (a variant).
+    std::vector<EditorHeuristic> heuristicRows;
+    std::vector<EditorHeuristic> workHeuristics;
+    double workHeuristicsMs = 0.0;
+    double heuristicsMs = 0.0;
+    bool heuristicsStale = false;
+    uint64_t heuristicsRevision = 0;
+
+    // Reads again the values of the heuristics at or under a path, on the stage or where they are authored.
+    auto refreshHeuristics(const SdfPath& under) -> void {
+        bool changed = false;
+        for (auto& row : heuristicRows) {
+            bool at = SdfPath::IsValidPathString(row.path) && SdfPath(row.path).HasPrefix(under);
+            bool authored = SdfPath::IsValidPathString(row.specPath) && SdfPath(row.specPath).HasPrefix(under);
+            if (!at && !authored) {
+                continue;
+            }
+            auto prim = primAt(row.path);
+            if (!prim) {
+                continue;
+            }
+            for (auto& value : row.values) {
+                if (auto attribute = prim.GetAttribute(TfToken(value.name))) {
+                    value = describeAttribute(attribute);
+                }
+            }
+            changed = true;
+        }
+        if (changed) {
+            heuristicsRevision++;
+        }
+    }
+
+    // After work on the stage's thread: its heuristics, read there.
+    auto scanOnWorker(const UsdStageRefPtr& scanned) -> void {
+        auto start = std::chrono::steady_clock::now();
+        workHeuristics = scanHeuristics(scanned);
+        workHeuristicsMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    }
 
     auto primAt(const std::string& path) const -> UsdPrim {
         if (!stage || !SdfPath::IsValidPathString(path)) {
@@ -394,25 +539,7 @@ struct EditorStage::Impl {
     }
 
     auto describeAttribute(const UsdAttribute& attribute) const -> EditorAttribute {
-        EditorAttribute out;
-        out.name = attribute.GetName().GetString();
-        auto typeName = attribute.GetTypeName();
-        out.type = typeName.GetAsToken().GetString();
-        VtValue value;
-        attribute.Get(&value, UsdTimeCode::Default());
-        auto json = valueJson(value, typeName.GetType(), out.count);
-        out.editable = json.has_value() && out.count <= maxArrayValues;
-        out.value = json ? *json : Json(nullptr);
-        auto stack = attribute.GetPropertyStack(UsdTimeCode::Default());
-        if (!stack.empty()) {
-            out.authored = true;
-            out.layer = layerName(stack.front()->GetLayer()->GetIdentifier());
-            out.specPath = stack.front()->GetPath().GetPrimPath().GetString();
-        } else {
-            out.layer = layerName(stage->GetEditTarget().GetLayer()->GetIdentifier());
-            out.specPath = attribute.GetPrim().GetPath().GetString();
-        }
-        return out;
+        return describeAttributeOn(stage, attribute);
     }
 
     auto describe(const UsdPrim& prim) const -> EditorPrim {
@@ -459,6 +586,7 @@ auto EditorStage::beginOpen(const std::string& path) -> std::optional<std::strin
         if (!stage) {
             impl->workError = std::format("OpenUSD can't open {}", path);
         }
+        impl->scanOnWorker(stage);
         return stage;
     });
     return std::nullopt;
@@ -476,12 +604,13 @@ auto EditorStage::beginLoad(const std::string& path, bool load) -> std::optional
         return std::format("{} is inside an instance: load the instance", path);
     }
     auto at = prim.GetPath();
-    impl->run({.kind = load ? EditorStageWork::Kind::Load : EditorStageWork::Kind::Unload, .path = path}, [at, load](UsdStageRefPtr stage) -> UsdStageRefPtr {
+    impl->run({.kind = load ? EditorStageWork::Kind::Load : EditorStageWork::Kind::Unload, .path = path}, [this, at, load](UsdStageRefPtr stage) -> UsdStageRefPtr {
         if (load) {
             stage->Load(at);
         } else {
             stage->Unload(at);
         }
+        impl->scanOnWorker(stage);
         return stage;
     });
     return std::nullopt;
@@ -498,6 +627,11 @@ auto EditorStage::poll() -> std::optional<EditorStageWork> {
     impl->work.reset();
     done.error = impl->workError;
     done.ms = impl->workMs;
+    impl->heuristicRows = std::move(impl->workHeuristics);
+    impl->workHeuristics.clear();
+    impl->heuristicsMs = impl->workHeuristicsMs;
+    impl->heuristicsStale = false;
+    impl->heuristicsRevision++;
     impl->revision++;
     return done;
 }
@@ -767,6 +901,25 @@ auto EditorStage::attributes(const std::string& path) const -> std::vector<Edito
     return out;
 }
 
+auto EditorStage::heuristics() const -> const std::vector<EditorHeuristic>& {
+    if (impl->heuristicsStale && impl->stage) {
+        auto start = std::chrono::steady_clock::now();
+        impl->heuristicRows = scanHeuristics(impl->stage);
+        impl->heuristicsMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        impl->heuristicsStale = false;
+        impl->heuristicsRevision++;
+    }
+    return impl->heuristicRows;
+}
+
+auto EditorStage::heuristicsRevision() const -> uint64_t {
+    return impl->heuristicsRevision;
+}
+
+auto EditorStage::heuristicsMs() const -> double {
+    return impl->heuristicsMs;
+}
+
 auto EditorStage::attribute(const std::string& path, const std::string& name) const -> std::optional<EditorAttribute> {
     auto prim = impl->primAt(path);
     if (!prim) {
@@ -824,6 +977,8 @@ auto EditorStage::setAttribute(const std::string& path, const std::string& name,
     if (!inStack) {
         impl->outside[handle->GetIdentifier()] = SdfLayerRefPtr(handle);
     }
+    impl->refreshHeuristics(at);
+    impl->refreshHeuristics(prim.GetPath());
     impl->revision++;
     return std::nullopt;
 }
@@ -863,6 +1018,8 @@ auto EditorStage::setVariant(const std::string& path, const std::string& set, co
     if (!variantSet.SetVariantSelection(variant)) {
         return std::format("OpenUSD can't select {} in {}'s {}", variant, path, set);
     }
+    // Another variant may hold other heuristics: they are read again when next asked for.
+    impl->heuristicsStale = true;
     impl->revision++;
     return std::nullopt;
 }
@@ -919,6 +1076,13 @@ auto EditorStage::restoreSpecs(const EditorSpecSnapshot& snapshot) -> std::optio
         } else {
             handle->GetPrimAtPath(parentPath)->RemoveNameChild(spec);
         }
+    }
+    // Undoing a variant selection may change which heuristics there are; anything else changes values at most.
+    auto restored = impl->stage ? impl->stage->GetPrimAtPath(snapshot->path) : UsdPrim();
+    if (restored && restored.HasVariantSets()) {
+        impl->heuristicsStale = true;
+    } else {
+        impl->refreshHeuristics(snapshot->path);
     }
     impl->revision++;
     return std::nullopt;

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <sstream>
 
 // Pick a stable horizontal axis perpendicular to worldUp for yaw=0.
 static auto horizontalReference(glm::vec3 worldUp) -> glm::vec3 {
@@ -125,4 +127,77 @@ auto Camera::frame(const AABB& bounds, float fovRadians) -> void {
 
 auto Camera::scaleSpeed(float steps) -> void {
     speed = std::clamp(speed * std::pow(1.25f, steps), 0.1f, 5000.0f);
+}
+
+auto CameraBookmarks::setPath(std::string path) -> void {
+    file = std::move(path);
+    bookmarks.clear();
+    if (file.empty()) {
+        return;
+    }
+    std::ifstream in(file);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream fields(line);
+        CameraBookmark bookmark;
+        if (fields >> bookmark.name >> bookmark.pose[0] >> bookmark.pose[1] >> bookmark.pose[2] >> bookmark.pose[3] >> bookmark.pose[4]) {
+            bookmarks.push_back(bookmark);
+        }
+    }
+}
+
+auto CameraBookmarks::add(const std::string& name, const Camera& camera) -> CameraBookmark {
+    CameraBookmark bookmark;
+    bookmark.name = name;
+    for (auto& c : bookmark.name) {
+        if (c == ' ') {
+            c = '_';
+        }
+    }
+    bookmark.pose[0] = camera.position.x;
+    bookmark.pose[1] = camera.position.y;
+    bookmark.pose[2] = camera.position.z;
+    bookmark.pose[3] = camera.yaw;
+    bookmark.pose[4] = camera.pitch;
+    auto same = std::ranges::find_if(bookmarks, [&](const CameraBookmark& other) { return other.name == bookmark.name; });
+    if (same != bookmarks.end()) {
+        *same = bookmark;
+    } else {
+        bookmarks.push_back(bookmark);
+    }
+    save();
+    return bookmark;
+}
+
+auto CameraBookmarks::remove(const std::string& name) -> bool {
+    auto removed = std::erase_if(bookmarks, [&](const CameraBookmark& bookmark) { return bookmark.name == name; });
+    if (removed == 0) {
+        return false;
+    }
+    save();
+    return true;
+}
+
+auto CameraBookmarks::find(const std::string& name) const -> const CameraBookmark* {
+    auto found = std::ranges::find_if(bookmarks, [&](const CameraBookmark& bookmark) { return bookmark.name == name; });
+    if (found == bookmarks.end()) {
+        return nullptr;
+    }
+    return &*found;
+}
+
+auto CameraBookmarks::apply(Camera& camera, const CameraBookmark& bookmark) -> void {
+    camera.position = glm::vec3(bookmark.pose[0], bookmark.pose[1], bookmark.pose[2]);
+    camera.yaw = bookmark.pose[3];
+    camera.pitch = bookmark.pose[4];
+}
+
+auto CameraBookmarks::save() const -> void {
+    if (file.empty()) {
+        return;
+    }
+    std::ofstream out(file);
+    for (const auto& bookmark : bookmarks) {
+        out << bookmark.name << ' ' << bookmark.pose[0] << ' ' << bookmark.pose[1] << ' ' << bookmark.pose[2] << ' ' << bookmark.pose[3] << ' ' << bookmark.pose[4] << '\n';
+    }
 }

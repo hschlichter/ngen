@@ -121,8 +121,9 @@ substring of a library, program, tool or alias name.
 | G | Camera follow (keep the eye a height above the ground) on or off. |
 | C | With the debug camera on: hand the controls between debug and main camera. |
 | Ctrl+D | Debug camera on or off. |
-| Ctrl+P / C / S / L / A | Performance / Camera / Streaming / LOD / Assets window. |
+| Ctrl+P / C / S / L / A / H | Performance / Camera / Streaming / LOD / Assets / World window. |
 | Ctrl+W | Close the focused window. |
+| | A hosted view (the editor's 3D View) keeps the camera keys, picking, gizmo drags and 1 to 5; the Ctrl chords are the editor's. |
 | 1 to 5 | Debug view: wireframe, triangle size, overdraw, instance, streaming. Press again for off. |
 | Ctrl+1 / Ctrl+2 | Buffer overlay / shadow overlay. |
 | Ctrl+3 / Ctrl+4 | Mip level view / LOD level view. |
@@ -164,6 +165,10 @@ live.
 | `debug-camera control main\|debug` | `view.camera.debug` | Which camera the controls move. |
 | `debug-camera lod\|cull\|shadows main\|debug` | `view.camera.debug` | Which camera drives LOD, culling or shadow cascades. |
 | `debug-camera trail on\|off\|clear` | `view.camera.debug` | The main camera's trail. |
+| `bookmark-add <name>` | `view.camera.bookmark.add` | Bookmark the main camera's pose under a name (spaces become `_`), in `<scene>.cameras.txt`. |
+| `bookmark-go <name>` | `view.camera.bookmark.go` | Move the main camera to a bookmark. |
+| `bookmark-remove <name>` | `view.camera.bookmark.remove` | Drop a bookmark. |
+| | `view.camera.bookmarks` | Every bookmark: `{bookmarks: [{name, x, y, z, yaw, pitch}], file}`. |
 
 ### LOD and streaming
 
@@ -173,12 +178,6 @@ live.
 | `lod-reset <root>` | `view.lod.reset` | Back to the default level. |
 | `lod-heuristic on\|off` | `view.lod.heuristic` | The LOD heuristic (on by default). |
 | `lod-prefer distance\|screen\|authored` | `view.lod.heuristic` | Which heuristic a root with several measures by. |
-| `lod-thresholds <root> [h=<i>] <t>...` | `view.lod.override` | Override one heuristic's thresholds for every placement of that authored root. Without `h=`, the heuristic in use; no values clears. Distances ascend, screen sizes descend. |
-| `lod-blend-thresholds <root> [h=<i>] <t>...` | `view.lod.override` | Override blend thresholds, same form. |
-| `lod-unload-thresholds <root> [h=<i>] <t>...` | `view.lod.override` | Override a streaming heuristic's unload radii, one per load threshold. Without `h=`, the streaming heuristic. |
-| `lod-override-reset [<root>]` | `view.lod.override.reset` | Drop overrides for one root, or all. |
-| `lod-author <root> [heuristic]` | `view.lod.author` | With an editor attached: the editor authors the root's overrides where its heuristic is authored; the override goes when the layer holds it. |
-| `view.editor.attach`, `view.editor.select`, `view.editor.preview` | The editor link: attach to an editor; the editor's selection; a transform the editor edited, held as a local opinion until its layer arrives. |
 | `lod-bias <f>` | `view.lod.tuning` | Pick every root as if this many times closer. |
 | `lod-hysteresis <fraction>` | `view.lod.tuning` | Hysteresis at a boundary without a blend band. |
 | `lod-blending on\|off` | `view.lod.tuning` | LOD blending. |
@@ -222,7 +221,10 @@ These set cvars. `cvar <name> <value>` sets any value; `cvar-reset [<name or pre
 | `dump-gpuscene <dir>` | `introspect.gpuscene` | GPU scene tables, culling buffers and `instances_joined.json`. |
 | `dump-profile <path>` | `introspect.profile` | Profiler history as a Chrome trace (Perfetto). |
 | `renderdoc-capture` | `renderdoc.capture` | RenderDoc capture of the next frame (needs `--renderdoc`). |
-| `window <name> on\|off` | `view.window` | Open or close a window: `memory`, `capture`, `framedebugger`, `gpuscene`, `counters`, `shaders`, `culling`, `assets`, `lod`, `streaming`, `camera`, `renderdebug`, `framegraph`, `performance`, `cvars`. |
+| `window <name> on\|off` | `view.window` | Open or close a window: `memory`, `capture`, `framedebugger`, `gpuscene`, `counters`, `shaders`, `culling`, `assets`, `lod`, `streaming`, `camera`, `renderdebug`, `framegraph`, `performance`, `cvars`, `world`. |
+| `world-inspect <prim>` | `view.world.inspect` | Open the World window at a prim. |
+| `world-select <prim>...` | `view.world.select` | Select several prims there, as Ctrl+click does. |
+| `gizmo-tool select\|translate\|rotate\|scale` | `view.gizmo.tool` | The gizmo tool, which the editor sets; the gizmos draw only while an editor is attached. Answers `{tool, drawn}`. |
 
 ## RPC methods without a console command
 
@@ -243,9 +245,12 @@ The asset server serves only its own methods (next section), and no `rpc.*`.
 | `view.camera.list` | The cameras the scene authors. |
 | `view.transform` | A prim's local and world transform. |
 | `view.lod.inspect` | One LOD root as the LOD window's inspector shows it. |
-| `view.lod.author` | Have the attached editor author a root's overrides where its heuristic is authored (`lod-author <root> [heuristic]`). |
 | `view.streaming.inspect` | One streaming root as the Streaming window shows it. |
 | `view.lodgroups` | LOD groups under a path, with what the GPU wants and draws (answers frames later). |
+| `view.editor.attach`, `view.editor.select`, `view.editor.preview` | The editor link: attach to an editor; the editor's selection; a transform the editor edited, held as a local opinion until its layer arrives. |
+| `view.ui.windows` | Every window the menu bar opens: `{windows: [{name, title, menu, open}], hosted}`. A hosted view's editor lists them in its Debug menu. |
+| `view.ui.window {name, open}` | Open or close one of them; answers `{name, open}`. |
+| `view.status` | What the status bar shows: `{frameMs, fps, gpuMs, scene, ready, text}`. |
 | `log.subscribe`, `log.unsubscribe` | Log stream (answered by the endpoint itself; not in `rpc.describe`). |
 
 Errors: `-32601` unknown method, `-32602` invalid params (names the field), `-32603` internal, `-32000` engine failure with a message.
@@ -338,6 +343,8 @@ frames later; record them at steady state (frame 120 or later).
 | `streamingtool` | The Streaming tool's inspection of the root at or above the selection, totals, map view. |
 | `debugcamera` | Debug camera position, yaw, pitch and the main camera's trail. |
 | `windows` | The UI's windows and whether each is open. |
+| `worldwindow` | The World window: open, selected and inspected prims, rows open, keyboard pane. |
+| `editorlink` | The editor link: attached, the editor's pid and port, edits and selections sent and received, previews, local opinions, the gizmo tool. |
 
 ```sh
 jq 'select(.record == "render") | .value.passes' /tmp/records.jsonl
@@ -405,6 +412,14 @@ is a USD file relative to it. It starts its 3D View's ngen-view (`--host`), whic
 | | `view.editor.attach {port, pid}` | A view attaching (`ngen-view --editor`). |
 | `view-reconnect` | `viewpane.reconnect` | Start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame. |
 | `view-resize <w> <h>` | `viewpane.resize {width, height}` | The size the view renders at, in pixels; `0 0` follows the pane. |
+| `tool [select\|translate\|rotate\|scale]` | `editor.tool {tool?}` | The gizmo tool the 3D View draws on the selection (the toolbar's). |
+| | `editor.debugWindow {name, open}` | Open or close one of the 3D View's debugging windows (the Debug menu). |
+| `repack <asset>...` | `assets.repack {ids}` | Have the asset server pack the assets again (the Assets pane's Repack). |
+| `help` (Console only) | `editor.console {line}` | Run a console line as the Console pane's command line does; the answer is logged (`ConsoleAnswered`). |
+
+Records: `editor`, `history`, `viewpane`, `hostedview` (the 3D View's view as the editor drives it), `assetserver` (the link to the asset
+server), `console` (the Console pane's lines and subscriptions) and `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them). The asset server's `packs` record lists its
+pack tasks: running, queued and the last 200 packed or failed.
 
 Records `editor`, `history`, `viewpane` (the pane's view, the shared frames, the frame shown, frames shown and skipped), and the profiler's
 `zones` and `plots` (the pane's upload, `3D View frame interval ms`, `3D View input to frame ms`). The view's side is its `editorlink` record

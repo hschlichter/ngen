@@ -1,8 +1,11 @@
 #pragma once
 
 class ConsoleCommands;
+class EditorAssets;
+class EditorConsole;
 class EditorSession;
 class EditorViews;
+class ViewControls;
 class RpcRecords;
 class RpcRegistry;
 
@@ -13,3 +16,8 @@ auto registerEditorMethods(RpcRegistry& registry, EditorSession& session, Editor
 auto registerEditorConsoleCommands(ConsoleCommands& console) -> void;
 // The `editor` and `history` records.
 auto registerEditorRecords(RpcRecords& records, const EditorSession& session, const EditorViews& views) -> void;
+// The tools' methods, console commands and records: editor.tool and `tool` (the 3D View's gizmo tool), editor.debugWindow (the Debug
+// menu), assets.repack and `repack`; the
+// `hostedview` record (what the editor sets and reads of the 3D View's view), `assetserver` (the link to the asset server) and `heuristics`
+// (the scene's LOD heuristics, as the LOD and Streaming panes list them).
+auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, EditorSession& session, ViewControls& controls, EditorAssets& assets, EditorConsole& logConsole) -> void;

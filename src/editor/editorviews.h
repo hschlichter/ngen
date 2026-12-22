@@ -3,6 +3,7 @@
 #include "rpcserver.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -41,6 +42,10 @@ public:
     // Calls a method of the attached view of this pid (the 3D View pane's input and console lines); false when it isn't attached. A failed
     // call is logged.
     auto call(int pid, const std::string& method, const rpc::Json& params) -> bool;
+    // Calls a method of the attached view of this pid and hands `done` its result, or the error's message (on the endpoint's I/O thread);
+    // false when it isn't attached.
+    using Answer = std::function<void(const rpc::Json& result, const std::string& error)>;
+    auto request(int pid, const std::string& method, const rpc::Json& params, Answer done) -> bool;
 
 private:
     struct Link {

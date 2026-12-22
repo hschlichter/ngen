@@ -7,9 +7,7 @@
 #include <imgui.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
-#include <cstring>
 #include <format>
 
 namespace {
@@ -28,29 +26,6 @@ auto listText(const std::vector<float>& values) -> std::string {
         text += std::format("{}{:g}", text.empty() ? "" : ", ", value);
     }
     return text;
-}
-
-// "1, 2.5, 4" to its numbers; none for text that isn't a list of numbers. An empty text is an empty list.
-auto parseList(const char* text) -> std::optional<std::vector<float>> {
-    std::vector<float> values;
-    const char* at = text;
-    const char* end = text + std::strlen(text);
-    while (at < end) {
-        while (at < end && (*at == ' ' || *at == ',')) {
-            at++;
-        }
-        if (at == end) {
-            break;
-        }
-        float value = 0.0f;
-        auto [next, error] = std::from_chars(at, end, value);
-        if (error != std::errc()) {
-            return std::nullopt;
-        }
-        values.push_back(value);
-        at = next;
-    }
-    return values;
 }
 
 auto levelName(const StreamingRow& row, int32_t level) -> std::string {
@@ -187,8 +162,7 @@ auto drawRow(const StreamingRow& row, StreamingToolState& state) -> void {
     ImGui::SameLine();
     bool selected = row.path == state.selectedRoot;
     auto flags = ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick;
-    auto label = row.tuned ? row.path + "  (tuned)" : row.path;
-    if (ImGui::Selectable(label.c_str(), selected, flags, ImVec2(0.0f, ImGui::GetFrameHeight()))) {
+    if (ImGui::Selectable(row.path.c_str(), selected, flags, ImVec2(0.0f, ImGui::GetFrameHeight()))) {
         state.selectRequested = row.path;
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
             state.frameRequested = row.path;
@@ -231,21 +205,14 @@ auto drawRow(const StreamingRow& row, StreamingToolState& state) -> void {
     ImGui::PopID();
 }
 
-// The selected root: its heuristics by domain, the streaming radii (editable), its levels, its state and why, findings.
-auto drawInspector(StreamingToolState& state, StreamingWindowState& window) -> void {
+// The selected root: its heuristics by domain, the streaming radii, its levels, its state and why, findings.
+auto drawInspector(StreamingToolState& state) -> void {
     if (!state.inspection) {
         ImGui::TextDisabled("Select a streaming root (in the list, the map, the viewport or a label) to inspect it.");
         return;
     }
     const auto& in = *state.inspection;
     const auto& row = in.row;
-    if (window.editedRoot != row.path) {
-        window.editedRoot = row.path;
-        window.loadText = {};
-        window.unloadText = {};
-        std::format_to_n(window.loadText.data(), window.loadText.size() - 1, "{}", listText(row.load));
-        std::format_to_n(window.unloadText.data(), window.unloadText.size() - 1, "{}", listText(row.unload));
-    }
     stateSwatch(row.rootState, "##inspected");
     ImGui::SameLine();
     ImGui::TextUnformatted(row.path.c_str());
@@ -264,56 +231,13 @@ auto drawInspector(StreamingToolState& state, StreamingWindowState& window) -> v
         ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.25f, 1.0f), "Finding: %s", finding.c_str());
     }
 
-    // The streaming radii, editable: every placement of this authored root takes them.
+    // The streaming radii in force (as authored, under the bias): the editor's Streaming pane edits them.
     if (row.streamingHeuristic >= 0) {
         bool distance = row.kind == "distance";
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Load");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(180.0f);
-        bool loadEdited = ImGui::InputText("##load", window.loadText.data(), window.loadText.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::Text("Load %s, unload %s", listText(row.load).c_str(), row.unload.empty() ? "as load" : listText(row.unload).c_str());
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Load radii, finest boundary first, %s: the camera this close makes the finer level resident.", distance ? "metres, ascending" : "screen sizes, descending");
-        }
-        ImGui::SameLine();
-        ImGui::TextUnformatted("Unload");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(180.0f);
-        bool unloadEdited = ImGui::InputText("##unload", window.unloadText.data(), window.unloadText.size(), ImGuiInputTextFlags_EnterReturnsTrue);
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Unload radii, one per load radius, each at or past it: the level stays resident until the camera is this far. Empty: the load radii.");
-        }
-        if (loadEdited || unloadEdited) {
-            auto load = parseList(window.loadText.data());
-            auto unload = parseList(window.unloadText.data());
-            if (load && unload) {
-                StreamingToolState::RadiiRequest request{.root = row.path, .heuristic = (uint32_t) row.streamingHeuristic};
-                if (loadEdited) {
-                    request.load = *load;
-                }
-                if (unloadEdited) {
-                    request.unload = *unload;
-                }
-                state.radiiRequests.push_back(std::move(request));
-                window.editedRoot.clear();
-            }
-        }
-        if (row.tuned) {
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Reset")) {
-                state.radiiResets.push_back(row.path);
-                window.editedRoot.clear();
-            }
-            if (state.editorAttached) {
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Author")) {
-                    state.authorRequests.push_back({.root = row.path, .heuristic = (uint32_t) row.streamingHeuristic});
-                }
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("The editor authors these radii where the streaming heuristic is authored: every placement of the asset takes "
-                                      "them. The override goes when the saved layer arrives.");
-                }
-            }
+            ImGui::SetTooltip("Radii, finest boundary first, %s. Authored in USD on the streaming heuristic; the editor's Streaming pane edits them.",
+                              distance ? "metres, ascending" : "screen sizes, descending");
         }
     }
 
@@ -573,7 +497,7 @@ auto drawRoots(StreamingToolState& state, StreamingWindowState& window) -> void 
     }
     uistyle::endPanel();
     uistyle::beginPanel("##inspector");
-    drawInspector(state, window);
+    drawInspector(state);
     uistyle::endPanel();
 }
 

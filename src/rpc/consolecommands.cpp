@@ -34,6 +34,30 @@ auto ConsoleCommands::run(const RpcRegistry& registry, const std::string& name, 
     registry.invoke(found->second.method, *params, responder);
 }
 
+auto ConsoleCommands::run(const RpcRegistry& registry, const std::string& name, const std::string& args, std::function<void(const RpcReply& reply)> answered, std::string& error) const -> bool {
+    auto found = commands.find(name);
+    if (found == commands.end()) {
+        error = std::format("unknown console command '{}'", name);
+        return false;
+    }
+    auto params = found->second.parse(args);
+    if (!params) {
+        error = std::format("{}: {}", name, params.error());
+        return false;
+    }
+    RpcResponder responder(std::move(answered));
+    registry.invoke(found->second.method, *params, responder);
+    return true;
+}
+
+auto ConsoleCommands::names() const -> std::vector<std::string> {
+    std::vector<std::string> out;
+    for (const auto& [name, command] : commands) {
+        out.push_back(name);
+    }
+    return out;
+}
+
 auto ConsoleCommands::items(const std::string& args) -> std::vector<std::pair<std::string, std::string>> {
     std::vector<std::pair<std::string, std::string>> items;
     size_t start = 0;

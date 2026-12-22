@@ -10,7 +10,9 @@ both use it, so the two tools look the same. It depends on ImGui and on FreeType
 `uistyle::apply()` runs once at start-up, right after `ImGui::CreateContext()` and before the first frame: in `ImGuiBackendVulkan::init`
 for the view (`src/imguibackendvulkan.cpp`) and in `Shell::run` for the tools in the app shell, `ngen-code` and `ngen-introspect`
 (`src/appshell/appshell.cpp`). It replaces ImGui's style,
-sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothing changes it afterwards. No record shows the style and no method changes it.
+sets FreeType as the atlas's font loader and adds the fonts to the atlas. A view the editor hosts (`ngen-view --host`) then calls
+`uistyle::applyHosted()` once, which swaps the palette for the hosted one (below) and turns Ctrl+W off. Nothing changes it afterwards. No
+record shows the style and no method changes it; the view's `view.ui.windows` says whether it is hosted.
 
 ## The style
 
@@ -18,6 +20,9 @@ sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothin
   shades toward black for what sits behind or below them (`#262b34` popups, table headers and the tabs behind; `#1e2229` title bars, the menu
   bar and the background behind panels; `#16181e` input fields and borders), white at low alpha for hover, separators and scrollbars, and the
   accent `#70bafa` for checks, sliders, selection, plots and the line over the selected tab. Text is `#cdcfd2`.
+- **The hosted palette** (`applyHosted`, a hosted view's): the same roles near black (`#121416` panels at 94 % opacity, `#08090a` behind
+  them at 90 %, `#040506` fields), so the view's windows read as overlays on the picture the editor shows around them, and a teal accent
+  `#40aac8` (`uistyle::hostedAccent()`), the colour the editor frames that picture in, apart from the editor's blue.
 - **Changes.** Added `#73c991`, changed `#e2c08d`, removed `#f2777a` (`uistyle::addedColor`, `changedColor`, `removedColor`), for a tool that
   marks what a change did. Each is drawn with its glyph (`+`, `~`, `−`), so a change is never told by colour alone.
 - **Fields, buttons and toggles look different**. Fields (text, numbers, sliders, a combo's value, an unchecked box) are inset:
@@ -62,7 +67,7 @@ sets FreeType as the atlas's font loader and adds the fonts to the atlas. Nothin
 
 - **Labels on the left.** An inspector puts each setting on a row: its name on the left, its widget filling the right. ImGui puts a
   label to the right of its widget, which is the layout that reads most as ImGui. The settings windows (Render Debug's View tab, Culling,
-  Camera, LOD) and the Hierarchy window's inspector use a property grid instead:
+  Camera, LOD) and the World window's inspector use a property grid instead:
   - `uistyle::beginProperties()` / `endProperties()`: a two-column table without borders, the names 40 % of its width.
   - `uistyle::property(label, tooltip)`: starts a row. It draws the name, dimmer than the text and aligned to the widgets' text, and leaves
     the cursor in the value column with the next item's width set to fill it, so any widget follows with a `##` id. The tooltip shows while

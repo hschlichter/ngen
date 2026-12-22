@@ -4,7 +4,9 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted; its view-side *Author* flow (the view's overrides authored through the editor) is superseded by
+[104](0104_tools_that_change_the_scene_are_the_editors.md), where the editor's LOD and Streaming panes edit the values. The rule that an
+attribute is authored where its strongest opinion is stays.
 
 ## Context
 

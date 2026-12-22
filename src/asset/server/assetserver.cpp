@@ -320,6 +320,88 @@ auto AssetServer::addRecords() -> void {
     records.add("clients", "connected clients, the bytes queued to each and the assets waiting to stream", [this](RpcResponder responder) {
         responder.respond(clientsRecord());
     });
+    records.add("packs",
+                "pack tasks: running and queued (asset, request, forced, state, packer, waited, ms so far), the last 200 that ran a packer or failed (packer, ms, "
+                "packed or failed with the reason), and how many the cache answered",
+                [this](RpcResponder responder) {
+                    responder.respond(packsRecord());
+                });
+}
+
+auto AssetServer::taskState(const std::string& id, const std::string& state, const std::string& packer) -> void {
+    std::lock_guard lock(packsMutex);
+    auto found = activePacks.find(id);
+    if (found == activePacks.end()) {
+        return;
+    }
+    auto& task = found->second;
+    if (task.state == "queued") {
+        auto now = std::chrono::steady_clock::now();
+        task.waitedMs = std::chrono::duration<double, std::milli>(now - task.startedAt).count();
+        task.startedAt = now;
+    }
+    task.state = state;
+    if (!packer.empty()) {
+        task.packer = packer;
+    }
+}
+
+auto AssetServer::packsRecord() -> rpc::Json {
+    auto now = std::chrono::steady_clock::now();
+    auto taskJson = [&](const PackTask& task) -> rpc::Json {
+        auto json = rpc::Json{
+            {"asset", task.id},
+            {"request", task.request},
+            {"forced", task.forced},
+            {"state", task.state},
+            {"packer", task.packer},
+            {"queuedUnixMs", std::chrono::duration_cast<std::chrono::milliseconds>(task.queuedAt.time_since_epoch()).count()},
+            {"waitedMs", task.waitedMs},
+        };
+        if (task.state == "finished") {
+            json["ms"] = task.ms;
+            json["ok"] = task.ok;
+            json["packed"] = task.packed;
+            json["hash"] = hashText(task.hash);
+            if (!task.error.empty()) {
+                json["error"] = task.error;
+            }
+        } else if (task.state == "queued") {
+            json["waitedMs"] = std::chrono::duration<double, std::milli>(now - task.startedAt).count();
+        } else {
+            json["ms"] = std::chrono::duration<double, std::milli>(now - task.startedAt).count();
+        }
+        return json;
+    };
+    std::lock_guard lock(packsMutex);
+    auto running = rpc::Json::array();
+    auto queued = rpc::Json::array();
+    std::vector<const PackTask*> active;
+    for (const auto& [id, task] : activePacks) {
+        active.push_back(&task);
+    }
+    std::sort(active.begin(), active.end(), [](const PackTask* a, const PackTask* b) {
+        return a->queuedAt < b->queuedAt;
+    });
+    for (const auto* task : active) {
+        if (task->state == "queued") {
+            queued.push_back(taskJson(*task));
+        } else {
+            running.push_back(taskJson(*task));
+        }
+    }
+    auto finished = rpc::Json::array();
+    for (const auto& task : finishedPacks) {
+        finished.push_back(taskJson(task));
+    }
+    return {
+        {"running", running},
+        {"queued", queued},
+        {"finished", finished},
+        {"packed", packedTasks},
+        {"failed", failedTasks},
+        {"upToDate", upToDateTasks},
+    };
 }
 
 auto AssetServer::delaysJson() -> rpc::Json {
@@ -471,10 +553,53 @@ auto AssetServer::subscribe(const std::string& id, Subscriber subscriber, int64_
         }
         inFlight[id].push_back(subscriber);
     }
+    {
+        std::lock_guard lock(packsMutex);
+        activePacks[id] = PackTask{
+            .id = id,
+            .request = subscriber.request,
+            .forced = forceRequest != 0,
+            .queuedAt = std::chrono::system_clock::now(),
+            .startedAt = std::chrono::steady_clock::now(),
+        };
+    }
     jobs->submit([this, id, forceRequest] {
         auto started = std::chrono::steady_clock::now();
+        taskState(id, "checking", "");
         auto outcome = pack(id, forceRequest);
         outcome.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        {
+            std::lock_guard lock(packsMutex);
+            auto found = activePacks.find(id);
+            if (found != activePacks.end()) {
+                auto task = std::move(found->second);
+                activePacks.erase(found);
+                task.state = "finished";
+                task.ms = outcome.ms;
+                task.ok = outcome.ok;
+                task.packed = outcome.packed;
+                task.hash = outcome.hash;
+                if (!outcome.packer.empty()) {
+                    task.packer = outcome.packer;
+                }
+                if (!outcome.errors.empty()) {
+                    task.error = outcome.errors.back();
+                }
+                if (!task.ok) {
+                    failedTasks++;
+                } else if (task.packed) {
+                    packedTasks++;
+                } else {
+                    upToDateTasks++;
+                }
+                if (!task.ok || task.packed) {
+                    finishedPacks.push_back(std::move(task));
+                    while (finishedPacks.size() > finishedPacksKept) {
+                        finishedPacks.pop_front();
+                    }
+                }
+            }
+        }
         int heldMs = 0;
         {
             std::lock_guard lock(delayMutex);
@@ -512,6 +637,7 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
         return outcome;
     }
     const auto& rule = rules[ruleIt->second];
+    outcome.packer = rule.packer;
     // The pack task, named after its rule.
     profile::ScopedZone ruleZone(profile::registerSourceLocation(rule.name.c_str(), profile::Group::Assets));
     std::error_code ec;
@@ -562,6 +688,7 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
     if (forced) {
         logLine("  {}  repack forced", id);
     }
+    taskState(id, "packing", rule.packer);
     auto ran = runPacker(primary, rule, key);
     if (!ran.ok) {
         outcome.errors = std::move(ran.errors);

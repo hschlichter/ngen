@@ -1,7 +1,8 @@
 # Authoring the view's tuning through the editor
 
 **Status. Landed.** 2026-12-22. Decisions 1–3 as proposed, decision 4 as (a) by Henrik. Recorded in
-[ADR 101](adr/0101_editor_authors_attributes_where_their_strongest_opinion_is.md).
+[ADR 101](adr/0101_editor_authors_attributes_where_their_strongest_opinion_is.md). Its decision 1 (author from the view's inspector) is
+superseded by [plan_editor_tools.md](plan_editor_tools.md): the editor's own panes edit the values.
 
 Supersedes [plan_view_windows.md](plan_view_windows.md). The hosted view already draws its windows in its frame
 ([ADR 99](adr/0099_editors_3d_view_is_a_hosted_view_sharing_frames_as_pixels.md)), so they don't move into the editor. What moves is what changes

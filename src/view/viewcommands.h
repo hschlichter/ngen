@@ -90,6 +90,7 @@ struct ViewContext {
     const uint64_t& lodPops; // LOD-group pops (a drawn level changed without a fade) counted over the readbacks seen
     CameraFlight& flight;
     CameraModesState& cameraModes;  // the camera modes' state (ground.h)
+    CameraBookmarks& bookmarks;     // the camera bookmarks (camera.h)
     const std::string& startCamera; // the start camera not placed yet (ViewFrame::startCamera); empty once placed
     const bool& autoFrame;          // the camera follows the scene as it arrives, until it is first ready or moved
     ViewEditorLink& editorLink;

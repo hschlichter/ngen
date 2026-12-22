@@ -138,12 +138,9 @@ auto ViewEditorLink::sendTransform(const std::string& path, const glm::mat4& loc
     sendEdit("prim.setTransform", {{"prim", path}, {"matrix", matrix}}, path, "its new transform");
 }
 
-auto ViewEditorLink::sendAttribute(const std::string& path, const std::string& name, const nlohmann::json& value) -> void {
-    sendEdit("prim.setAttribute", {{"prim", path}, {"name", name}, {"value", value}}, path, std::format("{} {}", name, value.dump()));
-}
-
-auto ViewEditorLink::sendVariant(const std::string& path, const std::string& set, const std::string& variant) -> void {
-    sendEdit("prim.setVariant", {{"prim", path}, {"set", set}, {"variant", variant}}, path, std::format("variant {} {}", set, variant));
+auto ViewEditorLink::setGizmoTool(const std::string& tool) -> void {
+    std::lock_guard lock(mutex);
+    current.gizmoTool = tool;
 }
 
 auto ViewEditorLink::stats() const -> Stats {

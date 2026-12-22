@@ -15,6 +15,11 @@ inline constexpr ImVec4 removedColor(0xf2 / 255.0f, 0x77 / 255.0f, 0x7a / 255.0f
 
 // Sets the style and loads the fonts into the current ImGui context. Call once, after ImGui::CreateContext() and before the first frame.
 auto apply() -> void;
+// The hosted view's look, after apply(): a view the editor shows in its 3D View pane draws near black, its windows a little see-through, with
+// a teal accent (hostedAccent, the colour the editor frames the picture in), so what is the view's reads apart from the editor around it.
+// Ctrl+W no longer closes a window there: the editor owns the Ctrl chords.
+auto applyHosted() -> void;
+auto hostedAccent() -> ImVec4;
 
 // The monospace font, for text that lines up by characters (hex dumps, padded columns): ImGui::PushFont(uistyle::monoFont(), 0.0f).
 // Null before apply().

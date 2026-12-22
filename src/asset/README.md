@@ -121,8 +121,12 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
 - **Records** (`introspect.list`, `introspect.get`; [`src/introspect/README.md`](../introspect/README.md)): `status` (pid, variant, clients,
   tasks running and queued, `packerRuns`, the number of packer processes run so far, `watchedDirectories` and `polledDirectories`, and
   `changeNotices` sent), `rules`, `cache` (every packed asset with its inputs), `requests` (in flight and recently finished) and `clients` (bytes
-  queued and peak queued, assets waiting to stream, and `received`, the assets it is watched for). For example
-  `./ngen-cli introspect get asset status`.
+  queued and peak queued, assets waiting to stream, and `received`, the assets it is watched for), and `packs`: the pack tasks, one per asset
+  id in flight, running (`checking` the cache or waiting for its file's job, `packing` while its packer runs) and `queued` for a worker, each
+  with its request, whether it is forced, its packer, when it was queued (`queuedUnixMs`), how long it waited and has run; the last 200 that ran a packer or
+  failed (`ms`, `packed` with the content hash, or the failure's last message); and how many were `packed`, `failed` and answered `upToDate`
+  from the cache since the server started. ngen-editor's Assets pane shows them (`src/editor/README.md`, "The tools"). For example
+  `./ngen-cli introspect get asset packs`.
 
 ## The cache
 

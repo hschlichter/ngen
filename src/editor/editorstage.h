@@ -41,6 +41,19 @@ struct EditorAttribute {
     std::string specPath;  // and the prim's path in it
 };
 
+// A LOD heuristic as the scene authors it: one per place its thresholds are authored, however many placements reach it (an instanced asset's
+// heuristic is one, its prototype's). Its values are edited as attributes, where their strongest opinion is.
+struct EditorHeuristic {
+    std::string path;        // the first prim on the stage that is it (an instance proxy's path for an instanced asset's)
+    std::string root;        // the first LOD root naming it in lod:heuristics; empty when none does
+    std::string type;        // LODDistanceHeuristic or LODScreenSizeHeuristic
+    std::string domain;      // lod:domain as authored: imaging, streaming, another the engine doesn't read, or empty
+    uint32_t placements = 0; // the prims on the stage that are it
+    std::string layer;       // where its thresholds are authored (or would be)
+    std::string specPath;
+    std::vector<EditorAttribute> values; // thresholds, blendThresholds, streaming:unloadThresholds, projectionMethod: those it has
+};
+
 struct EditorVariantSet {
     std::string set;
     std::string selected; // empty: none selected
@@ -144,6 +157,14 @@ public:
     // Authors an attribute's value (JSON: a number, a string, a bool, or an array of them, as its type takes) into `layer` at `specPath`,
     // where attribute() says an edit goes. The type is the attribute's on the stage; an error says when the value doesn't fit it.
     auto setAttribute(const std::string& path, const std::string& name, const nlohmann::json& value, const std::string& layer, const std::string& specPath) -> std::optional<std::string>;
+
+    // The scene's LOD heuristics, in what is loaded, instances included; a heuristic authored once is listed once. Read on the stage's thread
+    // after an open or a load (every prim is read); an edit reads again the values under it, and a variant selection all of them, when next
+    // asked for.
+    auto heuristics() const -> const std::vector<EditorHeuristic>&;
+    // Moves on when the list or a value in it changed; how long the last full read took.
+    auto heuristicsRevision() const -> uint64_t;
+    auto heuristicsMs() const -> double;
 
     auto variantSets(const std::string& path) const -> std::vector<EditorVariantSet>;
     // Selects a variant of one of the prim's variant sets, in the edit target layer.

@@ -11,7 +11,6 @@
 #include "framedebuggerwindow.h"
 #include "framegraphdebug.h"
 #include "gpuscenewindow.h"
-#include "hierarchywindow.h"
 #include "introspectionflags.h"
 #include "lodwindow.h"
 #include "memorywindow.h"
@@ -21,6 +20,7 @@
 #include "statusbar.h"
 #include "streamingwindow.h"
 #include "tools.h"
+#include "worldwindow.h"
 
 #include <glm/glm.hpp>
 
@@ -57,8 +57,6 @@ public:
               std::optional<FrameGraphDebugSnapshot> freshFrameGraphSnap,
               std::optional<RenderDebugSnapshot> freshRenderDebugSnap) -> void;
 
-    auto activeTool() const -> ViewTool { return (ViewTool) toolIndex; }
-    auto setActiveTool(ViewTool tool) -> void { toolIndex = (int) tool; }
     // The Edit menu's request this frame, once.
     auto takeEditRequest() -> ViewEditRequest;
 
@@ -81,7 +79,38 @@ public:
     auto setCullResult(const CullResult& cull) -> void { cullResult = &cull; }
 
     // The windows view.window opens and closes, by name.
-    static constexpr std::array windowNames = {"memory", "capture", "framedebugger", "gpuscene", "counters", "shaders", "culling", "assets", "lod", "streaming", "camera", "renderdebug", "framegraph", "performance", "cvars", "hierarchy"};
+    static constexpr std::array windowNames = {"memory", "capture", "framedebugger", "gpuscene", "counters", "shaders", "culling", "assets", "lod", "streaming", "camera", "renderdebug", "framegraph", "performance", "cvars", "world"};
+    // Every window the menu bar opens, in its order: its name (windowNames'), its title, and the menu it is in. view.ui.windows lists them,
+    // so a hosted view's editor can open them from its own Debug menu.
+    struct WindowInfo {
+        const char* name;
+        const char* title;
+        const char* menu;
+    };
+    static constexpr std::array<WindowInfo, 15> menuWindows = {{
+        {"world", "World", "Scene"},
+        {"camera", "Camera", "Scene"},
+        {"lod", "LOD", "Scene"},
+        {"streaming", "Streaming", "Scene"},
+        {"assets", "Assets", "Scene"},
+        {"renderdebug", "Render Debug", "Render"},
+        {"culling", "Culling", "Render"},
+        {"gpuscene", "GPU Scene", "Render"},
+        {"framegraph", "Frame Graph", "Render"},
+        {"framedebugger", "Frame Debugger", "Render"},
+        {"capture", "Capture", "Render"},
+        {"performance", "Performance", "Perf"},
+        {"counters", "Counters", "Perf"},
+        {"memory", "Memory", "Perf"},
+        {"cvars", "Cvars", "Settings"},
+    }};
+    // A view the editor hosts (--host): no menu bar and no status bar (the editor's Debug menu opens the windows, its status line shows
+    // the status), the hosted style (uistyle::applyHosted), and of the shortcuts only the debug views' 1 to 5; the editor owns the rest.
+    auto setHosted(bool on) -> void { hosted = on; }
+    auto isHosted() const -> bool { return hosted; }
+    // What the status bar shows, as one line (view.status).
+    auto statusLine() const -> std::string;
+    auto statusData() const -> const StatusBarData& { return statusBarData; }
     // Whether a window is open, by its name in windowNames; null for an unknown name.
     auto windowFlag(std::string_view name) -> bool*;
     // Opens or closes a window by its name in windowNames; false for an unknown name.
@@ -118,22 +147,19 @@ public:
     auto setStatusBar(const StatusBarData& data) -> void { statusBarData = data; }
     auto cameraWindow() -> CameraWindowState& { return cameraState; }
     // The tools' state and the camera modes' the windows draw and edit; the application owns them. Windows over them are drawn once bound.
-    auto bindTools(ToolsState& state, CameraModesState& modes) -> void {
+    auto bindTools(ToolsState& state, CameraModesState& modes, CameraBookmarks& bookmarks) -> void {
         tools = &state;
         cameraModes = &modes;
+        cameraBookmarks = &bookmarks;
     }
     auto wantsStreamingWindow() const -> bool { return showStreamingWindow; }
     // Whether the LOD and Camera windows are open: their lists are built from the scene only then.
     auto wantsLodWindow() const -> bool { return showLodWindow; }
     auto wantsCameraWindow() const -> bool { return showCameraWindow; }
-    // The Hierarchy window: drawn by the caller, which holds the scene and the selection (UiHooks::drawUi); its show flag and state are here.
-    auto hierarchyWindow() -> std::pair<bool&, HierarchyWindowState&> { return {showHierarchyWindow, hierarchyState}; }
+    // The World window: drawn by the caller, which holds the scene and the selection (UiHooks::drawUi); its show flag and state are here.
+    auto worldWindow() -> std::pair<bool&, WorldWindowState&> { return {showWorldWindow, worldState}; }
     auto openAssetsWindow() -> void { showAssetsWindow = true; }
     auto openLodWindow() -> void { showLodWindow = true; }
-    auto setBookmarkPath(std::string path) -> void {
-        cameraState.bookmarkPath = std::move(path);
-        cameraState.loaded = false;
-    }
     // A texture inspector selection changed in the Render Debug window; main forwards it to the render thread.
     auto takeTextureInspectRequest() -> std::optional<TextureInspectRequest>;
     // "Dump level" in the inspector: the material and level, once.
@@ -141,9 +167,10 @@ public:
 
 private:
     // The window and view toggles' keys, routed through ImGui so typing in a field doesn't trigger them and a focused window's own chord
-    // (the Assets window's Ctrl+A) wins: Ctrl+D the debug camera; Ctrl+P/C/S/L/A the Performance, Camera, Streaming, LOD and Assets windows; 1-5 the wireframe,
-    // triangle size, overdraw, instance and streaming debug views; Ctrl+1/2 the buffer and shadow overlays, Ctrl+3/4 the mip and LOD level
-    // views; Ctrl+5 back to the plain lit image, and again to what was on.
+    // (the Assets window's Ctrl+A) wins: Ctrl+D the debug camera; Ctrl+P/C/S/L/A/H the Performance, Camera, Streaming, LOD, Assets and World
+    // windows; 1-5 the wireframe, triangle size, overdraw, instance and streaming debug views; Ctrl+1/2 the buffer and shadow overlays,
+    // Ctrl+3/4 the mip and LOD level views; Ctrl+5 back to the plain lit image, and again to what was on. Hosted, only 1-5: the editor owns
+    // the Ctrl chords.
     auto toggleShortcuts() -> void;
     // What Ctrl+5 turned off, restored when it is pressed again with nothing on since.
     struct PlainLit {
@@ -153,7 +180,7 @@ private:
         bool shadowOverlay = false;
     };
     std::optional<PlainLit> beforePlainLit;
-    int toolIndex = 0; // ViewTool
+    bool hosted = false;
     bool deselectRequested = false;
     bool selectParentRequested = false;
     bool frameSelectedRequested = false;
@@ -167,14 +194,15 @@ private:
     bool showCameraWindow = false;
     bool showCullingWindow = false;
     bool showAssetsWindow = false;
-    bool showHierarchyWindow = false;
-    HierarchyWindowState hierarchyState;
+    bool showWorldWindow = false;
+    WorldWindowState worldState;
     bool showLodWindow = false;
     LodWindowState lodWindowState;
     bool showStreamingWindow = false;
     StreamingWindowState streamingWindowState;
     ToolsState* tools = nullptr;
     CameraModesState* cameraModes = nullptr;
+    CameraBookmarks* cameraBookmarks = nullptr;
     std::vector<AssetLogEntry> assetLog;
     AssetsWindowState assetsState;
     static inline const CullResult noCullResult = {};

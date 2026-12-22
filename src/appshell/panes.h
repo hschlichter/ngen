@@ -19,7 +19,8 @@ enum class PaneDock : uint8_t {
     Right,
     // Between the sides; panes docked here are tabs in one node.
     Centre,
-    // Under one of the panes in `under`, `extent` pixels tall: the first of them that is open and docked.
+    // Under one of the panes in `under`, `extent` pixels tall: the first of them that is open and docked. Below panes with the same `under`
+    // are tabs in one node.
     Below,
 };
 

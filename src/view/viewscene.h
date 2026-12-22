@@ -54,37 +54,22 @@ auto lodRootInFrustum(const SceneLodRoot& root, const glm::vec3& eye, const glm:
 // in a distance. lodselect.comp takes the tuned value as a push constant.
 inline constexpr float lodHysteresis = 0.2f;
 
-// One heuristic's thresholds set by the view in place of the authored ones, in the heuristic's units (a distance in the stage's units, a
-// screen size as a fraction of the view); a list not set keeps the authored one. A streaming heuristic's thresholds are its load radii and
-// `unloadThresholds` its unload radii.
-struct LodOverride {
-    std::optional<std::vector<float>> thresholds;
-    std::optional<std::vector<float>> blendThresholds;
-    std::optional<std::vector<float>> unloadThresholds;
-
-    auto operator==(const LodOverride&) const -> bool = default;
-};
-
-// The view's LOD tuning: session opinions kept until the view closes, never saved (writing them to USD is the editor's).
+// The view's LOD tuning: debug settings over every root, kept until the view closes, never saved. A heuristic's own thresholds and radii are
+// the editor's to edit (src/editor/README.md); the view applies what the layers author.
 // - bias: every root picks its level as if it were `bias` times closer (2: finer everywhere). Applied to the thresholds, the same pick: a
 //   distance's times the bias, a screen size's over its square; the measures shown stay what the camera sees.
 // - hysteresis: the margin at a boundary without a blend band, a fraction of a screen size.
 // - blending: off drops every blend band (no fades, the hysteresis everywhere).
-// - overrides: by authored root (lodRootKey: the content the root is authored in and its path there, so every instance of an instanceable
-//   asset shares one) and heuristic index.
 struct LodTuning {
     float bias = 1.0f;
     float hysteresis = lodHysteresis;
     bool blending = true;
-    std::map<std::string, std::map<uint32_t, LodOverride>> overrides;
 
     auto operator==(const LodTuning&) const -> bool = default;
 };
 
-// The override set for one heuristic of an authored root; null for none.
-auto lodOverrideOf(const LodTuning& tuning, const std::string& rootKey, uint32_t heuristic) -> const LodOverride*;
-// A heuristic as the view picks with it under the tuning: the override's thresholds, the bias applied to them, no bands with blending off.
-auto tunedLodHeuristic(const LodHeuristic& heuristic, const LodOverride* override, const LodTuning& tuning) -> LodHeuristic;
+// A heuristic as the view picks with it under the tuning: the bias applied to its thresholds, no bands with blending off.
+auto tunedLodHeuristic(const LodHeuristic& heuristic, const LodTuning& tuning) -> LodHeuristic;
 
 // What the view knows of a LOD group's root, published with the instances for the inspector: its authored root (lodRootKey), its levels'
 // names finest first, and every heuristic it authors.
@@ -191,8 +176,6 @@ struct SceneThreadStats {
     // The view's local opinions (gizmo moves) held now, and those dropped since the scene opened, when a changed layer pack arrived.
     uint32_t localOpinions = 0;
     uint64_t localOpinionsDropped = 0;
-    // LOD overrides dropped since the scene opened because a changed layer pack authored what they did (an editor authored them).
-    uint64_t lodOverridesDropped = 0;
     double lodEvaluateMs = 0.0;
     uint64_t lodEvaluations = 0;
     uint64_t relinks = 0;
@@ -333,11 +316,6 @@ public:
     // The LOD tuning (LodTuning): each value given is set; the others are kept. A bias at or below 0 or a hysteresis outside [0, 0.9] is
     // clamped.
     auto setLodTuning(std::optional<float> bias, std::optional<float> hysteresis, std::optional<bool> blending) -> void;
-    // Sets one heuristic's thresholds for the authored root of the LOD root at a path (every placement of it), the heuristic the
-    // preference uses when none is named; the lists not given keep what they had. A path with no LOD root placed is reported in the log.
-    auto overrideLodThresholds(const std::string& rootPath, std::optional<uint32_t> heuristic, LodOverride thresholds) -> void;
-    // Drops every override of the authored root of the LOD root at a path; an empty path drops them all.
-    auto resetLodOverrides(const std::string& rootPath) -> void;
     auto lodTuning() const -> const LodTuning& { return *current->lodTuning; }
     // The levels set by hand, by LOD root path (streaming roots and LOD groups alike).
     auto lodHandLevels() const -> const std::unordered_map<std::string, uint32_t>& { return *current->lodHandLevels; }
@@ -478,11 +456,6 @@ private:
         std::optional<float> bias;
         std::optional<float> hysteresis;
         std::optional<bool> blending;
-        // An override (or with `reset`, dropping them) for the authored root at this path; none when empty and not reset.
-        std::string path;
-        std::optional<uint32_t> heuristic;
-        std::optional<LodOverride> thresholds;
-        bool reset = false;
     };
     using Request = std::variant<OpenRequest, LodRequest, PurposeRequest, RefreshRequest, TransformRequest, HeuristicRequest, TuningRequest, StreamingResetRequest, VariantRequest, LoadRuleRequest, PrimQueryRequest>;
     struct CameraInput {
@@ -592,8 +565,6 @@ private:
     LodPreference lodPreferenceNow = LodPreference::Distance;
     std::shared_ptr<const LodTuning> tuning = std::make_shared<LodTuning>();
     auto applyTuning(const TuningRequest& request) -> void;
-    // The authored root (lodRootKey) of the LOD root at a path, and its heuristics: a LOD group's or a placed streaming root's.
-    auto authoredRootOf(const std::string& path) const -> std::optional<std::pair<std::string, const std::vector<LodHeuristic>*>>;
     bool evaluateNeeded = false;
     std::unordered_map<std::string, uint32_t> handLevels;
     std::unordered_map<std::string, uint32_t> heuristicLevels;
@@ -816,10 +787,6 @@ private:
     std::map<std::string, uint64_t> refreshSequence;
     uint64_t overrideCounter = 0;
     auto dropLocalOpinions(uint64_t upTo, const std::string& layer) -> void;
-    // After a layer pack arrived changed and was placed: the LOD overrides whose every value the authored heuristic now holds go.
-    bool overridesToCheck = false;
-    auto dropAuthoredOverrides() -> void;
-    auto authoredHeuristicsOf(const std::string& rootKey) const -> const std::vector<LodHeuristic>*;
     glm::mat4 unitScale = glm::mat4(1.0f);
     uint64_t inputsRevision = 0;
 

@@ -12,7 +12,6 @@
 #include <vector>
 
 class DebugDraw;
-class ViewEditorLink;
 class ViewScene;
 struct CullResult;
 
@@ -53,8 +52,7 @@ struct LodRow {
     std::vector<std::string> levels;
     std::vector<std::vector<std::string>> levelPayloads; // per level, its payloads' asset ids
     std::string heuristic;                               // every heuristic it names, the one used marked: "distance [49.3, 70.8]* | screen [0.25]"
-    std::string key;                                     // its authored root, which threshold overrides name
-    bool overridden = false;                             // the view's thresholds replace the authored ones for its authored root
+    std::string key;                                     // its authored root (lodRootKey)
     uint32_t defaultIndex = 0;
     uint32_t desired = 0;
     int32_t drawn = -1;
@@ -80,11 +78,8 @@ struct LodInspection {
         std::string path; // its prim's path in the root's content
         bool used = false;
         std::string why;                    // why it is or isn't the one used
-        std::vector<float> authored;        // thresholds as authored
-        std::vector<float> authoredBlends;  // blend thresholds as authored
-        std::vector<float> thresholds;      // in force: the override's, else the authored (before the bias)
+        std::vector<float> thresholds;      // as authored (before the bias); the editor edits them
         std::vector<float> blendThresholds; // likewise
-        bool overridden = false;            // an override of this heuristic is in force
         float measure = -1.0f;              // from the camera now, in its unit (the stage's units for a distance); -1 when it can't measure
         int32_t picks = -1;                 // the level it would want from the camera now, under the tuning (from the finest level)
         float blend = 0.0f;                 // and the next level's share inside a band
@@ -156,26 +151,9 @@ struct LodToolState {
     float bias = 1.0f;
     float hysteresis = 0.2f;
     bool blending = true;
-    uint32_t overrides = 0; // authored roots with overridden thresholds
     std::optional<float> biasRequested;
     std::optional<float> hysteresisRequested;
     std::optional<bool> blendingRequested;
-    struct OverrideRequest {
-        std::string root;
-        uint32_t heuristic = 0;
-        std::optional<std::vector<float>> thresholds;
-        std::optional<std::vector<float>> blendThresholds;
-    };
-    std::vector<OverrideRequest> overrideRequests;
-    std::vector<std::string> overrideResets; // a root's overrides dropped; an empty path drops every one
-    // Attached to an editor (set by the application), an override can be authored: the editor writes it where the heuristic is authored,
-    // and the override goes once the layer arrives holding it.
-    bool editorAttached = false;
-    struct AuthorRequest {
-        std::string root; // the inspected root's path
-        uint32_t heuristic = 0;
-    };
-    std::vector<AuthorRequest> authorRequests;
     // The viewport's layers: the LOD Level view (the view mode the application sets), labels over the roots, the heuristic gizmo of the
     // selected root or of every root the list shows, and the pop flash.
     bool levelView = false; // set by the application
@@ -224,10 +202,6 @@ auto inspectLodRoot(const ViewScene& scene, const CullResult& cull, const std::s
 // and a ring (in the plane across `up`) at each threshold, at the distance where it is reached (a screen size's from the camera's window,
 // `windowArea`), in the colour of the level beyond it; a fainter ring where each blend band ends.
 auto drawLodGizmos(const LodToolState& state, DebugDraw& draw, const glm::vec3& up, float windowArea) -> void;
-// Has the editor author a root's overrides (src/editor/README.md): every overridden value of `heuristic` (all heuristics when none), as
-// prim.setAttribute on the heuristic's prim on the stage, which the editor authors where the heuristic is authored, an asset's file for
-// a root the scene references. The override stays until the layer pack arrives holding it. An error says why nothing was sent.
-auto authorLodOverrides(const ViewScene& scene, ViewEditorLink& link, const std::string& root, std::optional<uint32_t> heuristic) -> std::optional<std::string>;
 // The distance unit a stage's metres per unit names: "m", "cm", else "units".
 auto lodUnitName(double metersPerUnit) -> const char*;
 
