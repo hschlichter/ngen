@@ -20,10 +20,10 @@ stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
 
 | File | What |
 |---|---|
-| `editorstage.*` | `EditorStage`: the stage, its layer stack and edit target, prims by path, local transforms and visibility authored into the edit target, a prim's specs in a layer captured and put back (for undo), saving. The only file that includes OpenUSD; it builds as C++20, as OpenUSD's headers require, and its header has no USD types |
-| `editorsession.*` | `EditorSession`: the stage, the undo history, the selection, autosave. The panes and the RPC methods call the same functions |
+| `editorstage.*` | `EditorStage`: the stage, opened and its payloads loaded on a thread of its own, its layer stack and edit target, prims by path, local transforms and visibility authored into the edit target, a prim's specs in a layer captured and put back (for undo), saving. The only file that includes OpenUSD; it builds as C++20, as OpenUSD's headers require, and its header has no USD types |
+| `editorsession.*` | `EditorSession`: the stage, the undo history, the selection, autosave, the calls queued while the stage is busy, the previews for the views. The panes and the RPC methods call the same functions |
 | `editorcommands.*` | the RPC methods, console commands and the `editor` and `history` records |
-| `editorviews.*` | `EditorViews`: the views attached, and the selection sent to them |
+| `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them |
 | `editorpanes.*` | `EditorPanes`: the toolbar and the Scene, 3D View, Properties, Layers and History panes |
 | `viewpane.*` | `ViewPane`: the 3D View pane. It shows the newest frame as a texture, forwards input, keeps the camera a new view starts at, and has the `viewpane.*` methods and the `viewpane` record |
 | `viewprocess.*` | `ViewProcess`: the hosted view's life. It makes the shared frames, starts the view, sees it attach and end, and stops it for a new one |
@@ -37,7 +37,12 @@ from the editor to the views through files and the asset server, not through a c
 
 1. the editor authors the edit into the edit target layer and, with autosave, saves the layer;
 2. the asset server sees the file change, repacks the layer and tells its clients (`asset.changed`);
-3. each view fetches the layer pack again and composes it (`ViewScene::refresh`), dropping the local opinions the layer now holds.
+3. each view fetches the layer pack again and composes it (`ViewScene::refresh`), dropping the local opinions the layer now holds. The
+   composer composes again only the contents the change reaches (`src/world/README.md`, "A pack that changes"), so on the stream world a
+   transform edit shows about 350 ms after it is saved: the asset server's settle (100 ms), the repack, the compose and a few frames.
+
+A transform doesn't wait for that: the editor sends it to the views as it is edited (`view.editor.preview`), and each shows it at once as a
+local opinion, which the repacked layer then replaces with the same value ("Views", below).
 
 A view that crashes or closes takes nothing of the editor with it: the stage, the history and the selection stay, and the view detaches
 (`ViewDetached`).
@@ -69,6 +74,18 @@ The editor opens a USD file from its working directory with OpenUSD's default re
 asset server name it, and every tool of a scene runs in the same directory. It reads and writes files directly; nothing goes through the asset
 server. The layers it shows and edits are the layer stack: the root layer and its sublayers, strongest first. Edits are authored into the edit
 target, the root layer unless another is set (`layer.setEditTarget`, the Layers pane).
+
+**No payload is loaded when a scene opens** (`UsdStage::LoadNone`): the stream world's 200 region levels hold about 16 GB composed, and
+opening them all took 22 s. A prim with payloads shows *load* in the Scene tree (`prim.load`); its payloads, and those under it, load then.
+
+**Work on the stage runs on a thread of its own**: opening a scene, loading and unloading payloads (`EditorStage::beginOpen`, `beginLoad`). The
+thread holds the stage while it works, and the main thread sees none meanwhile; `EditorSession::update` takes it back each frame once the work
+is done (`EditorSceneOpened`, `PayloadLoaded`, `PayloadUnloaded`, each with its time). So the window draws from its first frame, the tool is
+Starting until the scene is open (a `--script` waits for it), and the panes, which keep what they last read, draw it disabled under a line
+saying what runs. A call that needs the stage meanwhile is queued, not refused: an edit, an undo or a selection waits and is made when the
+stage is back (`EditQueued`), and its RPC answers `{queued: true, loading}`. So is one aimed at a prim inside a payload that isn't loaded:
+the payload starts loading, and the call is made after it. A selection made in a view inside a region loads that region in the editor, so
+the editor's stage grows with what is selected and edited.
 
 A scene that shouldn't be written to (a downloaded asset, a tracked test scene) is edited through a layer of its own: a small file that
 sublayers it and is the edit target. Only that file is saved, so only it is repacked:
@@ -115,6 +132,30 @@ goes on with gizmo moves as local opinions.
   matrix, and the editor authors it as any edit. When the saved layer arrives in the view, the local opinion is dropped in the same pass that
   composes the layer: the prim doesn't move, as the layer now holds what the opinion did (`src/view/README.md`, "Selection, picking and
   gizmos"). `view.translate` takes the same path.
+- **Previews.** The other way round: every transform the editor edits, undoes or redoes, and a Properties field while it is dragged, goes to
+  every attached view as `view.editor.preview {prim, matrix}`, which the view holds as the same local opinion. The prim moves in the views
+  at once (about 75 ms on the stream world, a frame of each), and the saved layer replaces the opinion without a move. Visibility, attributes
+  and variants have no preview: the view keeps no local opinion of them, and they show when the layer arrives.
+- **LOD and streaming tuning.** Thresholds and radii tuned in a view's LOD or Streaming window are the view's overrides. *Author* there (or
+  the view's `view.lod.author`) sends each overridden value as `prim.setAttribute` on the heuristic's prim, and the editor authors it where
+  the heuristic is authored ("Attributes", below). The view drops the override when the saved layer arrives holding its values.
+- **Variants.** A variant picked in an attached view's Hierarchy window is sent as `prim.setVariant`, in place of the view's session
+  selection.
+
+## Attributes and variants
+
+`prim.setAttribute` edits the attributes the engine reads, the names a layer pack keeps (`isEngineAttribute`,
+`src/asset/pack/usd/engineattributes.h`): a LOD heuristic's `thresholds` and `blendThresholds`, `streaming:unloadThresholds`, `purpose`,
+`extent`, a material's `inputs:*`. Any other name is refused. The value is JSON in the attribute's type: a number, a string (a token, an asset path), a bool, a
+vector as an array, or an array of them; the editor converts it, and refuses a value that doesn't fit.
+
+**An attribute is authored where its strongest opinion is**, at the prim's path in that layer: for a prim the scene references, that is the
+referenced asset's file, so every placement of the asset takes the value, as the view's override did. An attribute no layer authors goes to
+the edit target. The layer may be outside the layer stack: the editor then lists it in Layers as an asset, saves it with autosave, and undoes
+it as any layer, by its specs. `prim.get` says, per attribute, the layer and path an edit goes to.
+
+`prim.setVariant` selects a variant in the edit target layer, as `prim.setTransform` authors a transform. Both are edits in the history,
+with undo.
 
 ## Methods, records and console commands
 
@@ -123,15 +164,21 @@ command:
 
 | Method | Console command | What |
 |---|---|---|
-| `scene.open {path}` | `open <path>` | open a USD file; history and selection start empty |
+| `scene.open {path}` | `open <path>` | open a USD file with no payload loaded, on the stage's thread: answers at once, the `editor` record says when it is open; history and selection start empty |
+| `prim.load {prim, load}` | `load <prim> on\|off` | load or unload the payloads at and under a prim, on the stage's thread |
 | `scene.save` | `save` | save every dirty layer; answers the layers saved |
 | `scene.autosave {on}` | `autosave on\|off` | save on every edit, or not |
 | `layer.setEditTarget {layer}` | `edit-target <layer>` | the layer edits go into, by name or identifier |
-| `prim.get {prim}`, `prim.children {prim}` | | a prim (type, visibility, instance, local transform), the prims under one (`/` for the root's) |
+| `prim.get {prim}`, `prim.children {prim}` | | a prim (type, visibility, instance, whether it has payloads and they are loaded, local transform, the engine's attributes with where an edit of each goes, its variant sets), the prims under one (`/` for the root's, prims whose payloads aren't loaded among them) |
 | `prim.setTransform {prim, translate?, rotate?, scale?, matrix?}` | `transform <prim> <x> <y> <z>` | author a local transform; rotate in degrees, X then Y then Z; the matrix column-major |
 | `prim.setVisible {prim, visible}` | `visible <prim> on\|off` | author visibility |
+| `prim.setAttribute {prim, name, value}` | `attr <prim> <name> <value>` | author an attribute the engine reads where its strongest opinion is; the console's value is JSON, or a string |
+| `prim.setVariant {prim, set, variant}` | `variant <prim> <set> <variant>` | select a variant, in the edit target |
 | `selection.set {prim}` | `select <prim>` | select; answers what was selected |
 | `edit.undo`, `edit.redo` | `undo`, `redo` | answer the edit undone or redone |
+
+The edits, `selection.set`, `prim.load` and undo and redo answer `{queued: true, loading}` instead when the stage is busy or the prim is inside
+a payload not loaded: the call is made once the stage is back, and the log says how it went.
 | `view.editor.attach {port, pid}` | | a view attaching: the editor connects to its port; answers the editor's pid |
 | `viewpane.reconnect` | `view-reconnect` | start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame |
 | `viewpane.resize {width, height}` | `view-resize <w> <h>` | the size the view renders at, in pixels, for a script; `0 0` follows the pane again |
@@ -139,8 +186,9 @@ command:
 The shell adds `app.window`, `app.pane`, `app.layout.reset`, `app.screenshot`, `app.history.back`, `app.history.forward` and
 `introspect.record` (`record <name> <file>`), as every tool has them.
 
-Records: `editor` (scene, layers with dirty and edit target, autosave, selection, history depth, saves, views attached), `history` (each
-entry's kind, prim, layer, before and after), and `viewpane`: the pane's view (state, pid, how the last one ended, its last line if it never
+Records: `editor` (scene, open, what runs on the stage's thread and for how long (`busy`, `busyMs`), the calls queued, layers with dirty, edit
+target and whether each is in the layer stack, autosave, selection, history depth, saves, views attached with the selections and previews
+sent), `history` (each entry's kind, prim, layer and path in it, the attribute or variant set, before and after), and `viewpane`: the pane's view (state, pid, how the last one ended, its last line if it never
 attached, the starts, its log), the shared frames (generation, bytes, largest size), the frame shown (its seq, frame, size, camera, the input
 it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown and skipped, input events sent, the pane's size
 and a size fixed by `viewpane.resize`, and the camera a new view starts at. How the pane keeps up is in the profiler's records (`zones`,
@@ -152,8 +200,10 @@ and a size fixed by `viewpane.resize`, and the camera a new view starts at. How 
 ./ngen-cli introspect get editor editor
 ```
 
-The log (category `Editor`): `EditorSceneOpened`, `EditAuthored`, `EditUndone`, `EditRedone`, `LayerSaved` (with its time), `AutosaveChanged`,
-`SelectionChanged`, `ViewAttached`, `ViewDetached`; warnings `EditFailed`, `ViewUnreachable`, `ViewSelectFailed`; errors `EditorSceneOpenFailed`,
+The log (category `Editor`): `EditorSceneOpened`, `PayloadLoaded` and `PayloadUnloaded` (each with its time), `EditQueued`, `EditAuthored`,
+`EditUndone`, `EditRedone` (each with its kind and its time, `ms`, of which `captureMs` the undo snapshots), `LayerSaved` (with its time),
+`AutosaveChanged`, `SelectionChanged`, `ViewAttached`, `ViewDetached`; warnings `EditFailed`, `QueuedCallFailed`, `ViewUnreachable`,
+`ViewSelectFailed`, `ViewPreviewFailed`; errors `EditorSceneOpenFailed`,
 `LayerSaveFailed`, and OpenUSD's own (`UsdError`, `UsdWarning`). The 3D View pane adds `ViewStarted`, `HostedViewAttached`, `ViewStopRequested`,
 `ViewKilled`, `ViewStopped` (a warning when the view ended badly), the warning `ViewCallFailed` (a call to a view failed), and the errors
 `ViewStartFailed` and `ViewTextureFailed`. The view's side (category `Engine`) is `EditorAttached`, `EditorDetached`,
@@ -168,10 +218,15 @@ record.
 - **3D View**: the hosted view's newest frame, its state, *Reconnect*. The mouse over the image and the keys while the pane has
   focus go to the view, which takes them as its window's: fly with the right button and WASD, click to pick, the gizmos. A size fixed by
   `viewpane.resize` is fitted into the pane, its aspect kept.
-- **Scene**: the prim tree, a visibility box per imageable prim. Only expanded prims are read from the stage, so a large scene costs what is
-  open. A selection from a view or an agent opens the tree down to it.
-- **Properties**: the selected prim's visibility, translate, rotate and scale; a field is authored as one edit when it is let go.
-- **Layers**: the layer stack, the edit target, what is edited and not saved, Save.
+- **Scene**: the prim tree, a visibility box per imageable prim, *load* or *unload* on a prim with payloads (marked "not loaded" until they
+  are). Only expanded prims are read from the stage, and only again when it changed, so a large scene costs what is open, and a frame with
+  nothing changed reads nothing from USD. A selection from a view or an agent opens the tree down to it.
+- **Properties**: the selected prim's visibility, translate, rotate and scale; a field is authored as one edit when it is let go, and the
+  views show it as it is dragged. Then the
+  attributes the engine reads, each as text (JSON; a string bare) authored on Enter, a bool as a checkbox, a long array by its length, the
+  tooltip saying where an edit goes; and a combo per variant set.
+- **Layers**: the layer stack, the edit target, what is edited and not saved, Save; and the assets outside the stack an attribute edit
+  wrote to.
 - **History**: the edits, oldest first; undone ones greyed until a new edit drops them.
 
 The layout is kept in `.ngen-editor/layout.ini` (or `--layout=PATH`; none for a `--script` or `--frames` run). Headless:

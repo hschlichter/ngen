@@ -487,6 +487,17 @@ auto drawInspector(LodToolState& state, LodWindowState& window) -> void {
                 if (ImGui::IsItemHovered()) {
                     ImGui::SetTooltip("Back to the authored thresholds for every heuristic of this authored root.");
                 }
+                if (state.editorAttached) {
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Author")) {
+                        state.authorRequests.push_back({.root = in.path, .heuristic = (uint32_t) h});
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("The editor authors these thresholds where the heuristic is authored (%s in its asset): every placement of the "
+                                          "asset takes them. The override goes when the saved layer arrives.",
+                                          heuristic.path.c_str());
+                    }
+                }
             }
             ImGui::PopID();
         }

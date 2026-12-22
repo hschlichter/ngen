@@ -49,7 +49,8 @@ design for what comes after: deltas, a manifest, and unsaved edits shown live.
 **Out**
 
 - The 3D view inside the editor: [plan_editor_view.md](plan_editor_view.md). Until it lands, a view runs side by side and attaches (Decision 4).
-- ngen-view's windows as panes: [plan_view_windows.md](plan_view_windows.md).
+- ngen-view's windows as panes: [plan_view_windows.md](plan_view_windows.md), superseded by [plan_editor_tuning.md](plan_editor_tuning.md): the
+  windows stay in the hosted view's frame.
 - Deltas, a manifest, unsaved edits shown live in the view: [plan_editor_split.md](plan_editor_split.md).
 - Creating, removing and referencing prims; display colour; muting and adding layers. These are deferred.
 - Reloading layers that changed on disk while they are open; several editors on one scene.

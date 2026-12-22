@@ -18,8 +18,10 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 // How composition works here, after USD's prim indexing (pxr/usd/pcp):
 //
@@ -63,6 +65,22 @@ auto lastElementStart(const std::string& path) -> size_t {
         return brace + 1;
     }
     return slash + 1;
+}
+
+// Whether a site's prefix covers a path: the path is the prefix or under it, a variant's prim ("/asset{shape=a}") and what is in it
+// ("/asset{shape=a}Geom") counting as under the prim that owns the set.
+auto siteCovers(const std::string& prefix, const std::string& path) -> bool {
+    if (prefix == "/") {
+        return true;
+    }
+    if (!path.starts_with(prefix)) {
+        return false;
+    }
+    if (path.size() == prefix.size() || prefix.ends_with('}')) {
+        return true;
+    }
+    char next = path[prefix.size()];
+    return next == '/' || next == '{';
 }
 
 auto parentPath(const std::string& path) -> std::string {
@@ -410,7 +428,41 @@ struct ContentInfo {
     bool loads = true;
     std::unordered_map<PrimId, LevelSlot> slots; // its LOD roots' levels, by level prim
     std::vector<int32_t> prototypesUsed;         // instances in it
+    // The sites it read: per layer stack (by its root layer's id), the paths of the nodes of the prims it composed, each covering the paths
+    // under it. A changed spec at or under one of them reaches the content.
+    std::unordered_map<std::string, std::vector<std::string>> sites;
 };
+
+// The prim paths whose specs differ between a layer pack held and the one replacing it, sorted, with the parents of the specs added or
+// removed (their children changed); nullopt when the layer's own fields changed, which every content composed with it may read.
+auto changedPaths(const LayerPack& before, const LayerPack& after) -> std::optional<std::vector<std::string>> {
+    if (before.upAxis != after.upAxis || before.metersPerUnit != after.metersPerUnit || before.defaultPrim != after.defaultPrim || before.sublayers != after.sublayers) {
+        return std::nullopt;
+    }
+    std::unordered_map<std::string_view, const PackPrim*> old;
+    old.reserve(before.prims.size());
+    for (const auto& prim : before.prims) {
+        old.emplace(prim.path, &prim);
+    }
+    std::set<std::string> changed;
+    for (const auto& prim : after.prims) {
+        auto it = old.find(prim.path);
+        if (it == old.end()) {
+            changed.insert(prim.path);
+            changed.insert(parentPath(prim.path));
+            continue;
+        }
+        if (!(*it->second == prim)) {
+            changed.insert(prim.path);
+        }
+        old.erase(it);
+    }
+    for (const auto& [path, prim] : old) {
+        changed.insert(std::string(path));
+        changed.insert(parentPath(std::string(path)));
+    }
+    return std::vector<std::string>(changed.begin(), changed.end());
+}
 
 // One content's composition in progress: the gaps it hit (packs named and not held), its messages and the targets to resolve once it is
 // composed.
@@ -484,6 +536,9 @@ struct WorldComposer::Impl {
     // address, when one missed a sublayer or a pack changed.
     std::unordered_map<std::string, std::unique_ptr<LayerStack>> stacks;
     bool stacksDirty = false;
+    // Released by changed packs since the last compose, for its Stats.
+    uint32_t invalidated = 0;
+    bool allDropped = false;
 
     // One compose's state.
     std::set<std::string> missing;
@@ -1133,6 +1188,9 @@ struct WorldComposer::Impl {
     }
 
     auto composePrim(ContentContext& context, PrimId parent, const std::string& name, PrimIndex index, const std::string& composedPath, bool loadPayloads) -> void {
+        if (!context.key.empty()) {
+            noteSites(*context.info, index.root);
+        }
         auto contributing = contributions(index.root);
         auto specs = opinions(contributing);
 
@@ -1640,6 +1698,8 @@ struct WorldComposer::Impl {
         content.byPath["/"] = 0;
         ContentContext context{.content = &content, .base = composedPath, .key = key, .info = &info};
         windows.emplace_back();
+        // Its root's children are read at the kept nodes' sites.
+        noteSites(info, *kept);
         composeChildren(context, 0, *kept, composedPath, loadPayloads);
         finishContent(context);
         stats.prototypesComposed++;
@@ -1843,6 +1903,96 @@ struct WorldComposer::Impl {
         stats.contentsReached = (uint32_t) reached.size();
     }
 
+    // Empties a kept content in place (its index stays its own, a new version), to be composed again when reached: a level by resolve(),
+    // which links every level each compose, a prototype by the content composing an instance of it.
+    auto release(size_t i) -> void {
+        auto& info = contentInfo[i];
+        auto& content = world.contents[i];
+        auto kind = content.kind;
+        content = WorldContent();
+        content.kind = kind;
+        content.version = ++versions;
+        info.complete = false;
+        info.released = true;
+        info.slots.clear();
+        info.prototypesUsed.clear();
+        info.bindings.clear();
+        info.messages.clear();
+        info.sites.clear();
+    }
+
+    // A node's site and those of the nodes under it, where they aren't covered already; inert nodes (an instance's opinions its prototype
+    // doesn't keep) add none.
+    static auto noteSites(ContentInfo& info, const Node& node) -> void {
+        if (!node.inert && node.stack != nullptr) {
+            auto& prefixes = info.sites[node.stack->id];
+            bool covered = std::ranges::any_of(prefixes, [&node](const std::string& prefix) { return siteCovers(prefix, node.path); });
+            if (!covered) {
+                prefixes.push_back(node.path);
+            }
+        }
+        for (const auto& child : node.children) {
+            noteSites(info, child);
+        }
+    }
+
+    // A layer pack held arrived changed at these paths (sorted): the kept contents that read the layer at or above one of them are released,
+    // and the contents using a released prototype, which only they compose again. Returns how many were released.
+    auto invalidate(const std::string& assetId, const std::vector<std::string>& changed) -> uint32_t {
+        PROFILE_ZONE_DETAIL("Invalidate", Scene);
+        if (changed.empty()) {
+            return 0;
+        }
+        std::unordered_set<std::string> stacksWith;
+        for (const auto& [id, built] : stacks) {
+            if (built != nullptr && std::ranges::any_of(built->layers, [&assetId](const LayerData* layer) { return layer->id == assetId; })) {
+                stacksWith.insert(id);
+            }
+        }
+        auto reaches = [&changed](const std::string& prefix) {
+            for (auto it = std::ranges::lower_bound(changed, prefix); it != changed.end() && it->starts_with(prefix); ++it) {
+                if (siteCovers(prefix, *it)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        std::vector<bool> marked(contentInfo.size(), false);
+        for (size_t i = 0; i < contentInfo.size(); i++) {
+            const auto& info = contentInfo[i];
+            if (info.released) {
+                continue;
+            }
+            for (const auto& [stackId, prefixes] : info.sites) {
+                if (stacksWith.contains(stackId) && std::ranges::any_of(prefixes, reaches)) {
+                    marked[i] = true;
+                    break;
+                }
+            }
+        }
+        bool grew = true;
+        while (grew) {
+            grew = false;
+            for (size_t i = 0; i < contentInfo.size(); i++) {
+                if (marked[i] || contentInfo[i].released) {
+                    continue;
+                }
+                if (std::ranges::any_of(contentInfo[i].prototypesUsed, [&marked](int32_t id) { return marked[(size_t) id]; })) {
+                    marked[i] = true;
+                    grew = true;
+                }
+            }
+        }
+        uint32_t released = 0;
+        for (size_t i = 0; i < contentInfo.size(); i++) {
+            if (marked[i]) {
+                release(i);
+                released++;
+            }
+        }
+        return released;
+    }
+
     // Forgets every kept prototype and level content: the next compose composes them again.
     auto dropKept() -> void {
         prototypeByKey.clear();
@@ -2002,17 +2152,7 @@ struct WorldComposer::Impl {
             if (held.contains(&info) || info.released) {
                 continue;
             }
-            auto& content = world.contents[i];
-            auto kind = content.kind;
-            content = WorldContent();
-            content.kind = kind;
-            content.version = ++versions;
-            info.complete = false;
-            info.released = true;
-            info.slots.clear();
-            info.prototypesUsed.clear();
-            info.bindings.clear();
-            info.messages.clear();
+            release(i);
             stats.released++;
         }
         PROFILE_ZONE_VALUE(stats.released - releasedBefore);
@@ -2110,9 +2250,16 @@ auto WorldComposer::addPack(const std::string& assetId, std::span<const std::byt
         m_impl->failed.insert(assetId);
         return std::format("{}: {}", assetId, pack.error());
     }
-    if (m_impl->layers.contains(assetId)) {
-        // A pack that changed: what was composed with it may differ, and contents don't record the packs they read, so none is kept.
-        m_impl->dropKept();
+    if (auto held = m_impl->layers.find(assetId); held != m_impl->layers.end()) {
+        // A pack that changed: the contents that read what changed go; a change to the layer's own fields reaches every content.
+        auto changed = changedPaths(held->second.pack, *pack);
+        if (changed) {
+            m_impl->invalidated += m_impl->invalidate(assetId, *changed);
+        } else {
+            m_impl->invalidated += (uint32_t) m_impl->contentInfo.size();
+            m_impl->allDropped = true;
+            m_impl->dropKept();
+        }
         m_impl->stacksDirty = true;
     }
     m_impl->layers.insert_or_assign(assetId, layerData(assetId, std::move(*pack)));
@@ -2127,6 +2274,8 @@ auto WorldComposer::compose() -> std::vector<std::string> {
     PROFILE_ZONE("WorldCompose", Scene);
     // A level set inside a prototype is only found once the prototype is composed: resolve again while that adds levels to load.
     m_impl->stats = {};
+    m_impl->stats.invalidated = std::exchange(m_impl->invalidated, 0);
+    m_impl->stats.allDropped = std::exchange(m_impl->allDropped, false);
     m_impl->composeOnce();
     for (int pass = 0; pass < 8 && m_impl->updatePrototypeLevels(); pass++) {
         m_impl->resolve();

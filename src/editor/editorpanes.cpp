@@ -18,10 +18,25 @@ constexpr int maxTreeDepth = 64;
 const ImVec4 errorText = ImVec4(1.0f, 0.45f, 0.4f, 1.0f);
 
 auto describe(const EditorEdit& edit) -> std::string {
-    if (edit.kind == EditorEdit::Kind::Visibility) {
-        return std::format("{} {}", edit.visibleAfter ? "Show" : "Hide", edit.path);
+    switch (edit.kind) {
+        case EditorEdit::Kind::Visibility:
+            return std::format("{} {}", edit.visibleAfter ? "Show" : "Hide", edit.path);
+        case EditorEdit::Kind::Attribute:
+            return std::format("Set {}.{} in {}", edit.path, edit.name, edit.layer);
+        case EditorEdit::Kind::Variant:
+            return std::format("Variant {} = {} on {}", edit.name, edit.valueAfter.get<std::string>(), edit.path);
+        case EditorEdit::Kind::Transform:
+            break;
     }
     return std::format("Transform {}", edit.path);
+}
+
+// An attribute's value as its field shows it: a string bare, anything else as JSON.
+auto valueText(const nlohmann::json& value) -> std::string {
+    if (value.is_string()) {
+        return value.get<std::string>();
+    }
+    return value.dump();
 }
 
 } // namespace
@@ -62,7 +77,51 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .tooltip = "The edits, oldest first; undone ones greyed until a new edit drops them"});
 }
 
+auto EditorPanes::refresh(EditorSession& session) -> void {
+    auto running = session.stage().busy();
+    busy = running.has_value();
+    if (busy) {
+        return;
+    }
+    if (session.stage().revision() != cachedRevision) {
+        cachedRevision = session.stage().revision();
+        childrenCache.clear();
+        layersCache = session.stage().layers();
+        editTargetCache.clear();
+        for (const auto& layer : layersCache) {
+            if (layer.editTarget) {
+                editTargetCache = layer.name;
+            }
+        }
+        properties.read = false;
+    }
+    const auto& path = session.selection();
+    if (!properties.read || properties.path != path) {
+        properties = Properties{.read = true, .path = path};
+        if (!path.empty()) {
+            properties.prim = session.stage().prim(path);
+        }
+        if (properties.prim) {
+            properties.transform = session.stage().localTransform(path);
+            properties.attributes = session.stage().attributes(path);
+            properties.variantSets = session.stage().variantSets(path);
+        }
+    }
+}
+
+auto EditorPanes::childrenOf(EditorSession& session, const std::string& path) -> const std::vector<EditorPrim>* {
+    auto it = childrenCache.find(path);
+    if (it != childrenCache.end()) {
+        return &it->second;
+    }
+    if (busy) {
+        return nullptr;
+    }
+    return &childrenCache.emplace(path, session.stage().children(path)).first->second;
+}
+
 auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane) -> void {
+    refresh(session);
     auto& panes = shell.panes();
     appshell::beginMainWindow("ngen-editor");
     drawToolbar(shell, session, views);
@@ -70,10 +129,20 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
     ImGui::End();
     shortcuts(session);
 
+    auto busyLine = [&] {
+        if (auto running = session.stage().busy()) {
+            ImGui::TextDisabled("%s ... %.1f s", running->c_str(), session.stage().busyMs() / 1000.0);
+        }
+    };
     panes.drawPane("Scene", [&] {
-        if (uistyle::beginPanel("##scene") && session.stage().isOpen()) {
-            drawTree(session, "/", 0);
-            revealRevision = session.selectionRevision();
+        if (uistyle::beginPanel("##scene")) {
+            busyLine();
+            ImGui::BeginDisabled(busy);
+            if (cachedRevision != std::numeric_limits<uint64_t>::max()) {
+                drawTree(session, "/", 0);
+                revealRevision = session.selectionRevision();
+            }
+            ImGui::EndDisabled();
         }
         uistyle::endPanel();
     });
@@ -82,13 +151,18 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
     });
     panes.drawPane("Properties", [&] {
         if (uistyle::beginPanel("##properties")) {
+            busyLine();
+            ImGui::BeginDisabled(busy);
             drawProperties(session);
+            ImGui::EndDisabled();
         }
         uistyle::endPanel();
     });
     panes.drawPane("Layers", [&] {
         if (uistyle::beginPanel("##layers")) {
+            ImGui::BeginDisabled(busy);
             drawLayers(session);
+            ImGui::EndDisabled();
         }
         uistyle::endPanel();
     });
@@ -139,8 +213,12 @@ auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, co
         ImGui::EndPopup();
     }
     ImGui::SameLine();
-    if (session.stage().isOpen()) {
-        auto title = std::format("{}   edit target {}{}", session.sceneId(), session.stage().editTarget(), session.autosave() ? ", autosave" : "");
+    if (auto running = session.stage().busy()) {
+        auto title = std::format("{}   {} ... {:.1f} s{}", session.sceneId(), *running, session.stage().busyMs() / 1000.0, session.queuedCount() > 0 ? std::format(", {} queued", session.queuedCount()) : std::string());
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(title.c_str());
+    } else if (session.stage().isOpen()) {
+        auto title = std::format("{}   edit target {}{}", session.sceneId(), editTargetCache, session.autosave() ? ", autosave" : "");
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(title.c_str());
     } else {
@@ -182,13 +260,27 @@ auto EditorPanes::shortcuts(EditorSession& session) -> void {
     }
 }
 
-// The prims under a path, read from the stage as they are drawn: only expanded nodes are read, so a large scene costs what is open.
+// The prims under a path, read from the stage when first drawn after it changed: only expanded nodes are read, so a large scene costs what is
+// open. A prim with payloads has a button that loads or unloads them, on the stage's thread.
 auto EditorPanes::drawTree(EditorSession& session, const std::string& path, int depth) -> void {
     if (depth > maxTreeDepth) {
         return;
     }
-    for (const auto& prim : session.stage().children(path)) {
+    const auto* children = childrenOf(session, path);
+    if (children == nullptr) {
+        return;
+    }
+    for (const auto& prim : *children) {
         ImGui::PushID(prim.path.c_str());
+        if (prim.payload) {
+            if (ImGui::SmallButton(prim.loaded ? "unload" : "load")) {
+                lastError = session.load(prim.path, !prim.loaded).value_or("");
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", prim.loaded ? "Its payloads are loaded: unload them to let go of what they hold" : "Its payloads aren't loaded (the editor opens with none): load them, in the background, to see and edit what is in them");
+            }
+            ImGui::SameLine();
+        }
         if (prim.imageable) {
             bool visible = prim.visible;
             if (uistyle::checkbox("##visible", &visible)) {
@@ -206,7 +298,7 @@ auto EditorPanes::drawTree(EditorSession& session, const std::string& path, int 
         if (prim.path == session.selection()) {
             flags |= ImGuiTreeNodeFlags_Selected;
         }
-        auto label = prim.type.empty() ? prim.name : std::format("{}  ({}{})", prim.name, prim.type, prim.instance ? ", instance" : "");
+        auto label = prim.type.empty() ? prim.name : std::format("{}  ({}{}{})", prim.name, prim.type, prim.instance ? ", instance" : "", prim.loaded ? "" : ", not loaded");
         if (!prim.shown) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         }
@@ -234,8 +326,8 @@ auto EditorPanes::drawTree(EditorSession& session, const std::string& path, int 
 }
 
 auto EditorPanes::drawProperties(EditorSession& session) -> void {
-    const auto& path = session.selection();
-    auto prim = path.empty() ? std::nullopt : session.stage().prim(path);
+    const auto& path = properties.path;
+    const auto& prim = properties.prim;
     if (!prim) {
         ImGui::TextDisabled("Nothing selected: click a prim in the Scene pane or in a view.");
         return;
@@ -253,7 +345,7 @@ auto EditorPanes::drawProperties(EditorSession& session) -> void {
             lastError = session.setVisible(path, visible).value_or("");
         }
     }
-    auto current = session.stage().localTransform(path);
+    const auto& current = properties.transform;
     if (current) {
         // While a field is dragged its value is the pane's own; it is authored once, when the field is let go, as one edit.
         if (!editingActive || editingPath != path) {
@@ -262,9 +354,10 @@ auto EditorPanes::drawProperties(EditorSession& session) -> void {
         }
         bool active = false;
         bool released = false;
+        bool changed = false;
         auto field = [&](const char* label, const char* id, glm::vec3& value, float speed) {
             uistyle::property(label);
-            ImGui::DragFloat3(id, &value.x, speed);
+            changed = ImGui::DragFloat3(id, &value.x, speed) || changed;
             active = active || ImGui::IsItemActive();
             released = released || ImGui::IsItemDeactivatedAfterEdit();
         };
@@ -272,16 +365,90 @@ auto EditorPanes::drawProperties(EditorSession& session) -> void {
         field("Rotate", "##rotate", editing.rotate, 0.5f);
         field("Scale", "##scale", editing.scale, 0.01f);
         editingActive = active;
+        if (changed && active) {
+            // The views show the drag as it goes; the edit is authored once, when the field is let go.
+            session.preview(path, composeTransform(editing.translate, editing.rotate, editing.scale));
+        }
         if (released) {
             lastError = session.setTransform(path, composeTransform(editing.translate, editing.rotate, editing.scale)).value_or("");
             editingActive = false;
         }
     }
+    drawAttributes(session, path);
+    drawVariants(session, path);
     uistyle::endProperties();
 }
 
+// The attributes the engine reads: a bool as a checkbox, anything else as text (a string bare, numbers and arrays as JSON), authored where the
+// tooltip says when Enter is pressed. A long array is shown by its length.
+auto EditorPanes::drawAttributes(EditorSession& session, const std::string& path) -> void {
+    if (attributesPath != path) {
+        attributesPath = path;
+        attributeText.clear();
+        attributeTyping.clear();
+    }
+    std::string typing;
+    for (const auto& attribute : properties.attributes) {
+        ImGui::PushID(attribute.name.c_str());
+        auto where = std::format("{}\n{}: {} at {}", attribute.type, attribute.authored ? "Its strongest opinion, where an edit goes" : "Not authored: an edit goes to the edit target", attribute.layer, attribute.specPath);
+        uistyle::property(attribute.name.c_str(), where.c_str());
+        if (!attribute.editable) {
+            if (attribute.count > 0) {
+                ImGui::TextDisabled("%zu values", attribute.count);
+            } else {
+                ImGui::TextDisabled("(%s)", attribute.type.c_str());
+            }
+        } else if (attribute.value.is_boolean()) {
+            bool on = attribute.value.get<bool>();
+            if (uistyle::checkbox("##value", &on)) {
+                lastError = session.setAttribute(path, attribute.name, on).value_or("");
+            }
+        } else {
+            auto& text = attributeText[attribute.name];
+            if (attributeTyping != attribute.name) {
+                auto current = valueText(attribute.value);
+                auto length = std::min(current.size(), text.size() - 1);
+                current.copy(text.data(), length);
+                text[length] = '\0';
+            }
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::InputText("##value", text.data(), text.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
+                auto value = attribute.value.is_string() ? nlohmann::json(std::string(text.data())) : nlohmann::json::parse(text.data(), nullptr, false);
+                if (value.is_discarded()) {
+                    lastError = std::format("{}: not JSON", attribute.name);
+                } else {
+                    lastError = session.setAttribute(path, attribute.name, value).value_or("");
+                }
+            }
+            if (ImGui::IsItemActive()) {
+                typing = attribute.name;
+            }
+        }
+        ImGui::PopID();
+    }
+    attributeTyping = typing;
+}
+
+auto EditorPanes::drawVariants(EditorSession& session, const std::string& path) -> void {
+    for (const auto& set : properties.variantSets) {
+        ImGui::PushID(set.set.c_str());
+        auto label = std::format("{} (variant)", set.set);
+        uistyle::property(label.c_str(), "A variant set: the selection is authored into the edit target layer");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##variant", set.selected.empty() ? "(none)" : set.selected.c_str())) {
+            for (const auto& variant : set.variants) {
+                if (ImGui::Selectable(variant.c_str(), variant == set.selected) && variant != set.selected) {
+                    lastError = session.setVariant(path, set.set, variant).value_or("");
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::PopID();
+    }
+}
+
 auto EditorPanes::drawLayers(EditorSession& session) -> void {
-    if (!session.stage().isOpen()) {
+    if (layersCache.empty()) {
         ImGui::TextDisabled("No scene open.");
         return;
     }
@@ -290,15 +457,18 @@ auto EditorPanes::drawLayers(EditorSession& session) -> void {
         ImGui::TableSetupColumn("Layer");
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
         ImGui::TableHeadersRow();
-        for (const auto& layer : session.stage().layers()) {
+        for (const auto& layer : layersCache) {
             ImGui::PushID(layer.identifier.c_str());
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            if (uistyle::radioButton("##target", layer.editTarget)) {
+            if (layer.inLayerStack && uistyle::radioButton("##target", layer.editTarget)) {
                 lastError = session.stage().setEditTarget(layer.identifier).value_or("");
             }
             ImGui::TableNextColumn();
-            ImGui::Text("%s%s", layer.name.c_str(), layer.dirty ? "  (edited, not saved)" : "");
+            ImGui::Text("%s%s%s", layer.name.c_str(), layer.inLayerStack ? "" : "  (asset)", layer.dirty ? "  (edited, not saved)" : "");
+            if (!layer.inLayerStack && ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Not in the layer stack: a file the scene references, which an attribute edit wrote to. Every scene using it sees the edit.");
+            }
             ImGui::TableNextColumn();
             ImGui::BeginDisabled(!layer.dirty);
             if (ImGui::SmallButton("Save")) {

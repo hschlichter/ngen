@@ -75,6 +75,14 @@ struct HierarchyWindowState {
     std::optional<std::string> assetRequest;       // show this asset in the Assets window
     std::optional<std::string> assetsUnderRequest; // show the assets drawn at or under this prim in the Assets window
     bool lodWindowRequest = false;                 // open the LOD window
+    // Attached to an editor (set by the caller), a variant picked is an edit the editor authors, not the view's session selection.
+    bool editorAttached = false;
+    struct VariantPick {
+        std::string path;
+        std::string set;
+        std::string variant;
+    };
+    std::vector<VariantPick> variantRequests;
 };
 
 // The Hierarchy window: the World's prims as a tree (instances expanded and greyed, LOD levels stepped into, children fetched a page at a

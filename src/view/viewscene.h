@@ -156,6 +156,10 @@ struct SceneThreadStats {
     uint32_t prototypesHeld = 0;
     uint32_t levelsHeld = 0;
     uint32_t contentsReached = 0;
+    // Released before it by layer packs that arrived changed: those the change reached (WorldComposer::Stats::invalidated); every kept one
+    // when a pack's own fields changed (allDropped).
+    uint32_t contentsInvalidated = 0;
+    bool allDropped = false;
     double composeStageMs = 0.0;
     double composeResolveMs = 0.0;
     double composeFinishMs = 0.0;
@@ -187,6 +191,8 @@ struct SceneThreadStats {
     // The view's local opinions (gizmo moves) held now, and those dropped since the scene opened, when a changed layer pack arrived.
     uint32_t localOpinions = 0;
     uint64_t localOpinionsDropped = 0;
+    // LOD overrides dropped since the scene opened because a changed layer pack authored what they did (an editor authored them).
+    uint64_t lodOverridesDropped = 0;
     double lodEvaluateMs = 0.0;
     uint64_t lodEvaluations = 0;
     uint64_t relinks = 0;
@@ -810,6 +816,10 @@ private:
     std::map<std::string, uint64_t> refreshSequence;
     uint64_t overrideCounter = 0;
     auto dropLocalOpinions(uint64_t upTo, const std::string& layer) -> void;
+    // After a layer pack arrived changed and was placed: the LOD overrides whose every value the authored heuristic now holds go.
+    bool overridesToCheck = false;
+    auto dropAuthoredOverrides() -> void;
+    auto authoredHeuristicsOf(const std::string& rootKey) const -> const std::vector<LodHeuristic>*;
     glm::mat4 unitScale = glm::mat4(1.0f);
     uint64_t inputsRevision = 0;
 

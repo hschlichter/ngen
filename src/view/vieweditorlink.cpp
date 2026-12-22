@@ -81,6 +81,11 @@ auto ViewEditorLink::selectedByEditor(const std::string& path) -> void {
     current.selectionsReceived++;
 }
 
+auto ViewEditorLink::previewedByEditor() -> void {
+    std::lock_guard lock(mutex);
+    current.previewsReceived++;
+}
+
 auto ViewEditorLink::update(const std::string& selectedPath) -> void {
     std::optional<RpcServer::ConnectionId> to;
     {
@@ -99,24 +104,18 @@ auto ViewEditorLink::update(const std::string& selectedPath) -> void {
     });
 }
 
-auto ViewEditorLink::sendTransform(const std::string& path, const glm::mat4& local) -> void {
+auto ViewEditorLink::sendEdit(const char* method, rpc::Json params, const std::string& path, const std::string& what) -> bool {
     std::optional<RpcServer::ConnectionId> to;
     {
         std::lock_guard lock(mutex);
         if (!connection) {
-            return;
+            return false;
         }
         to = connection;
         current.editsSent++;
     }
-    auto matrix = rpc::Json::array();
-    for (int c = 0; c < 4; c++) {
-        for (int r = 0; r < 4; r++) {
-            matrix.push_back(local[c][r]);
-        }
-    }
-    LOG_EVENT("Engine", "EditSent", path).text(std::format("{}: its new transform sent to the editor", path));
-    rpc.call(*to, "prim.setTransform", {{"prim", path}, {"matrix", matrix}}, [this, path](const rpc::Json& response, std::vector<std::byte>) {
+    LOG_EVENT("Engine", "EditSent", path).text(std::format("{}: {} sent to the editor", path, what)).field("method", method);
+    rpc.call(*to, method, params, [this, path, what](const rpc::Json& response, std::vector<std::byte>) {
         if (!response.contains("error")) {
             return;
         }
@@ -124,8 +123,27 @@ auto ViewEditorLink::sendTransform(const std::string& path, const glm::mat4& loc
             std::lock_guard lock(mutex);
             current.editsFailed++;
         }
-        LOG_WARNING("Engine", "EditFailed", path).text(std::format("the editor didn't take {}'s transform, which stays the view's own: {}", path, response["error"].value("message", std::string("no reason given"))));
+        LOG_WARNING("Engine", "EditFailed", path).text(std::format("the editor didn't take {} for {}, which stays the view's own: {}", what, path, response["error"].value("message", std::string("no reason given"))));
     });
+    return true;
+}
+
+auto ViewEditorLink::sendTransform(const std::string& path, const glm::mat4& local) -> void {
+    auto matrix = rpc::Json::array();
+    for (int c = 0; c < 4; c++) {
+        for (int r = 0; r < 4; r++) {
+            matrix.push_back(local[c][r]);
+        }
+    }
+    sendEdit("prim.setTransform", {{"prim", path}, {"matrix", matrix}}, path, "its new transform");
+}
+
+auto ViewEditorLink::sendAttribute(const std::string& path, const std::string& name, const nlohmann::json& value) -> void {
+    sendEdit("prim.setAttribute", {{"prim", path}, {"name", name}, {"value", value}}, path, std::format("{} {}", name, value.dump()));
+}
+
+auto ViewEditorLink::sendVariant(const std::string& path, const std::string& set, const std::string& variant) -> void {
+    sendEdit("prim.setVariant", {{"prim", path}, {"set", set}, {"variant", variant}}, path, std::format("variant {} {}", set, variant));
 }
 
 auto ViewEditorLink::stats() const -> Stats {

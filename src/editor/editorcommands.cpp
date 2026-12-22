@@ -46,7 +46,23 @@ auto primJson(const EditorPrim& prim) -> Json {
         {"instance", prim.instance},
         {"active", prim.active},
         {"hasChildren", prim.hasChildren},
+        {"payload", prim.payload},
+        {"loaded", prim.loaded},
     };
+}
+
+// The answer of a call the session may queue: {queued: true, loading} when it waits for the stage, else `made()`.
+template <typename Made>
+auto answerQueued(RpcResponder& responder, const EditorSession& session, const std::optional<std::string>& error, Made made) -> void {
+    if (error) {
+        responder.fail(rpc::appError, *error);
+        return;
+    }
+    if (const auto& reason = session.queued()) {
+        responder.respond({{"queued", true}, {"loading", *reason}});
+        return;
+    }
+    responder.respond(made());
 }
 
 auto transformJson(const EditorTransform& xf) -> Json {
@@ -58,18 +74,43 @@ auto transformJson(const EditorTransform& xf) -> Json {
     };
 }
 
+auto attributeJson(const EditorAttribute& attribute) -> Json {
+    return {
+        {"name", attribute.name},
+        {"type", attribute.type},
+        {"value", attribute.value},
+        {"editable", attribute.editable},
+        {"count", attribute.count},
+        {"authored", attribute.authored},
+        {"layer", attribute.layer},
+        {"specPath", attribute.specPath},
+    };
+}
+
 auto editJson(const EditorEdit& edit) -> Json {
     Json out = {
-        {"kind", edit.kind == EditorEdit::Kind::Visibility ? "visibility" : "transform"},
         {"prim", edit.path},
         {"layer", edit.layer},
     };
-    if (edit.kind == EditorEdit::Kind::Visibility) {
-        out["before"] = edit.visibleBefore;
-        out["after"] = edit.visibleAfter;
-    } else {
-        out["before"] = vec3Json(glm::vec3(edit.transformBefore[3]));
-        out["after"] = vec3Json(glm::vec3(edit.transformAfter[3]));
+    switch (edit.kind) {
+        case EditorEdit::Kind::Visibility:
+            out["kind"] = "visibility";
+            out["before"] = edit.visibleBefore;
+            out["after"] = edit.visibleAfter;
+            break;
+        case EditorEdit::Kind::Attribute:
+        case EditorEdit::Kind::Variant:
+            out["kind"] = edit.kind == EditorEdit::Kind::Attribute ? "attribute" : "variant";
+            out["name"] = edit.name;
+            out["specPath"] = edit.specPath;
+            out["before"] = edit.valueBefore;
+            out["after"] = edit.valueAfter;
+            break;
+        case EditorEdit::Kind::Transform:
+            out["kind"] = "transform";
+            out["before"] = vec3Json(glm::vec3(edit.transformBefore[3]));
+            out["after"] = vec3Json(glm::vec3(edit.transformAfter[3]));
+            break;
     }
     return out;
 }
@@ -86,7 +127,8 @@ auto registerScene(RpcRegistry& registry, EditorSession& session) -> void {
     registry.add(
         {
             .name = "scene.open",
-            .summary = "Open a USD file (a path relative to the working directory, as an asset id); the history and selection start empty.",
+            .summary = "Open a USD file (a path relative to the working directory, as an asset id) with no payload loaded, on a thread of its own: "
+                       "answers at once; the editor record's open and busy say when it is open. The history and selection start empty.",
             .params = {requiredField("path", RpcType::String, "the USD file")},
             .result = "{}",
         },
@@ -131,9 +173,11 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
     registry.add(
         {
             .name = "prim.get",
-            .summary = "A prim: type, visibility, whether it is an instance, and its local transform when it takes one.",
+            .summary = "A prim: type, visibility, whether it is an instance, its local transform when it takes one, the attributes the engine reads "
+                       "(each with the layer and path an edit of it goes to), and its variant sets.",
             .params = {requiredField("prim", RpcType::String, "prim path")},
-            .result = "{path, name, type, xformable, visible, shown, instance, active, hasChildren, transform?: {translate, rotate, scale, matrix}}",
+            .result = "{path, name, type, xformable, visible, shown, instance, active, hasChildren, payload, loaded, transform?: {translate, rotate, scale, matrix}, "
+                      "attributes: [{name, type, value, editable, count, authored, layer, specPath}], variantSets: [{set, selected, variants}]}",
         },
         [&session](const Json& p, RpcResponder responder) {
             auto path = p["prim"].get<std::string>();
@@ -146,6 +190,16 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
             if (auto xf = session.stage().localTransform(path)) {
                 out["transform"] = transformJson(*xf);
             }
+            auto attributes = Json::array();
+            for (const auto& attribute : session.stage().attributes(path)) {
+                attributes.push_back(attributeJson(attribute));
+            }
+            out["attributes"] = attributes;
+            auto variantSets = Json::array();
+            for (const auto& set : session.stage().variantSets(path)) {
+                variantSets.push_back({{"set", set.set}, {"selected", set.selected}, {"variants", set.variants}});
+            }
+            out["variantSets"] = variantSets;
             responder.respond(out);
         });
     registry.add(
@@ -153,7 +207,7 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
             .name = "prim.children",
             .summary = "The prims under a path, in USD's order; / for the stage's root prims. An instance's children aren't listed.",
             .params = {requiredField("prim", RpcType::String, "prim path, or /")},
-            .result = "[{path, name, type, xformable, visible, shown, instance, active, hasChildren}]",
+            .result = "[{path, name, type, xformable, visible, shown, instance, active, hasChildren, payload, loaded}]",
         },
         [&session](const Json& p, RpcResponder responder) {
             auto out = Json::array();
@@ -174,13 +228,15 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
                 optionalField("scale", RpcType::Vec3, "scale"),
                 optionalField("matrix", RpcType::Array, "16 numbers, column-major (the translation is 12 to 14); wins over the others"),
             },
-            .result = "{transform: {translate, rotate, scale, matrix}}",
+            .result = "{transform: {translate, rotate, scale, matrix}}, or {queued: true, loading} when the stage is busy or the prim is inside a "
+                      "payload not loaded (which it starts loading): the edit is made once the stage is back",
         },
         [&session](const Json& p, RpcResponder responder) {
             auto path = p["prim"].get<std::string>();
             auto current = session.stage().localTransform(path);
-            if (!current) {
-                responder.fail(rpc::appError, std::format("no prim at {} takes a transform", path));
+            if (!current && !p.contains("matrix")) {
+                // Not on the stage (inside a payload not loaded, or while it is busy): queued with a matrix only.
+                responder.fail(rpc::appError, std::format("no prim at {} takes a transform (a prim not loaded takes a matrix)", path));
                 return;
             }
             glm::mat4 local(1.0f);
@@ -195,15 +251,12 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
                 }
             } else {
                 auto translate = p.contains("translate") ? vec3Of(p["translate"]) : current->translate;
+                // current is set: without it, the matrix was asked for above.
                 auto rotate = p.contains("rotate") ? vec3Of(p["rotate"]) : current->rotate;
                 auto scale = p.contains("scale") ? vec3Of(p["scale"]) : current->scale;
                 local = composeTransform(translate, rotate, scale);
             }
-            if (auto error = session.setTransform(path, local)) {
-                responder.fail(rpc::appError, *error);
-                return;
-            }
-            responder.respond({{"transform", transformJson(*session.stage().localTransform(path))}});
+            answerQueued(responder, session, session.setTransform(path, local), [&] { return Json{{"transform", transformJson(*session.stage().localTransform(path))}}; });
         });
     registry.add(
         {
@@ -216,7 +269,54 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
             .result = "{}",
         },
         [&session](const Json& p, RpcResponder responder) {
-            answer(responder, session.setVisible(p["prim"].get<std::string>(), p["visible"].get<bool>()), Json::object());
+            answerQueued(responder, session, session.setVisible(p["prim"].get<std::string>(), p["visible"].get<bool>()), [] { return Json::object(); });
+        });
+    registry.add(
+        {
+            .name = "prim.setAttribute",
+            .summary = "Author an attribute the engine reads, with undo, where its strongest opinion is: in a referenced asset's file for a prim the "
+                       "scene references (every placement of the asset takes it), the edit target when nothing authors it. The value as JSON, as "
+                       "its type takes it: a number, a string (a token), a bool, or an array of them.",
+            .params = {
+                requiredField("prim", RpcType::String, "prim path"),
+                requiredField("name", RpcType::String, "attribute name, e.g. thresholds"),
+                requiredField("value", RpcType::Any, "the value"),
+            },
+            .result = "{attribute: {name, type, value, editable, count, authored, layer, specPath}}",
+        },
+        [&session](const Json& p, RpcResponder responder) {
+            auto path = p["prim"].get<std::string>();
+            auto name = p["name"].get<std::string>();
+            answerQueued(responder, session, session.setAttribute(path, name, p["value"]), [&] { return Json{{"attribute", attributeJson(*session.stage().attribute(path, name))}}; });
+        });
+    registry.add(
+        {
+            .name = "prim.setVariant",
+            .summary = "Select a variant of one of a prim's variant sets, in the edit target layer, with undo.",
+            .params = {
+                requiredField("prim", RpcType::String, "prim path"),
+                requiredField("set", RpcType::String, "variant set"),
+                requiredField("variant", RpcType::String, "variant"),
+            },
+            .result = "{}",
+        },
+        [&session](const Json& p, RpcResponder responder) {
+            answerQueued(responder, session, session.setVariant(p["prim"].get<std::string>(), p["set"].get<std::string>(), p["variant"].get<std::string>()), [] { return Json::object(); });
+        });
+    registry.add(
+        {
+            .name = "prim.load",
+            .summary = "Load or unload a prim's payloads, and those under it, on the stage's own thread (the editor opens with none loaded); "
+                       "PayloadLoaded or PayloadUnloaded is logged when done. Queued while the stage is busy.",
+            .params = {
+                requiredField("prim", RpcType::String, "prim path"),
+                requiredField("load", RpcType::Bool, "load (true) or unload (false)"),
+            },
+            .result = "{loading: prim}, or {queued: true, loading}",
+        },
+        [&session](const Json& p, RpcResponder responder) {
+            auto path = p["prim"].get<std::string>();
+            answerQueued(responder, session, session.load(path, p["load"].get<bool>()), [&] { return Json{{"loading", path}}; });
         });
     registry.add(
         {
@@ -227,11 +327,7 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
             .result = "{prim}: what was selected",
         },
         [&session](const Json& p, RpcResponder responder) {
-            if (auto error = session.select(p["prim"].get<std::string>())) {
-                responder.fail(rpc::appError, *error);
-                return;
-            }
-            responder.respond({{"prim", session.selection()}});
+            answerQueued(responder, session, session.select(p["prim"].get<std::string>()), [&] { return Json{{"prim", session.selection()}}; });
         });
     registry.add(
         {
@@ -246,7 +342,7 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
                 return;
             }
             auto edit = editJson(session.undoEntries().back());
-            answer(responder, session.undo(), {{"edit", edit}});
+            answerQueued(responder, session, session.undo(), [&] { return Json{{"edit", edit}}; });
         });
     registry.add(
         {
@@ -261,7 +357,7 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
                 return;
             }
             auto edit = editJson(session.redoEntries().back());
-            answer(responder, session.redo(), {{"edit", edit}});
+            answerQueued(responder, session, session.redo(), [&] { return Json{{"edit", edit}}; });
         });
 }
 
@@ -340,6 +436,49 @@ auto parseVisible(const std::string& args) -> std::expected<Json, std::string> {
     return Json{{"prim", prim}, {"visible", on == "on"}};
 }
 
+// `<prim> <name> <value>`: the value as JSON (`[10, 40]`, `0.5`), or as a string when it isn't JSON (`render`).
+auto parseAttribute(const std::string& args) -> std::expected<Json, std::string> {
+    std::istringstream in(args);
+    std::string prim;
+    std::string name;
+    if (!(in >> prim >> name)) {
+        return std::unexpected("needs <prim> <name> <value>");
+    }
+    std::string text;
+    std::getline(in >> std::ws, text);
+    if (text.empty()) {
+        return std::unexpected("needs <prim> <name> <value>");
+    }
+    auto value = Json::parse(text, nullptr, false);
+    if (value.is_discarded()) {
+        value = text;
+    }
+    return Json{{"prim", prim}, {"name", name}, {"value", value}};
+}
+
+// `<prim> on|off`.
+auto parseLoad(const std::string& args) -> std::expected<Json, std::string> {
+    std::istringstream in(args);
+    std::string prim;
+    std::string on;
+    if (!(in >> prim >> on) || (on != "on" && on != "off")) {
+        return std::unexpected("needs <prim> on|off");
+    }
+    return Json{{"prim", prim}, {"load", on == "on"}};
+}
+
+// `<prim> <set> <variant>`.
+auto parseVariant(const std::string& args) -> std::expected<Json, std::string> {
+    std::istringstream in(args);
+    std::string prim;
+    std::string set;
+    std::string variant;
+    if (!(in >> prim >> set >> variant)) {
+        return std::unexpected("needs <prim> <set> <variant>");
+    }
+    return Json{{"prim", prim}, {"set", set}, {"variant", variant}};
+}
+
 } // namespace
 
 auto registerEditorMethods(RpcRegistry& registry, EditorSession& session, EditorViews& views) -> void {
@@ -356,23 +495,29 @@ auto registerEditorConsoleCommands(ConsoleCommands& console) -> void {
     console.add("select", "selection.set", parsePrim);
     console.add("transform", "prim.setTransform", parseTransform);
     console.add("visible", "prim.setVisible", parseVisible);
+    console.add("attr", "prim.setAttribute", parseAttribute);
+    console.add("variant", "prim.setVariant", parseVariant);
+    console.add("load", "prim.load", parseLoad);
     console.add("undo", "edit.undo", ConsoleCommands::none);
     console.add("redo", "edit.redo", ConsoleCommands::none);
 }
 
 auto registerEditorRecords(RpcRecords& records, const EditorSession& session, const EditorViews& views) -> void {
-    records.add("editor", "the editor: its scene, the layer stack (dirty, edit target), autosave, the selection, the history's depth, saves, and the views attached", [&session, &views](RpcResponder responder) {
+    records.add("editor", "the editor: its scene, whether it is open, what runs on the stage's thread (busy: opening or loading, for how long) and the calls queued for it, its layers (dirty, edit target, in the layer stack or an asset an attribute edit wrote to), autosave, the selection, the history's depth, saves, and the views attached", [&session, &views](RpcResponder responder) {
         auto layers = Json::array();
         for (const auto& layer : session.stage().layers()) {
-            layers.push_back({{"name", layer.name}, {"identifier", layer.identifier}, {"dirty", layer.dirty}, {"editTarget", layer.editTarget}});
+            layers.push_back({{"name", layer.name}, {"identifier", layer.identifier}, {"dirty", layer.dirty}, {"editTarget", layer.editTarget}, {"inLayerStack", layer.inLayerStack}});
         }
         auto attached = Json::array();
         for (const auto& view : views.views()) {
-            attached.push_back({{"pid", view.pid}, {"port", view.port}, {"attached", view.attached}, {"selectionsSent", view.selectionsSent}});
+            attached.push_back({{"pid", view.pid}, {"port", view.port}, {"attached", view.attached}, {"selectionsSent", view.selectionsSent}, {"previewsSent", view.previewsSent}});
         }
         responder.respond({
             {"scene", session.sceneId()},
             {"open", session.stage().isOpen()},
+            {"busy", session.stage().busy() ? Json(*session.stage().busy()) : Json(nullptr)},
+            {"busyMs", session.stage().busyMs()},
+            {"queued", session.queuedCount()},
             {"layers", layers},
             {"editTarget", session.stage().editTarget()},
             {"autosave", session.autosave()},

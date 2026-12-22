@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -8,8 +9,12 @@
 #include <string>
 #include <vector>
 
-// The editor's USD stage: one scene opened from the working directory with OpenUSD's default resolver, its layer stack, and the edits the
-// editor makes to it (a prim's local transform, its visibility), authored into the edit target layer. Nothing here draws.
+// The editor's USD stage: one scene opened from the working directory with OpenUSD's default resolver and no payload loaded, its layer stack,
+// and the edits the editor makes to it: a prim's local transform, its visibility and its variant selections, authored into the edit target
+// layer, and the engine's attributes, authored where their strongest opinion is. Nothing here draws.
+//
+// Opening a scene and loading or unloading payloads run on a thread of their own, which holds the stage while it works: every reader on the
+// main thread sees no stage meanwhile (busy() says what runs), and poll() takes it back. Nothing reads the stage while USD changes it.
 //
 // The only file that includes OpenUSD is editorstage.cpp, which builds as C++20 as OpenUSD's headers require; this header has no USD types,
 // so the rest of the editor builds as C++23. Prims are named by their full path.
@@ -19,6 +24,27 @@ struct EditorLayer {
     std::string name;       // relative to the working directory, as an asset id
     bool dirty = false;     // edited since it was last saved
     bool editTarget = false;
+    bool inLayerStack = true; // false: a layer the stage reaches through an arc (a referenced asset) that an attribute edit wrote to
+};
+
+// An attribute of a prim as the editor shows and edits it. Where an edit of it goes: the layer holding its strongest opinion, at the prim's
+// path in that layer (a referenced asset's file, for a prim the scene references); the edit target at the prim's own path when nothing
+// authors it.
+struct EditorAttribute {
+    std::string name;
+    std::string type;      // its value type as USD names it: "float[]", "token", ...
+    nlohmann::json value;  // null when it has no value, or its type is one the editor doesn't read
+    bool editable = false; // its type is one the editor converts
+    size_t count = 0;      // an array's length
+    bool authored = false; // a layer authors it; else the value is the schema's fallback
+    std::string layer;     // where an edit goes: the layer's name (relative to the working directory)
+    std::string specPath;  // and the prim's path in it
+};
+
+struct EditorVariantSet {
+    std::string set;
+    std::string selected; // empty: none selected
+    std::vector<std::string> variants;
 };
 
 struct EditorPrim {
@@ -32,6 +58,21 @@ struct EditorPrim {
     bool instance = false; // an instanceable prim: what is under it isn't editable
     bool active = true;
     bool hasChildren = false;
+    bool payload = false; // it authors payloads
+    bool loaded = true;   // its payloads are loaded (true for a prim with none)
+};
+
+// Work on the stage that ran on its own thread: a scene opened, or a prim's payloads loaded or unloaded.
+struct EditorStageWork {
+    enum class Kind : uint8_t {
+        Open,
+        Load,
+        Unload,
+    };
+    Kind kind = Kind::Open;
+    std::string path; // the scene, or the prim
+    std::optional<std::string> error;
+    double ms = 0.0;
 };
 
 // A local transform as the editor shows it: translate, rotate (degrees about X, then Y, then Z) and scale, and the matrix they make.
@@ -57,18 +98,26 @@ public:
     EditorStage(const EditorStage&) = delete;
     auto operator=(const EditorStage&) -> EditorStage& = delete;
 
-    // Opens a USD file (a path relative to the working directory). An error says why it can't.
-    auto open(const std::string& path) -> std::optional<std::string>;
+    // Opens a USD file (a path relative to the working directory) with no payload loaded, on a thread of its own; the stage open before is
+    // let go there too. An error when the file isn't there or work runs; whether it opened, poll() says.
+    auto beginOpen(const std::string& path) -> std::optional<std::string>;
+    // Loads or unloads a prim's payloads, and those under it, on a thread of its own.
+    auto beginLoad(const std::string& path, bool load) -> std::optional<std::string>;
+    // On the main thread, each frame: the work that finished since the last call, its stage taken back.
+    auto poll() -> std::optional<EditorStageWork>;
+    // What runs ("opening <scene>", "loading <prim>"), nullopt when the stage is idle; and for how long.
+    auto busy() const -> std::optional<std::string>;
+    auto busyMs() const -> double;
     auto isOpen() const -> bool;
     // Moves on with every change to what the stage holds or authors, so a window can tell when to read again.
     auto revision() const -> uint64_t;
 
-    // The root layer and its sublayers, strongest first.
+    // The root layer and its sublayers, strongest first, then the layers outside the layer stack that an attribute edit wrote to.
     auto layers() const -> std::vector<EditorLayer>;
     auto setEditTarget(const std::string& layer) -> std::optional<std::string>;
     auto editTarget() const -> std::string;
     auto save(const std::string& layer) -> std::optional<std::string>;
-    // Saves every dirty layer of the layer stack; the names of those saved.
+    // Saves every dirty layer layers() lists; the names of those saved.
     auto saveDirty() -> std::vector<std::string>;
 
     auto prim(const std::string& path) const -> std::optional<EditorPrim>;
@@ -77,6 +126,9 @@ public:
     // The nearest prim at or above a path that edits can be authored on: past a point of a point instancer ("<prototype>#<id>") and out of an
     // instance. Empty when there is none.
     auto editablePath(const std::string& path) const -> std::string;
+    // When no prim is at a path: the nearest prim above it whose payloads aren't loaded, which loading may bring the path in with. Empty
+    // otherwise.
+    auto unloadedPayloadAbove(const std::string& path) const -> std::string;
 
     auto localTransform(const std::string& path) const -> std::optional<EditorTransform>;
     // Authors the local transform into the edit target layer: as translate, rotate and scale when the prim's transform ops allow it and they
@@ -84,7 +136,20 @@ public:
     auto setLocalTransform(const std::string& path, const glm::mat4& local) -> std::optional<std::string>;
     auto setVisible(const std::string& path, bool visible) -> std::optional<std::string>;
 
-    // The prim's specs in a layer of the layer stack (by name or identifier), as they are now; null when there is no such layer.
+    // The prim's attributes the engine reads (isEngineAttribute) that have a value, but its transform's and its visibility, which have edits
+    // of their own; by name.
+    auto attributes(const std::string& path) const -> std::vector<EditorAttribute>;
+    // One attribute of the prim, the engine's or not; nullopt when the prim has no such attribute.
+    auto attribute(const std::string& path, const std::string& name) const -> std::optional<EditorAttribute>;
+    // Authors an attribute's value (JSON: a number, a string, a bool, or an array of them, as its type takes) into `layer` at `specPath`,
+    // where attribute() says an edit goes. The type is the attribute's on the stage; an error says when the value doesn't fit it.
+    auto setAttribute(const std::string& path, const std::string& name, const nlohmann::json& value, const std::string& layer, const std::string& specPath) -> std::optional<std::string>;
+
+    auto variantSets(const std::string& path) const -> std::vector<EditorVariantSet>;
+    // Selects a variant of one of the prim's variant sets, in the edit target layer.
+    auto setVariant(const std::string& path, const std::string& set, const std::string& variant) -> std::optional<std::string>;
+
+    // The prim's specs in a layer the stage uses (by name or identifier), as they are now; null when there is no such layer.
     auto captureSpecs(const std::string& layer, const std::string& path) const -> EditorSpecSnapshot;
     // Makes the layer hold for that prim exactly what the snapshot does.
     auto restoreSpecs(const EditorSpecSnapshot& snapshot) -> std::optional<std::string>;

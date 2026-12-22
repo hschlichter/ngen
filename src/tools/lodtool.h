@@ -12,6 +12,7 @@
 #include <vector>
 
 class DebugDraw;
+class ViewEditorLink;
 class ViewScene;
 struct CullResult;
 
@@ -167,6 +168,14 @@ struct LodToolState {
     };
     std::vector<OverrideRequest> overrideRequests;
     std::vector<std::string> overrideResets; // a root's overrides dropped; an empty path drops every one
+    // Attached to an editor (set by the application), an override can be authored: the editor writes it where the heuristic is authored,
+    // and the override goes once the layer arrives holding it.
+    bool editorAttached = false;
+    struct AuthorRequest {
+        std::string root; // the inspected root's path
+        uint32_t heuristic = 0;
+    };
+    std::vector<AuthorRequest> authorRequests;
     // The viewport's layers: the LOD Level view (the view mode the application sets), labels over the roots, the heuristic gizmo of the
     // selected root or of every root the list shows, and the pop flash.
     bool levelView = false; // set by the application
@@ -215,6 +224,10 @@ auto inspectLodRoot(const ViewScene& scene, const CullResult& cull, const std::s
 // and a ring (in the plane across `up`) at each threshold, at the distance where it is reached (a screen size's from the camera's window,
 // `windowArea`), in the colour of the level beyond it; a fainter ring where each blend band ends.
 auto drawLodGizmos(const LodToolState& state, DebugDraw& draw, const glm::vec3& up, float windowArea) -> void;
+// Has the editor author a root's overrides (src/editor/README.md): every overridden value of `heuristic` (all heuristics when none), as
+// prim.setAttribute on the heuristic's prim on the stage, which the editor authors where the heuristic is authored, an asset's file for
+// a root the scene references. The override stays until the layer pack arrives holding it. An error says why nothing was sent.
+auto authorLodOverrides(const ViewScene& scene, ViewEditorLink& link, const std::string& root, std::optional<uint32_t> heuristic) -> std::optional<std::string>;
 // The distance unit a stage's metres per unit names: "m", "cm", else "units".
 auto lodUnitName(double metersPerUnit) -> const char*;
 

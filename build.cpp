@@ -751,7 +751,7 @@ auto main(int argc, char** argv) -> int {
                 "src/editor",
                 "external/glm",
             })
-            .include({"external/openusd_build/include"})
+            .include({"external/openusd_build/include", "src/asset/pack/usd"})
             .warning_off("deprecated-declarations")
             .for_source("src/editor/editorstage.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
             .for_source("src/editor/usddiagnostics.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })

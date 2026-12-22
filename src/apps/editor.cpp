@@ -37,7 +37,8 @@ auto viewProcessOptions() -> ViewProcess::Options {
     };
 }
 
-// The editor in the app shell: ready from the first frame; the session holds the stage, the panes draw it, the views are told the selection.
+// The editor in the app shell: its window from the first frame, Starting while the scene opens on its own thread; the session holds the stage,
+// the panes draw it, the views are told the selection and shown the transforms edited.
 class EditorTool final : public appshell::Tool
     , public appshell::History {
 public:
@@ -60,10 +61,11 @@ public:
     }
 
     auto update(appshell::Shell& shell) -> appshell::ToolState override {
+        session.update();
         views.update(session);
         viewPane.update(shell, session.sceneId());
         selections.note(session.selection(), std::string());
-        return appshell::ToolState::Ready;
+        return session.opening() ? appshell::ToolState::Starting : appshell::ToolState::Ready;
     }
 
     auto draw(appshell::Shell& shell) -> void override {

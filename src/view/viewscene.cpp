@@ -322,6 +322,12 @@ auto ViewScene::run(const std::stop_token& stop) -> void {
         if (placeNeeded) {
             place();
         }
+        if (std::exchange(overridesToCheck, false)) {
+            dropAuthoredOverrides();
+            if (placeNeeded) {
+                place();
+            }
+        }
         // Roots placed for the first time are evaluated; levels it changes are linked and placed, which may place new roots.
         while (evaluateNeeded) {
             evaluateNeeded = false;
@@ -676,6 +682,9 @@ auto ViewScene::receive(const std::string& assetId) -> void {
         if (refreshed && !unchanged && !noted.empty()) {
             dropLocalOpinions(noted.mapped(), assetId);
         }
+        if (refreshed && !unchanged && !tuning->overrides.empty()) {
+            overridesToCheck = true;
+        }
         if (refreshed && !unchanged) {
             // The file's meshes and materials, which the file's job packed with it, are fetched again too.
             auto file = assetId + "#";
@@ -755,6 +764,8 @@ auto ViewScene::compose() -> void {
     stats.prototypesHeld = composed.prototypesHeld;
     stats.levelsHeld = composed.levelsHeld;
     stats.contentsReached = composed.contentsReached;
+    stats.contentsInvalidated = composed.invalidated;
+    stats.allDropped = composed.allDropped;
     stats.releasedContents += composed.released;
     logCompleted();
     for (const auto& needed : needs) {
@@ -785,8 +796,18 @@ auto ViewScene::compose() -> void {
     auto ms = msSince(start);
     stats.lastComposeMs = ms;
     LOG_EVENT("Scene", "PacksComposed", id)
-        .text(std::format("{} composed: {} layer packs, {} prims, {} prototypes, {:.0f} ms after it was requested", id, requestedPacks.size(), prims, world.prototypeCount(), msSince(openedAt)))
+        .text(std::format("{} composed: {} layer packs, {} prims, {} prototypes, {:.0f} ms after it was requested; {} contents composed, {} released by changed packs{}",
+                          id,
+                          requestedPacks.size(),
+                          prims,
+                          world.prototypeCount(),
+                          msSince(openedAt),
+                          composed.levelsComposed + composed.prototypesComposed,
+                          composed.invalidated,
+                          composed.allDropped ? " (all: a pack's own fields changed)" : ""))
         .field("packs", (int64_t) requestedPacks.size())
+        .field("composed", (int64_t) (composed.levelsComposed + composed.prototypesComposed))
+        .field("invalidated", (int64_t) composed.invalidated)
         .field("prims", (int64_t) prims)
         .field("prototypes", (int64_t) world.prototypeCount())
         .field("ms", ms);
@@ -856,6 +877,86 @@ auto ViewScene::dropLocalOpinions(uint64_t upTo, const std::string& layer) -> vo
         .text(std::format("{} changed: {} local opinions dropped, {} held", layer, dropped, localOverrides.size()))
         .field("dropped", (int64_t) dropped)
         .field("held", (int64_t) localOverrides.size());
+}
+
+namespace {
+
+auto sameThresholds(const std::vector<float>& a, const std::vector<float>& b) -> bool {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); i++) {
+        if (std::abs(a[i] - b[i]) > 1e-6f * std::max(1.0f, std::abs(a[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether the authored heuristic holds every value the override sets.
+auto overrideAuthored(const LodOverride& override, const LodHeuristic& authored) -> bool {
+    if (override.thresholds && !sameThresholds(*override.thresholds, authored.thresholds)) {
+        return false;
+    }
+    if (override.blendThresholds && !sameThresholds(*override.blendThresholds, authored.blendThresholds)) {
+        return false;
+    }
+    if (override.unloadThresholds && !sameThresholds(*override.unloadThresholds, authored.unloadThresholds)) {
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+auto ViewScene::authoredHeuristicsOf(const std::string& rootKey) const -> const std::vector<LodHeuristic>* {
+    for (const auto& [path, placed] : placedRoots) {
+        if (placed.row.key == rootKey) {
+            return &placed.row.heuristics;
+        }
+    }
+    for (const auto& [path, group] : lodGroupByPath) {
+        if (lodGroupInfo[group].key == rootKey) {
+            return &lodGroupInfo[group].heuristics;
+        }
+    }
+    return nullptr;
+}
+
+// A layer pack arrived changed: an override whose every value the authored heuristic now holds goes (an editor authored it), so the layer's
+// values are in force, and nothing the view draws changes. An override the layer doesn't hold stays until the view closes, as any.
+auto ViewScene::dropAuthoredOverrides() -> void {
+    PROFILE_ZONE_DETAIL("DropAuthoredOverrides", Scene);
+    auto next = std::make_shared<LodTuning>(*tuning);
+    uint32_t dropped = 0;
+    for (auto root = next->overrides.begin(); root != next->overrides.end();) {
+        const auto* heuristics = authoredHeuristicsOf(root->first);
+        for (auto it = root->second.begin(); heuristics != nullptr && it != root->second.end();) {
+            if (it->first < heuristics->size() && overrideAuthored(it->second, (*heuristics)[it->first])) {
+                it = root->second.erase(it);
+                dropped++;
+            } else {
+                ++it;
+            }
+        }
+        if (root->second.empty()) {
+            root = next->overrides.erase(root);
+        } else {
+            ++root;
+        }
+    }
+    if (dropped == 0) {
+        return;
+    }
+    tuning = std::move(next);
+    stats.lodOverridesDropped += dropped;
+    LOG_EVENT("Scene", "LodOverridesDropped", id)
+        .text(std::format("a changed layer authors what {} LOD overrides did: dropped, {} authored roots still overridden", dropped, tuning->overrides.size()))
+        .field("dropped", (int64_t) dropped)
+        .field("overrides", (int64_t) tuning->overrides.size());
+    refreshLodGroups({});
+    placeNeeded = true;
+    evaluateNeeded = true;
 }
 
 auto lodWindowArea(float fovY, float aspect) -> float {

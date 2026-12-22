@@ -1,6 +1,8 @@
 # ngen-view's windows from records, in the view and as editor panes
 
-**Status. Draft.** Decisions locked 2026-12-21: 1 by Henrik, the rest as proposed.
+**Status. Superseded by [plan_editor_tuning.md](plan_editor_tuning.md).** Not built. The hosted view draws its own windows into its frame
+([ADR 99](adr/0099_editors_3d_view_is_a_hosted_view_sharing_frames_as_pixels.md)), so the editor shows them without moving them; what moves is
+what edits authored data. Decisions locked 2026-12-21: 1 by Henrik, the rest as proposed.
 
 ngen-view's debug windows are drawn by the same code in two places. In the standalone ngen-view they are windows, as today. In the editor
 ([plan_editor.md](plan_editor.md)) they are panes beside the hosted 3D view ([plan_editor_view.md](plan_editor_view.md)). They read records and

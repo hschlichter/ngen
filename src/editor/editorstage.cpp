@@ -1,8 +1,22 @@
 #include "editorstage.h"
 
+#include "engineattributes.h"
+
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <pxr/base/gf/matrix4d.h>
+#include <pxr/base/gf/vec2d.h>
+#include <pxr/base/gf/vec2f.h>
+#include <pxr/base/gf/vec2i.h>
+#include <pxr/base/gf/vec3d.h>
+#include <pxr/base/gf/vec3f.h>
+#include <pxr/base/gf/vec3i.h>
+#include <pxr/base/gf/vec4d.h>
+#include <pxr/base/gf/vec4f.h>
+#include <pxr/base/vt/array.h>
+#include <pxr/base/vt/value.h>
+#include <pxr/usd/sdf/assetPath.h>
+#include <pxr/usd/sdf/attributeSpec.h>
 #include <pxr/usd/sdf/changeBlock.h>
 #include <pxr/usd/sdf/copyUtils.h>
 #include <pxr/usd/sdf/layer.h>
@@ -12,19 +26,30 @@
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
+#include <pxr/usd/usd/variantSets.h>
 #include <pxr/usd/usdGeom/imageable.h>
 #include <pxr/usd/usdGeom/tokens.h>
 #include <pxr/usd/usdGeom/xformCommonAPI.h>
 #include <pxr/usd/usdGeom/xformable.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <map>
+#include <thread>
+#include <type_traits>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
+using Json = nlohmann::json;
+
 namespace {
+
+// Arrays longer than this are listed by their length, not their values: a point instancer's positions aren't converted every frame.
+constexpr size_t maxArrayValues = 256;
 
 auto toGlm(const GfMatrix4d& m) -> glm::mat4 {
     // GfMatrix4d is row-major for row vectors and glm column-major for column vectors: the same numbers in the same places.
@@ -93,6 +118,190 @@ auto decompose(const glm::mat4& m) -> std::optional<EditorTransform> {
     return out;
 }
 
+// A layer's identifier as the editor names it: relative to the working directory, as an asset id.
+// The children the editor lists: USD's default traversal but with prims whose payloads aren't loaded, which the editor opens with, so they can
+// be loaded from the tree.
+auto childPredicate() -> Usd_PrimFlagsConjunction {
+    return UsdPrimIsActive && UsdPrimIsDefined && !UsdPrimIsAbstract;
+}
+
+auto layerName(const std::string& identifier) -> std::string {
+    std::error_code error;
+    auto relative = std::filesystem::relative(identifier, std::filesystem::current_path(), error);
+    return error || relative.empty() ? identifier : relative.generic_string();
+}
+
+// The value types the editor reads and authors: each element type, alone or as an array. `visit` is called with the element type and
+// whether the type is its array; false when the type is none of them.
+template <typename T, typename Visit>
+auto visitIf(const TfType& type, Visit& visit) -> bool {
+    if (type == TfType::Find<T>()) {
+        visit(std::type_identity<T>{}, false);
+        return true;
+    }
+    if (type == TfType::Find<VtArray<T>>()) {
+        visit(std::type_identity<T>{}, true);
+        return true;
+    }
+    return false;
+}
+
+template <typename Visit>
+auto visitValueType(const TfType& type, Visit&& visit) -> bool {
+    return visitIf<bool>(type, visit) || visitIf<int>(type, visit) || visitIf<unsigned int>(type, visit) || visitIf<int64_t>(type, visit) ||
+           visitIf<float>(type, visit) || visitIf<double>(type, visit) || visitIf<TfToken>(type, visit) || visitIf<std::string>(type, visit) ||
+           visitIf<SdfAssetPath>(type, visit) || visitIf<GfVec2f>(type, visit) || visitIf<GfVec3f>(type, visit) || visitIf<GfVec4f>(type, visit) ||
+           visitIf<GfVec2d>(type, visit) || visitIf<GfVec3d>(type, visit) || visitIf<GfVec4d>(type, visit) || visitIf<GfVec2i>(type, visit) ||
+           visitIf<GfVec3i>(type, visit);
+}
+
+// A float as the double its shortest text reads as: 49.3, not 49.29999923706055; it converts back to the same float.
+auto floatJson(float value) -> double {
+    return std::stod(std::format("{}", value));
+}
+
+template <typename T>
+auto elementJson(const T& value) -> Json {
+    if constexpr (std::is_same_v<T, TfToken>) {
+        return value.GetString();
+    } else if constexpr (std::is_same_v<T, std::string>) {
+        return value;
+    } else if constexpr (std::is_same_v<T, SdfAssetPath>) {
+        return value.GetAssetPath();
+    } else if constexpr (std::is_same_v<T, float>) {
+        return floatJson(value);
+    } else if constexpr (std::is_arithmetic_v<T>) {
+        return value;
+    } else {
+        auto out = Json::array();
+        for (size_t i = 0; i < T::dimension; i++) {
+            if constexpr (std::is_same_v<typename T::ScalarType, float>) {
+                out.push_back(floatJson(value[i]));
+            } else {
+                out.push_back(value[i]);
+            }
+        }
+        return out;
+    }
+}
+
+template <typename T>
+auto numberFrom(const Json& in) -> std::optional<T> {
+    if (!in.is_number()) {
+        return std::nullopt;
+    }
+    double number = in.get<double>();
+    if constexpr (std::is_integral_v<T>) {
+        if (std::floor(number) != number) {
+            return std::nullopt;
+        }
+    }
+    return (T) number;
+}
+
+template <typename T>
+auto elementFrom(const Json& in) -> std::optional<T> {
+    if constexpr (std::is_same_v<T, bool>) {
+        if (!in.is_boolean()) {
+            return std::nullopt;
+        }
+        return in.get<bool>();
+    } else if constexpr (std::is_arithmetic_v<T>) {
+        return numberFrom<T>(in);
+    } else if constexpr (std::is_same_v<T, TfToken>) {
+        if (!in.is_string()) {
+            return std::nullopt;
+        }
+        return TfToken(in.get<std::string>());
+    } else if constexpr (std::is_same_v<T, std::string>) {
+        if (!in.is_string()) {
+            return std::nullopt;
+        }
+        return in.get<std::string>();
+    } else if constexpr (std::is_same_v<T, SdfAssetPath>) {
+        if (!in.is_string()) {
+            return std::nullopt;
+        }
+        return SdfAssetPath(in.get<std::string>());
+    } else {
+        if (!in.is_array() || in.size() != T::dimension) {
+            return std::nullopt;
+        }
+        T out;
+        for (size_t i = 0; i < T::dimension; i++) {
+            auto part = numberFrom<typename T::ScalarType>(in[i]);
+            if (!part) {
+                return std::nullopt;
+            }
+            out[i] = *part;
+        }
+        return out;
+    }
+}
+
+// A value as JSON, when its type is one the editor reads; `count` is an array's length. An array longer than maxArrayValues is null.
+auto valueJson(const VtValue& value, const TfType& type, size_t& count) -> std::optional<Json> {
+    std::optional<Json> out;
+    visitValueType(type, [&]<typename T>(std::type_identity<T>, bool array) {
+        out = Json(nullptr);
+        if (!array) {
+            if (value.IsHolding<T>()) {
+                out = elementJson(value.UncheckedGet<T>());
+            }
+            return;
+        }
+        if (!value.IsHolding<VtArray<T>>()) {
+            return;
+        }
+        const auto& values = value.UncheckedGet<VtArray<T>>();
+        count = values.size();
+        if (count > maxArrayValues) {
+            return;
+        }
+        auto list = Json::array();
+        for (const auto& element : values) {
+            list.push_back(elementJson(element));
+        }
+        out = list;
+    });
+    return out;
+}
+
+// JSON as a value of the type; nullopt with `error` saying why when it doesn't fit.
+auto valueFrom(const Json& in, const SdfValueTypeName& typeName, std::string& error) -> std::optional<VtValue> {
+    std::optional<VtValue> out;
+    auto typeText = typeName.GetAsToken().GetString();
+    bool known = visitValueType(typeName.GetType(), [&]<typename T>(std::type_identity<T>, bool array) {
+        if (!array) {
+            if (auto element = elementFrom<T>(in)) {
+                out = VtValue(*element);
+            } else {
+                error = std::format("{} doesn't fit a {}", in.dump(), typeText);
+            }
+            return;
+        }
+        if (!in.is_array()) {
+            error = std::format("a {} needs an array, not {}", typeText, in.dump());
+            return;
+        }
+        VtArray<T> values;
+        values.reserve(in.size());
+        for (const auto& item : in) {
+            auto element = elementFrom<T>(item);
+            if (!element) {
+                error = std::format("{} doesn't fit an element of a {}", item.dump(), typeText);
+                return;
+            }
+            values.push_back(*element);
+        }
+        out = VtValue(values);
+    });
+    if (!known) {
+        error = std::format("the editor doesn't author values of type {}", typeText);
+    }
+    return out;
+}
+
 } // namespace
 
 auto composeTransform(const glm::vec3& translate, const glm::vec3& rotate, const glm::vec3& scale) -> glm::mat4 {
@@ -115,6 +324,38 @@ struct EditorSpecState {
 struct EditorStage::Impl {
     UsdStageRefPtr stage;
     uint64_t revision = 0;
+    // The work running on its own thread, which holds the stage (`working`) until poll() sees it done and takes it back.
+    std::optional<EditorStageWork> work;
+    std::thread worker;
+    std::atomic<bool> workDone = false;
+    UsdStageRefPtr working;
+    std::optional<std::string> workError;
+    double workMs = 0.0;
+    std::chrono::steady_clock::time_point workStart;
+
+    ~Impl() {
+        if (worker.joinable()) {
+            worker.join();
+        }
+    }
+
+    // Hands the stage to a thread that runs `job` on it; `job` returns the stage it ends with and may set `workError`.
+    template <typename Job>
+    auto run(EditorStageWork started, Job job) -> void {
+        work = std::move(started);
+        workDone = false;
+        workError.reset();
+        workStart = std::chrono::steady_clock::now();
+        worker = std::thread([this, held = std::move(stage), job = std::move(job)]() mutable {
+            auto start = std::chrono::steady_clock::now();
+            working = job(std::move(held));
+            workMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            workDone.store(true, std::memory_order_release);
+        });
+        stage = nullptr;
+    }
+    // Layers outside the layer stack that an attribute edit wrote to, by identifier: listed with the stack's, so they are seen and saved.
+    std::map<std::string, SdfLayerRefPtr> outside;
 
     auto primAt(const std::string& path) const -> UsdPrim {
         if (!stage || !SdfPath::IsValidPathString(path)) {
@@ -141,7 +382,37 @@ struct EditorStage::Impl {
                 return handle;
             }
         }
+        if (!stage) {
+            return {};
+        }
+        for (const auto& handle : stage->GetUsedLayers()) {
+            if (handle->GetIdentifier() == layer || layerName(handle->GetIdentifier()) == layer) {
+                return handle;
+            }
+        }
         return {};
+    }
+
+    auto describeAttribute(const UsdAttribute& attribute) const -> EditorAttribute {
+        EditorAttribute out;
+        out.name = attribute.GetName().GetString();
+        auto typeName = attribute.GetTypeName();
+        out.type = typeName.GetAsToken().GetString();
+        VtValue value;
+        attribute.Get(&value, UsdTimeCode::Default());
+        auto json = valueJson(value, typeName.GetType(), out.count);
+        out.editable = json.has_value() && out.count <= maxArrayValues;
+        out.value = json ? *json : Json(nullptr);
+        auto stack = attribute.GetPropertyStack(UsdTimeCode::Default());
+        if (!stack.empty()) {
+            out.authored = true;
+            out.layer = layerName(stack.front()->GetLayer()->GetIdentifier());
+            out.specPath = stack.front()->GetPath().GetPrimPath().GetString();
+        } else {
+            out.layer = layerName(stage->GetEditTarget().GetLayer()->GetIdentifier());
+            out.specPath = attribute.GetPrim().GetPath().GetString();
+        }
+        return out;
     }
 
     auto describe(const UsdPrim& prim) const -> EditorPrim {
@@ -152,7 +423,9 @@ struct EditorStage::Impl {
         out.xformable = prim.IsA<UsdGeomXformable>();
         out.instance = prim.IsInstance();
         out.active = prim.IsActive();
-        out.hasChildren = !prim.IsInstance() && !prim.GetChildren().empty();
+        out.hasChildren = !prim.IsInstance() && !prim.GetFilteredChildren(childPredicate()).empty();
+        out.payload = prim.HasAuthoredPayloads();
+        out.loaded = !out.payload || prim.IsLoaded();
         UsdGeomImageable imageable(prim);
         if (imageable) {
             out.imageable = true;
@@ -170,17 +443,85 @@ EditorStage::EditorStage() : impl(std::make_unique<Impl>()) {
 
 EditorStage::~EditorStage() = default;
 
-auto EditorStage::open(const std::string& path) -> std::optional<std::string> {
+auto EditorStage::beginOpen(const std::string& path) -> std::optional<std::string> {
+    if (auto running = busy()) {
+        return std::format("the stage is busy {}", *running);
+    }
     if (!std::filesystem::exists(path)) {
         return std::format("{} doesn't exist (paths are relative to the working directory)", path);
     }
-    auto stage = UsdStage::Open(path);
-    if (!stage) {
-        return std::format("OpenUSD can't open {}", path);
-    }
-    impl->stage = stage;
+    impl->outside.clear();
     impl->revision++;
+    impl->run({.kind = EditorStageWork::Kind::Open, .path = path}, [this, path](UsdStageRefPtr old) -> UsdStageRefPtr {
+        // A stage with payloads loaded takes seconds to let go: here, not on the main thread.
+        old.Reset();
+        auto stage = UsdStage::Open(path, UsdStage::LoadNone);
+        if (!stage) {
+            impl->workError = std::format("OpenUSD can't open {}", path);
+        }
+        return stage;
+    });
     return std::nullopt;
+}
+
+auto EditorStage::beginLoad(const std::string& path, bool load) -> std::optional<std::string> {
+    if (auto running = busy()) {
+        return std::format("the stage is busy {}", *running);
+    }
+    auto prim = impl->primAt(path);
+    if (!prim) {
+        return std::format("no prim at {}", path);
+    }
+    if (prim.IsInstanceProxy()) {
+        return std::format("{} is inside an instance: load the instance", path);
+    }
+    auto at = prim.GetPath();
+    impl->run({.kind = load ? EditorStageWork::Kind::Load : EditorStageWork::Kind::Unload, .path = path}, [at, load](UsdStageRefPtr stage) -> UsdStageRefPtr {
+        if (load) {
+            stage->Load(at);
+        } else {
+            stage->Unload(at);
+        }
+        return stage;
+    });
+    return std::nullopt;
+}
+
+auto EditorStage::poll() -> std::optional<EditorStageWork> {
+    if (!impl->work || !impl->workDone.load(std::memory_order_acquire)) {
+        return std::nullopt;
+    }
+    impl->worker.join();
+    impl->stage = std::move(impl->working);
+    impl->working = nullptr;
+    auto done = std::move(*impl->work);
+    impl->work.reset();
+    done.error = impl->workError;
+    done.ms = impl->workMs;
+    impl->revision++;
+    return done;
+}
+
+auto EditorStage::busy() const -> std::optional<std::string> {
+    if (!impl->work) {
+        return std::nullopt;
+    }
+    switch (impl->work->kind) {
+        case EditorStageWork::Kind::Load:
+            return std::format("loading {}", impl->work->path);
+        case EditorStageWork::Kind::Unload:
+            return std::format("unloading {}", impl->work->path);
+        case EditorStageWork::Kind::Open:
+            break;
+    }
+    return std::format("opening {}", impl->work->path);
+}
+
+auto EditorStage::busyMs() const -> double {
+    if (!impl->work) {
+        return 0.0;
+    }
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - impl->workStart).count();
 }
 
 auto EditorStage::isOpen() const -> bool {
@@ -207,12 +548,21 @@ auto EditorStage::layers() const -> std::vector<EditorLayer> {
         entry.editTarget = layer == target;
         out.push_back(std::move(entry));
     }
+    for (const auto& [identifier, layer] : impl->outside) {
+        bool listed = std::ranges::any_of(out, [&identifier](const EditorLayer& entry) {
+            return entry.identifier == identifier;
+        });
+        if (listed) {
+            continue;
+        }
+        out.push_back({.identifier = identifier, .name = layerName(identifier), .dirty = layer->IsDirty(), .editTarget = false, .inLayerStack = false});
+    }
     return out;
 }
 
 auto EditorStage::setEditTarget(const std::string& layer) -> std::optional<std::string> {
     for (const auto& entry : layers()) {
-        if (entry.identifier == layer || entry.name == layer) {
+        if (entry.inLayerStack && (entry.identifier == layer || entry.name == layer)) {
             auto handle = SdfLayer::Find(entry.identifier);
             impl->stage->SetEditTarget(UsdEditTarget(handle));
             impl->revision++;
@@ -242,7 +592,7 @@ auto EditorStage::save(const std::string& layer) -> std::optional<std::string> {
             return std::nullopt;
         }
     }
-    return std::format("{} isn't a layer of the stage's layer stack", layer);
+    return std::format("{} isn't a layer the editor lists", layer);
 }
 
 auto EditorStage::saveDirty() -> std::vector<std::string> {
@@ -272,7 +622,7 @@ auto EditorStage::children(const std::string& path) const -> std::vector<EditorP
     if (!parent || parent.IsInstance()) {
         return out;
     }
-    for (const auto& child : parent.GetChildren()) {
+    for (const auto& child : parent.GetFilteredChildren(childPredicate())) {
         out.push_back(impl->describe(child));
     }
     return out;
@@ -293,6 +643,31 @@ auto EditorStage::editablePath(const std::string& path) const -> std::string {
             return at.GetString();
         }
         at = at.GetParentPath();
+    }
+    return {};
+}
+
+auto EditorStage::unloadedPayloadAbove(const std::string& path) const -> std::string {
+    if (!impl->stage) {
+        return {};
+    }
+    auto cut = path.substr(0, path.find('#'));
+    if (!SdfPath::IsValidPathString(cut) || impl->stage->GetPrimAtPath(SdfPath(cut))) {
+        return {};
+    }
+    auto at = SdfPath(cut).GetParentPath();
+    UsdPrim nearest;
+    while (!at.IsEmpty() && at != SdfPath::AbsoluteRootPath()) {
+        nearest = impl->stage->GetPrimAtPath(at);
+        if (nearest) {
+            break;
+        }
+        at = at.GetParentPath();
+    }
+    for (auto prim = nearest; prim && !prim.IsPseudoRoot(); prim = prim.GetParent()) {
+        if (prim.HasAuthoredPayloads() && !prim.IsLoaded()) {
+            return prim.GetPath().GetString();
+        }
     }
     return {};
 }
@@ -371,6 +746,122 @@ auto EditorStage::setVisible(const std::string& path, bool visible) -> std::opti
     UsdEditContext context(impl->stage);
     if (!imageable.CreateVisibilityAttr().Set(visible ? UsdGeomTokens->inherited : UsdGeomTokens->invisible)) {
         return std::format("OpenUSD can't author visibility on {}", path);
+    }
+    impl->revision++;
+    return std::nullopt;
+}
+
+auto EditorStage::attributes(const std::string& path) const -> std::vector<EditorAttribute> {
+    std::vector<EditorAttribute> out;
+    auto prim = impl->primAt(path);
+    if (!prim) {
+        return out;
+    }
+    for (const auto& attribute : prim.GetAttributes()) {
+        auto name = attribute.GetName().GetString();
+        if (!isEngineAttribute(name) || name == "visibility" || name == "xformOpOrder" || name.starts_with("xformOp:") || !attribute.HasValue()) {
+            continue;
+        }
+        out.push_back(impl->describeAttribute(attribute));
+    }
+    return out;
+}
+
+auto EditorStage::attribute(const std::string& path, const std::string& name) const -> std::optional<EditorAttribute> {
+    auto prim = impl->primAt(path);
+    if (!prim) {
+        return std::nullopt;
+    }
+    auto attribute = prim.GetAttribute(TfToken(name));
+    if (!attribute) {
+        return std::nullopt;
+    }
+    return impl->describeAttribute(attribute);
+}
+
+auto EditorStage::setAttribute(const std::string& path, const std::string& name, const Json& value, const std::string& layer, const std::string& specPath)
+    -> std::optional<std::string> {
+    auto prim = impl->primAt(path);
+    if (!prim) {
+        return std::format("no prim at {}", path);
+    }
+    auto attribute = prim.GetAttribute(TfToken(name));
+    if (!attribute) {
+        return std::format("{} has no attribute {}", path, name);
+    }
+    auto handle = impl->findLayer(layer);
+    if (!handle) {
+        return std::format("{} isn't a layer the stage uses", layer);
+    }
+    if (!SdfPath::IsValidPathString(specPath)) {
+        return std::format("{} isn't a prim path", specPath);
+    }
+    std::string error;
+    auto converted = valueFrom(value, attribute.GetTypeName(), error);
+    if (!converted) {
+        return std::format("{}.{}: {}", path, name, error);
+    }
+    auto at = SdfPath(specPath);
+    auto propertyPath = at.AppendProperty(TfToken(name));
+    {
+        SdfChangeBlock block;
+        auto primSpec = SdfCreatePrimInLayer(handle, at);
+        if (!primSpec) {
+            return std::format("OpenUSD can't make a spec for {} in {}", specPath, layerName(handle->GetIdentifier()));
+        }
+        auto spec = handle->GetAttributeAtPath(propertyPath);
+        if (!spec) {
+            spec = SdfAttributeSpec::New(primSpec, name, attribute.GetTypeName(), attribute.GetVariability(), attribute.IsCustom());
+        }
+        if (!spec || !spec->SetDefaultValue(*converted)) {
+            return std::format("OpenUSD can't author {} in {}", propertyPath.GetString(), layerName(handle->GetIdentifier()));
+        }
+    }
+    auto stack = impl->layerStack();
+    bool inStack = std::ranges::any_of(stack, [&handle](const SdfLayerHandle& entry) {
+        return entry == handle;
+    });
+    if (!inStack) {
+        impl->outside[handle->GetIdentifier()] = SdfLayerRefPtr(handle);
+    }
+    impl->revision++;
+    return std::nullopt;
+}
+
+auto EditorStage::variantSets(const std::string& path) const -> std::vector<EditorVariantSet> {
+    std::vector<EditorVariantSet> out;
+    auto prim = impl->primAt(path);
+    if (!prim) {
+        return out;
+    }
+    auto sets = prim.GetVariantSets();
+    for (const auto& name : sets.GetNames()) {
+        auto set = sets.GetVariantSet(name);
+        out.push_back({.set = name, .selected = set.GetVariantSelection(), .variants = set.GetVariantNames()});
+    }
+    return out;
+}
+
+auto EditorStage::setVariant(const std::string& path, const std::string& set, const std::string& variant) -> std::optional<std::string> {
+    auto prim = impl->primAt(path);
+    if (!prim) {
+        return std::format("no prim at {}", path);
+    }
+    if (prim.IsInstanceProxy()) {
+        return std::format("{} is inside an instance: edit the instance", path);
+    }
+    auto sets = prim.GetVariantSets();
+    if (!sets.HasVariantSet(set)) {
+        return std::format("{} has no variant set {}", path, set);
+    }
+    auto variantSet = sets.GetVariantSet(set);
+    auto names = variantSet.GetVariantNames();
+    if (std::ranges::find(names, variant) == names.end()) {
+        return std::format("{}'s variant set {} has no variant {}", path, set, variant);
+    }
+    UsdEditContext context(impl->stage);
+    if (!variantSet.SetVariantSelection(variant)) {
+        return std::format("OpenUSD can't select {} in {}'s {}", variant, path, set);
     }
     impl->revision++;
     return std::nullopt;

@@ -304,6 +304,16 @@ auto drawInspector(StreamingToolState& state, StreamingWindowState& window) -> v
                 state.radiiResets.push_back(row.path);
                 window.editedRoot.clear();
             }
+            if (state.editorAttached) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Author")) {
+                    state.authorRequests.push_back({.root = row.path, .heuristic = (uint32_t) row.streamingHeuristic});
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("The editor authors these radii where the streaming heuristic is authored: every placement of the asset takes "
+                                      "them. The override goes when the saved layer arrives.");
+                }
+            }
         }
     }
 

@@ -22,6 +22,21 @@ namespace {
 
 using rpc::Json;
 
+// `<root> [heuristic]`.
+auto parseLodAuthor(const std::string& args) -> std::expected<Json, std::string> {
+    std::istringstream in(args);
+    std::string root;
+    if (!(in >> root)) {
+        return std::unexpected("needs <root> [heuristic]");
+    }
+    Json out = {{"root", root}};
+    uint32_t heuristic = 0;
+    if (in >> heuristic) {
+        out["heuristic"] = heuristic;
+    }
+    return out;
+}
+
 auto parseDebugCamera(const std::string& args) -> std::expected<Json, std::string> {
     std::istringstream in(args);
     std::string first;
@@ -291,6 +306,29 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         });
     registry.add(
         {
+            .name = "view.lod.author",
+            .summary = "Has the attached editor author a LOD root's overrides (view.lod.override, the LOD and Streaming windows' tuning) where its "
+                       "heuristic is authored: the asset's file for a root the scene references, so every placement takes them. The override goes "
+                       "when the saved layer arrives holding it (lodOverridesDropped in the editorlink record).",
+            .params = {
+                requiredField("root", RpcType::String, "a LOD root's full path"),
+                optionalField("heuristic", RpcType::Int, "the heuristic's index; every overridden one when left out"),
+            },
+            .result = "{}",
+        },
+        [&view](const Json& p, RpcResponder responder) {
+            std::optional<uint32_t> heuristic;
+            if (p.contains("heuristic")) {
+                heuristic = p["heuristic"].get<uint32_t>();
+            }
+            if (auto error = authorLodOverrides(view.scene, view.editorLink, p["root"].get<std::string>(), heuristic)) {
+                responder.fail(rpc::appError, *error);
+                return;
+            }
+            responder.respond(Json::object());
+        });
+    registry.add(
+        {
             .name = "view.streaming.inspect",
             .summary = "One streaming root inspected, as the Streaming window shows it: its residency (desired, state and why, resident and why, drawn, its state's name), every heuristic it names by domain with its thresholds authored and in force and its measure from the camera, its levels (requested, loaded, ready, drawn, lead), its authoring findings, its parent and children.",
             .params = {requiredField("root", RpcType::String, "a streaming LOD root's full path")},
@@ -308,6 +346,7 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
 
     console.add("debug-camera", "view.camera.debug", parseDebugCamera);
     console.add("lod-show", "cvar.set", parseLodShow);
+    console.add("lod-author", "view.lod.author", parseLodAuthor);
     console.add("streaming-show", "cvar.set", parseStreamingShow);
 
     records.add("debugcamera", "the debug camera: its position, yaw and pitch, and the main camera's trail points; its switches are the cvars record's tools.debugcamera.*", [&tools](RpcResponder responder) {

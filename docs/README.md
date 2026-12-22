@@ -99,7 +99,10 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_editor.md](plan_editor.md) — `ngen-editor` in the app shell: the USD stage, Scene, Properties, Layers and History panes, transform and visibility edits with undo, save and autosave, the editor-owned selection; the prototype in the `editor` worktree brought over (landed)
 - [plan_editor_view.md](plan_editor_view.md) — the editor's 3D View pane: ngen-view in its own process renders into images the editor owns (external memory, a swapchain from the host, a Unix-socket link), so a view crash leaves the editor standing; Reconnect replays the camera and console lines (superseded by plan_editor_view_pixels.md)
 - [plan_editor_view_pixels.md](plan_editor_view_pixels.md) — the 3D View pane's frames as pixels in shared memory (a memfd triple buffer), shown as an SDL texture, the view controlled over RPC; no GPU sharing, no Vulkan in the editor; `ngen-view --headless` renders offscreen (landed)
-- [plan_view_windows.md](plan_view_windows.md) — ngen-view's windows drawn from records through a view link: in-process in the view, over RPC as editor panes; the texture windows stay view-only (draft)
+- [plan_view_windows.md](plan_view_windows.md) — ngen-view's windows drawn from records through a view link: in-process in the view, over RPC as editor panes; the texture windows stay view-only (superseded by plan_editor_tuning.md)
+- [plan_editor_tuning.md](plan_editor_tuning.md) — the view's LOD and streaming tuning and its variant selections authored through the editor (*Author* in the view's inspectors, `prim.setAttribute`, `prim.setVariant`), the view's windows staying in its frame (landed)
+- [plan_editor_responsiveness.md](plan_editor_responsiveness.md) — the editor on the stream world: no payload loaded at open, opening and loading on the stage's own thread, calls queued meanwhile, panes reading the stage only when it changed, transforms previewed in the views (landed)
+- [plan_view_incremental_repack.md](plan_view_incremental_repack.md) — a changed layer pack composes again only the contents it reaches (the sites each content read), so the view places only what changed; `ngen-worldcheck --swap` (landed)
 
 ## Infrastructure
 

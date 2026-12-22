@@ -332,6 +332,8 @@ do its instances: only where it is placed.
     hysteresis (`lod-hysteresis`, the GPU pick's push constant); blending (`lod-blending on|off`, off drops every band). All in
     `view.lod.tuning`, the window's header and fields. `tunedLodHeuristic` is what the CPU pick, the groups' records (`lodGroupOf`) and the
     records use. `LodTuningChanged` logs a change; `LodTuningRefused` a path with no root, a heuristic not there, thresholds out of order.
+    Attached to an editor, an override can be authored ("The editor link", below): *Author* in the inspector, `view.lod.author {root,
+    heuristic?}`, `lod-author <root> [heuristic]`.
     The `lod`, `streaming`, `lodgroups` and `lodtool` records carry the tuning; rows say `tuned`.
   - *Layers* (the cvars `tools.lod.*`: `lod-show labels|gizmo|gizmo-all|flash on|off`, the window): the LOD Level view (`view lodlevel`: at
     half strength over the lit image, the drawn level of the nearest LOD root, or with `lod-show color depth` (`tools.lod.colorByDepth`)
@@ -383,7 +385,9 @@ do its instances: only where it is placed.
 
 The log shows the steps:
 - `SceneRequested`;
-- `PacksComposed`, once every layer pack named has been answered (packs, prims, prototypes);
+- `PacksComposed`, once every layer pack named has been answered (packs, prims, prototypes), and again after a layer pack arrives changed,
+  with the contents that compose composed and those the change released (`invalidated`; the rest are kept, `src/world/README.md`, "A pack
+  that changes", so a pass places only what changed);
 - `SceneAssetsReceived`, once the meshes, materials and textures wanted have been answered;
 - `ContentComposed`, per prototype or level content the composer completes (the composes it took);
 - `PlacementsChanged`, per pass that changed something (placements built, slots added, removed and updated, time);
@@ -516,11 +520,21 @@ Editing the scene for real is `ngen-editor`'s (`src/editor/README.md`). A view s
 - a gizmo release and `view.translate` send `prim.setTransform` to the editor, which authors and saves it; the saved layer then drops the
   opinion as above, with nothing moving, since the layer holds what the opinion did;
 - a selection the view makes by its own hand (a click, a key, `view.select`) goes to the editor (`selection.set`), which owns the selection;
-  the editor's selection comes back as `view.editor.select`, taken without being sent back.
+  the editor's selection comes back as `view.editor.select`, taken without being sent back;
+- *Author* in the LOD or Streaming inspector, and `view.lod.author`, send an authored root's overrides (`authorLodOverrides`,
+  `src/tools/lodtool.*`): each overridden value as `prim.setAttribute` on the heuristic's prim on the stage (its path in the root's content,
+  under the root's instance for a prototype). The editor authors it where the heuristic is authored, the asset's file for a referenced root.
+  When a changed layer pack arrives and is placed, every override whose values the authored heuristic now holds is dropped
+  (`ViewScene::dropAuthoredOverrides`, `LodOverridesDropped`): nothing the view draws changes. An override the layer doesn't hold stays;
+- a variant picked in the Hierarchy window goes to the editor (`prim.setVariant`) instead of being the view's session selection;
+- the editor sends every transform it edits, undoes or redoes, and a Properties field while it is dragged, as `view.editor.preview {prim,
+  matrix}`: the view takes it as a local opinion, as a gizmo drag, so the prim moves at once, before its layer is saved, repacked and
+  composed; the changed layer pack drops it as above. Visibility, attributes and variants have no preview and show when the layer arrives.
 
-Without an editor, gizmo moves stay local opinions. The `editorlink` record has the link (attached, the editor's pid and port, edits and
-selections sent and received) and the opinions held and dropped; the log has `EditorAttached`, `EditorDetached`, `EditSent`, `EditFailed`,
-`EditorAttachFailed` and `EditorSelectFailed`.
+Without an editor, gizmo moves stay local opinions, and the tuning and variant selections session opinions. The `editorlink` record has the
+link (attached, the editor's pid and port, edits and selections sent and received, previews received), the opinions held and dropped, and the LOD overrides
+dropped (`lodOverridesDropped`); the log has `EditorAttached`, `EditorDetached`, `EditSent`, `EditFailed`, `EditorAttachFailed`,
+`EditorSelectFailed` and `OverrideAuthorFailed`.
 
 ### Headless
 

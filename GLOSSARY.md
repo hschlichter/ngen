@@ -159,10 +159,14 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Compose round** — one `WorldComposer::compose()`: compose from the packs held, return the packs named and not held. The caller fetches them,
   `addPack`s them and composes again until nothing is needed; each round goes one level of arcs deeper.
 - **Content** (`WorldContent`) — a separately composed, immutable piece of the World: the stage, a prototype, or a LOD level. Kept across
-  composes at a stable index, with a `version` that changes each time it is composed.
+  composes at a stable index, with a `version` that changes each time it is composed. A changed layer pack releases only the contents
+  whose *sites* it changed at or under (`src/world/README.md`, "A pack that changes").
 - **Default prim** — the prim a reference or payload naming no prim targets.
 - **Edit target** (ngen-editor) — the layer the editor authors edits into: the root layer unless another of the layer stack is set. With
-  *autosave* (on by default) each edit, undo and redo saves it at once, so the asset server repacks it and every view shows the edit.
+  *autosave* (on by default) each edit, undo and redo saves it at once, so the asset server repacks it and every view shows the edit. An
+  attribute edit goes where the attribute's *strongest opinion* is instead, which may be a referenced asset's file.
+- **Author** (an override) — have the editor write a view's LOD or streaming override into USD, where its heuristic is authored
+  (`view.lod.author`, *Author* in the inspectors); the view drops the override once the saved layer holds it.
 - **Fingerprint** — one line per prim (path, type, point count, optionally its world matrix) printed by `ngen-worldcheck` and `ngen-usdcheck`.
 - **Gap** — an arc to a pack not held yet, composed as nothing for now; the content is composed again once the pack arrives.
 - **Instance / instanceable** — an instanceable prim with arcs that bring specs; it names a shared *prototype* and has no children of its own.
@@ -186,8 +190,12 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   (`WorldComposer::relink`).
 - **Release** — a kept content the resolution no longer reaches is emptied in place at once.
 - **Session opinion** — a value the view holds over the scene for this run only: a gizmo drag, `translate`, the LOD tuning, a variant
-  selection or a payload load rule (composed as a session layer's would be). Never saved. A gizmo drag or `translate` (a *local opinion*)
-  lasts until a changed layer pack of the scene arrives, which holds the edit once an editor saved it.
+  selection or a payload load rule (composed as a session layer's would be). Never saved. A gizmo drag, `translate` or an editor's *preview*
+  (a *local opinion*) lasts until a changed layer pack of the scene arrives, which holds the edit once an editor saved it.
+- **Preview** (ngen-editor) — a transform the editor edited, sent to the attached views (`view.editor.preview`) as a local opinion, so they
+  show it before its layer is saved, repacked and composed.
+- **Queued call** (ngen-editor) — an edit, selection or load made while the editor's stage is busy on its own thread (opening, loading
+  payloads) or aimed inside a payload not loaded: made once the stage is back; its RPC answers `{queued: true, loading}`.
 - **Load rule** — which payloads outside LOD levels load, by prim path: `All` (the prim and its descendants), `Only` (the prim alone),
   `None`; the most specific at or above a prim decides, as `UsdStageLoadRules` (`src/world/loadrules.h`). A session opinion of the view.
 - **Open policy** — whether a payload no load rule covers loads (load all, the default) or not (load none, `--unloaded`).

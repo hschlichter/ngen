@@ -155,6 +155,13 @@ struct StreamingToolState {
     };
     std::vector<RadiiRequest> radiiRequests;
     std::vector<std::string> radiiResets; // a root's overrides dropped; an empty path drops every one
+    // Attached to an editor (set by the application), tuned radii can be authored, as the LOD tool's thresholds.
+    bool editorAttached = false;
+    struct AuthorRequest {
+        std::string root; // the inspected root's path
+        uint32_t heuristic = 0;
+    };
+    std::vector<AuthorRequest> authorRequests;
 };
 
 // A streaming state's colour, as the streaming view's (shaders/debugview.comp): none grey, drawn green, prefetched teal, requested blue,

@@ -135,7 +135,11 @@ auto UiHooks::drawUi(ViewFrame& frame) -> void {
         // shown in the Assets window, the LOD window opened.
         PROFILE_ZONE("HierarchyWindow", Ui);
         auto [showHierarchy, hierarchy] = ui.hierarchyWindow();
+        hierarchy.editorAttached = frame.editorLink.stats().attached;
         drawHierarchyWindow(showHierarchy, hierarchy, scene, frame.selectedPath);
+        for (const auto& pick : std::exchange(hierarchy.variantRequests, {})) {
+            frame.editorLink.sendVariant(pick.path, pick.set, pick.variant);
+        }
         // Any prim may be selected from the tree, as selecting a parent can: framing frames what is drawn under it.
         if (auto select = std::exchange(hierarchy.selectRequest, std::nullopt)) {
             frame.selectedPath = *select;

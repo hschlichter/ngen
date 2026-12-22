@@ -522,6 +522,15 @@ auto ruleAt(const LoadRules& rules, const std::string& path) -> std::optional<Lo
     return rule->second;
 }
 
+// A variant picked in the window: an edit for the editor when the view is attached to one, else the view's session selection.
+auto pickVariant(HierarchyWindowState& state, ViewScene& scene, const std::string& path, const std::string& set, const std::string& variant) -> void {
+    if (state.editorAttached) {
+        state.variantRequests.push_back({.path = path, .set = set, .variant = variant});
+        return;
+    }
+    scene.setVariantSelection(path, set, variant);
+}
+
 // A row of a variant set: a combo of `variants` whose preview is `preview`, and a Reset button beside it when `session`.
 // Returns the variant chosen, and sets `reset` when Reset is pressed.
 auto variantRow(const std::string& label, std::string_view tooltip, std::string preview, const std::vector<std::string>& variants, const std::string& selected, bool session, bool& reset) -> std::optional<std::string> {
@@ -628,10 +637,12 @@ auto drawSelection(HierarchyWindowState& state, ViewScene& scene) -> void {
         std::string selected = shared.selected.size() == 1 ? *shared.selected.begin() : std::string();
         bool reset = false;
         auto label = std::format("{} ({} of {})", name, shared.prims.size(), state.selected.size());
-        auto picked = variantRow(label, "A variant set the selected prims have. A choice applies to every one that offers the variant, as a session selection.", preview, shared.variants, selected, shared.session > 0, reset);
+        auto tooltip = state.editorAttached ? "A variant set the selected prims have. A choice applies to every one that offers the variant, authored by the editor."
+                                            : "A variant set the selected prims have. A choice applies to every one that offers the variant, as a session selection.";
+        auto picked = variantRow(label, tooltip, preview, shared.variants, selected, shared.session > 0, reset);
         for (const auto& [path, variantSet] : shared.prims) {
             if (picked && variantSet->selected != *picked && std::ranges::find(variantSet->variants, *picked) != variantSet->variants.end()) {
-                scene.setVariantSelection(path, name, *picked);
+                pickVariant(state, scene, path, name, *picked);
             }
             if (reset && variantSet->session) {
                 scene.resetVariantSelection(path, name);
@@ -704,10 +715,13 @@ auto drawComposition(HierarchyWindowState& state, ViewScene& scene, const PrimIn
             preview += " (session)";
         }
         std::string_view tooltip = prim.instanceProxy ? "Inside an instance: USD ignores session opinions here." : (variantSet.session ? "A session selection: the strongest opinion, never saved." : "A variant set, as authored.");
+        if (state.editorAttached && !variantSet.session) {
+            tooltip = "A variant set: a choice is authored by the editor, in its edit target.";
+        }
         bool reset = false;
         auto picked = variantRow(variantSet.set, tooltip, preview, variantSet.variants, variantSet.selected, variantSet.session, reset);
         if (picked) {
-            scene.setVariantSelection(prim.path, variantSet.set, *picked);
+            pickVariant(state, scene, prim.path, variantSet.set, *picked);
         }
         if (reset) {
             scene.resetVariantSelection(prim.path, variantSet.set);

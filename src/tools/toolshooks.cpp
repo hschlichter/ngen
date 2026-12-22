@@ -1,6 +1,7 @@
 #include "toolshooks.h"
 
 #include "gizmorender.h"
+#include "log.h"
 #include "overlays.h"
 #include "primpath.h"
 #include "profile.h"
@@ -225,6 +226,12 @@ auto ToolsHooks::syncLodTool(ViewFrame& frame) -> void {
     for (const auto& root : std::exchange(lod.overrideResets, {})) {
         scene.resetLodOverrides(root);
     }
+    lod.editorAttached = frame.editorLink.stats().attached;
+    for (const auto& request : std::exchange(lod.authorRequests, {})) {
+        if (auto error = authorLodOverrides(scene, frame.editorLink, request.root, request.heuristic)) {
+            LOG_WARNING("Tools", "OverrideAuthorFailed", request.root).text(*error);
+        }
+    }
     // The viewport's layers: the LOD Level view and the Triangle Size debug view are the view's modes.
     lod.levelView = rendercvars::viewMode.get() == (size_t) ViewMode::LodLevel && rendercvars::debugView.get() == 0;
     if (auto on = std::exchange(lod.levelViewRequested, std::nullopt)) {
@@ -320,6 +327,12 @@ auto ToolsHooks::syncStreamingTool(ViewFrame& frame) -> void {
     }
     for (const auto& root : std::exchange(streaming.radiiResets, {})) {
         scene.resetLodOverrides(root);
+    }
+    streaming.editorAttached = frame.editorLink.stats().attached;
+    for (const auto& request : std::exchange(streaming.authorRequests, {})) {
+        if (auto error = authorLodOverrides(scene, frame.editorLink, request.root, request.heuristic)) {
+            LOG_WARNING("Tools", "OverrideAuthorFailed", request.root).text(*error);
+        }
     }
     if (auto path = std::exchange(streaming.selectRequested, std::nullopt)) {
         frame.selectedPath = *path;

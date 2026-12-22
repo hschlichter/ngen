@@ -133,7 +133,9 @@ auto sceneThreadRecord(const ViewContext& view) -> Json {
             {"finishMs", t.composeFinishMs},
             {"prototypesComposed", t.prototypesComposed},
             {"levelsComposed", t.levelsComposed},
-            {"contentsReached", t.contentsReached}}},
+            {"contentsReached", t.contentsReached},
+            {"invalidated", t.contentsInvalidated},
+            {"allDropped", t.allDropped}}},
           {"held", {{"prototypes", t.prototypesHeld}, {"levels", t.levelsHeld}}}}},
         {"placement",
          {{"passes", t.places},
@@ -504,6 +506,31 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
         });
     registry.add(
         {
+            .name = "view.editor.preview",
+            .summary = "A local transform the editor authored (an edit, an undo, a Properties field dragged), shown at once as the view's local "
+                       "opinion, as a gizmo drag's; the changed layer pack drops it when it arrives. Not sent back to the editor.",
+            .params = {
+                requiredField("prim", RpcType::String, "prim path"),
+                requiredField("matrix", RpcType::Array, "16 numbers, column-major (the translation is 12 to 14)"),
+            },
+            .result = "{}",
+        },
+        [&view](const Json& p, RpcResponder responder) {
+            const auto& m = p["matrix"];
+            if (m.size() != 16) {
+                responder.fail(rpc::invalidParams, "matrix needs 16 numbers");
+                return;
+            }
+            glm::mat4 local(1.0f);
+            for (int i = 0; i < 16; i++) {
+                local[i / 4][i % 4] = m[i].get<float>();
+            }
+            view.scene.setLocalTransform(p["prim"].get<std::string>(), local);
+            view.editorLink.previewedByEditor();
+            responder.respond(Json::object());
+        });
+    registry.add(
+        {
             .name = "view.pick",
             .summary = "Pick at a framebuffer pixel as a click does: the instance there is read back from the GPU and its prim selected.",
             .params = {
@@ -644,8 +671,10 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
             {"editsFailed", link.editsFailed},
             {"selectionsSent", link.selectionsSent},
             {"selectionsReceived", link.selectionsReceived},
+            {"previewsReceived", link.previewsReceived},
             {"localOpinions", t.localOpinions},
             {"localOpinionsDropped", t.localOpinionsDropped},
+            {"lodOverridesDropped", t.lodOverridesDropped},
         });
     });
     records.add("status", "frame counter, scene, selection, the main camera and the camera modes; the render settings are the cvars record's, the debug camera's the debugcamera record", [&view](RpcResponder responder) {

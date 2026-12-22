@@ -177,6 +177,8 @@ live.
 | `lod-blend-thresholds <root> [h=<i>] <t>...` | `view.lod.override` | Override blend thresholds, same form. |
 | `lod-unload-thresholds <root> [h=<i>] <t>...` | `view.lod.override` | Override a streaming heuristic's unload radii, one per load threshold. Without `h=`, the streaming heuristic. |
 | `lod-override-reset [<root>]` | `view.lod.override.reset` | Drop overrides for one root, or all. |
+| `lod-author <root> [heuristic]` | `view.lod.author` | With an editor attached: the editor authors the root's overrides where its heuristic is authored; the override goes when the layer holds it. |
+| `view.editor.attach`, `view.editor.select`, `view.editor.preview` | The editor link: attach to an editor; the editor's selection; a transform the editor edited, held as a local opinion until its layer arrives. |
 | `lod-bias <f>` | `view.lod.tuning` | Pick every root as if this many times closer. |
 | `lod-hysteresis <fraction>` | `view.lod.tuning` | Hysteresis at a boundary without a blend band. |
 | `lod-blending on\|off` | `view.lod.tuning` | LOD blending. |
@@ -241,6 +243,7 @@ The asset server serves only its own methods (next section), and no `rpc.*`.
 | `view.camera.list` | The cameras the scene authors. |
 | `view.transform` | A prim's local and world transform. |
 | `view.lod.inspect` | One LOD root as the LOD window's inspector shows it. |
+| `view.lod.author` | Have the attached editor author a root's overrides where its heuristic is authored (`lod-author <root> [heuristic]`). |
 | `view.streaming.inspect` | One streaming root as the Streaming window shows it. |
 | `view.lodgroups` | LOD groups under a path, with what the GPU wants and draws (answers frames later). |
 | `log.subscribe`, `log.unsubscribe` | Log stream (answered by the endpoint itself; not in `rpc.describe`). |
@@ -387,13 +390,16 @@ is a USD file relative to it. It starts its 3D View's ngen-view (`--host`), whic
 
 | Console | Method | Does |
 |---|---|---|
-| `open <path>` | `scene.open {path}` | Open a USD file. |
+| `open <path>` | `scene.open {path}` | Open a USD file with no payload loaded, on the stage's thread; answers at once. |
+| `load <prim> on\|off` | `prim.load {prim, load}` | Load or unload the payloads at and under a prim, on the stage's thread. |
 | `save` | `scene.save` | Save every dirty layer. |
 | `autosave on\|off` | `scene.autosave {on}` | Save on every edit (on at the start), or not. |
 | `edit-target <layer>` | `layer.setEditTarget {layer}` | The layer edits go into. |
 | | `prim.get {prim}`, `prim.children {prim}` | A prim; the prims under one (`/` for the root's). |
 | `transform <prim> <x> <y> <z>` | `prim.setTransform {prim, translate?, rotate?, scale?, matrix?}` | Author a local transform. |
 | `visible <prim> on\|off` | `prim.setVisible {prim, visible}` | Author visibility. |
+| `attr <prim> <name> <value>` | `prim.setAttribute {prim, name, value}` | Author an attribute the engine reads where its strongest opinion is (a referenced asset's file); the value as JSON, or a string. |
+| `variant <prim> <set> <variant>` | `prim.setVariant {prim, set, variant}` | Select a variant, in the edit target. |
 | `select <prim>` | `selection.set {prim}` | Select, in the editor and every attached view. |
 | `undo`, `redo` | `edit.undo`, `edit.redo` | Undo or redo the last edit. |
 | | `view.editor.attach {port, pid}` | A view attaching (`ngen-view --editor`). |
@@ -425,7 +431,7 @@ Run from the asset server's directory; most fetch from the set variant's server.
 |---|---|---|
 | `ngen-pack` | `ngen-pack <scene>...` | Pack every asset a scene can reach (every LOD level and variant), so the cache is full. |
 | `ngen-packdump` | `ngen-packdump [--vertices] <file>...` or `[--vertices] --id <id>...` | Print a scene pack as JSON, from a file or from the server. |
-| `ngen-worldcheck` | `[--lod <root>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring] [--output <file>] <scene id>` | Compose the World from packs and print its fingerprint. |
+| `ngen-worldcheck` | `[--lod <root>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring] [--replace <id>=<other>]... [--swap <id>=<other>]... [--output <file>] <scene id>` | Compose the World from packs and print its fingerprint; `--swap` adds the other pack as the id's after composing and composes again, to compare with `--replace`. |
 | `ngen-usdcheck` | `[--lod <root>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-picks <file>] [--output <file>] <scene file>` | Open the scene with OpenUSD and print its fingerprint, to compare with `ngen-worldcheck`. |
 | `ngen-packer-*` | Run by the asset server | `usd` (layer packs), `texture` (PNG/JPG to mipped RGBA8), `exr` (sky HDR + irradiance), `shader` (GLSL to SPIR-V), `copy` (bytes unchanged). |
 | `ngen-example-*` | `--frames=N --check --validation [--size=WxH] [--screenshot=PATH] [--resize-at=N]` | RHI examples; nonzero exit on a pixel mismatch or validation error. |

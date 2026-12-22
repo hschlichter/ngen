@@ -4,7 +4,10 @@
 #include "drawlists.h"
 #include "lodgroups.h"
 #include "primpath.h"
+#include "vieweditorlink.h"
 #include "viewscene.h"
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -217,6 +220,102 @@ auto drawGizmo(const LodRow& row, DebugDraw& draw, const glm::vec3& up, float wi
 }
 
 } // namespace
+
+namespace {
+
+// A heuristic's path on the stage, from its path in its root's content (LodHeuristic::path) and the root's: the content's own prim is where
+// the root's path on the stage ends in the root's path in the content (lodRootKey, "<content>:<path>"). The stage's content is the stage
+// itself; a prototype's paths are relative to an instance, here the root's.
+auto heuristicStagePath(const std::string& rootPath, const std::string& rootKey, const std::string& heuristicPath) -> std::optional<std::string> {
+    auto colon = rootKey.find(':');
+    if (colon == std::string::npos) {
+        return std::nullopt;
+    }
+    auto rootInContent = rootKey.substr(colon + 1);
+    if (rootInContent == rootPath) {
+        return heuristicPath;
+    }
+    std::string base;
+    if (rootInContent == "/") {
+        base = rootPath;
+    } else if (rootPath.ends_with(rootInContent)) {
+        base = rootPath.substr(0, rootPath.size() - rootInContent.size());
+    } else {
+        return std::nullopt;
+    }
+    return heuristicPath == "/" ? base : base + heuristicPath;
+}
+
+auto thresholdsJson(const std::vector<float>& values) -> nlohmann::json {
+    // Each as the double its shortest text reads as (49.3, not 49.29999923706055), which the editor authors back as the same float.
+    auto out = nlohmann::json::array();
+    for (float value : values) {
+        out.push_back(std::stod(std::format("{}", value)));
+    }
+    return out;
+}
+
+} // namespace
+
+auto authorLodOverrides(const ViewScene& scene, ViewEditorLink& link, const std::string& root, std::optional<uint32_t> heuristic) -> std::optional<std::string> {
+    if (!link.stats().attached) {
+        return std::format("{}: no editor attached to author its overrides", root);
+    }
+    // The root's authored root and heuristics: a LOD group's, else a streaming root's.
+    std::string key;
+    const std::vector<LodHeuristic>* heuristics = nullptr;
+    const auto& placedScene = *scene.snapshot().placedScene;
+    for (uint32_t g = 0; g < placedScene.lodGroupPaths.size(); g++) {
+        if (placedScene.lodGroupPaths[g] == root && placedScene.lodGroupSources[g] != nullptr) {
+            key = placedScene.lodGroupSources[g]->key;
+            heuristics = &placedScene.lodGroupSources[g]->heuristics;
+            break;
+        }
+    }
+    if (heuristics == nullptr) {
+        for (const auto& placed : scene.lodRoots()) {
+            if (placed.path == root) {
+                key = placed.key;
+                heuristics = &placed.heuristics;
+                break;
+            }
+        }
+    }
+    if (heuristics == nullptr) {
+        return std::format("no LOD root placed at {}", root);
+    }
+    uint32_t sent = 0;
+    for (uint32_t h = 0; h < heuristics->size(); h++) {
+        if (heuristic && *heuristic != h) {
+            continue;
+        }
+        const auto* override = lodOverrideOf(scene.lodTuning(), key, h);
+        if (override == nullptr) {
+            continue;
+        }
+        const auto& authored = (*heuristics)[h];
+        auto path = heuristicStagePath(root, key, authored.path);
+        if (!path) {
+            return std::format("{}: can't tell where its heuristic {} is on the stage (authored root {})", root, authored.path, key);
+        }
+        if (override->thresholds) {
+            link.sendAttribute(*path, "thresholds", thresholdsJson(*override->thresholds));
+            sent++;
+        }
+        if (override->blendThresholds) {
+            link.sendAttribute(*path, "blendThresholds", thresholdsJson(*override->blendThresholds));
+            sent++;
+        }
+        if (override->unloadThresholds) {
+            link.sendAttribute(*path, "streaming:unloadThresholds", thresholdsJson(*override->unloadThresholds));
+            sent++;
+        }
+    }
+    if (sent == 0) {
+        return heuristic ? std::format("{}: heuristic {} has no override to author", root, *heuristic) : std::format("{} has no override to author", root);
+    }
+    return std::nullopt;
+}
 
 auto lodUnitName(double metersPerUnit) -> const char* {
     if (std::abs(metersPerUnit - 1.0) < 1e-9) {

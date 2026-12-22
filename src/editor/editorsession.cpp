@@ -1,9 +1,11 @@
 #include "editorsession.h"
 
+#include "engineattributes.h"
 #include "log.h"
 
 #include <chrono>
 #include <format>
+#include <utility>
 
 namespace {
 
@@ -12,72 +14,199 @@ auto msSince(std::chrono::steady_clock::time_point start) -> double {
 }
 
 auto describe(const EditorEdit& edit) -> std::string {
-    if (edit.kind == EditorEdit::Kind::Visibility) {
-        return std::format("{} {}", edit.visibleAfter ? "show" : "hide", edit.path);
+    switch (edit.kind) {
+        case EditorEdit::Kind::Visibility:
+            return std::format("{} {}", edit.visibleAfter ? "show" : "hide", edit.path);
+        case EditorEdit::Kind::Attribute:
+            return std::format("set {}.{} to {}", edit.path, edit.name, edit.valueAfter.dump());
+        case EditorEdit::Kind::Variant:
+            return std::format("select {} {} on {}", edit.name, edit.valueAfter.get<std::string>(), edit.path);
+        case EditorEdit::Kind::Transform:
+            break;
     }
     return std::format("transform {}", edit.path);
 }
 
 auto kindName(EditorEdit::Kind kind) -> const char* {
-    return kind == EditorEdit::Kind::Visibility ? "visibility" : "transform";
+    switch (kind) {
+        case EditorEdit::Kind::Visibility:
+            return "visibility";
+        case EditorEdit::Kind::Attribute:
+            return "attribute";
+        case EditorEdit::Kind::Variant:
+            return "variant";
+        case EditorEdit::Kind::Transform:
+            break;
+    }
+    return "transform";
 }
 
 } // namespace
 
 auto EditorSession::open(const std::string& path) -> std::optional<std::string> {
-    auto start = std::chrono::steady_clock::now();
-    if (auto error = editorStage.open(path)) {
+    if (auto error = editorStage.beginOpen(path)) {
         LOG_ERROR("Editor", "EditorSceneOpenFailed", path).text(*error);
         return error;
     }
     scene = path;
+    isOpening = true;
     undoStack.clear();
     redoStack.clear();
+    waiting.clear();
     selected.clear();
     selectedRevision++;
-    auto layers = editorStage.layers();
-    LOG_EVENT("Editor", "EditorSceneOpened", path)
-        .text(std::format("opened {}: {} layers in its layer stack, edit target {}, in {:.0f} ms", path, layers.size(), editorStage.editTarget(), msSince(start)))
-        .field("layers", (int64_t) layers.size())
-        .field("ms", msSince(start));
     return std::nullopt;
 }
 
+auto EditorSession::update() -> void {
+    if (auto done = editorStage.poll()) {
+        if (done->kind == EditorStageWork::Kind::Open) {
+            isOpening = false;
+            if (done->error) {
+                LOG_ERROR("Editor", "EditorSceneOpenFailed", done->path).text(*done->error);
+            } else {
+                auto layers = editorStage.layers();
+                LOG_EVENT("Editor", "EditorSceneOpened", done->path)
+                    .text(std::format("opened {} with no payload loaded: {} layers in its layer stack, edit target {}, in {:.0f} ms", done->path, layers.size(), editorStage.editTarget(), done->ms))
+                    .field("layers", (int64_t) layers.size())
+                    .field("ms", done->ms);
+            }
+        } else {
+            bool load = done->kind == EditorStageWork::Kind::Load;
+            LOG_EVENT("Editor", load ? "PayloadLoaded" : "PayloadUnloaded", done->path)
+                .text(std::format("{} {}'s payloads in {:.0f} ms", load ? "loaded" : "unloaded", done->path, done->ms))
+                .field("ms", done->ms);
+        }
+    }
+    // The calls queued for the stage, in order, until one starts work on it again.
+    while (!waiting.empty() && !editorStage.busy()) {
+        auto next = std::move(waiting.front());
+        waiting.pop_front();
+        if (auto error = next.call()) {
+            LOG_WARNING("Editor", "QueuedCallFailed", next.what).text(std::format("{}, queued, failed: {}", next.what, *error));
+        }
+    }
+}
+
+auto EditorSession::load(const std::string& path, bool on) -> std::optional<std::string> {
+    lastQueued.reset();
+    if (auto running = editorStage.busy()) {
+        lastQueued = *running;
+        waiting.push_back({.what = std::format("{} {}", on ? "load" : "unload", path), .call = [this, path, on] { return load(path, on); }});
+        return std::nullopt;
+    }
+    auto prim = editorStage.prim(path);
+    if (!prim) {
+        return std::format("no prim at {}", path);
+    }
+    return editorStage.beginLoad(path, on);
+}
+
+auto EditorSession::deferred(const std::string& path, const std::string& what, std::function<std::optional<std::string>()> call) -> bool {
+    lastQueued.reset();
+    if (auto running = editorStage.busy()) {
+        lastQueued = *running;
+    } else if (auto payload = editorStage.unloadedPayloadAbove(path); !payload.empty()) {
+        if (auto error = editorStage.beginLoad(payload, true)) {
+            return false;
+        }
+        lastQueued = std::format("loading {}", payload);
+    } else {
+        return false;
+    }
+    LOG_EVENT("Editor", "EditQueued", path).text(std::format("{} waits for the stage, {}", what, *lastQueued)).field("reason", *lastQueued);
+    waiting.push_back({.what = what, .call = std::move(call)});
+    return true;
+}
+
+auto EditorSession::preview(const std::string& path, const glm::mat4& local) -> void {
+    previews.emplace_back(path, local);
+}
+
+auto EditorSession::takePreviews() -> std::vector<std::pair<std::string, glm::mat4>> {
+    return std::exchange(previews, {});
+}
+
 auto EditorSession::setTransform(const std::string& path, const glm::mat4& local) -> std::optional<std::string> {
+    if (deferred(path, std::format("transform {}", path), [this, path, local] { return setTransform(path, local); })) {
+        return std::nullopt;
+    }
     auto before = editorStage.localTransform(path);
     if (!before) {
         return std::format("no prim at {} takes a transform", path);
     }
-    EditorEdit edit = {
+    return record({
         .kind = EditorEdit::Kind::Transform,
         .path = path,
         .layer = editorStage.editTarget(),
+        .specPath = path,
         .transformBefore = before->matrix,
         .transformAfter = local,
-    };
-    if (auto error = apply(edit, true, "EditAuthored")) {
-        return error;
-    }
-    undoStack.push_back(std::move(edit));
-    if (undoStack.size() > historyDepth) {
-        undoStack.erase(undoStack.begin());
-    }
-    redoStack.clear();
-    return std::nullopt;
+    });
 }
 
 auto EditorSession::setVisible(const std::string& path, bool visible) -> std::optional<std::string> {
+    if (deferred(path, std::format("{} {}", visible ? "show" : "hide", path), [this, path, visible] { return setVisible(path, visible); })) {
+        return std::nullopt;
+    }
     auto prim = editorStage.prim(path);
     if (!prim || !prim->imageable) {
         return std::format("no prim at {} has a visibility", path);
     }
-    EditorEdit edit = {
+    return record({
         .kind = EditorEdit::Kind::Visibility,
         .path = path,
         .layer = editorStage.editTarget(),
+        .specPath = path,
         .visibleBefore = prim->visible,
         .visibleAfter = visible,
-    };
+    });
+}
+
+auto EditorSession::setAttribute(const std::string& path, const std::string& name, const nlohmann::json& value) -> std::optional<std::string> {
+    if (!isEngineAttribute(name)) {
+        return std::format("{} isn't one of the attributes a layer pack keeps, which are those the editor edits", name);
+    }
+    if (deferred(path, std::format("set {}.{}", path, name), [this, path, name, value] { return setAttribute(path, name, value); })) {
+        return std::nullopt;
+    }
+    auto attribute = editorStage.attribute(path, name);
+    if (!attribute) {
+        return std::format("{} has no attribute {}", path, name);
+    }
+    return record({
+        .kind = EditorEdit::Kind::Attribute,
+        .path = path,
+        .layer = attribute->layer,
+        .specPath = attribute->specPath,
+        .name = name,
+        .valueBefore = attribute->value,
+        .valueAfter = value,
+    });
+}
+
+auto EditorSession::setVariant(const std::string& path, const std::string& set, const std::string& variant) -> std::optional<std::string> {
+    if (deferred(path, std::format("select {} {} on {}", set, variant, path), [this, path, set, variant] { return setVariant(path, set, variant); })) {
+        return std::nullopt;
+    }
+    std::string before;
+    for (const auto& entry : editorStage.variantSets(path)) {
+        if (entry.set == set) {
+            before = entry.selected;
+        }
+    }
+    return record({
+        .kind = EditorEdit::Kind::Variant,
+        .path = path,
+        .layer = editorStage.editTarget(),
+        .specPath = path,
+        .name = set,
+        .valueBefore = before,
+        .valueAfter = variant,
+    });
+}
+
+auto EditorSession::record(EditorEdit edit) -> std::optional<std::string> {
     if (auto error = apply(edit, true, "EditAuthored")) {
         return error;
     }
@@ -90,6 +219,9 @@ auto EditorSession::setVisible(const std::string& path, bool visible) -> std::op
 }
 
 auto EditorSession::undo() -> std::optional<std::string> {
+    if (deferred("/", "undo", [this] { return undo(); })) {
+        return std::nullopt;
+    }
     if (undoStack.empty()) {
         return "nothing to undo";
     }
@@ -103,6 +235,9 @@ auto EditorSession::undo() -> std::optional<std::string> {
 }
 
 auto EditorSession::redo() -> std::optional<std::string> {
+    if (deferred("/", "redo", [this] { return redo(); })) {
+        return std::nullopt;
+    }
     if (redoStack.empty()) {
         return "nothing to redo";
     }
@@ -120,15 +255,29 @@ auto EditorSession::redo() -> std::optional<std::string> {
 // redo those from after, so the layer ends up exactly as it was, whatever the edit target is now.
 auto EditorSession::apply(EditorEdit& edit, bool forward, const char* event) -> std::optional<std::string> {
     std::optional<std::string> error;
+    auto start = std::chrono::steady_clock::now();
+    double captureMs = 0.0;
     if (forward && !edit.specsAfter) {
-        edit.specsBefore = editorStage.captureSpecs(edit.layer, edit.path);
-        if (edit.kind == EditorEdit::Kind::Transform) {
-            error = editorStage.setLocalTransform(edit.path, edit.transformAfter);
-        } else {
-            error = editorStage.setVisible(edit.path, edit.visibleAfter);
+        edit.specsBefore = editorStage.captureSpecs(edit.layer, edit.specPath);
+        captureMs = msSince(start);
+        switch (edit.kind) {
+            case EditorEdit::Kind::Transform:
+                error = editorStage.setLocalTransform(edit.path, edit.transformAfter);
+                break;
+            case EditorEdit::Kind::Visibility:
+                error = editorStage.setVisible(edit.path, edit.visibleAfter);
+                break;
+            case EditorEdit::Kind::Attribute:
+                error = editorStage.setAttribute(edit.path, edit.name, edit.valueAfter, edit.layer, edit.specPath);
+                break;
+            case EditorEdit::Kind::Variant:
+                error = editorStage.setVariant(edit.path, edit.name, edit.valueAfter.get<std::string>());
+                break;
         }
         if (!error) {
-            edit.specsAfter = editorStage.captureSpecs(edit.layer, edit.path);
+            auto afterStart = std::chrono::steady_clock::now();
+            edit.specsAfter = editorStage.captureSpecs(edit.layer, edit.specPath);
+            captureMs += msSince(afterStart);
         }
     } else {
         error = editorStage.restoreSpecs(forward ? edit.specsAfter : edit.specsBefore);
@@ -138,9 +287,14 @@ auto EditorSession::apply(EditorEdit& edit, bool forward, const char* event) -> 
         return error;
     }
     LOG_EVENT("Editor", event, edit.path)
-        .text(std::format("{}{} on {}", forward ? "" : "undid ", describe(edit), edit.layer))
+        .text(std::format("{}{} on {}{}", forward ? "" : "undid ", describe(edit), edit.layer, edit.specPath == edit.path ? std::string() : std::format(" (at {})", edit.specPath)))
         .field("kind", kindName(edit.kind))
-        .field("layer", edit.layer);
+        .field("layer", edit.layer)
+        .field("ms", msSince(start))
+        .field("captureMs", captureMs);
+    if (edit.kind == EditorEdit::Kind::Transform) {
+        preview(edit.path, forward ? edit.transformAfter : edit.transformBefore);
+    }
     if (autosaveOn) {
         saveLayer(edit.layer);
     }
@@ -177,6 +331,10 @@ auto EditorSession::setAutosave(bool on) -> void {
 }
 
 auto EditorSession::select(const std::string& path) -> std::optional<std::string> {
+    // A prim inside a payload not loaded: selected once it is, the selection kept as it is meanwhile.
+    if (!path.empty() && deferred(path, std::format("select {}", path), [this, path] { return select(path); })) {
+        return std::nullopt;
+    }
     std::string next;
     if (!path.empty()) {
         next = editorStage.editablePath(path);

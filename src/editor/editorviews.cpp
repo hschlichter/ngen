@@ -50,7 +50,33 @@ auto EditorViews::attach(int pid, uint16_t port, const std::string& selection) -
     return std::nullopt;
 }
 
-auto EditorViews::update(const EditorSession& session) -> void {
+auto EditorViews::update(EditorSession& session) -> void {
+    auto previews = session.takePreviews();
+    if (!previews.empty()) {
+        std::vector<RpcServer::ConnectionId> attached;
+        {
+            std::lock_guard lock(mutex);
+            for (auto& [pid, link] : links) {
+                attached.push_back(link.connection);
+                link.view.previewsSent += previews.size();
+            }
+        }
+        for (const auto& [path, local] : previews) {
+            auto matrix = rpc::Json::array();
+            for (int c = 0; c < 4; c++) {
+                for (int r = 0; r < 4; r++) {
+                    matrix.push_back(local[c][r]);
+                }
+            }
+            for (auto connection : attached) {
+                rpc.call(connection, "view.editor.preview", {{"prim", path}, {"matrix", matrix}}, [path](const rpc::Json& response, std::vector<std::byte>) {
+                    if (response.contains("error")) {
+                        LOG_WARNING("Editor", "ViewPreviewFailed", path).text(std::format("a view didn't take the preview of {}: {}", path, response["error"].value("message", std::string("no reason given"))));
+                    }
+                });
+            }
+        }
+    }
     if (session.selectionRevision() == sentRevision) {
         return;
     }

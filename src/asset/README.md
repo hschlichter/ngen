@@ -186,7 +186,8 @@ file alone, so editing one file of a scene repacks that file only. A file's outp
   `boundingVolume`, `prototypes`), its references and payloads (asset id and prim path; an empty id is a reference inside the file), the number of
   `points` it authors, and the mesh and material assets it defines. Asset paths are resolved to asset ids, against the file's folder. Each prim's
   `variantSetNames` and `variants` selections are kept, and a spec inside a variant is a prim spec of its own at its variant path (`/asset{shape=a}`,
-  `/asset{shape=a}Geom`), nested variants included.
+  `/asset{shape=a}Geom`), nested variants included. The attribute names are `isEngineAttribute` (`pack/usd/engineattributes.h`), which
+  ngen-editor shares: the attributes a layer pack keeps are the ones it edits (`src/editor/README.md`).
 - **A mesh pack per prim the file defines with geometry** (`def` of `Mesh`, `Cube`, `Sphere`, `Cylinder`, `Cone`): triangles with position,
   normal, display colour and texture coordinate (44-byte vertices), 32-bit indices, one submesh per `GeomSubset` (named by its path) and one for
   the faces no subset holds, the display colour, and the bounds. Then its meshlets (`pack/meshletbuild.cpp`, meshoptimizer, vendored): vertices

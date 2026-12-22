@@ -26,8 +26,8 @@ the sections below.
 
 1. **Streaming, minimal.** Landed (see Landed). Its follow-ups are under Engine features, Streaming.
 2. **Meshlets, with occlusion culling.** Landed (see Landed). Its follow-ups are under Rendering, Culling.
-3. **Editor, minimal.** Landed (see Landed), with its 3D view. Next: the view's windows as editor panes
-   ([plan_view_windows.md](plan_view_windows.md)); deltas stay in [plan_editor_split.md](plan_editor_split.md).
+3. **Editor, minimal.** Landed (see Landed), with its 3D view and the view's tuning authored through it. Deltas stay in
+   [plan_editor_split.md](plan_editor_split.md).
 4. **Gameplay framework, minimal.** Entities and components on top of the World, a fixed-timestep game loop, input, and game code apart from the
    engine. How game code is hosted (a module the engine loads, or scripting) and what a component is are the plan's decisions; they shape
    everything after. New plan.
@@ -209,6 +209,17 @@ Known gaps, all trigger-gated ([src/rhi/README.md](../src/rhi/README.md)):
 
 Moved here from the sections above when they landed, newest first; the plan holds what was built.
 
+- **The editor responsive on the stream world** — [plan_editor_responsiveness.md](plan_editor_responsiveness.md),
+  [plan_view_incremental_repack.md](plan_view_incremental_repack.md), [ADR 102](adr/0102_editor_stage_loads_nothing_and_works_on_its_own_thread.md),
+  [ADR 103](adr/0103_composer_keeps_what_a_changed_pack_does_not_reach.md). The editor opens with no payload loaded (22.3 s and 16.5 GB to 73 ms
+  and 200 MB) and opens and loads payloads on the stage's own thread, queuing calls meanwhile; its transforms preview in the views at once.
+  A changed layer pack composes again only the contents it reaches, so an edit shows in the view 355 ms after it is saved instead of 1.1 s.
+- **The view's tuning authored through the editor** — [plan_editor_tuning.md](plan_editor_tuning.md),
+  [ADR 101](adr/0101_editor_authors_attributes_where_their_strongest_opinion_is.md). *Author* in the view's LOD and Streaming inspectors (or
+  `view.lod.author`) has the editor write an override where its heuristic is authored, a referenced asset's file included, with undo; the view
+  drops the override when the saved layer holds it. The editor edits the engine's attributes (`prim.setAttribute`) and variant selections
+  (`prim.setVariant`) in Properties; a variant picked in an attached view is an edit. The view's windows stay in its frame
+  ([plan_view_windows.md](plan_view_windows.md) superseded).
 - **The editor's 3D view** — [plan_editor_view_pixels.md](plan_editor_view_pixels.md), after [plan_editor_view.md](plan_editor_view.md);
   [ADR 99](adr/0099_editors_3d_view_is_a_hosted_view_sharing_frames_as_pixels.md), [ADR 100](adr/0100_headless_view_renders_offscreen.md).
   The editor's 3D View pane is an ngen-view in its own process (`--host`), with its own ImGui in the frame. Its frames reach the editor as pixels
