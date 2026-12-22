@@ -1,12 +1,13 @@
 // EditorPanes' tool panes: LOD and Streaming (the scene's heuristics, edited as attributes where they are authored), Camera (the hosted view's
 // camera, driven over its methods), Assets (the asset server the editor links to) and Console (the log of the editor, its view and the asset
-// server, and the editor's console commands).
+// server, and the editor's console commands); and the 3D View pane's buttons (the view's windows, overlays and view mode).
 
 #include "editorpanes.h"
 
 #include "appshell.h"
 #include "editorconsole.h"
 #include "editorsession.h"
+#include "icons.h"
 #include "logevent.h"
 #include "uistyle.h"
 #include "viewcontrols.h"
@@ -215,12 +216,12 @@ auto EditorPanes::drawCamera(EditorSession& session, ViewControls& controls) -> 
         uistyle::property("Follow ground", "The camera keeps its height above the ground under it (view.camera.follow)");
         bool follow = view.cvars.is_object() && view.cvars.value("view.camera.follow", false);
         if (uistyle::checkbox("##follow", &follow)) {
-            controls.call("cvar.set", {{"name", "view.camera.follow"}, {"value", follow}});
+            controls.setCvars({{"view.camera.follow", follow}});
         }
         uistyle::property("Debug camera", "A second camera that watches the main one; the main camera's frustum and trail are drawn (tools.debugcamera.on)");
         bool debug = view.cvars.is_object() && view.cvars.value("tools.debugcamera.on", false);
         if (uistyle::checkbox("##debug", &debug)) {
-            controls.call("cvar.set", {{"name", "tools.debugcamera.on"}, {"value", debug}});
+            controls.setCvars({{"tools.debugcamera.on", debug}});
         }
         if (debug) {
             ImGui::SameLine();
@@ -632,5 +633,176 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
             consoleScrollDown = true;
         }
         ImGui::SetKeyboardFocusHere(-1);
+    }
+}
+
+namespace {
+
+// The view's overlays, as the cvars that switch them, under the heading they are listed by.
+struct Overlay {
+    const char* heading;
+    const char* cvar;
+    const char* label;
+};
+
+constexpr std::array<Overlay, 21> overlays = {{
+    {"Scene", "scene.purposes.guide", "Guides"},
+    {"Scene", "scene.purposes.proxy", "Proxies"},
+    {"Helpers", "tools.overlay.grid", "Grid"},
+    {"Helpers", "tools.overlay.origin", "Origin"},
+    {"Helpers", "tools.overlay.gizmos", "Gizmos"},
+    {"Helpers", "tools.overlay.lightGizmos", "Light gizmos"},
+    {"Helpers", "tools.overlay.selectedAabb", "Selection bounds"},
+    {"Helpers", "tools.overlay.aabbs", "Every instance's bounds"},
+    {"Helpers", "tools.overlay.culled", "Cull results"},
+    {"Helpers", "tools.overlay.cascadeFrusta", "Cascade frusta"},
+    {"LOD", "tools.lod.labels", "Labels"},
+    {"LOD", "tools.lod.gizmo", "Selected root's heuristic"},
+    {"LOD", "tools.lod.gizmoAll", "Every root's heuristic"},
+    {"LOD", "tools.lod.popFlash", "Flash on level change"},
+    {"Streaming", "tools.streaming.bounds", "Bounds"},
+    {"Streaming", "tools.streaming.rings", "Selected root's radii"},
+    {"Streaming", "tools.streaming.ringsAll", "Every root's radii"},
+    {"Streaming", "tools.streaming.labels", "Labels"},
+    {"Frame", "ui.overlay.budget", "Frame budget"},
+    {"Frame", "render.overlay.buffer", "G-buffer strip"},
+    {"Frame", "render.overlay.shadow", "Shadow map strip"},
+}};
+
+// A cvar of the view as a menu item that switches it; its description is the tooltip. Nothing when the view has no such cvar.
+auto cvarToggle(ViewControls& controls, const ViewControls::State& view, const char* name, const char* label) -> void {
+    if (!view.cvarInfo.contains(name)) {
+        return;
+    }
+    auto value = view.cvars.value(name, nlohmann::json());
+    bool on = value.is_boolean() && value.get<bool>();
+    // Labels repeat under different headings (LOD's and Streaming's Labels): the ID is the cvar's name.
+    auto item = std::format("{}##{}", label, name);
+    if (ImGui::MenuItem(item.c_str(), nullptr, on)) {
+        controls.setCvars({{name, !on}});
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s (%s)", view.cvarInfo[name].value("description", std::string()).c_str(), name);
+    }
+}
+
+// An enum cvar of the view as radio items, one per choice.
+auto cvarChoices(ViewControls& controls, const ViewControls::State& view, const char* name) -> void {
+    if (!view.cvarInfo.contains(name)) {
+        ImGui::TextDisabled("The view has no %s.", name);
+        return;
+    }
+    const auto& info = view.cvarInfo[name];
+    auto current = view.cvars.value(name, nlohmann::json()).dump();
+    auto choices = info.value("choices", nlohmann::json::array());
+    auto labels = info.value("labels", nlohmann::json::array());
+    for (size_t i = 0; i < choices.size(); i++) {
+        const auto& choice = choices[i];
+        if (!choice.is_string()) {
+            continue;
+        }
+        // The label a menu shows, the name when the view gives none; the ID is the name.
+        auto label = i < labels.size() && labels[i].is_string() ? labels[i].get<std::string>() : choice.get<std::string>();
+        auto item = std::format("{}##{}", label, choice.get<std::string>());
+        bool on = choice.dump() == current;
+        if (ImGui::MenuItem(item.c_str(), nullptr, on)) {
+            controls.setCvars({{name, choice}});
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s %s", name, choice.get<std::string>().c_str());
+        }
+    }
+}
+
+// Whether a cvar of the view is not at its default.
+auto changed(const ViewControls::State& view, const char* name) -> bool {
+    if (!view.cvarInfo.contains(name)) {
+        return false;
+    }
+    return !view.cvarInfo[name].value("isDefault", true);
+}
+
+} // namespace
+
+auto EditorPanes::drawViewToolbar(ViewControls& controls) -> void {
+    auto view = controls.snapshot();
+    // A popup opens under the button that opened it.
+    auto underButton = [] {
+        ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 2.0f), ImGuiCond_Appearing);
+    };
+    bool anyWindowOpen = std::ranges::any_of(view.windows, [](const ViewControls::Window& window) {
+        return window.open;
+    });
+    if (uiwidgets::iconButton("windows", uiwidgets::Icon::Windows, "The view's windows: its debugging tools, drawn in its frame", anyWindowOpen)) {
+        ImGui::OpenPopup("##viewwindows");
+    }
+    underButton();
+    if (ImGui::BeginPopup("##viewwindows")) {
+        if (view.windows.empty()) {
+            ImGui::TextDisabled("Asking the view for its windows...");
+        }
+        std::string menu;
+        for (const auto& window : view.windows) {
+            if (window.menu != menu) {
+                menu = window.menu;
+                ImGui::SeparatorText(menu.c_str());
+            }
+            auto item = std::format("{}##{}", window.title, window.name);
+            if (ImGui::MenuItem(item.c_str(), nullptr, window.open)) {
+                controls.openWindow(window.name, !window.open);
+            }
+        }
+        ImGui::EndPopup();
+    }
+
+    ImGui::SameLine();
+    bool overlayChanged = std::ranges::any_of(overlays, [&](const Overlay& overlay) {
+        return changed(view, overlay.cvar);
+    });
+    if (uiwidgets::iconButton("overlays", uiwidgets::Icon::Overlays, "What the view draws over the picture: helpers, the LOD and streaming tools' overlays, the frame's strips", overlayChanged)) {
+        ImGui::OpenPopup("##viewoverlays");
+    }
+    underButton();
+    if (ImGui::BeginPopup("##viewoverlays")) {
+        if (view.cvarInfo.empty()) {
+            ImGui::TextDisabled("Asking the view for its settings...");
+        }
+        std::string heading;
+        for (const auto& overlay : overlays) {
+            if (heading != overlay.heading) {
+                heading = overlay.heading;
+                ImGui::SeparatorText(overlay.heading);
+            }
+            cvarToggle(controls, view, overlay.cvar, overlay.label);
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Defaults", nullptr, false, overlayChanged)) {
+            auto values = nlohmann::json::object();
+            for (const auto& overlay : overlays) {
+                if (changed(view, overlay.cvar)) {
+                    // Every overlay is a bool; its default comes as text.
+                    values[overlay.cvar] = view.cvarInfo[overlay.cvar].value("default", std::string()) == "true";
+                }
+            }
+            controls.setCvars(values);
+        }
+        ImGui::EndPopup();
+    }
+
+    ImGui::SameLine();
+    bool shadingChanged = changed(view, "render.view.mode") || changed(view, "render.view.debug");
+    if (uiwidgets::iconButton("viewmode", uiwidgets::Icon::ViewMode, "How the view shades the picture: lit, a G-buffer target, a debug view", shadingChanged)) {
+        ImGui::OpenPopup("##viewmode");
+    }
+    underButton();
+    if (ImGui::BeginPopup("##viewmode")) {
+        ImGui::SeparatorText("View mode");
+        cvarChoices(controls, view, "render.view.mode");
+        ImGui::SeparatorText("Debug view");
+        cvarChoices(controls, view, "render.view.debug");
+        ImGui::SeparatorText("Render");
+        cvarToggle(controls, view, "render.antialiasing", "Anti-aliasing (FXAA)");
+        cvarToggle(controls, view, "render.prepass", "Depth prepass");
+        ImGui::EndPopup();
     }
 }

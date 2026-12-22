@@ -761,6 +761,7 @@ auto main(int argc, char** argv) -> int {
             .link(rpccore)
             .link(logLib)
             .link(uistyle)
+            .link(uiwidgets)
             .link(freetype)
             .link(imgui);
     auto editorTool =
@@ -778,6 +779,7 @@ auto main(int argc, char** argv) -> int {
             .link(tracy)
             .link(cvar)
             .link(uistyle)
+            .link(uiwidgets)
             .link(freetype)
             .link(imgui)
             .link_flags(sdl3_libs)

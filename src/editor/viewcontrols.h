@@ -13,9 +13,10 @@
 #include <vector>
 
 // What the editor sets and reads of the 3D View pane's hosted view, over its methods (src/editor/README.md, "The 3D View"): the gizmo tool
-// the toolbar picks (view.gizmo.tool), the view's debugging windows the Debug menu opens (view.ui.windows, view.ui.window), the line the
+// the toolbar picks (view.gizmo.tool), the view's debugging windows the 3D View's Windows button opens (view.ui.windows, view.ui.window), the line the
 // status bar shows (view.status), and the camera and its bookmarks the Camera pane drives (view.camera.*, the camera cvars). The editor keeps
-// the tool: a new view is given it once it attaches.
+// the tool: a new view is given it once it attaches. The view's overlays and view modes are cvars: all of them are read twice a second (the
+// 3D View pane's Overlays and View Mode buttons, the Camera pane's switches) and set with cvar.set.
 //
 // Calls go out on the main thread and their answers come back on the endpoint's I/O thread, kept under a lock; a kind of call is not sent
 // again while one is unanswered.
@@ -37,9 +38,10 @@ public:
         bool toolDrawn = false; // the view draws the gizmos (it is attached to an editor)
         nlohmann::json status;  // view.status: frameMs, fps, scene, text
         std::vector<Window> windows;
-        nlohmann::json camera;                           // view.camera.get: x, y, z, yaw, pitch
-        nlohmann::json cvars = nlohmann::json::object(); // the camera's switches: view.camera.follow, tools.debugcamera.on, by name
-        std::vector<nlohmann::json> sceneCameras;        // view.camera.list
+        nlohmann::json camera;                              // view.camera.get: x, y, z, yaw, pitch
+        nlohmann::json cvars = nlohmann::json::object();    // every cvar's value, by name (cvar.get)
+        nlohmann::json cvarInfo = nlohmann::json::object(); // every cvar as cvar.get answers it (default, description, choices), by name
+        std::vector<nlohmann::json> sceneCameras;           // view.camera.list
         std::vector<Bookmark> bookmarks;
         std::string lastError; // the last call that failed, and why
         uint64_t callsSent = 0;
@@ -55,8 +57,11 @@ public:
     auto setTool(const std::string& tool) -> std::optional<std::string>;
     auto tool() const -> std::string;
     auto openWindow(const std::string& name, bool open) -> void;
-    // Calls a method of the view and asks for the camera again after: view.camera.set, frame, use, the bookmarks', cvar.set.
+    // Calls a method of the view and asks for the camera again after: view.camera.set, frame, use, the bookmarks'.
     auto call(const std::string& method, const nlohmann::json& params) -> void;
+    // Sets cvars of the view ({name: value}), held here at once so a toggle shows its new state before the next read. Never dropped as a
+    // repeat of an unanswered call.
+    auto setCvars(const nlohmann::json& values) -> void;
     auto record() const -> nlohmann::json;
 
 private:
@@ -72,4 +77,6 @@ private:
     std::chrono::steady_clock::time_point lastWindows;
     std::chrono::steady_clock::time_point lastCamera;
     std::chrono::steady_clock::time_point lastBookmarks;
+    std::chrono::steady_clock::time_point lastCvars;
+    uint64_t cvarSets = 0; // counts the sets, each its own kind of call
 };

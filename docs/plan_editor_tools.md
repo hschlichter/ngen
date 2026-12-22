@@ -108,6 +108,9 @@ Removed: `view.lod.author`, `lod-author`, the override and radii requests, the `
 15. Editor, added after the first pass: a Console pane (`EditorConsole`): the log of the editor, the hosted view and the asset server as one
     list, filtered by process, severity and text, with a command line that runs the editor's console commands; the Assets pane's Log tab moves
     into it. `ConsoleCommands::run` gains an overload that hands back the method's answer, and `names()`.
+16. Editor, added after the first pass: the Debug menu leaves the menu bar. The 3D View pane's line is the view's toolbar: icon buttons for
+    its windows, its overlays (the cvars that switch them) and its view mode, each a popup, and Reconnect as an icon; the icons are drawn as
+    shapes (`uiwidgets::Icon`, `iconButton`). `ViewControls` reads every cvar of the view twice a second and sets them with `cvar.set`.
 
 ## Visibility
 
@@ -146,6 +149,8 @@ Removed: `view.lod.author`, `lod-author`, the override and radii requests, the `
   view reaches them through cvars and keys 1 to 5.
 
 - The pane buttons left the toolbar once the menu bar's Window menu opened every pane.
+- The Debug menu left the menu bar: what acts on the view is on the 3D View pane's line, beside the picture it acts on, with the overlays and
+  view modes, which had no way in from the editor before.
 - The Assets pane has no Log tab: the server's log is in the Console, beside the editor's and the view's.
 
 ## Results

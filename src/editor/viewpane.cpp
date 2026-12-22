@@ -2,6 +2,7 @@
 
 #include "appshell.h"
 #include "editorviews.h"
+#include "icons.h"
 #include "log.h"
 #include "profile.h"
 #include "rpcregistry.h"
@@ -332,17 +333,22 @@ auto ViewPane::forwardInput(appshell::Shell& appShell, ImVec2 imageMin, ImVec2 i
     send(std::move(events));
 }
 
-auto ViewPane::draw(appshell::Shell& appShell) -> void {
+auto ViewPane::draw(appshell::Shell& appShell, const std::function<void()>& toolbar) -> void {
     auto state = process->state();
     bool alive = state != ViewProcess::State::Stopped;
 
-    // The pane's line: the view's state, and its buttons. What is inside the frame (the line's colour) is the running engine, for debugging;
-    // what is outside is the editor.
+    // The pane's line: the buttons that act on the view, its state, and Reconnect. What is inside the frame (the line's colour) is the
+    // running engine, for debugging; what is outside is the editor.
+    ImGui::BeginDisabled(!running());
+    toolbar();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
     if (alive) {
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(hostedViewAccent), "ngen-view, pid %d", process->pid());
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("The running engine: what is inside the frame is ngen-view's, for debugging (its windows are in the editor's Debug menu). "
-                              "The editor, outside it, edits the scene.");
+            ImGui::SetTooltip("The running engine: what is inside the frame is ngen-view's, for debugging (the buttons before this open its windows, "
+                              "its overlays and its view modes). The editor, outside it, edits the scene.");
         }
         if (shown) {
             ImGui::SameLine();
@@ -361,9 +367,9 @@ auto ViewPane::draw(appshell::Shell& appShell) -> void {
     } else {
         ImGui::TextDisabled("The view is stopped.");
     }
-    float button = ImGui::CalcTextSize("Reconnect").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    float button = ImGui::GetFrameHeight();
     ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - button));
-    if (ImGui::Button("Reconnect")) {
+    if (uiwidgets::iconButton("reconnect", uiwidgets::Icon::Reconnect, "Reconnect: start a new view, stopping the one there is, at the camera of the last frame")) {
         reconnect();
     }
 

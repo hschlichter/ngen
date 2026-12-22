@@ -230,6 +230,19 @@ Enum::Enum(std::string name, std::vector<std::string> choices, size_t defaultInd
     assert(defaultIndex < names.size());
 }
 
+Enum::Enum(std::string name, std::vector<std::string> choices, std::vector<std::string> choiceLabels, size_t defaultIndex, std::string description)
+    : Value(std::move(name), std::move(description)), names(std::move(choices)), labels(std::move(choiceLabels)), value(defaultIndex), defaultValue(defaultIndex) {
+    assert(defaultIndex < names.size());
+    assert(labels.size() == names.size());
+}
+
+auto Enum::label(size_t index) const -> const std::string& {
+    if (index < labels.size()) {
+        return labels[index];
+    }
+    return names[index];
+}
+
 auto Enum::get() const -> size_t {
     checkThread();
     return value;

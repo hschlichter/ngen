@@ -33,7 +33,9 @@ record shows the style and no method changes it; the view's `view.ui.windows` sa
   fill barely lightens on the dark field colour) and a checked one the lighter accent; the label turns white. Every checkbox and radio
   button in the tools uses them in place of `ImGui::Checkbox` and `ImGui::RadioButton`, with the same arguments. A combo is an inset value
   with a raised arrow.
-- **Tabs.** The selected tab has the panel's colour, so it joins the panel below it, and the accent line above it. ImGui draws that line only
+- **Tabs.** The selected tab has the panel's colour, so it joins the panel below it, and the accent line above it. A docked window's first
+  panel starts right under its tab bar and spans the window's width, past the window's top and side padding, with square top corners
+  (`beginPanel`), so the tab and its panel are one shape; the bottom padding stays, the gap to the pane below. ImGui draws that line only
   for a tab bar that asks for it: pass `ImGuiTabBarFlags_DrawSelectedOverline` to `ImGui::BeginTabBar`, as every tab bar in the tools does.
 - **Shapes.** Windows round their corners by 4 px, widgets by 3 px. Widgets are flat: only windows, popups, child frames and tables have
   borders. The padding is roomier than ImGui's default. Windows have no collapse arrow; a double-click on the title still collapses one.

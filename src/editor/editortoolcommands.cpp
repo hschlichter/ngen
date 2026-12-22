@@ -112,7 +112,7 @@ auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console,
     registry.add(
         {
             .name = "editor.debugWindow",
-            .summary = "Opens or closes one of the 3D View's debugging windows (the Debug menu), by the name view.ui.windows gives it; it draws in the view's frame.",
+            .summary = "Opens or closes one of the 3D View's debugging windows (the 3D View's Windows button), by the name view.ui.windows gives it; it draws in the view's frame.",
             .params = {requiredField("name", RpcType::String, "the window's name: renderdebug, framedebugger, world, lod, ..."), requiredField("open", RpcType::Bool, "open or close it")},
             .result = "{name, open}",
         },

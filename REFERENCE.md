@@ -238,7 +238,7 @@ The asset server serves only its own methods (next section), and no `rpc.*`.
 | `rpc.version` | Protocol version and endpoint kind. |
 | `introspect.list` | The records this endpoint gives. |
 | `introspect.get` | One record as JSON. |
-| `cvar.get` | One value by name, or every one under a prefix. |
+| `cvar.get` | One value by name, or every one under a prefix; an enum's `choices` and their display `labels`. |
 | `cvar.set` | One value, or several as `{values: {name: value}}`; nothing is set when one fails. |
 | `cvar.reset` | Reset a value, a prefix, or all. |
 | `view.camera.get` | A camera's position and yaw/pitch. |
@@ -248,7 +248,7 @@ The asset server serves only its own methods (next section), and no `rpc.*`.
 | `view.streaming.inspect` | One streaming root as the Streaming window shows it. |
 | `view.lodgroups` | LOD groups under a path, with what the GPU wants and draws (answers frames later). |
 | `view.editor.attach`, `view.editor.select`, `view.editor.preview` | The editor link: attach to an editor; the editor's selection; a transform the editor edited, held as a local opinion until its layer arrives. |
-| `view.ui.windows` | Every window the menu bar opens: `{windows: [{name, title, menu, open}], hosted}`. A hosted view's editor lists them in its Debug menu. |
+| `view.ui.windows` | Every window the menu bar opens: `{windows: [{name, title, menu, open}], hosted}`. A hosted view's editor lists them under its 3D View's Windows button. |
 | `view.ui.window {name, open}` | Open or close one of them; answers `{name, open}`. |
 | `view.status` | What the status bar shows: `{frameMs, fps, gpuMs, scene, ready, text}`. |
 | `log.subscribe`, `log.unsubscribe` | Log stream (answered by the endpoint itself; not in `rpc.describe`). |
@@ -413,7 +413,7 @@ is a USD file relative to it. It starts its 3D View's ngen-view (`--host`), whic
 | `view-reconnect` | `viewpane.reconnect` | Start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame. |
 | `view-resize <w> <h>` | `viewpane.resize {width, height}` | The size the view renders at, in pixels; `0 0` follows the pane. |
 | `tool [select\|translate\|rotate\|scale]` | `editor.tool {tool?}` | The gizmo tool the 3D View draws on the selection (the toolbar's). |
-| | `editor.debugWindow {name, open}` | Open or close one of the 3D View's debugging windows (the Debug menu). |
+| | `editor.debugWindow {name, open}` | Open or close one of the 3D View's debugging windows (its Windows button). |
 | `repack <asset>...` | `assets.repack {ids}` | Have the asset server pack the assets again (the Assets pane's Repack). |
 | `help` (Console only) | `editor.console {line}` | Run a console line as the Console pane's command line does; the answer is logged (`ConsoleAnswered`). |
 

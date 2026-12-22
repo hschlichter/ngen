@@ -566,7 +566,7 @@ renders (`src/editor/README.md`). It is headless, as above, with these differenc
   showed), so selections and gizmo edits take the path above.
 - **Its UI is the engine's debugging over the editor's picture.** `ViewUI::setHosted` drops the menu bar and the status bar, and
   `uistyle::applyHosted` gives the windows a near-black, slightly see-through look with a teal accent, rgb(64, 170, 200), the colour the
-  editor frames the picture in, so what is the view's reads apart from the editor around it. The editor's Debug menu opens the windows
+  editor frames the picture in, so what is the view's reads apart from the editor around it. The editor's 3D View opens the windows from its line
   (`view.ui.windows` lists those the menu bar opens, `{windows: [{name, title, menu, open}], hosted}`; `view.ui.window {name, open}` opens
   one) and its status line shows `view.status` (`{frameMs, fps, gpuMs, scene, ready, text}`, `text` the status bar's line). The Ctrl chords
   (the windows', Ctrl+W, Ctrl+B, Ctrl+D, Ctrl+1 to 5) are the editor's; flight, picking, gizmo drags and 1 to 5 stay. The View menu's

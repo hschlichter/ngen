@@ -355,6 +355,25 @@ auto beginWindow(const char* name, bool* open, ImGuiWindowFlags flags) -> bool {
 }
 
 auto beginPanel(const char* id, ImVec2 size, ImGuiWindowFlags flags, ImGuiChildFlags childFlags) -> bool {
+    // The first panel of a docked window, under its tab bar, starts at the tabs, past the window's top padding, with square top corners: the
+    // selected tab, in the panel's colour, runs into it as one shape.
+    auto* window = ImGui::GetCurrentWindow();
+    bool underTabs = window->DockIsActive && !window->DockNode->IsHiddenTabBar() && ImGui::GetCursorPos().y == ImGui::GetCursorStartPos().y;
+    if (underTabs) {
+        // As wide as the window and the tab bar, past the side padding too (a window without a horizontal scrollbar takes it); the bottom
+        // keeps its padding, the gap to the pane below.
+        const auto& padding = ImGui::GetStyle().WindowPadding;
+        auto avail = ImGui::GetContentRegionAvail();
+        auto width = ImGui::CalcItemSize(size, avail.x, avail.y).x;
+        if (size.x <= 0.0f) {
+            width += 2.0f * padding.x;
+            size.x = width;
+        }
+        ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() - padding.x, ImGui::GetCursorPosY() - padding.y));
+        // Under the panel's rounded top corners, in the panel's colour: the window's draw list is drawn before the panel's.
+        auto top = ImGui::GetCursorScreenPos();
+        window->DrawList->AddRectFilled(top, ImVec2(top.x + width, top.y + ImGui::GetStyle().ChildRounding + 1.0f), ImGui::GetColorU32(palette.base));
+    }
     // ChildBg is read when the child begins, so the colour can be popped at once.
     ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.base);
     bool visible = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding | childFlags, flags);

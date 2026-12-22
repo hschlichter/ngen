@@ -12,6 +12,7 @@ constexpr auto statusInterval = std::chrono::milliseconds(250);
 constexpr auto windowsInterval = std::chrono::seconds(1);
 constexpr auto cameraInterval = std::chrono::milliseconds(250);
 constexpr auto bookmarksInterval = std::chrono::seconds(2);
+constexpr auto cvarsInterval = std::chrono::milliseconds(500);
 
 constexpr std::array<const char*, 4> tools = {"select", "translate", "rotate", "scale"};
 
@@ -66,6 +67,7 @@ auto ViewControls::update(EditorViews& editorViews, int pid, bool cameraShown) -
             lastWindows = {};
             lastCamera = {};
             lastBookmarks = {};
+            lastCvars = {};
         }
         if (pid != 0 && toolSentTo != pid) {
             toolSentTo = pid;
@@ -105,6 +107,25 @@ auto ViewControls::update(EditorViews& editorViews, int pid, bool cameraShown) -
             }
         });
     }
+    if (now - lastCvars >= cvarsInterval) {
+        lastCvars = now;
+        uint64_t setsBefore = 0;
+        {
+            std::lock_guard lock(mutex);
+            setsBefore = cvarSets;
+        }
+        ask("cvars", "cvar.get", nlohmann::json::object(), [this, setsBefore](const nlohmann::json& result) {
+            // A read sent before a set would bring back the old values: the next one reads them.
+            if (cvarSets != setsBefore) {
+                return;
+            }
+            for (const auto& value : result.value("values", nlohmann::json::array())) {
+                auto name = value.value("name", std::string());
+                state.cvars[name] = value.value("value", nlohmann::json());
+                state.cvarInfo[name] = value;
+            }
+        });
+    }
     if (!cameraShown) {
         return;
     }
@@ -112,16 +133,6 @@ auto ViewControls::update(EditorViews& editorViews, int pid, bool cameraShown) -
         lastCamera = now;
         ask("camera", "view.camera.get", nlohmann::json::object(), [this](const nlohmann::json& result) {
             state.camera = result;
-        });
-        ask("follow", "cvar.get", {{"name", "view.camera.follow"}}, [this](const nlohmann::json& result) {
-            for (const auto& value : result.value("values", nlohmann::json::array())) {
-                state.cvars[value.value("name", std::string())] = value.value("value", nlohmann::json());
-            }
-        });
-        ask("debugcamera", "cvar.get", {{"name", "tools.debugcamera.on"}}, [this](const nlohmann::json& result) {
-            for (const auto& value : result.value("values", nlohmann::json::array())) {
-                state.cvars[value.value("name", std::string())] = value.value("value", nlohmann::json());
-            }
         });
     }
     if (now - lastBookmarks >= bookmarksInterval) {
@@ -184,6 +195,18 @@ auto ViewControls::call(const std::string& method, const nlohmann::json& params)
     ask(method, method, params, [](const nlohmann::json&) {});
     lastCamera = {};
     lastBookmarks = {};
+}
+
+auto ViewControls::setCvars(const nlohmann::json& values) -> void {
+    uint64_t set = 0;
+    {
+        std::lock_guard lock(mutex);
+        for (const auto& [name, value] : values.items()) {
+            state.cvars[name] = value;
+        }
+        set = ++cvarSets;
+    }
+    ask(std::format("cvar.set {}", set), "cvar.set", {{"values", values}}, [](const nlohmann::json&) {});
 }
 
 auto ViewControls::record() const -> nlohmann::json {

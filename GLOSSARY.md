@@ -47,8 +47,9 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Hosted view** — an ngen-view started by the editor with `--host=<fd>`: headless, copying each frame, its own ImGui UI drawn in, into the
   *shared frames* the editor shows in its 3D View pane; input from the pane over RPC (`view.host.input`), as SDL events. A crash in it leaves
   the editor standing (`HostedView`, `src/view/README.md`). Its UI has no menu or status bar and the darker hosted style
-  (`uistyle::applyHosted`); the editor opens its windows (`view.ui.windows`, `view.ui.window`) and shows its status (`view.status`). Inside
-  its frame is the running engine, for debugging; outside it, the editor.
+  (`uistyle::applyHosted`); the editor's 3D View pane opens its windows (`view.ui.windows`, `view.ui.window`) and sets its overlays and
+  view mode (`cvar.set`) from its line, and the editor shows its status (`view.status`). Inside its frame is the running engine, for
+  debugging; outside it, the editor.
 - **Shared frames** (`src/sharedframes`) — the memory a hosted view and the editor share: a memfd with three slots of pixels that go round as a
   triple buffer. The view's `Writer` publishes, the editor's `Reader` takes the newest.
 - **App shell** (`src/appshell`) — what a windowed tool runs in: the window and its backend, the frame loop, the RPC endpoint, `--script`,

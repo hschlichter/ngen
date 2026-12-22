@@ -27,7 +27,7 @@ so the order translation units construct their values in doesn't matter; a name 
 | `cvar::Bool` | a bool | `true`/`false`, `on`/`off`, `1`/`0` |
 | `cvar::Int` | an `int64_t`, an optional range | a whole number in the range |
 | `cvar::Float` | a `double`, an optional range | a number in the range |
-| `cvar::Enum` | one of named choices, as its index | a choice's name |
+| `cvar::Enum` | one of named choices, as its index, and optionally a label per choice for menus (`label(i)`; `cvar.get`'s `labels`) | a choice's name |
 | `cvar::Vec3` | three floats: a colour or a vector | `x,y,z` |
 
 `set` checks the range and the choices and leaves the value unchanged on an error, which says why; `setText` parses first. Every value has

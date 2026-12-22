@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -40,7 +41,8 @@ public:
     auto update(appshell::Shell& shell, const std::string& scene) -> void;
     // The pane's contents: the frame, the view's state, Reconnect; forwards the input over the image. The texture lives as long as the
     // shell's renderer, and the view ends by itself when the editor has (HostedView watches its parent), so nothing is stopped at the end.
-    auto draw(appshell::Shell& shell) -> void;
+    // `toolbar` draws the buttons at the start of the pane's line, which act on the view (the editor's: its windows, overlays, view mode).
+    auto draw(appshell::Shell& shell, const std::function<void()>& toolbar) -> void;
 
     // viewpane.reconnect: stops the view there is and starts a new one.
     auto reconnect() -> void;

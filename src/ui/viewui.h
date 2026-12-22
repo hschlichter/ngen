@@ -81,7 +81,7 @@ public:
     // The windows view.window opens and closes, by name.
     static constexpr std::array windowNames = {"memory", "capture", "framedebugger", "gpuscene", "counters", "shaders", "culling", "assets", "lod", "streaming", "camera", "renderdebug", "framegraph", "performance", "cvars", "world"};
     // Every window the menu bar opens, in its order: its name (windowNames'), its title, and the menu it is in. view.ui.windows lists them,
-    // so a hosted view's editor can open them from its own Debug menu.
+    // so a hosted view's editor can open them from its 3D View pane.
     struct WindowInfo {
         const char* name;
         const char* title;
@@ -104,7 +104,7 @@ public:
         {"memory", "Memory", "Perf"},
         {"cvars", "Cvars", "Settings"},
     }};
-    // A view the editor hosts (--host): no menu bar and no status bar (the editor's Debug menu opens the windows, its status line shows
+    // A view the editor hosts (--host): no menu bar and no status bar (the editor's 3D View pane opens the windows, its status line shows
     // the status), the hosted style (uistyle::applyHosted), and of the shortcuts only the debug views' 1 to 5; the editor owns the rest.
     auto setHosted(bool on) -> void { hosted = on; }
     auto isHosted() const -> bool { return hosted; }

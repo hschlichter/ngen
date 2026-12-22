@@ -50,7 +50,7 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
     registry.add(
         {
             .name = "view.ui.windows",
-            .summary = "Every window the view's menu bar opens, in its order: by name (view.window's), title and menu, and whether it is open. An editor hosting the view lists them in its Debug menu.",
+            .summary = "Every window the view's menu bar opens, in its order: by name (view.window's), title and menu, and whether it is open. An editor hosting the view lists them under its 3D View's Windows button.",
             .result = "{windows: [{name, title, menu, open}], hosted}",
         },
         [&ui](const Json&, RpcResponder responder) {

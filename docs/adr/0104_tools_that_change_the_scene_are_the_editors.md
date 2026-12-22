@@ -32,7 +32,8 @@ Decided by Henrik on 2026-12-22, as recommended, on a branch to see how it feels
 - **Assets is first class in the editor**, on the asset server itself (a `packs` record listing the tasks); the view keeps its Assets
   window on its own client.
 - **The boundary is visible**: the hosted view draws in a darker style, no menu bar, no status bar, and takes no window shortcut; its windows
-  open from the editor's Debug menu, its status is in the editor's status line, and its image is framed in its colour.
+  open from the 3D View pane's own line (at first the editor's Debug menu), its status is in the editor's status line, and its image is
+  framed in its colour.
 - Rejected:
   - the editor showing the view's live LOD and streaming numbers, read from its records: a second copy of the windows over JSON;
   - a tuning preview through the view's overrides: keeps the override path the change removes;
@@ -44,7 +45,7 @@ Decided by Henrik on 2026-12-22, as recommended, on a branch to see how it feels
 - Easier: one place to edit the scene; the view's tools library loses the override, author and redirect paths; an agent drives the hosted
   view through the editor (`editor.tool`, the `hostedview` record) or the view's own methods.
 - Harder: tuning waits for the repack, about 350 ms on the stream world, where an override showed at once; the LOD and Streaming panes list
-  what the editor has loaded, not what the view streams; the Camera and Debug menu depend on the hosted view answering.
+  what the editor has loaded, not what the view streams; the Camera pane and the 3D View's buttons depend on the hosted view answering.
 
 ## Verification
 

@@ -207,7 +207,13 @@ auto cvarEntryJson(const cvar::Value& value) -> Json {
     } else if (value.type() == cvar::Type::Float) {
         range = &static_cast<const cvar::Float&>(value).range();
     } else if (value.type() == cvar::Type::Enum) {
-        out["choices"] = static_cast<const cvar::Enum&>(value).choices();
+        const auto& typed = static_cast<const cvar::Enum&>(value);
+        out["choices"] = typed.choices();
+        auto labels = Json::array();
+        for (size_t i = 0; i < typed.choices().size(); i++) {
+            labels.push_back(typed.label(i));
+        }
+        out["labels"] = labels;
     }
     if (range != nullptr && range->min) {
         out["min"] = *range->min;
@@ -269,7 +275,7 @@ auto registerCvarCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             .name = "cvar.get",
             .summary = "Cvars (src/cvar/README.md): the one by a name, or every one under a prefix (all without one); each with its type, value, default, description and range or choices.",
             .params = {optionalField("name", RpcType::String, "a value's name, or a prefix such as render.shadow")},
-            .result = "{values: [{name, type, value, default, isDefault, description, min?, max?, choices?}]}",
+            .result = "{values: [{name, type, value, default, isDefault, description, min?, max?, choices?, labels?}]}",
         },
         [](const Json& p, RpcResponder responder) { responder.respond(cvarRecord(p.value("name", std::string()))); });
     registry.add(

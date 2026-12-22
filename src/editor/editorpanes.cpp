@@ -201,7 +201,9 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         uistyle::endPanel();
     });
     panes.drawPane("3D View", [&] {
-        viewPane.draw(shell);
+        viewPane.draw(shell, [&] {
+            drawViewToolbar(controls);
+        });
     });
     panes.drawPane("Properties", [&] {
         if (uistyle::beginPanel("##properties")) {
@@ -307,28 +309,6 @@ auto EditorPanes::drawMenuBar(appshell::Shell& shell, EditorSession& session, Vi
     }
     // The hosted view's windows, by the menu they are in there: they open in the 3D View's frame, as the running engine's.
     auto view = controls.snapshot();
-    if (ImGui::BeginMenu("Debug")) {
-        if (view.pid == 0) {
-            ImGui::TextDisabled("The 3D View's ngen-view isn't attached.");
-        } else if (view.windows.empty()) {
-            ImGui::TextDisabled("Asking the 3D View for its windows...");
-        }
-        std::string menu;
-        for (const auto& window : view.windows) {
-            if (window.menu != menu) {
-                if (!menu.empty()) {
-                    ImGui::Separator();
-                }
-                menu = window.menu;
-                ImGui::TextDisabled("%s", menu.c_str());
-            }
-            bool open = window.open;
-            if (ImGui::MenuItem(window.title.c_str(), nullptr, &open)) {
-                controls.openWindow(window.name, open);
-            }
-        }
-        ImGui::EndMenu();
-    }
     if (ImGui::BeginMenu("Window")) {
         auto& panes = shell.panes();
         for (const auto& name : panes.names()) {

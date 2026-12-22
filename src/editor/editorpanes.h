@@ -56,6 +56,8 @@ private:
     auto drawCamera(EditorSession& session, ViewControls& controls) -> void;
     auto drawAssets(EditorAssets& assets) -> void;
     auto drawConsole(appshell::Shell& shell, EditorConsole& console) -> void;
+    // The 3D View pane's buttons: the view's windows, its overlays and its view mode, each a popup.
+    auto drawViewToolbar(ViewControls& controls) -> void;
     auto drawTree(EditorSession& session, const std::string& path, int depth) -> void;
     auto drawProperties(EditorSession& session) -> void;
     auto drawAttributes(EditorSession& session, const std::string& path) -> void;

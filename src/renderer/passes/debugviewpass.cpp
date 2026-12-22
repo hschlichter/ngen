@@ -329,6 +329,7 @@ namespace rendercvars {
 
 cvar::Enum debugView{"render.view.debug",
                      std::vector<std::string>(debugViewNames.begin(), debugViewNames.end()),
+                     std::vector<std::string>(debugViewLabels.begin(), debugViewLabels.end()),
                      0,
                      "A debug view drawn in place of the lit image: wireframe, triangle size, overdraw, instance, mesh, material and primitive IDs, UVs, "
                      "streaming state, meshlets and the test that culls each meshlet."};

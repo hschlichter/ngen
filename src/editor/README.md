@@ -186,7 +186,7 @@ a payload not loaded: the call is made once the stage is back, and the log says 
 | `viewpane.resize {width, height}` | `view-resize <w> <h>` | the size the view renders at, in pixels, for a script; `0 0` follows the pane again |
 | `editor.tool {tool?}` | `tool [select\|translate\|rotate\|scale]` | the gizmo tool the 3D View draws; without one answers it |
 | `assets.repack {ids}` | `repack <asset>...` | has the asset server pack the assets again, though their cache is up to date |
-| `editor.debugWindow {name, open}` | | opens or closes one of the 3D View's debugging windows, as the Debug menu does |
+| `editor.debugWindow {name, open}` | | opens or closes one of the 3D View's debugging windows, as its Windows button does |
 | `editor.console {line}` | | runs a console line as the Console pane's command line does; its answer is logged (`ConsoleAnswered`), not returned |
 
 The shell adds `app.window`, `app.pane`, `app.layout.reset`, `app.screenshot`, `app.history.back`, `app.history.forward` and
@@ -225,18 +225,25 @@ record.
 
 **Where the editor stops and the view starts.** Inside the 3D View's frame is the running engine, for debugging; everything outside it is the
 editor, which edits the scene and manages the project. The frame and the view's line in the pane are in the view's colour (teal), and the
-hosted view draws its windows in a darker style of its own; it draws no menu bar or status bar, and takes no window shortcut: its windows open
-from the editor's Debug menu, its status is in the editor's status line, and the editor owns the shortcuts. The view keeps what acts on the
-picture: flying, picking, the gizmos' drags and the debug views (1 to 5).
+hosted view draws its windows in a darker style of its own; it draws no menu bar or status bar, and takes no window shortcut: what acts on the
+view is on the 3D View pane's own line (its windows, overlays and view mode), its status is in the editor's status line, and the editor owns
+the shortcuts. The view keeps what acts on the picture: flying, picking, the gizmos' drags and the debug views (1 to 5).
 
-- **Menu bar**: File (Open, Save, Autosave, Quit), Edit (Undo, Redo, Deselect, Frame Selected, Frame Scene), Debug (the hosted view's windows,
-  by the menu they are in there, from `view.ui.windows`; ticked while open), Window (every pane, and Reset Layout).
+- **Menu bar**: File (Open, Save, Autosave, Quit), Edit (Undo, Redo, Deselect, Frame Selected, Frame Scene), Window (every pane, and Reset
+  Layout). It holds what the editor does; what the view does is on the 3D View's line.
 - **Toolbar**: back and forward through the selections (the shell's arrows, Alt+Left and Alt+Right), the gizmo tool (Select, Move, Rotate,
   Scale), Undo, Redo, Save, the scene and its edit target (or what runs on the stage's thread), and the views attached (hover for each). The
   panes open and close from the Window menu. Ctrl+S, Ctrl+Z, Ctrl+Y and Esc work while no field has the keyboard.
 - **Status line**: the hosted view's status (`view.status`: frame time, the scene's state) and the asset server's (packing, queued, packer
   runs).
-- **3D View**: the hosted view's newest frame, framed in its colour, its state, *Reconnect*. The mouse over the image and the keys while the
+- **3D View**: the hosted view's newest frame, framed in its colour. Its line, the view's toolbar: three icon buttons, each a popup, then the
+  view's pid and frame and, at the right, *Reconnect* (a circular arrow). **Windows** (two windows): the view's debugging windows by the menu
+  they are in there (`view.ui.windows`), ticked while open, drawn in its frame. **Overlays** (stacked layers): the cvars that switch what the
+  view draws over the picture, under Scene (guides, proxies), Helpers (grid, origin, gizmos, bounds, cull results, cascade frusta), LOD and
+  Streaming (the tools' labels, heuristics and radii) and Frame (the budget, the G-buffer and shadow strips), each with its description as
+  the tooltip, and *Defaults*. **View Mode** (a half-lit sphere): `render.view.mode` and `render.view.debug` by their choices' labels (the
+  `labels` `cvar.get` gives an enum cvar), anti-aliasing and the depth prepass. A button is drawn pressed while a window is open, or an overlay or the shading is not its default. The editor reads
+  every cvar of the view twice a second (`cvar.get`) and sets them with `cvar.set`; the icons are `uiwidgets::Icon`, drawn as shapes. The mouse over the image and the keys while the
   pane has focus go to the view: fly with the right button and WASD, click to pick, the gizmos. A size fixed by `viewpane.resize` is fitted
   into the pane, its aspect kept.
 - **Scene**: the prim tree, a visibility box per imageable prim, *load* or *unload* on a prim with payloads (marked "not loaded" until they

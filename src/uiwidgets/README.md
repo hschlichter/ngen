@@ -1,6 +1,7 @@
 # Widgets
 
-`uiwidgets` holds the widgets a tool draws with: a canvas the mouse zooms and drags, and a text view whose rows the mouse selects. Each draws
+`uiwidgets` holds the widgets a tool draws with: a canvas the mouse zooms and drags, a text view whose rows the mouse selects, and icon
+buttons. Each draws
 with Dear ImGui into the window a tool is in, so ngen-view's windows can use them as well as the tools in the
 [app shell](../appshell/README.md). `ngen-code` draws its graph on the canvas and its code pane in the text view.
 
@@ -53,6 +54,13 @@ One frame: `begin(id)`, `scrollToRow` when the tool moves the view, `rows(count,
 between the two), `select(selection, key)`, which returns the `CopyRequest`, then `end()`. `drawSelectionBar` draws the count of rows selected and
 a Copy button for the tool's toolbar.
 
+## Icons
+
+`Icon` names an icon drawn as lines and shapes into the draw list, in the text colour, at any size, so no font or image file holds it:
+`Windows` (two windows), `Overlays` (three stacked layers), `ViewMode` (a sphere half in shadow) and `Reconnect` (a circular arrow).
+`drawIcon` draws one in a square; `iconButton(id, icon, tooltip, on)` is a square button the frame's height with the icon in it, drawn pressed
+when `on`. ngen-editor's 3D View pane uses them for the view's toolbar. A new icon is a case in `drawIcon`, drawn in the unit square.
+
 ## Files
 
 | File | What it holds |
@@ -64,3 +72,4 @@ a Copy button for the tool's toolbar.
 | `canvas.*` | `Canvas`, `CanvasInput`, `MinimapDesc`, `MinimapItem` |
 | `textselection.h` | `TextSelection`; no ImGui |
 | `textview.*` | `TextView`, `CopyRequest`, `drawSelectionBar` |
+| `icons.*` | `Icon`, `drawIcon`, `iconButton` |
