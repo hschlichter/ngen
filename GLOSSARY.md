@@ -48,7 +48,7 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   *shared frames* the editor shows in its 3D View pane; input from the pane over RPC (`view.host.input`), as SDL events. A crash in it leaves
   the editor standing (`HostedView`, `src/view/README.md`). Its UI has no menu or status bar and the darker hosted style
   (`uistyle::applyHosted`); the editor's 3D View pane opens its windows (`view.ui.windows`, `view.ui.window`) and sets its overlays and
-  view mode (`cvar.set`) from its line, and the editor shows its status (`view.status`). Inside its frame is the running engine, for
+  view mode (`cvar.set`) from its line, and the editor shows its status on that line (`view.status`). Inside its frame is the running engine, for
   debugging; outside it, the editor.
 - **Shared frames** (`src/sharedframes`) — the memory a hosted view and the editor share: a memfd with three slots of pixels that go round as a
   triple buffer. The view's `Writer` publishes, the editor's `Reader` takes the newest.

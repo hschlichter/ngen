@@ -1307,7 +1307,144 @@ auto changed(const ViewControls::State& view, const char* name) -> bool {
     return !view.cvarInfo[name].value("isDefault", true);
 }
 
+// A count as the view's status bar shows it: 7.5K, 1.20M.
+auto shortCount(uint64_t count) -> std::string {
+    if (count >= 1'000'000) {
+        return std::format("{:.2f}M", (double) count / 1'000'000.0);
+    }
+    if (count >= 1'000) {
+        return std::format("{:.1f}K", (double) count / 1'000.0);
+    }
+    return std::format("{}", count);
+}
+
+auto shortBytes(uint64_t bytes) -> std::string {
+    if (bytes >= 1024ull * 1024 * 1024) {
+        return std::format("{:.2f} GB", (double) bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+    if (bytes >= 1024ull * 1024) {
+        return std::format("{:.0f} MB", (double) bytes / (1024.0 * 1024.0));
+    }
+    return std::format("{:.0f} KB", (double) bytes / 1024.0);
+}
+
+// A part of the hosted view's status: its text, the view's window that shows it in full, what the window is, and its colour (dim, or a
+// warning's).
+struct ViewStatusSection {
+    std::string text;
+    const char* window = nullptr;
+    std::string tooltip;
+    ImVec4 color;
+};
+
 } // namespace
+
+// The hosted view's numbers on the 3D View pane's line, as its own status bar shows them (view.status): the frame rate and time, the GPU's
+// time, the triangles, the camera's speed, the memory and the view's assets. Each opens the view's window that shows it in full. They go in
+// that order while they fit before `end`; those that don't are listed in the tooltip of a "more" mark.
+auto EditorPanes::drawViewStatus(ViewControls& controls, float end) -> void {
+    auto view = controls.snapshot();
+    if (!view.status.is_object()) {
+        return;
+    }
+    const auto& status = view.status;
+    auto dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    std::vector<ViewStatusSection> sections;
+    sections.push_back({
+        .text = std::format("{:.0f} fps  {:.1f} ms", status.value("fps", 0.0), status.value("frameMs", 0.0)),
+        .window = "performance",
+        .tooltip = "Frames a second, and the CPU's frame time, averaged over the last second. Click for the view's Performance window: frame times, zones, budgets",
+        .color = dim,
+    });
+    auto gpuMs = status.value("gpuMs", 0.0);
+    sections.push_back({
+        .text = gpuMs > 0.0 ? std::format("GPU {:.2f} ms", gpuMs) : std::string("GPU -"),
+        .window = "performance",
+        .tooltip = "The GPU's frame time, averaged over the frames that reported one. Click for the view's Performance window",
+        .color = dim,
+    });
+    sections.push_back({
+        .text = std::format("{} / {} tris", shortCount(status.value("trianglesDrawn", (uint64_t) 0)), shortCount(status.value("trianglesScene", (uint64_t) 0))),
+        .window = "culling",
+        .tooltip = "Triangles drawn after instance and meshlet culling, of every instance's. Click for the view's Culling window",
+        .color = dim,
+    });
+    sections.push_back({
+        .text = std::format("{:.1f} m/s", status.value("cameraSpeed", 0.0)),
+        .window = "camera",
+        .tooltip = "The camera's fly speed. Click for the view's Camera window: the pose, the modes, the debug camera",
+        .color = dim,
+    });
+    sections.push_back({
+        .text = std::format("CPU {}  GPU {}", shortBytes(status.value("cpuMemoryBytes", (uint64_t) 0)), shortBytes(status.value("gpuMemoryBytes", (uint64_t) 0))),
+        .window = "memory",
+        .tooltip = "The view's resident memory, and the device memory it has allocated. Click for the view's Memory window: the heaps and the allocations",
+        .color = dim,
+    });
+    auto assets = status.value("assets", nlohmann::json::object());
+    if (!assets.value("connected", false)) {
+        sections.push_back({.text = "no asset server", .window = "assets", .tooltip = "The view has no asset server. Click for the view's Assets window", .color = uistyle::removedColor});
+    } else {
+        auto requested = assets.value("requested", (uint64_t) 0);
+        auto inFlight = assets.value("inFlight", (uint64_t) 0);
+        auto failed = assets.value("failed", (uint64_t) 0);
+        auto text = std::format("{} assets", requested);
+        auto color = dim;
+        if (inFlight > 0) {
+            text += std::format(", {} in flight", inFlight);
+            color = uistyle::changedColor;
+        }
+        if (failed > 0) {
+            text += std::format(", {} failed", failed);
+            color = uistyle::removedColor;
+        }
+        auto tooltip = std::format("The view's assets: {} requested, {} packed, {} answered from the cache, {} failed, {} in flight, {} received. Click for the view's Assets window: every asset, its state and timings",
+                                   requested,
+                                   assets.value("packed", (uint64_t) 0),
+                                   assets.value("cached", (uint64_t) 0),
+                                   failed,
+                                   inFlight,
+                                   shortBytes(assets.value("bytes", (uint64_t) 0)));
+        sections.push_back({.text = text, .window = "assets", .tooltip = tooltip, .color = color});
+    }
+
+    float gap = ImGui::GetStyle().ItemSpacing.x * 2.0f;
+    float moreWidth = ImGui::CalcTextSize("...").x + gap;
+    ImGui::AlignTextToFramePadding();
+    size_t drawn = 0;
+    for (size_t i = 0; i < sections.size(); i++) {
+        const auto& section = sections[i];
+        float width = ImGui::CalcTextSize(section.text.c_str()).x;
+        bool last = i + 1 == sections.size();
+        float x = ImGui::GetCursorPosX() + gap;
+        if (x + width + (last ? 0.0f : moreWidth) > end) {
+            break;
+        }
+        ImGui::SameLine(0.0f, gap);
+        ImGui::PushStyleColor(ImGuiCol_Text, section.color);
+        // The id stays while the text changes each frame, so a click's press and release land on the same item.
+        auto label = std::format("{}###viewstatus{}", section.text, i);
+        if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_None, ImVec2(width, 0.0f))) {
+            controls.openWindow(section.window, true);
+        }
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            ImGui::SetTooltip("%s", section.tooltip.c_str());
+        }
+        drawn++;
+    }
+    if (drawn < sections.size()) {
+        ImGui::SameLine(0.0f, gap);
+        ImGui::TextDisabled("...");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            std::string rest;
+            for (size_t i = drawn; i < sections.size(); i++) {
+                rest += sections[i].text + "\n";
+            }
+            ImGui::SetTooltip("Too narrow for:\n%s", rest.c_str());
+        }
+    }
+}
 
 auto EditorPanes::drawViewToolbar(ViewControls& controls) -> void {
     auto view = controls.snapshot();

@@ -25,7 +25,7 @@ class ViewControls;
 class ViewPane;
 
 // The editor's window in the app shell (src/editor/README.md): a menu bar (File, Edit, Window: the panes), a toolbar (back and forward
-// through the selections, the gizmo tool, undo, redo, save, the edits not applied, the scene, what runs), the panes, and a status line (the hosted view's, the asset server's). The panes: Scene (the prim tree as a table, filtered,
+// through the selections, the gizmo tool, undo, redo, save, the edits not applied, the scene, what runs, the asset server's state), and the panes (the hosted view's status on the 3D View's line). The panes: Scene (the prim tree as a table, filtered,
 // with each prim's kind, composition, payloads and visibility), 3D View (the hosted ngen-view, ViewPane), Properties (the selected prim in
 // sections: its transform, visibility, variant sets, the attributes the engine reads with where each comes from, and its opinions), Changes
 // (the edits layer's opinions not applied, Apply, Discard), Layers (the layer stack: edit target, dirty, save; and the assets an attribute edit
@@ -53,8 +53,7 @@ public:
 
 private:
     auto drawMenuBar(appshell::Shell& shell, EditorSession& session, ViewControls& controls) -> void;
-    auto drawToolbar(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewControls& controls) -> void;
-    auto drawStatusLine(ViewControls& controls, EditorAssets& assets) -> void;
+    auto drawToolbar(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewControls& controls, EditorAssets& assets) -> void;
     // LOD (imaging and other domains) or Streaming (the streaming domain): the scene's heuristics, their values edited as attributes.
     auto drawHeuristics(EditorSession& session, bool streaming) -> void;
     auto drawCamera(EditorSession& session, ViewControls& controls) -> void;
@@ -62,6 +61,7 @@ private:
     auto drawConsole(appshell::Shell& shell, EditorConsole& console) -> void;
     // The 3D View pane's buttons: the view's windows, its overlays and its view mode, each a popup.
     auto drawViewToolbar(ViewControls& controls) -> void;
+    auto drawViewStatus(ViewControls& controls, float end) -> void;
     auto drawScene(EditorSession& session, ViewControls& controls) -> void;
     auto drawTree(EditorSession& session, ViewControls& controls, const std::string& path, int depth, bool filtering) -> void;
     // A row's right-click menu in the Scene pane.
@@ -129,6 +129,7 @@ private:
     std::map<std::string, std::optional<EditorPrim>> changesPrims;
     std::string changesLayer;
     bool changesWanted = false;
+    bool assetsWanted = false;
     struct Properties {
         bool read = false;
         std::string path;

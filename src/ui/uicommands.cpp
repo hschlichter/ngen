@@ -84,8 +84,8 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
     registry.add(
         {
             .name = "view.status",
-            .summary = "What the status bar shows: the frame time and rate, the scene and whether it is ready, and the bar's line as text. An editor hosting the view shows it in its status line, as the hosted view draws no status bar.",
-            .result = "{frameMs, fps, gpuMs, scene, ready, text}",
+            .summary = "What the status bar shows: the frame time and rate, the triangles drawn, the camera's speed, the memory, the asset counts, the scene and whether it is ready, and the bar's line as text. An editor hosting the view shows it in its 3D View pane's bar, as the hosted view draws no status bar.",
+            .result = "{frameMs, fps, gpuMs, trianglesDrawn, trianglesScene, cameraSpeed, cpuMemoryBytes, gpuMemoryBytes, assets {connected, requested, packed, cached, failed, inFlight, bytes}, scene, ready, text}",
         },
         [&ui, &view](const Json&, RpcResponder responder) {
             const auto& data = ui.statusData();
@@ -93,6 +93,21 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
                 {"frameMs", data.frameMs},
                 {"fps", data.fps},
                 {"gpuMs", data.gpuMs},
+                {"trianglesDrawn", data.trianglesDrawn},
+                {"trianglesScene", data.trianglesScene},
+                {"cameraSpeed", data.cameraSpeed},
+                {"cpuMemoryBytes", data.cpuMemoryBytes},
+                {"gpuMemoryBytes", data.gpuMemoryBytes},
+                {"assets",
+                 {
+                     {"connected", data.assetsConnected},
+                     {"requested", data.assetsRequested},
+                     {"packed", data.assetsPacked},
+                     {"cached", data.assetsCached},
+                     {"failed", data.assetsFailed},
+                     {"inFlight", data.assetsInFlight},
+                     {"bytes", data.assetBytes},
+                 }},
                 {"scene", view.sceneLabel},
                 {"ready", view.readiness.ready},
                 {"text", ui.statusLine()},

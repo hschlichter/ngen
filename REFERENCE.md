@@ -250,7 +250,7 @@ The asset server serves only its own methods (next section), and no `rpc.*`.
 | `view.setLocalTransform {prim, matrix}` | A prim's local transform as the view's own opinion until a changed layer arrives: the editor's previews of the transforms it edits. |
 | `view.ui.windows` | Every window the menu bar opens: `{windows: [{name, title, menu, open}], hosted}`. A hosted view's editor lists them under its 3D View's Windows button. |
 | `view.ui.window {name, open}` | Open or close one of them; answers `{name, open}`. |
-| `view.status` | What the status bar shows: `{frameMs, fps, gpuMs, scene, ready, text}`. |
+| `view.status` | What the status bar shows: `{frameMs, fps, gpuMs, trianglesDrawn, trianglesScene, cameraSpeed, cpuMemoryBytes, gpuMemoryBytes, assets {connected, requested, packed, cached, failed, inFlight, bytes}, scene, ready, text}`. |
 | `log.subscribe`, `log.unsubscribe` | Log stream (answered by the endpoint itself; not in `rpc.describe`). |
 | `rpc.subscribe {topics}`, `rpc.unsubscribe {topics?}`, `rpc.subscriptions` | Topics: notifications of what the process changed by its own hand, sent to the connections subscribed (answered by the endpoint itself; not in `rpc.describe`). ngen-view's are `view.selection.changed {prim}` and `view.gizmo.released {prim, matrix}`. |
 

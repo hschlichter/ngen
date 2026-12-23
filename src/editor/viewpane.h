@@ -41,8 +41,10 @@ public:
     auto update(appshell::Shell& shell, const std::string& scene, const std::string& bookmarks) -> void;
     // The pane's contents: the frame, the view's state, Reconnect; forwards the input over the image. The texture lives as long as the
     // shell's renderer, and the view ends by itself when the editor has (HostedView watches its parent), so nothing is stopped at the end.
-    // `toolbar` draws the buttons at the start of the pane's line, which act on the view (the editor's: its windows, overlays, view mode).
-    auto draw(appshell::Shell& shell, const std::function<void()>& toolbar) -> void;
+    // `toolbar` draws the buttons at the start of the pane's line, which act on the view (the editor's: its windows, overlays, view mode);
+    // `status` the view's numbers after its name while it runs, ending before `end` (an x in the window's coordinates, where Reconnect
+    // starts).
+    auto draw(appshell::Shell& shell, const std::function<void()>& toolbar, const std::function<void(float end)>& status) -> void;
 
     // viewpane.reconnect: stops the view there is and starts a new one.
     auto reconnect() -> void;

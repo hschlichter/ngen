@@ -202,7 +202,7 @@ auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console,
         });
     console.add("console-view", "console.view", parseConsoleView);
 
-    records.add("hostedview", "what the editor sets and reads of the 3D View's ngen-view: its pid, the gizmo tool and whether the view draws it, its windows open, its status line, the calls sent and failed", [&controls](RpcResponder responder) {
+    records.add("hostedview", "what the editor sets and reads of the 3D View's ngen-view: its pid, the gizmo tool and whether the view draws it, its windows open, its status (view.status, as the 3D View's line shows it), the calls sent and failed", [&controls](RpcResponder responder) {
         responder.respond(controls.record());
     });
     records.add("assetserver", "the editor's link to the asset server: connected, its pid and port, tasks running and queued, packer runs, packed, failed and answered from the cache, repacks asked for", [&assets](RpcResponder responder) {

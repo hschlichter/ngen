@@ -281,7 +281,7 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
     // The menu bar takes the top of the viewport; the main window fills what is left.
     drawMenuBar(shell, session, controls);
     appshell::beginMainWindow("ngen-editor");
-    drawToolbar(shell, session, views, controls);
+    drawToolbar(shell, session, views, controls, assets);
     // The Changes pane asked for (the toolbar's count, a layer's pending changes): opened, or brought to the front of its tabs.
     if (changesWanted) {
         changesWanted = false;
@@ -291,10 +291,17 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
             panes.setOpen("Changes", true);
         }
     }
+    // The Assets pane asked for (the toolbar's asset server chip).
+    if (assetsWanted) {
+        assetsWanted = false;
+        if (panes.isOpen("Assets")) {
+            ImGui::SetWindowFocus("Assets");
+        } else {
+            panes.setOpen("Assets", true);
+        }
+    }
     auto avail = ImGui::GetContentRegionAvail();
-    float statusHeight = ImGui::GetFrameHeightWithSpacing();
-    panes.dockspace(ImVec2(avail.x, std::max(1.0f, avail.y - statusHeight)));
-    drawStatusLine(controls, assets);
+    panes.dockspace(ImVec2(avail.x, std::max(1.0f, avail.y)));
     ImGui::End();
     shortcuts(session);
 
@@ -316,9 +323,14 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         uistyle::endPanel();
     });
     panes.drawPane("3D View", [&] {
-        viewPane.draw(shell, [&] {
-            drawViewToolbar(controls);
-        });
+        viewPane.draw(
+            shell,
+            [&] {
+                drawViewToolbar(controls);
+            },
+            [&](float end) {
+                drawViewStatus(controls, end);
+            });
     });
     panes.drawPane("Properties", [&] {
         if (uistyle::beginPanel("##properties")) {
@@ -477,33 +489,9 @@ auto EditorPanes::drawMenuBar(appshell::Shell& shell, EditorSession& session, Vi
     }
 }
 
-auto EditorPanes::drawStatusLine(ViewControls& controls, EditorAssets& assets) -> void {
-    auto view = controls.snapshot();
-    ImGui::Separator();
-    if (view.pid == 0) {
-        ImGui::TextDisabled("3D View: no view attached");
-    } else if (view.status.is_object()) {
-        auto text = view.status.value("text", std::string());
-        ImGui::TextColored(ImVec4(0.25f, 0.67f, 0.78f, 1.0f), "ngen-view %d", view.pid);
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s", text.empty() ? std::format("{:.1f} ms", view.status.value("frameMs", 0.0)).c_str() : text.c_str());
-    } else {
-        ImGui::TextDisabled("ngen-view %d", view.pid);
-    }
-    auto server = assets.snapshot();
-    ImGui::SameLine();
-    ImGui::TextDisabled("   |   ");
-    ImGui::SameLine();
-    if (!server.connected) {
-        ImGui::TextDisabled("asset server: %s", server.error.empty() ? "connecting" : server.error.c_str());
-    } else if (server.status.is_object()) {
-        ImGui::TextDisabled("asset server %d: %lld packing, %lld queued, %lld packer runs", server.pid, (long long) server.status.value("tasksRunning", (int64_t) 0), (long long) server.status.value("tasksQueued", (int64_t) 0), (long long) server.status.value("packerRuns", (int64_t) 0));
-    } else {
-        ImGui::TextDisabled("asset server %d", server.pid);
-    }
-}
-
-auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewControls& controls) -> void {
+auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewControls& controls, EditorAssets& assets) -> void {
+    float toolbarLeft = ImGui::GetCursorPosX();
+    float toolbarWidth = ImGui::GetContentRegionAvail().x;
     if (shell.history() != nullptr) {
         appshell::drawHistoryArrows(*shell.history());
         ImGui::SameLine();
@@ -583,6 +571,34 @@ auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, co
     if (!lastError.empty()) {
         ImGui::SameLine();
         ImGui::TextColored(errorText, "%s", lastError.c_str());
+    }
+
+    // At the right: the editor's link to the asset server, dim while it is idle, in the changed colour while it packs, red while it isn't
+    // connected. A click opens the Assets pane.
+    auto server = assets.snapshot();
+    std::string serverText = "asset server";
+    auto serverColor = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    std::string serverTooltip;
+    if (!server.connected) {
+        serverText = "no asset server";
+        serverColor = uistyle::removedColor;
+        serverTooltip = server.error.empty() ? std::string("connecting") : server.error;
+    } else {
+        auto running = server.status.is_object() ? server.status.value("tasksRunning", (int64_t) 0) : 0;
+        auto queued = server.status.is_object() ? server.status.value("tasksQueued", (int64_t) 0) : 0;
+        auto runs = server.status.is_object() ? server.status.value("packerRuns", (int64_t) 0) : 0;
+        if (running > 0 || queued > 0) {
+            serverText = queued > 0 ? std::format("packing {} · {} queued", running, queued) : std::format("packing {}", running);
+            serverColor = uistyle::changedColor;
+        }
+        serverTooltip = std::format("The asset server, pid {}, port {}: {} packing, {} queued, {} packer runs since it started. Click to open the Assets pane", server.pid, server.port, running, queued, runs);
+    }
+    float chipWidth = uistyle::chipWidth(serverText.c_str());
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), toolbarLeft + toolbarWidth - chipWidth));
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y);
+    uistyle::chip(serverText.c_str(), serverColor, serverTooltip);
+    if (ImGui::IsItemClicked()) {
+        assetsWanted = true;
     }
     // The panes open and close from the Window menu, not here.
 }

@@ -22,7 +22,7 @@ stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
 | `editorsession.*` | `EditorSession`: the stage, the undo history (Apply and Discard among its edits), the selection, autosave, the pending opinions, the calls queued while the stage is busy, the previews for the views. The panes and the RPC methods call the same functions |
 | `editorcommands.*` | the RPC methods, console commands and the `editor` and `history` records |
 | `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them; calls to a view, with or without an answer |
-| `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar, toolbar and status line, and the Scene, 3D View, Properties, Layers, History, LOD, Streaming, Camera and Assets panes |
+| `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar and toolbar, and the Scene, 3D View, Properties, Layers, History, LOD, Streaming, Camera and Assets panes |
 | `viewcontrols.*` | `ViewControls`: what the editor sets and reads of the hosted view: the gizmo tool, its windows, its status, the camera and bookmarks |
 | `editorassets.*` | `EditorAssets`: the link to the asset server (its records) the Assets pane shows, and repacks |
 | `editorconsole.*` | `EditorConsole`: the Console pane's log (the editor's ring, the hosted view's and the asset server's streams) and its command line |
@@ -284,18 +284,20 @@ number, `command`); warnings
 **Where the editor stops and the view starts.** Inside the 3D View's frame is the running engine, for debugging; everything outside it is the
 editor, which edits the scene and manages the project. The frame and the view's line in the pane are in the view's colour (teal), and the
 hosted view draws its windows in a darker style of its own; it draws no menu bar or status bar, and takes no window shortcut: what acts on the
-view is on the 3D View pane's own line (its windows, overlays and view mode), its status is in the editor's status line, and the editor owns
+view is on the 3D View pane's own line (its windows, overlays and view mode), its status is on that line, and the editor owns
 the shortcuts. The view keeps what acts on the picture: flying, picking, the gizmos' drags and the debug views (1 to 5).
 
 - **Menu bar**: File (Open, Save, Apply edits, Discard edits, Autosave, Quit), Edit (Undo, Redo, Deselect, Frame Selected, Frame Scene), Window (every pane, and Reset
   Layout). It holds what the editor does; what the view does is on the 3D View's line.
 - **Toolbar**: back and forward through the selections (the shell's arrows, Alt+Left and Alt+Right), the gizmo tool (Select, Move, Rotate,
-  Scale, as icon buttons with their names as tooltips; the tool in use drawn pressed), Undo, Redo, Save, a chip counting the edits not applied (a click opens Changes), the scene and its edit target when that isn't the edits layer (or what runs on the stage's thread), and the views attached (hover for each). The
-  panes open and close from the Window menu. Ctrl+S, Ctrl+Z, Ctrl+Y and Esc work while no field has the keyboard.
-- **Status line**: the hosted view's status (`view.status`: frame time, the scene's state) and the asset server's (packing, queued, packer
-  runs).
+  Scale, as icon buttons with their names as tooltips; the tool in use drawn pressed), Undo, Redo, Save, a chip counting the edits not applied (a click opens Changes), the scene and its edit target when that isn't the edits layer (or what runs on the stage's thread), and the views attached (hover for each); at
+  the right, the asset server: a dim chip while idle, `packing N · M queued` in the changed colour while it packs, red while the editor
+  isn't connected (hover for its pid, port and packer runs; a click opens Assets). The panes open and close from the Window menu. Ctrl+S, Ctrl+Z, Ctrl+Y and Esc work while no field has the keyboard.
 - **3D View**: the hosted view's newest frame, framed in its colour. Its line, the view's toolbar: three icon buttons, each a popup, then the
-  view's pid and frame and, at the right, *Reconnect* (a circular arrow). **Windows** (two windows): the view's debugging windows by the menu
+  view's pid (hover for the frame's size and number), its numbers as its own status bar has them (`view.status`: frame rate and time,
+  GPU time, triangles drawn of the scene's, the camera's speed, CPU and GPU memory, its assets with those in flight and failed), each
+  opening the view's window that shows it in full (Performance, Culling, Camera, Memory, Assets) and dropped from the right behind `...`
+  when the pane is narrow, and, at the right, *Reconnect* (a circular arrow). **Windows** (two windows): the view's debugging windows by the menu
   they are in there (`view.ui.windows`), ticked while open, drawn in its frame. **Overlays** (stacked layers): the cvars that switch what the
   view draws over the picture, under Scene (guides, proxies), Helpers (grid, origin, gizmos, bounds, cull results, cascade frusta), LOD and
   Streaming (the tools' labels, heuristics and radii) and Frame (the budget, the G-buffer and shadow strips), each with its description as

@@ -333,12 +333,14 @@ auto ViewPane::forwardInput(appshell::Shell& appShell, ImVec2 imageMin, ImVec2 i
     send(std::move(events));
 }
 
-auto ViewPane::draw(appshell::Shell& appShell, const std::function<void()>& toolbar) -> void {
+auto ViewPane::draw(appshell::Shell& appShell, const std::function<void()>& toolbar, const std::function<void(float end)>& status) -> void {
     auto state = process->state();
     bool alive = state != ViewProcess::State::Stopped;
 
-    // The pane's line: the buttons that act on the view, its state, and Reconnect. What is inside the frame (the line's colour) is the
-    // running engine, for debugging; what is outside is the editor.
+    // The pane's line: the buttons that act on the view, its state and its numbers, and Reconnect. What is inside the frame (the line's
+    // colour) is the running engine, for debugging; what is outside is the editor.
+    float button = ImGui::GetFrameHeight();
+    float reconnectX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - button;
     ImGui::BeginDisabled(!running());
     toolbar();
     ImGui::EndDisabled();
@@ -347,13 +349,14 @@ auto ViewPane::draw(appshell::Shell& appShell, const std::function<void()>& tool
     if (alive) {
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(hostedViewAccent), "ngen-view, pid %d", process->pid());
         if (ImGui::IsItemHovered()) {
+            auto frame = shown ? std::format("\n\nIts frame shown: {}x{}, frame {}.", shown->width, shown->height, shown->frame) : std::string();
             ImGui::SetTooltip("The running engine: what is inside the frame is ngen-view's, for debugging (the buttons before this open its windows, "
-                              "its overlays and its view modes). The editor, outside it, edits the scene.");
+                              "its overlays and its view modes; its numbers after it open the window that shows them). The editor, outside it, "
+                              "edits the scene.%s",
+                              frame.c_str());
         }
-        if (shown) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("  %ux%u  frame %llu", shown->width, shown->height, (unsigned long long) shown->frame);
-        }
+        ImGui::SameLine();
+        status(reconnectX - ImGui::GetStyle().ItemSpacing.x);
     } else if (process->wanted()) {
         ImGui::TextDisabled("Starting the view...");
     } else if (!process->startError().empty()) {
@@ -367,8 +370,7 @@ auto ViewPane::draw(appshell::Shell& appShell, const std::function<void()>& tool
     } else {
         ImGui::TextDisabled("The view is stopped.");
     }
-    float button = ImGui::GetFrameHeight();
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - button));
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), reconnectX));
     if (uiwidgets::iconButton("reconnect", uiwidgets::Icon::Reconnect, "Reconnect: start a new view, stopping the one there is, at the camera of the last frame")) {
         reconnect();
     }
