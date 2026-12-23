@@ -793,7 +793,9 @@ auto EditorPanes::drawScene(EditorSession& session, ViewControls& controls) -> v
 }
 
 // The prims under a path, read from the stage when first drawn after it changed: only expanded nodes are read, so a large scene costs what is
-// open. While filtering, only the matches and the prims above them are drawn, opened down to the matches.
+// open. While filtering, only the matches and the prims above them are drawn, opened down to the matches. A run of closed siblings longer
+// than a screenful is clipped to the rows in sight (a node can have thousands of children), each run with a clipper of its own; open nodes
+// are drawn whole, so the tree keeps its lines.
 auto EditorPanes::drawTree(EditorSession& session, ViewControls& controls, const std::string& path, int depth, bool filtering) -> void {
     if (depth > maxTreeDepth) {
         return;
@@ -802,83 +804,143 @@ auto EditorPanes::drawTree(EditorSession& session, ViewControls& controls, const
     if (children == nullptr) {
         return;
     }
+    std::vector<const EditorPrim*> rows;
+    rows.reserve(children->size());
     for (const auto& prim : *children) {
         bool match = filtering && filterMatches.contains(prim.path);
         bool above = filtering && filterAncestors.contains(prim.path);
         if (filtering && !match && !above) {
             continue;
         }
-        ImGui::PushID(prim.path.c_str());
-        ImGui::TableNextRow();
-        ImGui::TableSetColumnIndex(0);
-        auto flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_DrawLinesToNodes | ImGuiTreeNodeFlags_NavLeftJumpsToParent;
-        if (!prim.hasChildren) {
-            flags |= ImGuiTreeNodeFlags_Leaf;
-        }
-        if (prim.path == session.selection()) {
-            flags |= ImGuiTreeNodeFlags_Selected;
-        }
-        // A new selection, from a view or an agent, opens the tree down to it and scrolls to it.
-        bool reveal = revealRevision != session.selectionRevision();
-        if ((reveal && session.selection().starts_with(prim.path + "/")) || above) {
-            ImGui::SetNextItemOpen(true);
-        }
-        bool open = ImGui::TreeNodeEx("##node", flags, "%s", "");
-        if (reveal && prim.path == session.selection()) {
-            ImGui::SetScrollHereY(0.5f);
-        }
-        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
-            lastError = session.select(prim.path).value_or("");
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-            ImGui::SetTooltip("%s\n%s%s", prim.path.c_str(), prim.type.empty() ? "no type" : prim.type.c_str(), prim.hasChildren ? std::format(", {} {}", prim.childCount, prim.childCount == 1 ? "child" : "children").c_str() : "");
-        }
-        if (ImGui::BeginPopupContextItem("##menu")) {
-            drawPrimMenu(session, controls, prim);
-            ImGui::EndPopup();
-        }
-        // The name dimmed when the prim isn't shown, or is only above a match.
-        bool dim = !prim.shown || (filtering && !match);
-        auto kind = primKind(prim.type);
-        ImGui::SameLine(0.0f, 0.0f);
-        uiwidgets::icon(kind.icon, ImGui::GetColorU32(dim ? ImVec4(kind.color.x, kind.color.y, kind.color.z, 0.5f) : kind.color));
-        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-        if (dim) {
-            ImGui::TextDisabled("%s", prim.name.c_str());
-        } else {
-            ImGui::TextUnformatted(prim.name.c_str());
-        }
-        if (prim.hasChildren && !open) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("%u", prim.childCount);
-        }
-        // The composition's chips after the name, so a row without any gives the name the whole width.
-        if (prim.instance || prim.references || prim.variants || prim.over) {
-            ImGui::SameLine();
-            compositionChips(prim, false);
-        }
-        ImGui::TableSetColumnIndex(1);
-        ImGui::TextDisabled("%s", prim.type.c_str());
-        ImGui::TableSetColumnIndex(2);
-        if (prim.payload) {
-            auto color = prim.loaded ? ImGui::GetColorU32(ImGuiCol_Text) : ImGui::GetColorU32(dimText());
-            if (uiwidgets::smallIconButton("##payload", uiwidgets::Icon::Payload, color, prim.loaded ? "Its payloads are loaded: click to unload them and let go of what they hold" : "Its payloads aren't loaded (the editor opens with none): click to load them, in the background, to see and edit what is in them")) {
-                lastError = session.load(prim.path, !prim.loaded).value_or("");
-            }
-        }
-        ImGui::TableSetColumnIndex(3);
-        if (prim.imageable) {
-            auto color = prim.visible ? ImGui::GetColorU32(ImGuiCol_Text) : ImGui::GetColorU32(dimText());
-            if (uiwidgets::smallIconButton("##visible", prim.visible ? uiwidgets::Icon::Eye : uiwidgets::Icon::EyeClosed, color, prim.visible ? "Shown: click to hide it, authored into the edit target layer" : "Hidden: click to show it, authored into the edit target layer")) {
-                lastError = session.setVisible(prim.path, !prim.visible).value_or("");
-            }
-        }
-        if (open) {
-            drawTree(session, controls, prim.path, depth + 1, filtering);
-            ImGui::TreePop();
-        }
-        ImGui::PopID();
+        rows.push_back(&prim);
     }
+    bool reveal = revealRevision != session.selectionRevision();
+    const auto& selection = session.selection();
+    // Whether a row's node is open this frame: as ImGui keeps it, or opened down to a new selection or a filter's match.
+    auto opens = [&](const EditorPrim& prim) {
+        if (!prim.hasChildren) {
+            return false;
+        }
+        if (reveal && selection.starts_with(prim.path + "/")) {
+            return true;
+        }
+        if (filtering && filterAncestors.contains(prim.path)) {
+            return true;
+        }
+        ImGui::PushID(prim.path.c_str());
+        auto id = ImGui::GetID("##node");
+        ImGui::PopID();
+        return ImGui::TreeNodeGetOpen(id);
+    };
+    constexpr size_t clippedRun = 64;
+    size_t at = 0;
+    while (at < rows.size()) {
+        if (opens(*rows[at])) {
+            drawTreeRow(session, controls, *rows[at], depth, filtering);
+            at++;
+            continue;
+        }
+        auto end = at;
+        while (end < rows.size() && !opens(*rows[end])) {
+            end++;
+        }
+        if (end - at < clippedRun) {
+            for (auto row = at; row < end; row++) {
+                drawTreeRow(session, controls, *rows[row], depth, filtering);
+            }
+        } else {
+            ImGuiListClipper clipper;
+            clipper.Begin((int) (end - at));
+            // A new selection's row is drawn though it is out of sight, so the list scrolls to it.
+            for (auto row = at; row < end; row++) {
+                if (reveal && rows[row]->path == selection) {
+                    clipper.IncludeItemByIndex((int) (row - at));
+                }
+            }
+            while (clipper.Step()) {
+                for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++) {
+                    drawTreeRow(session, controls, *rows[at + (size_t) row], depth, filtering);
+                }
+            }
+        }
+        at = end;
+    }
+}
+
+// One prim's row: its node, icon, name, chips, type, payload and visibility buttons, and its children when open.
+auto EditorPanes::drawTreeRow(EditorSession& session, ViewControls& controls, const EditorPrim& prim, int depth, bool filtering) -> void {
+    bool match = filtering && filterMatches.contains(prim.path);
+    bool above = filtering && filterAncestors.contains(prim.path);
+    ImGui::PushID(prim.path.c_str());
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    auto flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_DrawLinesToNodes | ImGuiTreeNodeFlags_NavLeftJumpsToParent;
+    if (!prim.hasChildren) {
+        flags |= ImGuiTreeNodeFlags_Leaf;
+    }
+    if (prim.path == session.selection()) {
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    // A new selection, from a view or an agent, opens the tree down to it and scrolls to it.
+    bool reveal = revealRevision != session.selectionRevision();
+    if ((reveal && session.selection().starts_with(prim.path + "/")) || above) {
+        ImGui::SetNextItemOpen(true);
+    }
+    bool open = ImGui::TreeNodeEx("##node", flags, "%s", "");
+    if (reveal && prim.path == session.selection()) {
+        ImGui::SetScrollHereY(0.5f);
+    }
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+        lastError = session.select(prim.path).value_or("");
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        ImGui::SetTooltip("%s\n%s%s", prim.path.c_str(), prim.type.empty() ? "no type" : prim.type.c_str(), prim.hasChildren ? std::format(", {} {}", prim.childCount, prim.childCount == 1 ? "child" : "children").c_str() : "");
+    }
+    if (ImGui::BeginPopupContextItem("##menu")) {
+        drawPrimMenu(session, controls, prim);
+        ImGui::EndPopup();
+    }
+    // The name dimmed when the prim isn't shown, or is only above a match.
+    bool dim = !prim.shown || (filtering && !match);
+    auto kind = primKind(prim.type);
+    ImGui::SameLine(0.0f, 0.0f);
+    uiwidgets::icon(kind.icon, ImGui::GetColorU32(dim ? ImVec4(kind.color.x, kind.color.y, kind.color.z, 0.5f) : kind.color));
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    if (dim) {
+        ImGui::TextDisabled("%s", prim.name.c_str());
+    } else {
+        ImGui::TextUnformatted(prim.name.c_str());
+    }
+    if (prim.hasChildren && !open) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%u", prim.childCount);
+    }
+    // The composition's chips after the name, so a row without any gives the name the whole width.
+    if (prim.instance || prim.references || prim.variants || prim.over) {
+        ImGui::SameLine();
+        compositionChips(prim, false);
+    }
+    ImGui::TableSetColumnIndex(1);
+    ImGui::TextDisabled("%s", prim.type.c_str());
+    ImGui::TableSetColumnIndex(2);
+    if (prim.payload) {
+        auto color = prim.loaded ? ImGui::GetColorU32(ImGuiCol_Text) : ImGui::GetColorU32(dimText());
+        if (uiwidgets::smallIconButton("##payload", uiwidgets::Icon::Payload, color, prim.loaded ? "Its payloads are loaded: click to unload them and let go of what they hold" : "Its payloads aren't loaded (the editor opens with none): click to load them, in the background, to see and edit what is in them")) {
+            lastError = session.load(prim.path, !prim.loaded).value_or("");
+        }
+    }
+    ImGui::TableSetColumnIndex(3);
+    if (prim.imageable) {
+        auto color = prim.visible ? ImGui::GetColorU32(ImGuiCol_Text) : ImGui::GetColorU32(dimText());
+        if (uiwidgets::smallIconButton("##visible", prim.visible ? uiwidgets::Icon::Eye : uiwidgets::Icon::EyeClosed, color, prim.visible ? "Shown: click to hide it, authored into the edit target layer" : "Hidden: click to show it, authored into the edit target layer")) {
+            lastError = session.setVisible(prim.path, !prim.visible).value_or("");
+        }
+    }
+    if (open) {
+        drawTree(session, controls, prim.path, depth + 1, filtering);
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
 }
 
 auto EditorPanes::drawPrimMenu(EditorSession& session, ViewControls& controls, const EditorPrim& prim) -> void {

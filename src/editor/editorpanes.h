@@ -67,6 +67,7 @@ private:
     auto drawViewStatus(ViewControls& controls, float end) -> void;
     auto drawScene(EditorSession& session, ViewControls& controls) -> void;
     auto drawTree(EditorSession& session, ViewControls& controls, const std::string& path, int depth, bool filtering) -> void;
+    auto drawTreeRow(EditorSession& session, ViewControls& controls, const EditorPrim& prim, int depth, bool filtering) -> void;
     // A row's right-click menu in the Scene pane.
     auto drawPrimMenu(EditorSession& session, ViewControls& controls, const EditorPrim& prim) -> void;
     auto drawProperties(EditorSession& session) -> void;

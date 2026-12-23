@@ -332,7 +332,9 @@ the shortcuts. The view keeps what acts on the picture: flying, picking, the giz
   shown is dimmed. The Type column is hidden at first; the header's right-click menu shows it, and a row's tooltip has its path and type. A
   row's right-click menu: Select, Frame, Select Parent, Hide or Show, Load or Unload Payloads, Copy Path. Only expanded prims are read from
   the stage, and only again when it changed, so a large scene costs what is open, and a frame with nothing changed reads nothing from USD. A
-  selection from a view or an agent opens the tree down to it.
+  selection from a view or an agent opens the tree down to it. A run of 64 or more closed siblings is drawn only where it is in sight
+  (`ImGuiListClipper`, a clipper per run; open nodes are drawn whole, so the tree keeps its lines), so a prim with thousands of children
+  costs what a screenful does; a new selection's row is drawn wherever it is, so the tree scrolls to it.
 - **Properties**: a header (the kind's icon, the name, the path as links selecting each prim above it, the type, the children's count, the
   composition's chips), then sections that fold: Transform (translate, rotate and scale as X, Y and Z fields marked in the gizmo's axis
   colours; a field is authored as one edit when it is let go, and the views show it as it is dragged), Display (visibility), Variants (a list
