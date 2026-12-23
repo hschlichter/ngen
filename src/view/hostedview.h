@@ -6,7 +6,6 @@
 #include <SDL3/SDL_events.h>
 
 #include <array>
-#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <expected>
@@ -23,10 +22,10 @@ class RhiOffscreenSwapchain;
 // each finished frame is copied into the frames it shares with the editor (src/sharedframes), which shows the newest. Its input comes from
 // the editor's pane over RPC (view.host.input) as SDL events, which the frame polls as a window's; the size it renders at is the pane's, from
 // the shared frames' header. The view ends when the editor does: its parent process changes. The time it waits and copies is in the
-// profiler's zones (HostWaitForTurn, HostWaitFrame, HostCopyFrame).
+// profiler's zones (HostWaitFrame, HostCopyFrame).
 //
-// One frame per frame the editor takes: before the main loop starts a frame, waitForTurn waits until the render thread has finished the
-// last one and the editor has taken it, at most 100 ms (an editor that stopped taking, minimized, slows the view to 10 frames a second).
+// The view keeps its own rate, paced as any view is (FramePacing): it never waits for the editor, which shows the newest frame and skips
+// those it never took.
 class HostedView {
 public:
     struct Stats {
@@ -36,7 +35,6 @@ public:
         uint32_t height = 0;
         uint64_t published = 0;
         uint32_t taken = 0;
-        uint64_t waitTimeouts = 0;
         uint64_t inputEvents = 0;
         uint64_t inputSeq = 0;
         pid_t editorPid = 0;
@@ -54,8 +52,6 @@ public:
     auto size() const -> RhiExtent2D;
     // Main thread, once a frame: a new size from the editor reaches the swapchain (its next acquire is out of date).
     auto followSize(RhiOffscreenSwapchain& swapchain) -> RhiExtent2D;
-    // Main thread, at the start of a frame.
-    auto waitForTurn() -> void;
     // The editor that started the view is gone.
     auto editorGone() -> bool;
 
@@ -73,7 +69,6 @@ public:
 private:
     // The frame's data, from fillSnapshot.
     struct FrameData final : RenderExtensionData {
-        uint64_t token = 0; // the main loop's count of frames submitted
         sharedframes::FrameInfo info;
     };
 
@@ -105,12 +100,7 @@ private:
     pid_t editorPid = 0;
     RhiExtent2D following = {};
 
-    // Between the main loop and the render thread: the last frame submitted, and the last the render thread finished (published or not).
+    // The counters, written by the main loop and the render thread.
     mutable std::mutex mutex;
-    std::condition_variable rendered;
-    uint64_t submittedToken = 0;
-    uint64_t renderedToken = 0;
-    uint32_t publishedSeq = 0;
-    uint64_t publishedToken = 0;
     Stats counters;
 };

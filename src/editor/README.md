@@ -62,8 +62,11 @@ shared, so the editor draws with SDL's renderer and has no Vulkan device.
    to the port it names and subscribes to the view's topics ("Views", below); the pane is *Running* once the view answered, and the view's
    methods can be called.
 3. Each editor frame, the pane writes the size it shows into the shared frames, takes the newest frame if there is one, and uploads it into
-   its texture (`Shell::updateTexture`). Taking it lets the view start its next frame, so the view renders one frame per frame the editor shows.
-4. The mouse over the image and the keys while the pane has focus go to the view as `view.host.input`, in the frame's pixels. Each frame says
+   its texture (`Shell::updateTexture`). The view keeps its own rate, paced as any view (`src/view/README.md`, "Pacing"): the editor shows the
+   newest frame and skips those it didn't take.
+4. The mouse over the image and the keys while the pane has focus go to the view as `view.host.input`, in the frame's pixels, and so do the
+   pane's focus and the mouse over the image (`focus`, `blur`, `enter`, `leave`), which keep the view active; with neither and nothing
+   changing, it idles at a frame a second, and the pane's line says `idle`. Each frame says
    the mouse cursor the view's ImGui asks for and whether it wants typed text, and the pane follows.
 5. The view ends: `ChildProcess` sees it through its pidfd, and the pane shows the last frame it took, dimmed, with the exit status or signal.
    *Reconnect* starts a new view at the camera of that frame. While a view runs, the button is *Disconnect* instead: the view is asked to

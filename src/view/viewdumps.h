@@ -56,6 +56,8 @@ public:
     // back for them. A capture result a dump takes is removed from `readbacks`.
     auto wantReadbacks(FrameReadbacks& readbacks, RenderTools& renderTools) -> void;
     auto takeReadbacks(FrameReadbacks& readbacks, RenderTools& renderTools) -> void;
+    // A request waits for frames to come: the view mustn't idle until it is answered.
+    auto pending() const -> bool;
 
 private:
     auto wantsFrameGraphDebug() const -> bool;

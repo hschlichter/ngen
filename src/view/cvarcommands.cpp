@@ -276,6 +276,7 @@ auto registerCvarCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             .summary = "Cvars (src/cvar/README.md): the one by a name, or every one under a prefix (all without one); each with its type, value, default, description and range or choices.",
             .params = {optionalField("name", RpcType::String, "a value's name, or a prefix such as render.shadow")},
             .result = "{values: [{name, type, value, default, isDefault, description, min?, max?, choices?, labels?}]}",
+            .reads = true,
         },
         [](const Json& p, RpcResponder responder) { responder.respond(cvarRecord(p.value("name", std::string()))); });
     registry.add(

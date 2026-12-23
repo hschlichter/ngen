@@ -478,6 +478,14 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
                 latest.gpuMs,
                 profile::historySeconds(),
                 state.paused ? "   [paused]" : "");
+    if (!state.pacing.empty()) {
+        ImGui::TextDisabled("%s", state.pacing.c_str());
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Idle, the view renders view.fps.idle frames a second; focus, hover, input, a call that changes something, the scene's work, "
+                              "a flight, a waiting call or a script hold it active (view.fps.max caps it then). An idle frame's time is mostly the "
+                              "FramePacingWait zone.");
+        }
+    }
     ImGui::SameLine(ImGui::GetContentRegionAvail().x - 200.0f);
     uistyle::checkbox("Detail", &state.showDetail);
     ImGui::SameLine();

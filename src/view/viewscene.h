@@ -358,6 +358,9 @@ public:
     auto update() -> bool;
     // True when the scene thread has nothing queued, requested or unplaced, as of the snapshot update() took and the requests since.
     auto idle() const -> bool;
+    // Called on the scene thread each time it publishes a snapshot, for update() to take; it must only wake someone (the view's frame
+    // pacing). Set before the scene has work.
+    auto setPublishedCallback(std::function<void()> callback) -> void;
     // What changed in the renderer's inputs since the last call: the first call after open has everything. Thread-safe.
     auto takeChanges() -> SceneChanges;
 
@@ -525,6 +528,7 @@ private:
     // Between the threads.
     mutable std::mutex mutex;
     std::condition_variable_any wake;
+    std::function<void()> publishedCallback;
     std::deque<Request> requests;
     bool answered = false;                          // the asset client answered something since the scene thread last looked
     bool working = false;                           // the scene thread took a scene update and hasn't published its result yet

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -25,6 +26,13 @@
 // thread (the main thread, at the point in the frame where session commands run) through the
 // registry. Each handler gets a responder whose reply goes straight back through the I/O
 // thread, whenever the handler completes it.
+// What one drain() ran.
+struct RpcDrained {
+    size_t calls = 0;
+    // Calls to methods not marked `reads`, unknown ones included: what may have changed something.
+    size_t changes = 0;
+};
+
 class RpcEndpoint {
 public:
     RpcEndpoint();
@@ -38,7 +46,9 @@ public:
     auto stop() -> void;
     // Runs queued calls, in arrival order, for at most drainBudgetNs (at least one call); the
     // rest wait for the next drain, so a flood of calls can't starve the frame. Main thread only.
-    auto drain() -> void;
+    auto drain() -> RpcDrained;
+    // Called on the I/O thread each time a call is queued for drain(), to wake a main thread that sleeps between frames. Set before start().
+    auto setOnQueued(std::function<void()> callback) -> void;
     static constexpr int64_t drainBudgetNs = 2'000'000;
     auto port() const -> uint16_t { return boundPort; }
     // Sends the log's last events to its subscribers, waiting at most `timeout`. Call before stop() at exit.
@@ -59,4 +69,5 @@ private:
     std::filesystem::path discoveryFile;
     std::mutex queueMutex;
     std::deque<std::unique_ptr<Queued>> queue;
+    std::function<void()> onQueued;
 };

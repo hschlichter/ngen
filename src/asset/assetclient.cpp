@@ -32,6 +32,7 @@ struct AssetClient::State {
     std::set<std::string> changedPending;
     std::vector<std::string> answeredIds; // arrived or failed, not taken yet
     std::function<void()> answeredCallback;
+    std::function<void()> changedCallback;
     AssetClientStats stats;
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     std::vector<AssetLogEntry> logEntries;
@@ -92,6 +93,9 @@ struct AssetClient::State {
                 if (changedPending.insert(name).second) {
                     changedIds.push_back(name);
                 }
+            }
+            if (changedCallback) {
+                changedCallback();
             }
         } else if (method == "asset.data") {
             auto& asset = partial[id];
@@ -319,6 +323,11 @@ auto AssetClient::takeAnswered() -> std::vector<std::string> {
 auto AssetClient::setAnsweredCallback(std::function<void()> callback) -> void {
     std::lock_guard lock(state->mutex);
     state->answeredCallback = std::move(callback);
+}
+
+auto AssetClient::setChangedCallback(std::function<void()> callback) -> void {
+    std::lock_guard lock(state->mutex);
+    state->changedCallback = std::move(callback);
 }
 
 auto AssetClient::takeChanged() -> std::vector<std::string> {

@@ -47,6 +47,7 @@ enum class ViewEditRequest : uint8_t {
 // ngen-view's UI: the menu bar (the overlays' switches among it), the status bar, the camera window and the introspection windows (frame graph,
 // performance, render debug, culling, capture, frame debugger, GPU scene, counters, memory). It edits the settings the view renders
 // with; the view reads them each frame. Prims are named by the path `primPath` gives for an instance's prim index.
+class FramePacing;
 class ViewUI {
 public:
     // `hasSelection` enables the Edit menu's selection items.
@@ -107,6 +108,8 @@ public:
     // A view the editor hosts (--host): no menu bar and no status bar (the editor's 3D View pane opens the windows, its status line shows
     // the status), the hosted style (uistyle::applyHosted), and of the shortcuts only the debug views' 1 to 5; the editor owns the rest.
     auto setHosted(bool on) -> void { hosted = on; }
+    // The main loop's frame limiter, for the Performance window's pacing line.
+    auto setPacing(const FramePacing* framePacing) -> void { pacing = framePacing; }
     auto isHosted() const -> bool { return hosted; }
     // What the status bar shows, as one line (view.status).
     auto statusLine() const -> std::string;
@@ -214,6 +217,7 @@ private:
     std::optional<uint32_t> fgSelectedPass;
     std::optional<uint32_t> fgSelectedResource;
     PerformanceWindowState performanceState;
+    const FramePacing* pacing = nullptr;
     std::optional<RenderDebugSnapshot> renderDebugLast;
     uint32_t renderDebugSelectedPrim = 0; // an instance picked in the Render Debug window's list
     IntrospectionFlags introspectionFlags;

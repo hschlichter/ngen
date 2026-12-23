@@ -1,3 +1,4 @@
+#include "framepacing.h"
 #include "viewcommands.h"
 #include "viewnotices.h"
 
@@ -112,6 +113,7 @@ auto statusRecord(const ViewContext& view) -> Json {
         {"startCamera", view.startCamera},
     };
     status["host"] = view.hosted != nullptr ? hostStatusJson(*view.hosted) : Json(nullptr);
+    status["pacing"] = view.pacing != nullptr ? view.pacing->record(false) : Json(nullptr);
     return status;
 }
 
@@ -602,6 +604,7 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
             .summary = "The assets used by what is drawn at or under a prim: meshes, the USD files defining them, materials and their textures.",
             .params = {optionalField("prim", RpcType::String, "prim path; the selection when left out")},
             .result = "{prim, assets}",
+            .reads = true,
         },
         [&view](const Json& p, RpcResponder responder) {
             auto path = p.value("prim", std::string());
@@ -643,7 +646,7 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
             {"localOpinionsDropped", t.localOpinionsDropped},
         });
     });
-    records.add("status", "frame counter, scene, selection, the main camera and the camera modes; the render settings are the cvars record's, the debug camera's the debugcamera record", [&view](RpcResponder responder) {
+    records.add("status", "frame counter, scene, selection, the main camera and the camera modes, the hosted view's side (host), the frame pacing (pacing: active or idle, the reasons holding it active, the fps cvars, frames and wakes counted); the render settings are the cvars record's, the debug camera's the debugcamera record", [&view](RpcResponder responder) {
         responder.respond(statusRecord(view));
     });
     records.add("scene", "the open scene: its layer stack, up axis and units, prims (instances expanded), prototypes, instances, lights and LOD levels set", [&view](RpcResponder responder) {

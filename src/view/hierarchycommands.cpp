@@ -314,6 +314,7 @@ auto registerHierarchyCommands(RpcRegistry& registry, ConsoleCommands& console, 
                 optionalField("count", RpcType::Int, "children in the page (default 100; 0 for none)"),
             },
             .result = "{prim, offset, childPage}",
+            .reads = true,
         },
         [&view](const Json& p, RpcResponder responder) {
             PrimQuery query;
@@ -344,6 +345,7 @@ auto registerHierarchyCommands(RpcRegistry& registry, ConsoleCommands& console, 
                 optionalField("count", RpcType::Int, "children (default 100)"),
             },
             .result = "{path, children, offset, childPage}",
+            .reads = true,
         },
         [&view](const Json& p, RpcResponder responder) {
             PrimQuery query;

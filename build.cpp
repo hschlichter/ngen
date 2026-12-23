@@ -302,6 +302,7 @@ auto main(int argc, char** argv) -> int {
                 "src/view/viewnotices.cpp",
                 "src/view/primquery.cpp",
                 "src/view/hostedview.cpp",
+                "src/view/framepacing.cpp",
             })
             .public_include({"src/view"})
             .include({

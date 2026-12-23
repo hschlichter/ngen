@@ -2,15 +2,11 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <climits>
 #include <cstring>
-#include <ctime>
 #include <format>
-#include <linux/futex.h>
 #include <new>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <unistd.h>
 #include <utility>
 
@@ -27,11 +23,6 @@ static_assert(std::atomic<uint32_t>::is_always_lock_free, "the header's atomics 
 
 auto roundUp(uint64_t value, uint64_t to) -> uint64_t {
     return (value + to - 1) / to * to;
-}
-
-// The futex word of an atomic: shared (not FUTEX_PRIVATE), since the other side is another process.
-auto futexWord(std::atomic<uint32_t>& value) -> uint32_t* {
-    return reinterpret_cast<uint32_t*>(&value);
 }
 
 } // namespace
@@ -170,24 +161,6 @@ auto Writer::taken() const -> uint32_t {
     return memory.header().taken.load(std::memory_order_acquire);
 }
 
-auto Writer::waitTaken(uint32_t frameSeq, std::chrono::steady_clock::time_point deadline) const -> bool {
-    auto& word = memory.header().taken;
-    while (true) {
-        auto seen = word.load(std::memory_order_acquire);
-        // Seqs only grow; the difference survives their wrapping.
-        if ((int32_t) (seen - frameSeq) >= 0) {
-            return true;
-        }
-        auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) {
-            return false;
-        }
-        auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - now).count();
-        timespec timeout = {.tv_sec = (time_t) (left / 1000000000), .tv_nsec = (long) (left % 1000000000)};
-        syscall(SYS_futex, futexWord(word), FUTEX_WAIT, seen, &timeout, nullptr, 0);
-    }
-}
-
 auto Reader::setWanted(uint32_t width, uint32_t height) -> void {
     auto& header = memory.header();
     header.wantedWidth.store(width, std::memory_order_relaxed);
@@ -203,7 +176,6 @@ auto Reader::take() -> std::optional<Frame> {
     front = old & slotMask;
     holding = true;
     header.taken.store(header.slots[front].seq, std::memory_order_release);
-    syscall(SYS_futex, futexWord(header.taken), FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0);
     return current();
 }
 

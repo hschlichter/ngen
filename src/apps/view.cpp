@@ -1,6 +1,7 @@
 #include "assetclient.h"
 #include "assetid.h"
 #include "consolecommands.h"
+#include "framepacing.h"
 #include "gizmorender.h"
 #include "ground.h"
 #include "hostedview.h"
@@ -94,7 +95,7 @@ struct WindowInput {
 // gizmos and keys), which may take an event; then the view's controls. Z deselects, R selects the parent, F frames the selection, G toggles
 // following the ground, Left Alt starts orbiting, the right button looks, the wheel sets the fly speed, a left click picks. Then the keys
 // held, as a camera move. With no window, points are pixels.
-auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInput& input) -> void {
+auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInput& input, FramePacing& pacing) -> void {
     static const uint32_t pollZoneId = profile::registerSourceLocation("PollEvents", profile::Group::Frame);
     profile::beginZone(pollZoneId);
     uint64_t polledEvents = 0;
@@ -110,7 +111,19 @@ auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInp
     };
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
+        // The frame pacing's wakes are its own; the frame is what they woke.
+        if (pacing.isWake(ev.type)) {
+            continue;
+        }
         polledEvents++;
+        // Focus and hover are the window's, or the host's pane's (view.host.input's focus, blur, enter and leave); every other event is input.
+        if (ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED || ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+            pacing.setFocused(ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED);
+        } else if (ev.type == SDL_EVENT_WINDOW_MOUSE_ENTER || ev.type == SDL_EVENT_WINDOW_MOUSE_LEAVE) {
+            pacing.setHovered(ev.type == SDL_EVENT_WINDOW_MOUSE_ENTER);
+        } else {
+            pacing.hold(PacingReason::Input);
+        }
         if (window == nullptr && (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) && ev.key.scancode < SDL_SCANCODE_COUNT) {
             input.keysHeld[ev.key.scancode] = ev.key.down;
         }
@@ -194,6 +207,10 @@ auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInp
         };
     }
     input.orbitHeld = keys[SDL_SCANCODE_LALT];
+    // A key held moves the camera with no new event.
+    if (input.move.forward != 0.0f || input.move.right != 0.0f || input.move.up != 0.0f || input.orbitHeld) {
+        pacing.hold(PacingReason::Input);
+    }
     if (window != nullptr) {
         SDL_GetMouseState(&frame.mouse.x, &frame.mouse.y);
     } else {
@@ -313,6 +330,9 @@ auto main(int argc, char* argv[]) -> int {
             .field("commands", (int64_t) session.size())
             .field("last_frame", (int64_t) session.lastFrame());
     }
+
+    // The frame limiter (src/view/README.md, "Pacing"): before the asset client and the scene, whose threads wake it, so it outlives them.
+    FramePacing pacing;
 
     // Every asset comes streamed from this variant's asset server, running in the same working directory (asset ids are
     // relative to it); the view doesn't start without one. The variant is
@@ -486,8 +506,15 @@ auto main(int argc, char* argv[]) -> int {
     // Nothing waits for them: the frame is the clear colour and the UI until the lit path's pipelines are there.
     renderer.requestShaders();
 
-    // The scene, composed from its packs as they arrive; no scene argument is an empty scene.
+    // The scene, composed from its packs as they arrive; no scene argument is an empty scene. What it publishes, and what the asset server
+    // says changed, wakes an idle view.
     ViewScene scene(assetClient);
+    scene.setPublishedCallback([&pacing] {
+        pacing.wake(PacingWake::Scene);
+    });
+    assetClient.setChangedCallback([&pacing] {
+        pacing.wake(PacingWake::Assets);
+    });
     if (unloaded) {
         scene.setLoadPolicy(LoadPolicy::LoadNone);
     }
@@ -577,6 +604,8 @@ auto main(int argc, char* argv[]) -> int {
     if (hosted) {
         viewContext.hosted = &hostedView;
     }
+    viewContext.pacing = &pacing;
+    viewUI.setPacing(&pacing);
     // Each layer adds its methods, console commands and records: the engine's, the tools', the UI's.
     ConsoleCommands console;
     RpcRecords records;
@@ -589,6 +618,10 @@ auto main(int argc, char* argv[]) -> int {
     registerRpcRecords(registry, records);
     // The endpoint is tooling: debug and release only (NGEN_INTROSPECTION), off with --no-rpc.
     RpcEndpoint endpoint;
+    // A call queued wakes an idle view, which answers it at once.
+    endpoint.setOnQueued([&pacing] {
+        pacing.wake(PacingWake::Call);
+    });
 #ifdef NGEN_INTROSPECTION
     if (rpcEnabled) {
         if (endpoint.start(&registry, "view", viewContext.sceneLabel)) {
@@ -615,14 +648,26 @@ auto main(int argc, char* argv[]) -> int {
 
     // Main loop: the engine's steps in order, the commands after the scene update, the hooks between the steps.
     profile::registerThread("Main");
+    // A view with a window or a host is paced; a headless one runs as fast as it can, for its script.
+    pacing.start(window != nullptr || hosted);
     WindowInput input = {.loggedWidth = loggedWindowWidth, .loggedHeight = loggedWindowHeight};
     LOG_EVENT("Engine", "MainLoopStarted", "view").text(std::format("main loop started, {:.0f} ms after start", logging::msSinceStart())).field("since_start_ms", logging::msSinceStart());
     while (!frame.quit) {
         PROFILE_FRAME_MARK();
         PROFILE_ZONE("MainFrame", Frame);
-        // A hosted view starts a frame once the editor took the last one, as a window's view waits for the display; it ends with its editor.
+        // The frame starts when it is due: at once while something holds the view active, up to view.fps.max; once a second while idle,
+        // or when input, a call that changes something or the scene wakes it. A hosted view ends with its editor.
+        bool idled = pacing.waitForFrame(
+            [&endpoint] {
+                return endpoint.drain().changes;
+            },
+            [&] {
+                return !readyWaiters.empty() || !lodGroupRequests.empty() || dumps.pending();
+            });
+        if (idled) {
+            frame.restartTime();
+        }
         if (hosted) {
-            hostedView.waitForTurn();
             if (hostedView.editorGone()) {
                 LOG_EVENT("Engine", "HostClosed", "hostedview").text("the editor that hosted the view is gone; quitting");
                 frame.quit = true;
@@ -634,10 +679,25 @@ auto main(int argc, char* argv[]) -> int {
             PROFILE_ZONE_DETAIL("Hooks.afterScene", Frame);
             hooks.afterScene(frame);
         }
-        runFrameCommands(viewContext, session, registry, console, endpoint);
+        if (!scene.idle() || !frame.readiness.ready) {
+            pacing.hold(PacingReason::Scene);
+        }
+        auto drained = runFrameCommands(viewContext, session, registry, console, endpoint);
+        if (drained.changes > 0) {
+            pacing.hold(PacingReason::Call);
+        }
+        if (!session.empty() || script.lastFrame > 0) {
+            pacing.hold(PacingReason::Script);
+        }
+        if (!readyWaiters.empty() || !lodGroupRequests.empty() || dumps.pending()) {
+            pacing.hold(PacingReason::Waiting);
+        }
         // The selection, when the view changed it by its own hand, to those subscribed (the editor hosting the view).
         frame.notices.update(frame.selectedPath);
         frame.advanceTime(SDL_GetTicksNS());
+        if (frame.flight.flying()) {
+            pacing.hold(PacingReason::Flight);
+        }
         frame.resetCameras();
         {
             PROFILE_ZONE_DETAIL("Hooks.cameras", Frame);
@@ -664,7 +724,7 @@ auto main(int argc, char* argv[]) -> int {
             answerReadyWaiters(viewContext);
         }
 
-        pollInput(window, frame, hooks, input);
+        pollInput(window, frame, hooks, input, pacing);
         frame.moveCamera(input.move, input.orbitHeld);
         frame.cull();
         // LOD-group records answer once a readback carries every group's state; while one waits, the frames read them back.

@@ -18,7 +18,6 @@ namespace {
 
 constexpr uint32_t defaultWidth = 1280;
 constexpr uint32_t defaultHeight = 720;
-constexpr auto turnTimeout = std::chrono::milliseconds(100);
 
 } // namespace
 
@@ -76,31 +75,6 @@ auto HostedView::editorGone() -> bool {
     return true;
 }
 
-auto HostedView::waitForTurn() -> void {
-    PROFILE_ZONE("HostWaitForTurn", Wait);
-    auto deadline = std::chrono::steady_clock::now() + turnTimeout;
-    uint32_t seq = 0;
-    bool waitForEditor = false;
-    bool timedOut = false;
-    {
-        std::unique_lock lock(mutex);
-        // The render thread has finished the frame submitted last: it published it, or it couldn't render it.
-        if (!rendered.wait_until(lock, deadline, [this] { return renderedToken >= submittedToken; })) {
-            timedOut = true;
-        }
-        waitForEditor = !timedOut && publishedToken == submittedToken && submittedToken > 0;
-        seq = publishedSeq;
-    }
-    // The editor took it. A frame it never takes (its window is minimized) holds the view up to the deadline.
-    if (waitForEditor && !writer->waitTaken(seq, deadline)) {
-        timedOut = true;
-    }
-    if (timedOut) {
-        std::lock_guard lock(mutex);
-        counters.waitTimeouts++;
-    }
-}
-
 auto HostedView::pushInput(std::span<SDL_Event> events, uint64_t seq) -> void {
     for (auto& event : events) {
         SDL_PushEvent(&event);
@@ -120,8 +94,6 @@ auto HostedView::fillSnapshot(RenderSnapshot& snapshot, uint64_t frame, const st
     auto data = std::make_unique<FrameData>();
     {
         std::lock_guard lock(mutex);
-        submittedToken++;
-        data->token = submittedToken;
         data->info.inputSeq = counters.inputSeq;
     }
     data->info.frame = frame;
@@ -203,22 +175,12 @@ auto HostedView::FramePublisher::afterSubmit(Renderer& renderer, const RenderFra
     auto info = current->info;
     info.width = frame.extent.width;
     info.height = frame.extent.height;
-    auto seq = owner.writer->publish(info);
+    owner.writer->publish(info);
     std::lock_guard lock(owner.mutex);
     owner.counters.published++;
-    owner.publishedSeq = seq;
-    owner.publishedToken = current->token;
 }
 
 auto HostedView::FramePublisher::endFrame(Renderer& /*renderer*/) -> void {
-    if (!current) {
-        return;
-    }
-    {
-        std::lock_guard lock(owner.mutex);
-        owner.renderedToken = std::max(owner.renderedToken, current->token);
-    }
-    owner.rendered.notify_all();
     current.reset();
 }
 

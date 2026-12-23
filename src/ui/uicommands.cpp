@@ -1,4 +1,5 @@
 #include "uicommands.h"
+#include "framepacing.h"
 
 #include "log.h"
 #include "tabrequest.h"
@@ -52,6 +53,7 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
             .name = "view.ui.windows",
             .summary = "Every window the view's menu bar opens, in its order: by name (view.window's), title and menu, and whether it is open. An editor hosting the view lists them under its 3D View's Windows button.",
             .result = "{windows: [{name, title, menu, open}], hosted}",
+            .reads = true,
         },
         [&ui](const Json&, RpcResponder responder) {
             auto windows = Json::array();
@@ -84,8 +86,9 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
     registry.add(
         {
             .name = "view.status",
-            .summary = "What the status bar shows: the frame time and rate, the triangles drawn, the camera's speed, the memory, the asset counts, the scene and whether it is ready, and the bar's line as text. An editor hosting the view shows it in its 3D View pane's bar, as the hosted view draws no status bar.",
-            .result = "{frameMs, fps, gpuMs, trianglesDrawn, trianglesScene, cameraSpeed, cpuMemoryBytes, gpuMemoryBytes, assets {connected, requested, packed, cached, failed, inFlight, bytes}, scene, ready, text}",
+            .summary = "What the status bar shows: the frame time and rate, the triangles drawn, the camera's speed, the memory, the asset counts, the scene and whether it is ready, the bar's line as text, and whether the view is active or idle and why. An editor hosting the view shows it in its 3D View pane's bar, as the hosted view draws no status bar.",
+            .result = "{frameMs, fps, gpuMs, trianglesDrawn, trianglesScene, cameraSpeed, cpuMemoryBytes, gpuMemoryBytes, assets {connected, requested, packed, cached, failed, inFlight, bytes}, scene, ready, text, pacing {state, reasons}}",
+            .reads = true,
         },
         [&ui, &view](const Json&, RpcResponder responder) {
             const auto& data = ui.statusData();
@@ -111,6 +114,7 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
                 {"scene", view.sceneLabel},
                 {"ready", view.readiness.ready},
                 {"text", ui.statusLine()},
+                {"pacing", view.pacing != nullptr ? view.pacing->record(true) : Json(nullptr)},
             });
         });
     registry.add(

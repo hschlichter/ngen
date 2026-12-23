@@ -329,6 +329,7 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             .summary = "One LOD root as the LOD window's inspector shows it: kind, authored root, state (desired, drawn, fade, why), every heuristic (used or why not, its thresholds as authored, its measure from the camera now and the level it would pick) and every level (triangles, instances).",
             .params = {requiredField("root", RpcType::String, "a LOD root's full path")},
             .result = "the inspection",
+            .reads = true,
         },
         [&view, &tools](const Json& p, RpcResponder responder) {
             // Answered once a readback carries every group's state, as the lodgroups record is.
@@ -348,6 +349,7 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             .summary = "One streaming root inspected, as the Streaming window shows it: its residency (desired, state and why, resident and why, drawn, its state's name), every heuristic it names by domain with its thresholds authored and in force and its measure from the camera, its levels (requested, loaded, ready, drawn, lead), its authoring findings, its parent and children.",
             .params = {requiredField("root", RpcType::String, "a streaming LOD root's full path")},
             .result = "the inspection",
+            .reads = true,
         },
         [&view, &tools](const Json& p, RpcResponder responder) {
             auto root = p["root"].get<std::string>();

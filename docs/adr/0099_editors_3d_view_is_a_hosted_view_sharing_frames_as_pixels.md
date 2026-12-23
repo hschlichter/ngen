@@ -4,7 +4,7 @@ Date: 2026-12-21
 
 ## Status
 
-Accepted
+Accepted; its pacing ("One frame per frame the editor takes") superseded by [109](0109_view_paces_itself_idles_without_a_reason.md)
 
 ## Context
 

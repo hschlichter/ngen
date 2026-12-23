@@ -4,6 +4,7 @@
 #include "cameraflight.h"
 #include "consolecommands.h"
 #include "ground.h"
+#include "rpcendpoint.h"
 #include "rpcrecords.h"
 #include "rpcregistry.h"
 #include "viewframe.h"
@@ -64,6 +65,7 @@ struct LodGroupRequest {
 };
 
 // What ngen-view's commands act on. Owned by the view's main; the commands hold references.
+class FramePacing;
 class HostedView;
 
 struct ViewContext {
@@ -99,6 +101,8 @@ struct ViewContext {
     std::function<Camera*()> debugCamera;
     // A view the editor hosts (--host), for the status record; null in a window.
     const HostedView* hosted = nullptr;
+    // The main loop's frame limiter, for the status record and view.status.
+    const FramePacing* pacing = nullptr;
 };
 
 // Registers ngen-view's engine commands, each domain's methods, console commands and records: the camera (cameracommands.cpp), the scene
@@ -120,7 +124,8 @@ auto hostStatusJson(const HostedView& hosted) -> rpc::Json;
 
 // The commands due this frame: the script's lines at its frame while nothing holds its clock, then the calls the endpoint received. Once a
 // frame, after the scene update and the tools' lists.
-auto runFrameCommands(ViewContext& view, SessionScript& session, const RpcRegistry& registry, const ConsoleCommands& console, RpcEndpoint& endpoint) -> void;
+// Returns what the endpoint's drain ran, for the frame pacing.
+auto runFrameCommands(ViewContext& view, SessionScript& session, const RpcRegistry& registry, const ConsoleCommands& console, RpcEndpoint& endpoint) -> RpcDrained;
 
 // Answers the methods waiting for the scene to be ready once it is; once a frame, after readiness is updated.
 auto answerReadyWaiters(ViewContext& view) -> void;

@@ -320,7 +320,7 @@ frames later; record them at steady state (frame 120 or later).
 
 | Record | Holds |
 |---|---|
-| `status` | Frame counter, scene, selection, main camera, camera modes. |
+| `status` | Frame counter, scene, selection, main camera, camera modes, the hosted view's side (`host`), the frame pacing (`pacing`: active or idle, the reasons, frames and wakes counted). |
 | `cvars` | Every cvar: type, value, default, description, range or choices. |
 | `scene` | Layer stack, up axis and units, prims, prototypes, instances, lights, LOD levels set. |
 | `environment` | The dome light, its image and the light it casts. |
@@ -366,6 +366,7 @@ Set with `cvar <name> <value>` or `cvar.set`; list with the `cvars` record or `c
 | `render` (other) | `antialiasing`, `prepass`, `sky.on`, `upload.budgetMiB`, `geometry.limitMiB` |
 | `scene.purposes` | `guide`, `proxy` |
 | `view.camera` | `follow`, `followHeight` |
+| `view.fps` | `max` (frames a second while active, 0 no cap), `idle` (frames a second while idle, 0 never idles), `idleAfter` (seconds without a reason before idling) |
 | `tools.debugcamera` | `on`, `controlMain`, `lod`, `cull`, `shadows`, `trail` |
 | `tools.overlay` | `grid`, `origin`, `gizmos`, `aabbs`, `selectedAabb`, `culled`, `culledView`, `lightGizmos`, `cascadeFrusta` |
 | `tools.lod` | `labels`, `gizmo`, `gizmoAll`, `popFlash`, `colorByDepth` |

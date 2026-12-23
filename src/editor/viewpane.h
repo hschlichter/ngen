@@ -94,6 +94,10 @@ private:
     uint32_t buttonsHeld = 0;
     std::set<uint32_t> keysDown;
     bool hoveredBefore = false;
+    // What the view was last told of the pane's focus and the mouse over its image (focus, blur, enter, leave), as a window's view hears
+    // it from its window; a new view starts told neither.
+    bool focusTold = false;
+    bool hoverTold = false;
     SDL_Window* textInputWindow = nullptr;
     uint64_t inputSeq = 0;
     uint64_t inputEventsSent = 0;

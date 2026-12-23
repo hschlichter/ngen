@@ -1930,12 +1930,33 @@ auto EditorPanes::drawViewStatus(ViewControls& controls, float end) -> void {
     const auto& status = view.status;
     auto dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     std::vector<ViewStatusSection> sections;
-    sections.push_back({
-        .text = std::format("{:.0f} fps  {:.1f} ms", status.value("fps", 0.0), status.value("frameMs", 0.0)),
-        .window = "performance",
-        .tooltip = "Frames a second, and the CPU's frame time, averaged over the last second. Click for the view's Performance window: frame times, zones, budgets",
-        .color = dim,
-    });
+    // Idle (nothing holds the view active: no focus, hover, input, call or scene work), the view renders once a second: the line says so in
+    // place of the rate. Active, the tooltip names what holds it.
+    auto pacing = status.value("pacing", nlohmann::json::object());
+    bool idle = pacing.is_object() && pacing.value("state", std::string()) == "idle";
+    std::string reasons;
+    for (const auto& reason : pacing.value("reasons", nlohmann::json::array())) {
+        reasons += reasons.empty() ? "" : ", ";
+        reasons += reason.get<std::string>();
+    }
+    if (idle) {
+        sections.push_back({
+            .text = "idle",
+            .window = "performance",
+            .tooltip = "Nothing holds the view active, so it renders once a second (view.fps.idle). Focus or hover the 3D View, or change something, and it "
+                       "renders at its full rate. Click for the view's Performance window",
+            .color = dim,
+        });
+    } else {
+        sections.push_back({
+            .text = std::format("{:.0f} fps  {:.1f} ms", status.value("fps", 0.0), status.value("frameMs", 0.0)),
+            .window = "performance",
+            .tooltip = std::format("Frames a second, and the CPU's frame time, averaged over the last second. Active for: {}. Click for the view's "
+                                   "Performance window: frame times, zones, budgets",
+                                   reasons.empty() ? std::string("the last second's reasons") : reasons),
+            .color = dim,
+        });
+    }
     auto gpuMs = status.value("gpuMs", 0.0);
     sections.push_back({
         .text = gpuMs > 0.0 ? std::format("GPU {:.2f} ms", gpuMs) : std::string("GPU -"),

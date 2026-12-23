@@ -193,8 +193,10 @@ auto ViewPane::takeFrame(appshell::Shell& appShell) -> void {
     }
     if (process->framesGeneration() != readerGeneration) {
         readerGeneration = process->framesGeneration();
-        // A new view's first frame isn't a skip from the last view's.
+        // A new view's first frame isn't a skip from the last view's, and it hasn't been told the pane's focus or hover.
         lastShown = {};
+        focusTold = false;
+        hoverTold = false;
     }
     // The size the view renders at: the pane's once it held still for a frame, or the one a script fixed.
     bool steady = fixedWidth > 0 || (paneWidth == paneWidthBefore && paneHeight == paneHeightBefore);
@@ -263,6 +265,8 @@ auto ViewPane::forwardInput(appshell::Shell& appShell, ImVec2 imageMin, ImVec2 i
         buttonsHeld = 0;
         keysDown.clear();
         hoveredBefore = false;
+        focusTold = false;
+        hoverTold = false;
         return;
     }
     auto pixelsX = (float) shown->width / std::max(imageSize.x, 1.0f);
@@ -338,6 +342,16 @@ auto ViewPane::forwardInput(appshell::Shell& appShell, ImVec2 imageMin, ImVec2 i
         events.push_back({{"k", "move"}, {"x", -1.0f}, {"y", -1.0f}});
     }
     hoveredBefore = hovered || buttonsHeld != 0;
+    // The pane's focus and the mouse over the image, as a window's focus and hover: the view's frame pacing keeps it active while either
+    // holds.
+    if (focused != focusTold) {
+        events.push_back({{"k", focused ? "focus" : "blur"}});
+        focusTold = focused;
+    }
+    if (hoveredBefore != hoverTold) {
+        events.push_back({{"k", hoveredBefore ? "enter" : "leave"}});
+        hoverTold = hoveredBefore;
+    }
     // The pane lost the keyboard with keys held: the view lets them go, or its camera would keep moving.
     if (!focused && !keysDown.empty()) {
         for (auto scancode : keysDown) {

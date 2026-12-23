@@ -52,7 +52,10 @@ process is gone, so a crashed process leaves nothing behind after the next listi
   thread after a write leaves a connection's queue at or below a threshold. The asset server streams packed data this way within a fixed window.
 - **Dispatch** (`RpcEndpoint`). Requests are queued by the I/O thread and run by `drain()` on the thread that owns the data. ngen-view calls it on
   the main thread, where session commands run. Each drain runs calls for at most 2 ms (and at least one call), so a flood can't starve the frame.
-  Every call `RpcRegistry::invoke` runs is a detail profiler zone named after its method (group Io).
+  Every call `RpcRegistry::invoke` runs is a detail profiler zone named after its method (group Io). `drain()` says how many calls it ran and
+  how many were to methods not marked `reads` (`RpcDrained`), and `setOnQueued` gives a callback the I/O thread calls as it queues each: an
+  idle ngen-view sleeps between frames, and wakes for a call, answers it at once, and renders only when it wasn't a read
+  (`src/view/README.md`, "Pacing").
 - **Responders.** A handler gets an `RpcResponder`. It either answers at once, or keeps a copy and completes it later: a screenshot after its
   fence, a capture when its result arrives, a dump when its data is in. The first answer wins. Replies go straight to the I/O thread.
 
@@ -64,6 +67,9 @@ process is gone, so a crashed process leaves nothing behind after the next listi
    - typed parameters (`Bool`, `Int`, `Float`, `String`, `Vec3`, `Enum` with values, `Array`, `Object`, `Any` for a value the handler checks itself), each required or optional with a
      description (`requiredField`, `optionalField`)
    - a result description
+   - `.reads = true` when it only reads (`cvar.get`, `view.status`, `introspect.get`, `view.camera.get`): it changes nothing shown, so an idle
+     view answers it without rendering a frame. Unmarked, a call counts as a change and costs an idle view one frame; `rpc.describe` gives
+     the flag.
 3. Write the handler: parameters are checked before it runs, so it can read them with `get<>()`. Answer through the responder; use
    `rpc::appError` with a message for engine failures.
 4. If it should also be a console command, add it to the `ConsoleCommands` table beside the method (`console.add(name, method, parser)`), with a parser from

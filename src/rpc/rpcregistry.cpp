@@ -146,25 +146,25 @@ auto RpcRegistry::describe() const -> rpc::Json {
             }
             params.push_back(std::move(f));
         }
-        list.push_back({{"name", name}, {"summary", entry.desc.summary}, {"params", params}, {"result", entry.desc.result}});
+        list.push_back({{"name", name}, {"summary", entry.desc.summary}, {"params", params}, {"result", entry.desc.result}, {"reads", entry.desc.reads}});
     }
     return list;
 }
 
 auto registerRpcBuiltins(RpcRegistry& registry, std::string kind) -> void {
-    registry.add({.name = "rpc.describe", .summary = "Every method this endpoint serves, with parameter schemas.", .result = "array of {name, summary, params, result}"}, [&registry](const rpc::Json&, RpcResponder responder) {
+    registry.add({.name = "rpc.describe", .summary = "Every method this endpoint serves, with parameter schemas.", .result = "array of {name, summary, params, result}", .reads = true}, [&registry](const rpc::Json&, RpcResponder responder) {
         responder.respond(registry.describe());
     });
-    registry.add({.name = "rpc.ping", .summary = "Answers at once; for liveness and latency checks.", .result = "\"pong\""}, [](const rpc::Json&, RpcResponder responder) {
+    registry.add({.name = "rpc.ping", .summary = "Answers at once; for liveness and latency checks.", .result = "\"pong\"", .reads = true}, [](const rpc::Json&, RpcResponder responder) {
         responder.respond("pong");
     });
-    registry.add({.name = "rpc.version", .summary = "Protocol version and endpoint kind.", .result = "{protocol, kind}"}, [kind](const rpc::Json&, RpcResponder responder) {
+    registry.add({.name = "rpc.version", .summary = "Protocol version and endpoint kind.", .result = "{protocol, kind}", .reads = true}, [kind](const rpc::Json&, RpcResponder responder) {
         responder.respond({{"protocol", rpc::protocolVersion}, {"kind", kind}});
     });
 }
 
 auto registerRpcRecords(RpcRegistry& registry, const RpcRecords& records) -> void {
-    registry.add({.name = "introspect.list", .summary = "The records this endpoint gives: its data, by name.", .result = "{records: [{name, description}]}"}, [&records](const rpc::Json& params, RpcResponder responder) {
+    registry.add({.name = "introspect.list", .summary = "The records this endpoint gives: its data, by name.", .result = "{records: [{name, description}]}", .reads = true}, [&records](const rpc::Json& params, RpcResponder responder) {
         serveRecordsCall(records, "introspect.list", params, std::move(responder));
     });
     registry.add(
@@ -173,6 +173,7 @@ auto registerRpcRecords(RpcRegistry& registry, const RpcRecords& records) -> voi
             .summary = "One record as JSON.",
             .params = {{.name = "name", .type = RpcType::String, .required = true, .description = "record name, from introspect.list"}},
             .result = "the record",
+            .reads = true,
         },
         [&records](const rpc::Json& params, RpcResponder responder) {
             serveRecordsCall(records, "introspect.get", params, std::move(responder));

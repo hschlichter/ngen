@@ -36,7 +36,7 @@ so the order translation units construct their values in doesn't matter; a name 
 ## Names
 
 Dotted, by system then subject: `render.*` the renderer's (views, overlays, shadows, sampler, ambient, culling, budgets), `scene.*` the
-scene's (purposes), `view.*` the view's runtime (the camera modes), `tools.*` the tools' (the debug camera, the LOD and Streaming layers,
+scene's (purposes), `view.*` the view's runtime (the camera modes, the frame pacing: `view.fps.max`, `view.fps.idle`, `view.fps.idleAfter`), `tools.*` the tools' (the debug camera, the LOD and Streaming layers,
 the viewport overlays). For example `render.shadow.cascades`, `render.sampler.anisotropy`, `render.view.debug`. A value's group is its name's
 first two parts (`render.shadow`); a prefix selects every value under it (`cvar-reset render.shadow`, `cvar.get {name: "render"}`).
 The names are meant as an init file's keys once there is one: `name = value`, the value as `setText` takes it.

@@ -42,8 +42,13 @@ auto RpcEndpoint::start(const RpcRegistry* methods, std::string endpointKind, st
         if (topics->handle(connection, message)) {
             return;
         }
-        std::lock_guard lock(queueMutex);
-        queue.push_back(std::make_unique<Queued>(Queued{.connection = connection, .message = message, .attachment = std::move(attachment)}));
+        {
+            std::lock_guard lock(queueMutex);
+            queue.push_back(std::make_unique<Queued>(Queued{.connection = connection, .message = message, .attachment = std::move(attachment)}));
+        }
+        if (onQueued) {
+            onQueued();
+        }
     });
     server->setConnectionHandler([this](RpcServer::ConnectionId connection, bool connected) {
         if (connected) {
@@ -112,14 +117,19 @@ auto RpcEndpoint::stop() -> void {
     }
 }
 
-auto RpcEndpoint::drain() -> void {
+auto RpcEndpoint::setOnQueued(std::function<void()> callback) -> void {
+    onQueued = std::move(callback);
+}
+
+auto RpcEndpoint::drain() -> RpcDrained {
     auto drainStart = nowNs();
+    RpcDrained drained;
     while (true) {
         std::unique_ptr<Queued> queued;
         {
             std::lock_guard lock(queueMutex);
             if (queue.empty()) {
-                return;
+                return drained;
             }
             queued = std::move(queue.front());
             queue.pop_front();
@@ -144,9 +154,14 @@ auto RpcEndpoint::drain() -> void {
                 srv->send(connection, rpc::makeError(id, reply.code, reply.message));
             }
         });
+        drained.calls++;
+        const auto* desc = registry->find(method);
+        if (desc == nullptr || !desc->reads) {
+            drained.changes++;
+        }
         registry->invoke(method, params, responder);
         if (nowNs() - drainStart > drainBudgetNs) {
-            return;
+            return drained;
         }
     }
 }

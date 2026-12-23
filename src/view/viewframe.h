@@ -71,6 +71,10 @@ public:
     auto updateScene() -> void;
     // The frame's time, the loading frames, the flight. A camera the commands moved since the scene update ends the following.
     auto advanceTime(uint64_t nowNs) -> void;
+    // The next frame's time step starts at its own start (dt 0): after the view idled, so nothing driven by time jumps by the idle wait.
+    auto restartTime() -> void {
+        lastTicks = 0;
+    }
     // Every camera the main camera, before the hooks take any over.
     auto resetCameras() -> void;
     // The framebuffer's size: the projection and the aspect the LOD heuristic measures with.

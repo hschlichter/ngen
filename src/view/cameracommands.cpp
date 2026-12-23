@@ -151,6 +151,7 @@ auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, Vie
             .summary = "A camera's position and yaw/pitch: the main camera unless `camera` is debug.",
             .params = {{.name = "camera", .type = RpcType::Enum, .required = false, .description = "which camera, main by default", .enumValues = cameraNames}},
             .result = "{x, y, z, yaw, pitch}",
+            .reads = true,
         },
         [&view](const Json& p, RpcResponder responder) {
             const auto* camera = namedCamera(view, p);
@@ -180,7 +181,7 @@ auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, Vie
             camera->orbit(pivot, p["yaw"].get<float>(), p["pitch"].get<float>());
             responder.respond({{"x", camera->position.x}, {"y", camera->position.y}, {"z", camera->position.z}, {"yaw", camera->yaw}, {"pitch", camera->pitch}});
         });
-    registry.add({.name = "view.camera.list", .summary = "The cameras the scene authors, in scene order.", .result = "{cameras: [{path, x, y, z, yaw, pitch}]}"},
+    registry.add({.name = "view.camera.list", .summary = "The cameras the scene authors, in scene order.", .result = "{cameras: [{path, x, y, z, yaw, pitch}]}", .reads = true},
                  [&view](const Json&, RpcResponder responder) {
                      auto list = Json::array();
                      for (const auto& camera : view.scene.cameras()) {
@@ -260,6 +261,7 @@ auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, Vie
             .name = "view.camera.bookmarks",
             .summary = "The camera bookmarks, kept in <scene>.cameras.txt next to the scene (the Camera window's).",
             .result = "{bookmarks: [{name, x, y, z, yaw, pitch}], file}",
+            .reads = true,
         },
         [&view](const Json&, RpcResponder responder) {
             auto list = Json::array();

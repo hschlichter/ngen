@@ -103,6 +103,9 @@ public:
     auto takeAnswered() -> std::vector<std::string>;
     // Called on the client's I/O thread after each answer (and when the connection closes); it must only wake someone.
     auto setAnsweredCallback(std::function<void()> callback) -> void;
+    // Called on the client's I/O thread when the server says assets changed (asset.changed), before takeChanged() has them; it must only
+    // wake someone.
+    auto setChangedCallback(std::function<void()> callback) -> void;
 
 private:
     struct State;

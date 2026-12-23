@@ -38,9 +38,8 @@ Each side holds one slot; the third is in the middle (`Header::middle`, with a b
 3. The reader takes the frame when the middle one is fresh (`Reader::take`): it swaps the middle slot for its own and stores the frame's seq
    in `taken`, waking the writer. Until a fresher frame comes, `Reader::current` gives the one it holds.
 
-The writer may wait for the reader (`Writer::waitTaken`), to make one frame per frame the reader takes: it sleeps on `taken`, a futex shared by
-both processes, until it reaches the seq or the deadline passes. A writer that doesn't wait overwrites frames the reader never took; the reader
-still sees only whole frames.
+The writer never waits for the reader: it publishes at its own rate, overwriting a frame in the middle the reader never took, and the reader
+sees only whole frames. `taken` says which the reader took last, for the records.
 
 ## Files
 

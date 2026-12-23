@@ -2,7 +2,6 @@
 
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -13,7 +12,7 @@
 // Frames in memory that two processes share (src/sharedframes/README.md): one writes them (the view an editor hosts), the other shows the
 // newest (the editor's 3D View pane). The memory is a memfd: a header, then three slots of pixels. The slots go round as a triple buffer: the
 // writer fills the one it holds and swaps it for the middle one, the reader swaps the middle one for its own when the middle one is newer.
-// Neither waits for the other; the writer may wait for the reader to take what it wrote (waitTaken), to make one frame per frame shown.
+// Neither waits for the other: the writer publishes at its own rate, and the reader takes the newest, skipping those it never took.
 namespace sharedframes {
 
 inline constexpr uint32_t slotCount = 3;
@@ -44,7 +43,7 @@ struct Header {
     std::atomic<uint32_t> wantedHeight = 0;
     std::atomic<uint32_t> middle = 0;    // the slot between the two sides; freshBit when the writer put it there and the reader hasn't taken it
     std::atomic<uint32_t> published = 0; // the writer's: the last seq published
-    std::atomic<uint32_t> taken = 0;     // the reader's: the seq of the frame it took last; the writer waits on it (a futex)
+    std::atomic<uint32_t> taken = 0;     // the reader's: the seq of the frame it took last
 };
 
 // The mapping of the memory, owned: made by the reader (create), or by the writer from an fd it inherited (open).
@@ -88,8 +87,6 @@ public:
     auto pixels() const -> std::span<std::byte>;
     // Publishes the slot filled, with what it says; returns its seq. The writer holds another slot from here.
     auto publish(FrameInfo info) -> uint32_t;
-    // Waits until the reader took the frame of this seq, or a newer one, up to the deadline. False at the deadline.
-    auto waitTaken(uint32_t seq, std::chrono::steady_clock::time_point deadline) const -> bool;
     auto taken() const -> uint32_t;
 
 private:
@@ -109,7 +106,7 @@ public:
     explicit Reader(Memory& memory) : memory(memory) {}
 
     auto setWanted(uint32_t width, uint32_t height) -> void;
-    // The newest frame, when one came since the last take; the writer is told it was taken.
+    // The newest frame, when one came since the last take; its seq goes in `taken`.
     auto take() -> std::optional<Frame>;
     // The frame taken last, while nothing newer is taken.
     auto current() const -> std::optional<Frame>;

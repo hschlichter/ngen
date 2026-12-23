@@ -1445,11 +1445,19 @@ auto ViewScene::publish() -> void {
         replaced = std::exchange(published, std::move(snapshot));
         working = false;
     }
+    if (publishedCallback) {
+        publishedCallback();
+    }
     {
         PROFILE_ZONE_DETAIL("FreeReplacedSnapshot", Scene);
         replaced.reset();
     }
     stats.publishMs = msSince(publishStart);
+}
+
+auto ViewScene::setPublishedCallback(std::function<void()> callback) -> void {
+    std::lock_guard lock(mutex);
+    publishedCallback = std::move(callback);
 }
 
 auto ViewScene::drawsPurpose(Purpose purpose) const -> bool {

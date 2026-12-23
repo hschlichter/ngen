@@ -14,7 +14,8 @@ using rpc::Json;
 namespace {
 
 // An event of view.host.input, {k, x, y, dx, dy, button, key, scancode, mod, repeat, text}, as the SDL event a window would have sent;
-// nothing for an unknown k.
+// nothing for an unknown k. focus, blur, enter and leave are the window's: the pane took or lost the keyboard, the mouse came over the image
+// or left it.
 auto decodeEvent(const Json& in, HostedView& hosted) -> std::optional<SDL_Event> {
     if (!in.is_object()) {
         return std::nullopt;
@@ -56,6 +57,14 @@ auto decodeEvent(const Json& in, HostedView& hosted) -> std::optional<SDL_Event>
     } else if (k == "text") {
         event.type = SDL_EVENT_TEXT_INPUT;
         event.text.text = hosted.keepText(in.value("text", std::string()));
+    } else if (k == "focus") {
+        event.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    } else if (k == "blur") {
+        event.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    } else if (k == "enter") {
+        event.type = SDL_EVENT_WINDOW_MOUSE_ENTER;
+    } else if (k == "leave") {
+        event.type = SDL_EVENT_WINDOW_MOUSE_LEAVE;
     } else {
         return std::nullopt;
     }
@@ -73,7 +82,6 @@ auto hostStatusJson(const HostedView& hosted) -> Json {
         {"size", Json::array({stats.width, stats.height})},
         {"published", stats.published},
         {"taken", stats.taken},
-        {"waitTimeouts", stats.waitTimeouts},
         {"inputEvents", stats.inputEvents},
         {"inputSeq", stats.inputSeq},
     };
@@ -83,7 +91,7 @@ auto registerHostCommands(RpcRegistry& registry, HostedView& hosted) -> void {
     registry.add(
         {
             .name = "view.host.input",
-            .summary = "Input for a view the editor hosts, as its 3D View pane sends it, in image pixels: events {k: move|down|up|wheel|keydown|keyup|text, "
+            .summary = "Input for a view the editor hosts, as its 3D View pane sends it, in image pixels: events {k: move|down|up|wheel|keydown|keyup|text|focus|blur|enter|leave, "
                        "x, y, dx, dy, button, key, scancode, mod, repeat, text}, SDL's numbers (button 1 is the left, key an SDL_Keycode, scancode an "
                        "SDL_Scancode). seq: the sender's count, which the frames that took it carry back.",
             .params = {requiredField("events", RpcType::Array, "the events, in order"), optionalField("seq", RpcType::Int, "the sender's input count")},

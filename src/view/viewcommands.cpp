@@ -82,10 +82,11 @@ auto registerViewCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("record", "introspect.record", parseRecord);
 }
 
-auto runFrameCommands(ViewContext& view, SessionScript& session, const RpcRegistry& registry, const ConsoleCommands& console, RpcEndpoint& endpoint) -> void {
+auto runFrameCommands(ViewContext& view, SessionScript& session, const RpcRegistry& registry, const ConsoleCommands& console, RpcEndpoint& endpoint) -> RpcDrained {
     auto& script = view.script;
     script.held = (script.waitForReady && !view.readiness.everReady) || !view.readyWaiters.empty() || view.flight.flying();
     std::vector<SessionCommand> due;
+    RpcDrained drained;
     if (!script.held) {
         script.frame++;
         session.takeDue(script.frame, due);
@@ -95,11 +96,12 @@ auto runFrameCommands(ViewContext& view, SessionScript& session, const RpcRegist
         for (const auto& command : due) {
             console.run(registry, command.name, command.args);
         }
-        endpoint.drain();
+        drained = endpoint.drain();
     }
     if (script.lastFrame > 0 && script.frame > script.lastFrame) {
         view.quit = true;
     }
+    return drained;
 }
 
 auto answerReadyWaiters(ViewContext& view) -> void {

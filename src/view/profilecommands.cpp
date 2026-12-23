@@ -57,6 +57,7 @@ auto registerProfileCommands(RpcRegistry& registry, ConsoleCommands& console, Rp
                     optionalField("level", RpcType::String, "guide or detail"),
                 },
             .result = "{path}",
+            .reads = true,
         },
         [](const Json& p, RpcResponder responder) {
             auto result = profile::dumpProfile(p);
@@ -81,6 +82,7 @@ auto registerProfileCommands(RpcRegistry& registry, ConsoleCommands& console, Rp
                     optionalField("seconds", RpcType::Float, "the last seconds of history"),
                 },
             .result = "{name, group, format, samples: [{ms, value}]}, ms before now",
+            .reads = true,
         },
         [](const Json& p, RpcResponder responder) {
             auto result = profile::plotSamples(p);

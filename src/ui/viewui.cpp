@@ -1,4 +1,5 @@
 #include "viewui.h"
+#include "framepacing.h"
 
 #include "debugdraw.h"
 #include "framegraphwindow.h"
@@ -195,6 +196,7 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     }
     {
         PROFILE_ZONE("PerformanceWindow", Ui);
+        performanceState.pacing = pacing != nullptr ? pacing->summary() : std::string();
         drawPerformanceWindow(showPerformanceWindow, performanceState);
     }
     {

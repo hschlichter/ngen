@@ -20,6 +20,7 @@ the shadow cascades and the snapshot. `src/apps/view.cpp`'s loop calls its steps
 
 | Step | What it does | Then the hooks |
 |---|---|---|
+| `pacing.waitForFrame` (`framepacing.*`) | waits until the frame is due ("Pacing", below); answers the calls that come while it waits | |
 | `updateScene` | the asset server's change notices (shaders reload, the scene's assets fetched again); the scene thread's latest snapshot; the camera framing what has arrived until the scene is first ready | `afterScene`: the tools' rows, the Camera window's list |
 | `runFrameCommands` (`viewcommands`) | the script's due lines while nothing holds its clock, then the endpoint's calls ("Commands", below) | |
 | `advanceTime` | the frame's time, the loading frames, the flight; a camera the commands moved ends the framing | |
@@ -53,6 +54,46 @@ every engine method and record still answers.
 **The cameras.** `FrameCameras` names the camera each use takes: rendered from, moved by the controls, measured from by LOD and streaming,
 culled from, fitted to by the cascades. Each is the main camera (`ViewFrame::cam`) unless the `cameras` hook takes it over, once a frame
 after the commands, so a command that turns the debug camera on shows the frame it runs, and one from the UI the next.
+
+## Pacing
+
+`FramePacing` (`framepacing.*`) decides when the next frame starts, at the top of the main loop, the same for a window's view and a hosted
+one. While a reason holds the view active, and for `view.fps.idleAfter` seconds (1) after the last one, a frame starts as soon as the last
+was submitted, or at most `view.fps.max` a second when that is set (0, no cap, by default; a window's FIFO swapchain still holds it to the
+display). With none, the view **idles**: `view.fps.idle` frames a second (1; 0 never idles).
+
+| Reason | Holds while |
+|---|---|
+| `focus` | the window has the keyboard focus (a hosted view's: the editor's 3D View pane) |
+| `hover` | the mouse is over the window (a hosted view's: over the pane's image) |
+| `input` | an input event arrived, or a key held moves the camera |
+| `call` | a call to a method not marked `reads` ran (`src/rpc/README.md`) |
+| `scene` | the scene thread works or published a snapshot the frame hasn't taken, the scene isn't ready, or the asset server said assets changed |
+| `flight` | the camera flies to a target |
+| `waiting` | a call waits on frames: ready waiters, LOD group requests, dumps and screenshots (`ViewDumps::pending`) |
+| `script` | a `--script` has lines left, or `--frames` counts |
+
+Focus and hover are SDL's window events (`SDL_EVENT_WINDOW_FOCUS_GAINED`/`_LOST`, `SDL_EVENT_WINDOW_MOUSE_ENTER`/`_LEAVE`); a hosted view
+gets them from the editor as `view.host.input`'s `focus`, `blur`, `enter` and `leave`, so the view has no rule of the editor's. A play mode
+will be one more reason.
+
+**The idle wait** sleeps on SDL's event queue (`SDL_WaitEventTimeout`) until the next idle frame is due. Input ends it. Other threads end it
+by pushing an event of the pacing's own (`FramePacing::wake`), which the frame's input drops:
+
+- the RPC endpoint, when it queues a call (`RpcEndpoint::setOnQueued`). The wait drains the calls at once, so a call never waits for an idle
+  frame; it ends only when a drained call wasn't a read, or one waits on frames. The editor's reads twice a second (`cvar.get`,
+  `view.status`) and an agent's records render nothing;
+- the scene thread, when it publishes a snapshot (`ViewScene::setPublishedCallback`);
+- the asset client, when the asset server says assets changed (`AssetClient::setChangedCallback`).
+
+After an idle wait the frame's time step starts over (`ViewFrame::restartTime`: its `dt` is 0), so what moves with time doesn't jump by the
+wait. A headless view isn't paced: it has no window and no host, and its scripts count frames.
+
+The `status` record's `pacing` has the state (`active`, `idle`, `unpaced`), the reasons of the last frame, the time since the last reason,
+focus and hover, the three cvars, the frames active and idle, the frames each reason held (`reasonFrames`), the waits' ends by kind (`wakes`:
+input, call, scene, waiting, tick) and the calls answered while idle with how many rendered (`idleCalls`, `idleCallsRendered`);
+`view.status` has the state and the reasons. The Performance window shows a line of it, the editor's 3D View line says `idle`. The wait is a
+`FramePacingWait` zone (group Wait), so an idle frame reads as a wait, not as a slow frame. The log has `FramePacingStarted`.
 
 **The script's clock** (`ScriptClock`, `viewcommands.h`): a script's frames count only while nothing holds it (the scene first being ready, a method
 answering when the scene is ready, a flight); `--frames` quits after the last. The `scenethread` record shows it (`scriptHeld`, `scriptFrame`). A
@@ -560,9 +601,8 @@ renders (`src/editor/README.md`). It is headless, as above, with these differenc
 - **Input** comes from the editor over RPC: `view.host.input {events, seq}` (`hostcommands.cpp`) turns the pane's mouse, keys and typed text,
   in the frame's pixels, into SDL events and pushes them onto SDL's queue. The frame polls them as a window's, so ImGui, the controls, the
   gizmos and picking take them unchanged. Typed text is kept until the frame has polled it, since SDL's queue doesn't copy it.
-- **Pacing: one frame per frame the editor takes.** At the top of the main loop, `waitForTurn` waits until the render thread has finished the
-  last frame and the editor has taken it, at most 100 ms in all. The input a frame takes is the newest when it starts. An editor that stops
-  taking (minimized) slows the view to 10 frames a second.
+- **It keeps its own rate.** It is paced as any view ("Pacing", above), never by the editor: it publishes each frame it renders, and the
+  editor shows the newest and skips the rest. Its focus and hover are the editor's pane's, sent as `view.host.input` events.
 - **The view ends with the editor.** The editor is the view's parent; when the parent changes (`getppid`), the loop logs `HostClosed` and
   quits. The editor stops a view with `view.quit`, as any view's.
 - **The editor finds it by its pid** in the discovery files, connects to its endpoint and subscribes to its topics, so selections and gizmo
@@ -572,11 +612,11 @@ renders (`src/editor/README.md`). It is headless, as above, with these differenc
   editor frames the picture in, so what is the view's reads apart from the editor around it. The editor's 3D View opens the windows from its line
   (`view.ui.windows` lists those the menu bar opens, `{windows: [{name, title, menu, open}], hosted}`; `view.ui.window {name, open}` opens
   one) and the 3D View's line shows `view.status` (`{frameMs, fps, gpuMs, trianglesDrawn, trianglesScene, cameraSpeed, cpuMemoryBytes,
-  gpuMemoryBytes, assets {connected, requested, packed, cached, failed, inFlight, bytes}, scene, ready, text}`, `text` the status bar's line). The Ctrl chords
+  gpuMemoryBytes, assets {connected, requested, packed, cached, failed, inFlight, bytes}, scene, ready, text, pacing {state, reasons}}`, `text` the status bar's line). The Ctrl chords
   (the windows', Ctrl+W, Ctrl+B, Ctrl+D, Ctrl+1 to 5) are the editor's; flight, picking, gizmo drags and 1 to 5 stay. The View menu's
   overlays and views are reached through cvars (`view`, `debugview`, `overlay`) and 1 to 5.
 
 The `status` record's `host` has the hosted view's side: the shared frames' largest size and the size rendered, frames published and taken,
-the waits that reached 100 ms, input events and the last input seq, and the editor's pid and whether it is gone. Its time is in the profiler's
-zones: `HostWaitForTurn` (the pacing), `HostWaitFrame` (the frame's fence) and `HostCopyFrame` (the copy). The log has `HostFramesOpened`,
+input events and the last input seq, and the editor's pid and whether it is gone. Its time is in the profiler's zones: `HostWaitFrame` (the
+frame's fence) and `HostCopyFrame` (the copy). The log has `HostFramesOpened`,
 `HostClosed` and the error `HostFramesFailed`.
