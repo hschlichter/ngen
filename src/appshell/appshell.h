@@ -6,6 +6,7 @@
 #include "rpcrecords.h"
 #include "rpcregistry.h"
 #include "sessionscript.h"
+#include "shellpacing.h"
 #include "windowbackend.h"
 
 #include <SDL3/SDL_events.h>
@@ -94,6 +95,9 @@ public:
     virtual auto clockRuns() const -> bool;
     // Between ImGui::NewFrame and ImGui::Render.
     virtual auto draw(Shell& shell) -> void = 0;
+    // After update: true when the next frame should come at the display's rate though nothing else holds the shell active (a new frame
+    // from a process the tool shows, work in progress). Holds that one frame; the shell idles otherwise (src/appshell/README.md, "Idle").
+    virtual auto wantsFrame() const -> bool;
 };
 
 class Shell {
@@ -149,6 +153,14 @@ public:
     auto createTexture(uint32_t width, uint32_t height) -> ImTextureID;
     auto updateTexture(ImTextureID texture, const void* pixels, uint32_t pitch) -> bool;
     auto destroyTexture(ImTextureID texture) -> void;
+    // Whether the shell idles: nothing held it active, so it draws its idle frames a second.
+    auto idle() const -> bool {
+        return pacing.idle();
+    }
+    // Any thread: ends the shell's idle wait, so a frame comes now rather than at the next idle frame.
+    auto wake() -> void {
+        pacing.wake();
+    }
     // Frames counted since the tool was ready, as the script's clock counts them.
     auto readyFrames() const -> uint64_t {
         return readyFrame;
@@ -170,6 +182,7 @@ private:
     ConsoleCommands consoleCommands;
     RpcRecords rpcRecords;
     RpcEndpoint endpoint;
+    ShellPacing pacing;
     SessionScript script;
     std::vector<std::string> screenshots;
     uint64_t readyFrame = 0;

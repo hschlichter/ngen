@@ -420,7 +420,9 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
     panes.drawPane("Processes", [&] {
         PROFILE_ZONE("PaneProcesses", Ui);
         if (uistyle::beginPanel("##processes")) {
-            drawProcesses(processes);
+            auto view = controls.snapshot();
+            bool viewIdle = view.status.is_object() && view.status.contains("pacing") && view.status["pacing"].value("state", std::string()) == "idle";
+            drawProcesses(processes, shell.idle(), viewIdle);
         }
         uistyle::endPanel();
     });

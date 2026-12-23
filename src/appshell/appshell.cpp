@@ -48,6 +48,10 @@ auto Tool::clockRuns() const -> bool {
     return true;
 }
 
+auto Tool::wantsFrame() const -> bool {
+    return false;
+}
+
 auto Shell::createTexture(uint32_t width, uint32_t height) -> ImTextureID {
     return activeBackend != nullptr ? activeBackend->createTexture(width, height) : ImTextureID_Invalid;
 }
@@ -183,6 +187,11 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
         paneSet.keepInLayoutFile(section);
     }
     registerRpcRecords(rpcRegistry, rpcRecords);
+    // A scripted run isn't paced: its frames are its clock. A call queued while the shell idles wakes it.
+    pacing.start(!scripted());
+    endpoint.setOnQueued([this] {
+        pacing.wake();
+    });
 #ifdef NGEN_INTROSPECTION
     endpoint.start(&rpcRegistry, name, "ngen");
 #endif
@@ -194,11 +203,19 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     LOG_EVENT("Engine", "MainLoopStarted", name).text(std::format("main loop started, {:.0f} ms after start", logging::msSinceStart()));
     auto frameStart = std::chrono::steady_clock::now();
     while (!quit) {
+        // Waits while nothing holds the shell active, answering the calls that come meanwhile.
+        pacing.waitForFrame([this] {
+            return endpoint.drain().changes;
+        });
         // The frame's steps are profiler zones (a tool's own inside them), so where a tool's time goes can be read while it runs.
         PROFILE_FRAME_MARK();
         SDL_Event event;
         events.clear();
         while (SDL_PollEvent(&event)) {
+            if (pacing.isWake(event.type)) {
+                continue;
+            }
+            pacing.hold(ShellReason::Input);
             ImGui_ImplSDL3_ProcessEvent(&event);
             events.push_back(event);
             if (event.type == SDL_EVENT_QUIT) {
@@ -210,9 +227,14 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
         }
         {
             PROFILE_ZONE("ShellCalls", Io);
-            endpoint.drain();
+            if (endpoint.drain().changes > 0) {
+                pacing.hold(ShellReason::Call);
+            }
         }
         auto state = tool.update(*this);
+        if (tool.wantsFrame()) {
+            pacing.hold(ShellReason::Tool);
+        }
         ready = state == ToolState::Ready;
         toolReady = ready;
         clockRunning = ready && tool.clockRuns();
@@ -247,6 +269,13 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
         }
         tool.draw(*this);
         paneSet.endFrame();
+        // A text field's cursor blinks, and a held button drags or repeats: both want frames though no event comes.
+        if (io.WantTextInput) {
+            pacing.hold(ShellReason::Typing);
+        }
+        if (ImGui::IsAnyMouseDown()) {
+            pacing.hold(ShellReason::Input);
+        }
         {
             PROFILE_ZONE("ImGuiRender", Ui);
             ImGui::Render();

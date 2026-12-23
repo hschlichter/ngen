@@ -112,6 +112,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_editor_assets_pane.md](plan_editor_assets_pane.md) — the editor's Assets pane as a live list of every asset's way through the asset server (requested, queued, packing, packed or up to date, sent), each asset's timeline, clients by name; the server's `assets` record and `asset.activity` topic (landed)
 - [plan_editor_processes_pane.md](plan_editor_processes_pane.md) — an editor pane listing the processes in its directory and the ones it expects that aren't running, each with its state, uptime, CPU %, memory, GPU % and GPU memory read from the OS (`src/procstat`), and the asset server's packers with each run's cost (landed)
 - [plan_view_frame_pacing.md](plan_view_frame_pacing.md) — the hosted view runs free of the editor's rate (no lockstep, so no 30 fps lock below 60), and every view with a window or a host drops to 1 fps when no reason holds it active (focus, hover, input, a changing call, the scene working, flight, waiting calls, a script); reads marked in the RPC registry and answered while idle (landed)
+- [plan_appshell_idle.md](plan_appshell_idle.md) — the app shell's tools (the editor, ngen-code, ngen-introspect) draw 10 frames a second when no input, typing, changing call or the tool's own reason holds them active; calls answered in the wait, `app.pacing` and `app.window.pacing` (landed)
 
 ## Infrastructure
 

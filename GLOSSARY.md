@@ -54,7 +54,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   hover, input, a call that isn't a read, the scene's work, a flight, a call waiting on frames, a script) and for `view.fps.idleAfter`
   after; otherwise it is *idle* and renders `view.fps.idle` frames a second, woken at once by input, a changing call or the scene. A
   headless view isn't paced. Not the scene thread's `Idle` zone, nor `ViewScene::idle()` (nothing left to compose), nor a job worker's
-  `Idle` slices (`src/view/README.md`, "Pacing").
+  `Idle` slices (`src/view/README.md`, "Pacing"). A tool in the app shell idles the same way (`ShellPacing`): with no input, typing,
+  changing call or tool reason it draws `idleFps` frames a second (10), set by `app.pacing` (`src/appshell/README.md`, "Idle").
 - **Shared frames** (`src/sharedframes`) — the memory a hosted view and the editor share: a memfd with three slots of pixels that go round as a
   triple buffer. The view's `Writer` publishes, the editor's `Reader` takes the newest.
 - **App shell** (`src/appshell`) — what a windowed tool runs in: the window and its backend, the frame loop, the RPC endpoint, `--script`,

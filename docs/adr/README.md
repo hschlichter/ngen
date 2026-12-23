@@ -124,6 +124,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [107](0107_asset_server_tells_each_assets_steps_on_a_topic.md) | 2026-12-23 | The asset server keeps each asset's steps in a record and tells them on a topic (`asset.activity`); clients name themselves (`asset.hello`) | Accepted |
 | [108](0108_process_cost_is_read_from_the_os_by_pid.md) | 2026-12-23 | What a process costs is read from the OS by pid (`src/procstat`); the asset server counts each packer run (`packers`, `cpuMs`, `maxRssBytes`) | Accepted |
 | [109](0109_view_paces_itself_idles_without_a_reason.md) | 2026-12-23 | A view paces itself: no lockstep with the editor, and idle at a frame a second when no reason holds it active (`FramePacing`, `view.fps.*`, methods marked `reads`) | Accepted |
+| [110](0110_app_shell_tools_idle_without_input.md) | 2026-12-23 | The app shell's tools idle without input: a few frames a second, woken by input and calls (`ShellPacing`, `app.pacing`, `Tool::wantsFrame`) | Accepted |
 
 ## By area
 
@@ -131,7 +132,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 - **RHI:** 2, 19, 20, 21, 25, 64, 100
 - **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79
 - **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88, 98, 101, 102, 103, 104, 105, 106
-- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 107, 108, 109
+- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 107, 108, 109, 110
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73
 - **Observability, configuration and layering:** 10, 23, 24, 31, 46, 47, 48, 62, 63, 74, 75, 76, 78, 81, 82, 83, 84, 85
 

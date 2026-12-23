@@ -23,7 +23,7 @@ elsewhere as a texture the backend makes (`Shell::createTexture`): the editor's 
 ![One frame of the app shell, top to bottom: SDL's events; the endpoint's drain runs the RPC calls that arrived; Tool::update polls the tool's background work and says Starting, Ready or Failed; the script's commands due at this ready frame run; the backend and ImGui begin a frame; Tool::draw draws the main window and the panes through PaneSet::drawPane; PaneSet::endFrame notes which panes were drawn and docked; ImGui renders and the backend draws it; a requested screenshot is written; the frame is presented; and the ready frame counts up when the tool is ready and its clock runs. Before the first frame the shell starts SDL, ImGui, uistyle, the backend, the shared commands, the tool, the layout file and the endpoint; after the last it saves the layout and stops.](../../screenshots/appshell_frame.svg)
 
 **In the profiler** (`src/profile/README.md`) a frame is marked at the top of the loop, and its steps are zones on the Main track:
-`ShellCalls` (the drain), `ShellNewFrame`, `ImGuiRender`, `ShellRender` (the backend drawing ImGui's lists) and `ShellPresent` (group Wait:
+`ShellIdle` (group Wait: the idle wait, "Idle" below), `ShellCalls` (the drain), `ShellNewFrame`, `ImGuiRender`, `ShellRender` (the backend drawing ImGui's lists) and `ShellPresent` (group Wait:
 it waits for the display's refresh while vsync holds it), with the tool's own zones inside `Tool::update` and `Tool::draw`. A tool's `zones`
 record then says where a frame's time goes while it runs.
 
@@ -97,15 +97,32 @@ unless `--layout` names one. When the ini file holds the dockspace's node, the p
 a pane the file has no window for (one newer than the file) docks where it starts, as a pane opened again does. Otherwise the shell builds
 the layout from the descriptions. *Reset* (`app.layout.reset`) builds it again. The shell logs `LayoutSaved` at the end.
 
+## Idle
+
+A tool nobody touches doesn't draw at the display's rate. `ShellPacing` (`shellpacing.*`), at the top of the loop, keeps the shell *active*
+while a reason holds: `input` (an event, or a mouse button held) and `typing` (a text field has the keyboard) hold it for `idleAfter`
+seconds (1) after the last; `call` (a call to a method not marked `reads` ran) and `tool` (`Tool::wantsFrame`: the editor's new frame
+from its view, its stage at work) hold only the next frame. With none, the shell is *idle*: it waits on SDL's queue and draws `idleFps`
+frames a second (10), so live data (a console's lines, a process's graph) still moves. Input ends the wait at once. A call the endpoint
+queues wakes it too (`RpcEndpoint::setOnQueued` pushes an event of the pacing's own, which the frame's events leave out); the wait answers
+the call, and draws a frame only when it wasn't a read, so an agent reading records costs no frames. `Shell::wake` ends the wait from any
+thread. A scripted run (`--script`, `--frames`) isn't paced: its frames are its clock.
+
+`app.pacing {idleFps?, idleAfter?}` (console `pacing [<idle fps> [<idle after seconds>]]`) sets both; 0 frames a second never idles.
+`app.window`'s `pacing` has the state (`active`, `idle`, `unpaced`), the last frame's reasons, the rates, the time since the last input, the
+frames active and idle, the frames each reason held, the waits' ends (input, call, tick) and the calls answered while idle with how many drew a
+frame. The wait is the `ShellIdle` zone (group Wait).
+
 ## Records, methods and console commands
 
 Every tool in the shell answers these, beside `rpc.describe`, `rpc.ping`, `rpc.version`, `introspect.list` and `introspect.get`.
 
 | Method | Console | What it does |
 |---|---|---|
-| record `app.window` | | the tool, the window's size, frames drawn and the last frame's time, the window as the OS has it (`focused`: it has the keyboard; `minimized`; `occluded`: hidden behind others), whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
+| record `app.window` | | the tool, the window's size, frames drawn and the last frame's time, the window as the OS has it (`focused`: it has the keyboard; `minimized`; `occluded`: hidden behind others), its `pacing` ("Idle", above), whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
 | `app.pane {name, open?}` | `pane <name> [open\|close]` | shows or hides a pane; without `open`, toggles it. An unknown name fails and lists the panes |
 | `app.layout.reset` | `layout-reset` | builds the starting layout again |
+| `app.pacing {idleFps?, idleAfter?}` | `pacing [<idle fps> [<idle after seconds>]]` | sets how the shell idles ("Idle", above); answers `app.window`'s `pacing` |
 | `app.screenshot {path}` | `screenshot <path>` | writes the next frame as a PNG |
 | `app.history.back`, `app.history.forward` | `go-back`, `go-forward` | goes back or forward; fails when the tool keeps no history or there is nothing to go to |
 | `introspect.record {name, path?}` | `record <record> [path]` | appends `{record, frame, value}` to a file as one JSON line, or logs it |

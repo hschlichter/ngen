@@ -445,7 +445,8 @@ Records `editor`, `history`, `viewpane` (the pane's view, the shared frames, the
 
 | Console | Method | Does |
 |---|---|---|
-| | record `app.window` | The window: size, frames, panes (open, docked, size), the layout file and whether it was restored, the history. |
+| | record `app.window` | The window: size, frames, the window as the OS has it, its pacing (idle or active and why), panes (open, docked, size), the layout file and whether it was restored, the history. |
+| `pacing [<idle fps> [<idle after s>]]` | `app.pacing {idleFps?, idleAfter?}` | How the tool idles: frames a second with no input, typing, changing call or tool reason (10; 0 never idles), and seconds after the last input (1). |
 | `pane <name> [open\|close]` | `app.pane {name, open?}` | Show or hide a pane; without `open`, toggle it. |
 | `layout-reset` | `app.layout.reset` | Put every pane back where it starts. |
 | `screenshot <path>` | `app.screenshot {path}` | Write the next frame as a PNG. |

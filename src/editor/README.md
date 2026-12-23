@@ -273,7 +273,10 @@ Processes pane's rows: each process's kind, pid, label, state and why it doesn't
 `plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and `3D View input to frame ms`. The editor's frame is zones too:
 `EditorUpdate` with a zone per thing it polls (`SessionUpdate`, `ViewsUpdate`, `ViewPaneUpdate`, `ControlsUpdate`, `AssetsUpdate`,
 `ConsoleUpdate`, `ProcessesUpdate`), and `EditorDraw` with `EditorToolbar` and a zone per pane (`PaneScene`, `PaneAssets`, …), inside the
-shell's (`src/appshell/README.md`).
+shell's (`src/appshell/README.md`). The editor idles as every tool in the shell does (`src/appshell/README.md`, "Idle"); it asks for
+frames at the display's rate while its view sends new ones and while the stage works (`Tool::wantsFrame`), so an active view is shown at
+the display's rate and an idle one costs the editor a few frames a second. The Processes pane marks the editor's row and the view's `idle`
+while they idle.
 
 ```sh
 ./ngen-cli introspect call editor prim.setTransform '{"prim": "/World/Cube", "translate": [0, 3, 0]}'

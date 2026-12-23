@@ -81,6 +81,11 @@ public:
             PROFILE_ZONE("ViewPaneUpdate", Ui);
             viewPane.update(shell, session.viewSceneId(), session.sceneId().empty() ? std::string() : session.sceneId() + ".cameras.txt");
         }
+        // A new frame from the view, or the stage at work: the next frame comes at the display's rate, so the view's picture and the
+        // progress keep up though nothing is touched.
+        auto viewFrames = viewPane.shownFrames();
+        busyFrame = viewFrames != viewFramesSeen || session.stage().busy().has_value();
+        viewFramesSeen = viewFrames;
         {
             PROFILE_ZONE("ControlsUpdate", Io);
             controls.update(views, viewPane.viewPid(), panes.cameraShown());
@@ -99,6 +104,10 @@ public:
         }
         selections.note(session.selection(), std::string());
         return session.opening() ? appshell::ToolState::Starting : appshell::ToolState::Ready;
+    }
+
+    auto wantsFrame() const -> bool override {
+        return busyFrame;
     }
 
     auto draw(appshell::Shell& shell) -> void override {
@@ -156,6 +165,9 @@ private:
     EditorPanes panes;
     ViewPane viewPane;
     appshell::SelectionHistory<std::string> selections;
+    // The view's frames shown at the last update, and whether this frame asks the shell for the next at the display's rate.
+    uint64_t viewFramesSeen = 0;
+    bool busyFrame = false;
 };
 
 } // namespace

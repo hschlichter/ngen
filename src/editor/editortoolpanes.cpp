@@ -1146,7 +1146,7 @@ auto uptimeText(double seconds) -> std::string {
 // The processes the editor works with, one row each: its kind in its colour (the view teal, the asset server violet), pid, label, state,
 // uptime, CPU % and GPU % with a minute's graph each (one core is 100%), resident memory and GPU memory. The editor, its view and the asset
 // server are listed whether they run or not; the asset server's packers sit under it while they run. Above, the machine's line.
-auto EditorPanes::drawProcesses(const EditorProcesses& processes) -> void {
+auto EditorPanes::drawProcesses(const EditorProcesses& processes, bool editorIdle, bool viewIdle) -> void {
     const auto& watch = processes.watch();
     const auto& machine = watch.machine();
     auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -1261,6 +1261,14 @@ auto EditorPanes::drawProcesses(const EditorProcesses& processes) -> void {
         }
         auto state = child ? std::format("{:.0f} ms", process.runningMs) : process.state;
         uistyle::chip(state.c_str(), stateColor, process.reason.empty() ? std::string_view() : std::string_view(process.reason));
+        // The editor and its view idle when nothing holds them active: fewer frames, so less CPU and GPU.
+        bool idle = running && ((process.kind == "editor" && editorIdle) || (process.kind == "view" && viewIdle));
+        if (idle) {
+            ImGui::SameLine();
+            auto tooltip = process.kind == "editor" ? "No input, typing, call or new view frame: the editor draws a few frames a second (app.pacing sets how many)"
+                                                    : "Nothing holds the view active: it renders once a second (view.fps.idle)";
+            uistyle::chip("idle", ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), tooltip);
+        }
         ImGui::TableNextColumn();
         if (row != nullptr && row->sample.alive) {
             ImGui::TextDisabled("%s", uptimeText((double) std::max<int64_t>(0, nowMs - row->sample.startedUnixMs) / 1000.0).c_str());
