@@ -72,13 +72,21 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .extent = 380.0f,
                    .startsOpen = true,
                    .tooltip = "The selected prim: its transform, visibility, variants, the attributes the engine reads and where each comes from, and the layers holding an opinion on it"});
+    panes.declare({.name = "Changes",
+                   .dock = appshell::PaneDock::Below,
+                   .open = &changesOpen,
+                   .extent = 300.0f,
+                   .under = {"Scene"},
+                   .startsOpen = true,
+                   .focusWhenOpened = true,
+                   .tooltip = "The edits not applied: the opinions in the edits layer, the layer each goes to, Apply and Discard"});
     panes.declare({.name = "Layers",
                    .dock = appshell::PaneDock::Below,
                    .open = &layersOpen,
                    .extent = 300.0f,
                    .under = {"Scene"},
                    .startsOpen = true,
-                   .tooltip = "The layer stack, strongest first: the edit target, what is edited and not saved"});
+                   .tooltip = "The layer stack, strongest first: the edits layer, the edit target, what is edited and not saved"});
     panes.declare({.name = "History",
                    .dock = appshell::PaneDock::Below,
                    .open = &historyOpen,
@@ -224,6 +232,14 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
             busyLine();
             ImGui::BeginDisabled(busy);
             drawProperties(session);
+            ImGui::EndDisabled();
+        }
+        uistyle::endPanel();
+    });
+    panes.drawPane("Changes", [&] {
+        if (uistyle::beginPanel("##changes")) {
+            ImGui::BeginDisabled(busy);
+            drawChanges(session);
             ImGui::EndDisabled();
         }
         uistyle::endPanel();
@@ -442,7 +458,15 @@ auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, co
     if (auto unapplied = session.pending().size() - session.pendingStale(); unapplied > 0) {
         ImGui::SameLine();
         auto text = std::format("{} edit{} not applied", unapplied, unapplied == 1 ? "" : "s");
-        uistyle::chip(text.c_str(), uistyle::changedColor, "In the edits layer, shown by the views: Save, or Apply in Layers, moves them into the scene's layers");
+        uistyle::chip(text.c_str(), uistyle::changedColor, "In the edits layer, shown by the views: Save, or Apply in Changes, moves them into the scene's layers. Click to open Changes");
+        if (ImGui::IsItemClicked()) {
+            // Opened, or brought to the front of its tabs when it is open.
+            if (shell.panes().isOpen("Changes")) {
+                ImGui::SetWindowFocus("Changes");
+            } else {
+                shell.panes().setOpen("Changes", true);
+            }
+        }
     }
     ImGui::SameLine();
     if (auto running = session.stage().busy()) {
@@ -1130,9 +1154,6 @@ auto EditorPanes::drawLayers(EditorSession& session) -> void {
         ImGui::TextDisabled("No scene open.");
         return;
     }
-    if (!session.editsLayer().empty()) {
-        drawEdits(session);
-    }
     if (ImGui::BeginTable("layers", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Edit target", ImGuiTableColumnFlags_WidthFixed);
         ImGui::TableSetupColumn("Layer");
@@ -1166,7 +1187,11 @@ auto EditorPanes::drawLayers(EditorSession& session) -> void {
     ImGui::TextDisabled("Saves: %llu", (unsigned long long) session.saves());
 }
 
-auto EditorPanes::drawEdits(EditorSession& session) -> void {
+auto EditorPanes::drawChanges(EditorSession& session) -> void {
+    if (session.editsLayer().empty()) {
+        ImGui::TextDisabled(session.stage().isOpen() ? "This scene was opened without an edits layer." : "No scene open.");
+        return;
+    }
     const auto& pending = session.pending();
     auto stale = session.pendingStale();
     auto unapplied = pending.size() - stale;
@@ -1191,7 +1216,6 @@ auto EditorPanes::drawEdits(EditorSession& session) -> void {
     ImGui::SetItemTooltip("Drop every opinion in the edits layer; undoable");
     ImGui::EndDisabled();
     if (pending.empty()) {
-        ImGui::Separator();
         return;
     }
     if (ImGui::BeginTable("##pending", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
@@ -1227,7 +1251,6 @@ auto EditorPanes::drawEdits(EditorSession& session) -> void {
         }
         ImGui::EndTable();
     }
-    ImGui::Separator();
 }
 
 auto EditorPanes::drawHistory(EditorSession& session) -> void {

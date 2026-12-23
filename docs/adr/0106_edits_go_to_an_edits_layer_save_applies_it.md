@@ -43,7 +43,7 @@ Decided with Henrik on 2026-12-23 ([plan_editor_edits_layer.md](../plan_editor_e
 - Easier:
   - an edit of any scene costs a save and repack of a file of a few hundred bytes: on Sponza a hide shows in the view about 100 ms after it
     is made, and the scene's file is neither saved, hashed nor repacked;
-  - what is not yet in the scene's layers is listed (`scene.pending`, the Layers pane, the toolbar's count), and can be dropped (Discard).
+  - what is not yet in the scene's layers is listed (`scene.pending`, the Changes pane, the toolbar's count), and can be dropped (Discard).
 - Harder:
   - "saved" now means applied: an edit shown in the views may not be in the scene's files yet;
   - an edits layer outlives a scene changed on disk: its opinions on paths the scene no longer has are stale, listed and left by Apply;
@@ -58,7 +58,7 @@ Decided with Henrik on 2026-12-23 ([plan_editor_edits_layer.md](../plan_editor_e
     `Impl::clearBelowEdits`, `Impl::moveOpinion`, `describeAttributeOn` (`src/editor/editorstage.cpp`);
   - `EditorSession::open`, `editsLayerFor`, `viewSceneId`, `applyEdits`, `discardEdits`, `save`, `saveOnThread`, `EditorEdit::Kind::Apply`
     and `Discard` (`src/editor/editorsession.*`);
-  - `scene.apply`, `scene.discard`, `scene.pending` (`src/editor/editorcommands.cpp`); `EditorPanes::drawEdits` (`src/editor/editorpanes.cpp`);
+  - `scene.apply`, `scene.discard`, `scene.pending` (`src/editor/editorcommands.cpp`); `EditorPanes::drawChanges`, the Changes pane (`src/editor/editorpanes.cpp`);
   - `AssetCache::FileHashes`, `AssetCache::upToDate` (`src/asset/server/assetcache.*`), `AssetServer::onFilesChanged`;
   - ngen-view's `--bookmarks` (`src/apps/view.cpp`), which the editor passes so its view keeps the scene's bookmarks.
 - Checked on `assets/layered`: six edits listed by `scene.pending` with destinations `override.usda`, `base.usda` and `root.usda` as the rule

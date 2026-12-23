@@ -248,7 +248,7 @@ auto PaneSet::dockOpenedPanes(ImGuiID dockspace) -> void {
     if (root == nullptr) {
         return;
     }
-    // Restored panes are where the layout file put them.
+    // Restored panes are where the layout file put them (`restored` below).
     struct RestoreDone {
         bool& restoring;
         ~RestoreDone() {
@@ -261,7 +261,9 @@ auto PaneSet::dockOpenedPanes(ImGuiID dockspace) -> void {
         }
         const auto& name = pane.desc.name;
         bool isOpen = *pane.desc.open;
-        bool wasShown = paneShown[name] || restoring;
+        // Restored, a pane is where the layout file put it; one the file has no window for (a pane newer than the file) docks as one opened.
+        bool restored = restoring && ImGui::FindWindowSettingsByID(ImHashStr(name.c_str())) != nullptr;
+        bool wasShown = paneShown[name] || restored;
         paneShown[name] = isOpen;
         if (!isOpen || wasShown) {
             continue;

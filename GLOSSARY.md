@@ -171,7 +171,7 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   *autosave* (on by default) each edit, undo and redo saves it at once, so the asset server repacks it and every view shows the edit. An
   attribute edit whose *strongest opinion* is in a referenced asset's file goes to that file instead.
 - **Edits layer** (ngen-editor) — `.ngen-editor/edits/<scene id>`: a small layer the editor makes over every scene it opens, sublayering it;
-  the edit target and what the hosted view opens. Its opinions are *pending* until *Apply* moves them into the scene's layers; one on a path
+  the edit target and what the hosted view opens. Its opinions are *pending* (the Changes pane lists them) until *Apply* moves them into the scene's layers; one on a path
   the scene no longer has a prim at is *stale*. Not the same as the edit target, which can be set to another layer.
 - **Fallback** — the value a schema gives an attribute no layer authors. ngen-editor's Properties pane draws it dim with a `fallback` chip;
   `prim.clearAttribute` removing the last opinion brings it back.

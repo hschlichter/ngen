@@ -24,10 +24,11 @@ class ViewControls;
 class ViewPane;
 
 // The editor's window in the app shell (src/editor/README.md): a menu bar (File, Edit, Window: the panes), a toolbar (back and forward
-// through the selections, the gizmo tool, undo, redo, save, the scene and its edit target, what runs), the panes, and a status line (the hosted view's, the asset server's). The panes: Scene (the prim tree as a table, filtered,
+// through the selections, the gizmo tool, undo, redo, save, the edits not applied, the scene, what runs), the panes, and a status line (the hosted view's, the asset server's). The panes: Scene (the prim tree as a table, filtered,
 // with each prim's kind, composition, payloads and visibility), 3D View (the hosted ngen-view, ViewPane), Properties (the selected prim in
-// sections: its transform, visibility, variant sets, the attributes the engine reads with where each comes from, and its opinions), Layers
-// (the layer stack: edit target, dirty, save; and the assets an attribute edit wrote to), History (the edits, undone ones greyed), LOD and
+// sections: its transform, visibility, variant sets, the attributes the engine reads with where each comes from, and its opinions), Changes
+// (the edits layer's opinions not applied, Apply, Discard), Layers (the layer stack: edit target, dirty, save; and the assets an attribute edit
+// wrote to), History (the edits, undone ones greyed), LOD and
 // Streaming (the scene's heuristics, their thresholds and radii edited), Camera (the hosted view's camera and bookmarks) and Assets (the
 // asset server: packing, requests, cache, log). Every edit goes through EditorSession, as the RPC methods' do.
 //
@@ -74,8 +75,8 @@ private:
     auto drawVariants(EditorSession& session, const std::string& path) -> void;
     auto drawComposition() -> void;
     auto drawLayers(EditorSession& session) -> void;
-    // The edits layer's opinions not applied, with Apply and Discard.
-    auto drawEdits(EditorSession& session) -> void;
+    // The Changes pane: the edits layer's opinions not applied, with Apply and Discard.
+    auto drawChanges(EditorSession& session) -> void;
     auto drawHistory(EditorSession& session) -> void;
     auto shortcuts(EditorSession& session) -> void;
     // Forgets what was read from the stage when it changed since; nothing while it is busy.
@@ -85,6 +86,7 @@ private:
     bool sceneOpen = true;
     bool viewOpen = true;
     bool propertiesOpen = true;
+    bool changesOpen = true;
     bool layersOpen = true;
     bool historyOpen = true;
     bool lodOpen = false;

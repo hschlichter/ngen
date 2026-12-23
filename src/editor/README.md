@@ -124,7 +124,7 @@ over "root"
 ```
 
 **Saving applies it.** `scene.save` (Save, Ctrl+S) first applies the edits layer, then saves every edited layer on the stage's thread
-(`LayersSaved`, with its time: Sponza's file takes 3 s). Apply (`scene.apply`, the Layers pane's *Apply*) moves each opinion into the layer of
+(`LayersSaved`, with its time: Sponza's file takes 3 s). Apply (`scene.apply`, the Changes pane's *Apply*) moves each opinion into the layer of
 the scene's layer stack that holds the strongest opinion below the edits layer, at the same path; an opinion no layer below holds goes to the
 scene's root layer. It creates the `over`s the destination lacks, keeps the destination's specifiers, removes what it moved, and then checks
 that every field it moved composes to the value it had: if one doesn't, nothing is kept (`ApplyFailed`). Apply is one edit in the history:
@@ -285,7 +285,7 @@ the shortcuts. The view keeps what acts on the picture: flying, picking, the giz
 - **Menu bar**: File (Open, Save, Apply edits, Discard edits, Autosave, Quit), Edit (Undo, Redo, Deselect, Frame Selected, Frame Scene), Window (every pane, and Reset
   Layout). It holds what the editor does; what the view does is on the 3D View's line.
 - **Toolbar**: back and forward through the selections (the shell's arrows, Alt+Left and Alt+Right), the gizmo tool (Select, Move, Rotate,
-  Scale, as icon buttons with their names as tooltips; the tool in use drawn pressed), Undo, Redo, Save, a chip counting the edits not applied, the scene and its edit target when that isn't the edits layer (or what runs on the stage's thread), and the views attached (hover for each). The
+  Scale, as icon buttons with their names as tooltips; the tool in use drawn pressed), Undo, Redo, Save, a chip counting the edits not applied (a click opens Changes), the scene and its edit target when that isn't the edits layer (or what runs on the stage's thread), and the views attached (hover for each). The
   panes open and close from the Window menu. Ctrl+S, Ctrl+Z, Ctrl+Y and Esc work while no field has the keyboard.
 - **Status line**: the hosted view's status (`view.status`: frame time, the scene's state) and the asset server's (packing, queued, packer
   runs).
@@ -318,9 +318,11 @@ the shortcuts. The view keeps what acts on the picture: flying, picking, the giz
   goes there); a button removes the opinion (`prim.clearAttribute`). Numbers and vectors
   are drag fields, a colour a swatch with its numbers, a token with allowed values a list, a bool a checkbox, anything else text (JSON; a
   string bare) authored on Enter; a long array is shown by its length. A drag or a pick is authored once it is let go, as one edit.
-- **Layers**: the edits layer's opinions not applied, each with its prim, field and value and the layer Apply moves it to (stale ones
-  marked), with *Apply* and *Discard*; then the layer stack (the edits layer first, marked `(edits)`), the edit target, what is edited and not
-  saved, Save; and the assets outside the stack an attribute edit wrote to. Composition names the edits layer *edits layer*.
+- **Changes**: the edits not applied, the edits layer's opinions, each with its prim, field and value and the layer Apply moves it to
+  (stale ones marked; a click selects the prim), with *Apply* and *Discard*. They stay across runs: the edits layer is a file, so an editor
+  that quit before saving opens with them, though its history starts empty. A tab beside Layers.
+- **Layers**: the layer stack (the edits layer first, marked `(edits)`), the edit target, what is edited and not saved, Save; and the assets
+  outside the stack an attribute edit wrote to. Composition names the edits layer *edits layer*.
 - **History**: the edits, oldest first; undone ones greyed until a new edit drops them.
 
 ### The tools
