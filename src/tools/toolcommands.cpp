@@ -272,12 +272,12 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "view.gizmo.tool",
-            .summary = "The gizmo tool on the selection: select (no gizmo), translate, rotate or scale. The editor sets it from its toolbar; the gizmos "
-                       "are drawn and dragged only while the view is attached to an editor, which authors the move.",
+            .summary = "The gizmo tool on the selection: select (no gizmo), translate, rotate or scale. The editor hosting the view sets it from its "
+                       "toolbar; a release is told to those subscribed to view.gizmo.released, and the editor authors the move.",
             .params = {optionalField("tool", RpcType::String, "select, translate, rotate or scale; the tool is only answered when absent")},
-            .result = "{tool, drawn}: the tool, and whether its gizmo is drawn (attached to an editor)",
+            .result = "{tool}",
         },
-        [&view, &tools](const Json& p, RpcResponder responder) {
+        [&tools](const Json& p, RpcResponder responder) {
             if (p.contains("tool")) {
                 auto tool = viewToolFromName(p["tool"].get<std::string>());
                 if (!tool) {
@@ -288,9 +288,8 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                     LOG_EVENT("Tools", "GizmoToolChanged", "view").text(std::format("gizmo tool {}", viewToolName(*tool))).field("tool", std::string(viewToolName(*tool)));
                 }
                 tools.activeTool = *tool;
-                view.editorLink.setGizmoTool(viewToolName(*tool));
             }
-            responder.respond({{"tool", viewToolName(tools.activeTool)}, {"drawn", view.editorLink.stats().attached}});
+            responder.respond({{"tool", viewToolName(tools.activeTool)}});
         });
     registry.add(
         {

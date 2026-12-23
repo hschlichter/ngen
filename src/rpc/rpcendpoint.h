@@ -3,6 +3,7 @@
 #include "logstream.h"
 #include "rpcregistry.h"
 #include "rpcserver.h"
+#include "rpctopics.h"
 
 #include <chrono>
 #include <cstdint>
@@ -17,7 +18,8 @@
 // thread that owns the data.
 //
 // log.subscribe and log.unsubscribe are answered on the I/O thread by the endpoint's log stream, which sends
-// the process's events to subscribers (src/log/README.md).
+// the process's events to subscribers (src/log/README.md). rpc.subscribe, rpc.unsubscribe and rpc.subscriptions are answered there too, by
+// its topics (RpcTopics): publish() sends a topic's notification to the connections subscribed to it.
 //
 // Requests arrive on the server's I/O thread and are queued. drain() runs them on the calling
 // thread (the main thread, at the point in the frame where session commands run) through the
@@ -41,6 +43,9 @@ public:
     auto port() const -> uint16_t { return boundPort; }
     // Sends the log's last events to its subscribers, waiting at most `timeout`. Call before stop() at exit.
     auto finishLog(std::chrono::milliseconds timeout) -> void;
+    // Sends a topic's notification to the connections subscribed to it (rpc.subscribe), from any thread; how many it went to (0 without an
+    // endpoint).
+    auto publish(const std::string& topic, const rpc::Json& params) -> size_t;
 
 private:
     struct Queued; // a received call; defined in the .cpp so this header needs no full JSON type
@@ -48,6 +53,7 @@ private:
     const RpcRegistry* registry = nullptr;
     std::unique_ptr<RpcServer> server;
     std::unique_ptr<logging::LogStream> logStream; // reset before the server it sends on
+    std::unique_ptr<RpcTopics> topics;             // as the log stream
     std::string kind;
     uint16_t boundPort = 0;
     std::filesystem::path discoveryFile;

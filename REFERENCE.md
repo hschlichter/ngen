@@ -104,9 +104,9 @@ substring of a library, program, tool or alias name.
 | `--render-debug` | Keep the render debug snapshot and draw log on without the window. |
 | `--renderdoc` | Load RenderDoc before the device so `renderdoc-capture` works. |
 | `--no-rpc` | No RPC endpoint and no discovery file. |
-| `--editor=<port>` | Attach to the `ngen-editor` at this endpoint port: selections and gizmo edits go to it, its selection comes back. |
 | `--headless` | No window: render into images of the view's own (an offscreen swapchain) at 2560x1440, byte-identical to a window's. No SDL video driver is needed. |
 | `--host=<fd>` | A hosted view, the editor's 3D View: headless, copying each frame into the shared frames behind this inherited fd, at the size the editor asks; input from the editor; quit when the editor ends. The editor passes it. |
+| `--bookmarks=<file>` | The file the camera bookmarks are kept in; `<scene>.cameras.txt` by default. The editor passes the scene's own, as its view opens the edits layer. |
 
 ### Keys
 
@@ -139,9 +139,9 @@ live.
 
 | Console command | Method | Does |
 |---|---|---|
-| `select /prim` | `view.select` | Select a prim; an empty path deselects. |
+| `select /prim` | `view.select {prim, ifDrawn?}` | Select a prim; an empty path deselects, and with `ifDrawn` so does a prim with nothing drawn. Not told to subscribers. |
 | `pick <x> <y>` | `view.pick` | Select what is drawn at a framebuffer pixel (GPU readback; the `Picked` event names it). |
-| `translate /prim dx,dy,dz` | `view.translate` | Offset a prim's local position: a session opinion of the view, never saved. |
+| `translate /prim dx,dy,dz` | `view.translate` | Offset a prim's local position, as a gizmo release does: a local opinion of the view, told as `view.gizmo.released`. |
 | `purposes guide=on\|off,proxy=on\|off` | `view.purposes` | Draw guide and proxy prims. Holds the script until drawn. |
 | `repack <id>...\|scene` | `view.repack` | Force the asset server to repack, and rebuild the scene. Holds the script until ready. |
 | `goto-asset <id> [all]` | `view.gotoAsset` | Move the camera to the next prim using an asset (nearest first) and select it; `all` frames every such prim. |
@@ -224,7 +224,7 @@ These set cvars. `cvar <name> <value>` sets any value; `cvar-reset [<name or pre
 | `window <name> on\|off` | `view.window` | Open or close a window: `memory`, `capture`, `framedebugger`, `gpuscene`, `counters`, `shaders`, `culling`, `assets`, `lod`, `streaming`, `camera`, `renderdebug`, `framegraph`, `performance`, `cvars`, `world`. |
 | `world-inspect <prim>` | `view.world.inspect` | Open the World window at a prim. |
 | `world-select <prim>...` | `view.world.select` | Select several prims there, as Ctrl+click does. |
-| `gizmo-tool select\|translate\|rotate\|scale` | `view.gizmo.tool` | The gizmo tool, which the editor sets; the gizmos draw only while an editor is attached. Answers `{tool, drawn}`. |
+| `gizmo-tool select\|translate\|rotate\|scale` | `view.gizmo.tool` | The gizmo tool, which the editor hosting the view sets; a view starts on Select, with no gizmo. Answers `{tool}`. |
 
 ## RPC methods without a console command
 
@@ -247,11 +247,12 @@ The asset server serves only its own methods (next section), and no `rpc.*`.
 | `view.lod.inspect` | One LOD root as the LOD window's inspector shows it. |
 | `view.streaming.inspect` | One streaming root as the Streaming window shows it. |
 | `view.lodgroups` | LOD groups under a path, with what the GPU wants and draws (answers frames later). |
-| `view.editor.attach`, `view.editor.select`, `view.editor.preview` | The editor link: attach to an editor; the editor's selection; a transform the editor edited, held as a local opinion until its layer arrives. |
+| `view.setLocalTransform {prim, matrix}` | A prim's local transform as the view's own opinion until a changed layer arrives: the editor's previews of the transforms it edits. |
 | `view.ui.windows` | Every window the menu bar opens: `{windows: [{name, title, menu, open}], hosted}`. A hosted view's editor lists them under its 3D View's Windows button. |
 | `view.ui.window {name, open}` | Open or close one of them; answers `{name, open}`. |
 | `view.status` | What the status bar shows: `{frameMs, fps, gpuMs, scene, ready, text}`. |
 | `log.subscribe`, `log.unsubscribe` | Log stream (answered by the endpoint itself; not in `rpc.describe`). |
+| `rpc.subscribe {topics}`, `rpc.unsubscribe {topics?}`, `rpc.subscriptions` | Topics: notifications of what the process changed by its own hand, sent to the connections subscribed (answered by the endpoint itself; not in `rpc.describe`). ngen-view's are `view.selection.changed {prim}` and `view.gizmo.released {prim, matrix}`. |
 
 Errors: `-32601` unknown method, `-32602` invalid params (names the field), `-32603` internal, `-32000` engine failure with a message.
 
@@ -344,7 +345,7 @@ frames later; record them at steady state (frame 120 or later).
 | `debugcamera` | Debug camera position, yaw, pitch and the main camera's trail. |
 | `windows` | The UI's windows and whether each is open. |
 | `worldwindow` | The World window: open, selected and inspected prims, rows open, keyboard pane. |
-| `editorlink` | The editor link: attached, the editor's pid and port, edits and selections sent and received, previews, local opinions, the gizmo tool. |
+| `notices` | What the view tells its subscribers: selections and gizmo releases published, selections set by `view.select`, notifications delivered, local opinions held and dropped. |
 
 ```sh
 jq 'select(.record == "render") | .value.passes' /tmp/records.jsonl
@@ -392,27 +393,30 @@ methods and console commands in `src/code/README.md`.
 ## ngen-editor
 
 `ngen-editor [scene] [--validation] [--frames=N] [--screenshot=PATH] [--script=FILE] [--layout=PATH]`, run in the scene's directory: the scene
-is a USD file relative to it. It starts its 3D View's ngen-view (`--host`), which needs the asset server running there. The layout is kept in
+is a USD file relative to it, opened through its edits layer, `.ngen-editor/edits/<scene>`, which Save applies to the scene's layers. It starts
+its 3D View's ngen-view on the edits layer (`--host`), which needs the asset server running there. The layout is kept in
 `.ngen-editor/layout.ini`, the view's output in `.ngen-editor/view.log`. `--validation` turns on the Vulkan validation layer in its view.
 
 | Console | Method | Does |
 |---|---|---|
 | `open <path>` | `scene.open {path}` | Open a USD file with no payload loaded, on the stage's thread; answers at once. |
 | `load <prim> on\|off` | `prim.load {prim, load}` | Load or unload the payloads at and under a prim, on the stage's thread. |
-| `save` | `scene.save` | Save every dirty layer. |
+| `save` | `scene.save` | Apply the edits layer, then save every dirty layer on the stage's thread. |
+| `apply` | `scene.apply` | Move the edits layer's opinions into the scene's layers (one undoable edit). |
+| `discard` | `scene.discard` | Drop the edits layer's opinions (one undoable edit). |
+| `pending` | `scene.pending` | The edits layer's opinions, their destinations and which are stale. |
 | `autosave on\|off` | `scene.autosave {on}` | Save on every edit (on at the start), or not. |
 | `edit-target <layer>` | `layer.setEditTarget {layer}` | The layer edits go into. |
 | | `prim.get {prim}`, `prim.children {prim}` | A prim (its composition, attributes and the layers holding an opinion on it); the prims under one (`/` for the root's). |
 | `transform <prim> <x> <y> <z>` | `prim.setTransform {prim, translate?, rotate?, scale?, matrix?}` | Author a local transform. |
 | `visible <prim> on\|off` | `prim.setVisible {prim, visible}` | Author visibility. |
-| `attr <prim> <name> <value>` | `prim.setAttribute {prim, name, value}` | Author an attribute the engine reads where its strongest opinion is (a referenced asset's file); the value as JSON, or a string. |
-| `clear <prim> <name>` | `prim.clearAttribute {prim, name}` | Remove an attribute's strongest opinion, so the next weaker one or the fallback shows. |
+| `attr <prim> <name> <value>` | `prim.setAttribute {prim, name, value}` | Author an attribute the engine reads: in a referenced asset's file when its strongest opinion is there, else in the edits layer; the value as JSON, or a string. |
+| `clear <prim> <name>` | `prim.clearAttribute {prim, name}` | Remove an attribute's strongest opinion, so the next weaker one or the fallback shows; one below the edits layer as a clear there, carried out by Apply. |
 | `variant <prim> <set> <variant>` | `prim.setVariant {prim, set, variant}` | Select a variant, in the edit target. |
 | `find <text>` | `scene.find {text, limit?}` | The loaded prims whose name or type holds the text. |
 | `filter <text>` | `scene.filter {text}` | The Scene pane's filter; empty shows the whole tree. |
-| `select <prim>` | `selection.set {prim}` | Select, in the editor and every attached view. |
+| `select <prim>` | `selection.set {prim}` | Select, in the editor and the views it hosts. |
 | `undo`, `redo` | `edit.undo`, `edit.redo` | Undo or redo the last edit. |
-| | `view.editor.attach {port, pid}` | A view attaching (`ngen-view --editor`). |
 | `view-reconnect` | `viewpane.reconnect` | Start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame. |
 | `view-resize <w> <h>` | `viewpane.resize {width, height}` | The size the view renders at, in pixels; `0 0` follows the pane. |
 | `tool [select\|translate\|rotate\|scale]` | `editor.tool {tool?}` | The gizmo tool the 3D View draws on the selection (the toolbar's). |
@@ -425,8 +429,8 @@ server), `console` (the Console pane's lines and subscriptions) and `heuristics`
 pack tasks: running, queued and the last 200 packed or failed.
 
 Records `editor`, `history`, `viewpane` (the pane's view, the shared frames, the frame shown, frames shown and skipped), and the profiler's
-`zones` and `plots` (the pane's upload, `3D View frame interval ms`, `3D View input to frame ms`). The view's side is its `editorlink` record
-and, hosted, `status.host` (`src/editor/README.md`, `src/view/README.md`).
+`zones` and `plots` (the pane's upload, `3D View frame interval ms`, `3D View input to frame ms`). The view's side is its `notices` record,
+`rpc.subscriptions` and, hosted, `status.host` (`src/editor/README.md`, `src/view/README.md`).
 
 ## Every tool in the app shell
 

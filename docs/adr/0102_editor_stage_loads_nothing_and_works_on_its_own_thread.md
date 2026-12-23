@@ -54,7 +54,8 @@ Decided by Henrik on 2026-12-22 (the options presented after the measurement: 1,
 
 - Code: `EditorStage::beginOpen`, `beginLoad`, `poll`, `busy`, `unloadedPayloadAbove` and `Impl::run` (`src/editor/editorstage.cpp`);
   `EditorSession::update`, `load`, `deferred`, `preview`, `takePreviews`; `EditorPanes::refresh`, `childrenOf`; `EditorViews::update`;
-  `prim.load` and `answerQueued` (`editorcommands.cpp`); the view's `view.editor.preview` (`src/view/scenecommands.cpp`).
+  `prim.load` and `answerQueued` (`editorcommands.cpp`); the view's `view.setLocalTransform` (`src/view/scenecommands.cpp`), called
+  `view.editor.preview` until [ADR 105](0105_view_knows_no_editor_editor_subscribes_to_its_hosted_view.md).
 - Checked on the stream world: `MainLoopStarted` 32–47 ms, `EditorSceneOpened` 73 ms, RSS 196 MB; `prim.load` of `/World/Regions/R_0_0` in 265
   ms with the editor's frames going on; a transform inside an unloaded tile answered `queued`, then `PayloadLoaded`, `EditAuthored`,
   `LayerSaved`; a transform of `/World/Regions/R_0_1` moved in the view 76 ms after `EditAuthored`, and the repack dropped the opinion without

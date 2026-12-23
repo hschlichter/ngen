@@ -6,8 +6,8 @@
 
 #include <cstdint>
 
-// What a click and a drag do in the viewport: select, or move the selection with a gizmo. The editor sets it (view.gizmo.tool); the gizmos
-// are drawn only while the view is attached to an editor.
+// What a click and a drag do in the viewport: select, or move the selection with a gizmo. Set by view.gizmo.tool (the editor hosting the
+// view sets it from its toolbar); a view starts on Select, with no gizmo.
 enum class ViewTool : uint8_t {
     Select,
     Translate,
@@ -21,5 +21,5 @@ struct ToolsState {
     LodToolState lod;
     StreamingToolState streaming;
     DebugCameraState debugCamera;
-    ViewTool activeTool = ViewTool::Select; // the editor's (view.gizmo.tool)
+    ViewTool activeTool = ViewTool::Select; // view.gizmo.tool's
 };

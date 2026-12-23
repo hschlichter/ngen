@@ -74,6 +74,8 @@ private:
     auto drawVariants(EditorSession& session, const std::string& path) -> void;
     auto drawComposition() -> void;
     auto drawLayers(EditorSession& session) -> void;
+    // The edits layer's opinions not applied, with Apply and Discard.
+    auto drawEdits(EditorSession& session) -> void;
     auto drawHistory(EditorSession& session) -> void;
     auto shortcuts(EditorSession& session) -> void;
     // Forgets what was read from the stage when it changed since; nothing while it is busy.
@@ -117,6 +119,7 @@ private:
     std::map<std::string, std::vector<EditorPrim>> childrenCache;
     std::vector<EditorLayer> layersCache;
     std::string editTargetCache;
+    std::string editsLayerCache;
     struct Properties {
         bool read = false;
         std::string path;

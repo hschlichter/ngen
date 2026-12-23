@@ -40,8 +40,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **ngen-worldcheck** / **ngen-usdcheck** — print a scene's *fingerprint* from the engine's World and from OpenUSD, to compare as files.
 - **ngen-packer-\*** — one packer program per asset type: `usd`, `texture`, `exr`, `shader`, `copy`. Run by the asset server, never by hand.
 - **ngen-example-\*** — the RHI example programs, one feature each, with `--check --validation`.
-- **ngen-editor** — the USD editor process (`src/editor/`): the stage, edits with undo, saving; views attach to it with `--editor`. Its 3D
-  View pane shows a *hosted view*.
+- **ngen-editor** — the USD editor process (`src/editor/`): the stage, edits with undo, saving. Its 3D View pane shows a *hosted view*, which
+  it drives through the view's methods and *topics*; the view knows nothing of an editor.
 - **Headless view** — `ngen-view --headless`: no window and no SDL video, rendering into an *offscreen swapchain*; how agents and scripts
   run the view (`src/view/README.md`).
 - **Hosted view** — an ngen-view started by the editor with `--host=<fd>`: headless, copying each frame, its own ImGui UI drawn in, into the
@@ -157,6 +157,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 
 `src/world/README.md` for the World and how it composes; the USD terms are OpenUSD's.
 
+- **Apply** (ngen-editor) — moving the *edits layer*'s opinions into the scene's layers, each into the layer holding the strongest opinion
+  below it (the root for a new one), checked to compose the same; one undoable edit. Saving applies; autosave doesn't.
 - **Arc** — a composition arc: a sublayer, reference, payload, variant (and in USD inherits, specializes, relocates, which the engine doesn't
   compose).
 - **Compose round** — one `WorldComposer::compose()`: compose from the packs held, return the packs named and not held. The caller fetches them,
@@ -165,9 +167,12 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   composes at a stable index, with a `version` that changes each time it is composed. A changed layer pack releases only the contents
   whose *sites* it changed at or under (`src/world/README.md`, "A pack that changes").
 - **Default prim** — the prim a reference or payload naming no prim targets.
-- **Edit target** (ngen-editor) — the layer the editor authors edits into: the root layer unless another of the layer stack is set. With
+- **Edit target** (ngen-editor) — the layer the editor authors edits into: the *edits layer* unless another of the layer stack is set. With
   *autosave* (on by default) each edit, undo and redo saves it at once, so the asset server repacks it and every view shows the edit. An
-  attribute edit goes where the attribute's *strongest opinion* is instead, which may be a referenced asset's file.
+  attribute edit whose *strongest opinion* is in a referenced asset's file goes to that file instead.
+- **Edits layer** (ngen-editor) — `.ngen-editor/edits/<scene id>`: a small layer the editor makes over every scene it opens, sublayering it;
+  the edit target and what the hosted view opens. Its opinions are *pending* until *Apply* moves them into the scene's layers; one on a path
+  the scene no longer has a prim at is *stale*. Not the same as the edit target, which can be set to another layer.
 - **Fallback** — the value a schema gives an attribute no layer authors. ngen-editor's Properties pane draws it dim with a `fallback` chip;
   `prim.clearAttribute` removing the last opinion brings it back.
 - **Fingerprint** — one line per prim (path, type, point count, optionally its world matrix) printed by `ngen-worldcheck` and `ngen-usdcheck`.
@@ -199,7 +204,7 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Session opinion** — a value the view holds over the scene for this run only: a gizmo drag, `translate`, the LOD tuning, a variant
   selection or a payload load rule (composed as a session layer's would be). Never saved. A gizmo drag, `translate` or an editor's *preview*
   (a *local opinion*) lasts until a changed layer pack of the scene arrives, which holds the edit once an editor saved it.
-- **Preview** (ngen-editor) — a transform the editor edited, sent to the attached views (`view.editor.preview`) as a local opinion, so they
+- **Preview** (ngen-editor) — a transform the editor edited, sent to the views it hosts (`view.setLocalTransform`) as a local opinion, so they
   show it before its layer is saved, repacked and composed.
 - **Queued call** (ngen-editor) — an edit, selection or load made while the editor's stage is busy on its own thread (opening, loading
   payloads) or aimed inside a payload not loaded: made once the stage is back; its RPC answers `{queued: true, loading}`.
@@ -330,7 +335,7 @@ sense of a map; that is a scene.
   cascades) unless switched.
 - **Flight** — `fly <prefix> <speed>`: the camera moving through the scene's authored cameras in path order; a test driver for streaming.
 - **Frozen frustum** — culling held at one camera matrix while the camera moves on.
-- **Gizmo** — the transform handles on the selection (translate, rotate, scale) and the corner axis gizmo; drawn by `GizmoRender`. The transform handles show only while an editor is attached, which picks the tool (`view.gizmo.tool`).
+- **Gizmo** — the transform handles on the selection (translate, rotate, scale) and the corner axis gizmo; drawn by `GizmoRender`. The transform handles show while the tool isn't Select; the editor hosting the view picks it (`view.gizmo.tool`).
 - **LOD camera** (`lodCamera`) — the camera LOD and streaming are decided from; the main camera unless switched.
 - **LOD tool / Streaming tool** — the tools' data and state for LOD and streaming inspection, switching and tuning (`LodToolState`,
   `StreamingToolState`); their windows are the LOD and Streaming windows.
@@ -434,7 +439,8 @@ sense of a map; that is a scene.
 - **Cvar** — a console variable: a typed setting (`cvar::Bool`, `Int`, `Float`, `Enum`, `Vec3`) declared in code by its owner with a dotted
   name (`render.shadow.cascades`), a default and a description. Read and set through the `cvars` record, the `cvar.*` methods, the `cvar`
   console command and the Cvars window. Its *group* is the name's first two parts.
-- **Endpoint** (`RpcEndpoint`) — one per long-running process: an RPC server, a discovery file, main-thread dispatch and the log stream.
+- **Endpoint** (`RpcEndpoint`) — one per long-running process: an RPC server, a discovery file, main-thread dispatch, the log stream and
+  the *topics*.
 - **Event** (log) — `LOG_EVENT` / `LOG_WARNING` / `LOG_ERROR` with a category (`Scene`, `Render`, `Engine`, `Asset`), a CamelCase
   type, a stable name, a text and fields.
 - **Frame budget** — the frame time content is measured against (`profile.budget.frameMs`, 16.7 ms); the frame budget overlay (Ctrl+B) shows
@@ -456,6 +462,9 @@ sense of a map; that is a scene.
 - **Severity** — how much a log event matters: `info` (flow), `warning` (worked around), `error` (failed). A clean run has no warnings or
   errors.
 - **Source location** — a profiler marker: its name, file, line, function, group and level. Tracy's word.
+- **Topic** — a notification an endpoint sends to the connections subscribed to it (`rpc.subscribe {topics}`): what the process changed by
+  its own hand, such as ngen-view's `view.selection.changed` and `view.gizmo.released`. `RpcEndpoint::publish` sends it. The log is a stream of
+  its own (`log.subscribe`), not a topic.
 - **Track** — one thread's zones in the profiler (Main, Render, Scene, Worker N, RPC I/O, …), plus the GPU track.
 - **Tracy** — the external profiler, a second sink inside the collector for whole sessions; nothing in the engine reads back from it.
 - **Zone** — a timed CPU or GPU range from a marker (`PROFILE_ZONE`, `PROFILE_GPU_ZONE`); frame-graph passes, RPC calls, jobs and render

@@ -32,6 +32,10 @@ auto describe(const EditorEdit& edit) -> std::string {
             return std::format("Variant {} = {} on {}", edit.name, edit.valueAfter.get<std::string>(), edit.path);
         case EditorEdit::Kind::Clear:
             return std::format("Clear {}.{} in {}", edit.path, edit.name, edit.layer);
+        case EditorEdit::Kind::Apply:
+            return std::format("Apply {} edit{} to the scene", edit.opinions, edit.opinions == 1 ? "" : "s");
+        case EditorEdit::Kind::Discard:
+            return std::format("Discard {} edit{}", edit.opinions, edit.opinions == 1 ? "" : "s");
         case EditorEdit::Kind::Transform:
             break;
     }
@@ -142,9 +146,13 @@ auto EditorPanes::refresh(EditorSession& session) -> void {
         childrenCache.clear();
         layersCache = session.stage().layers();
         editTargetCache.clear();
+        editsLayerCache.clear();
         for (const auto& layer : layersCache) {
             if (layer.editTarget) {
                 editTargetCache = layer.name;
+            }
+            if (layer.edits) {
+                editsLayerCache = layer.name;
             }
         }
         properties.read = false;
@@ -284,6 +292,13 @@ auto EditorPanes::drawMenuBar(appshell::Shell& shell, EditorSession& session, Vi
         if (ImGui::MenuItem("Save", "Ctrl+S", false, session.stage().isOpen())) {
             session.save();
         }
+        bool applicable = session.pending().size() > session.pendingStale();
+        if (ImGui::MenuItem("Apply edits", nullptr, false, applicable)) {
+            lastError = session.applyEdits().value_or("");
+        }
+        if (ImGui::MenuItem("Discard edits", nullptr, false, !session.pending().empty())) {
+            lastError = session.discardEdits().value_or("");
+        }
         bool autosave = session.autosave();
         if (ImGui::MenuItem("Autosave", nullptr, &autosave)) {
             session.setAutosave(autosave);
@@ -422,14 +437,21 @@ auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, co
     if (ImGui::Button("Save")) {
         session.save();
     }
+    ImGui::SetItemTooltip("Apply the edits layer to the scene's layers, then save every edited layer");
     ImGui::EndDisabled();
+    if (auto unapplied = session.pending().size() - session.pendingStale(); unapplied > 0) {
+        ImGui::SameLine();
+        auto text = std::format("{} edit{} not applied", unapplied, unapplied == 1 ? "" : "s");
+        uistyle::chip(text.c_str(), uistyle::changedColor, "In the edits layer, shown by the views: Save, or Apply in Layers, moves them into the scene's layers");
+    }
     ImGui::SameLine();
     if (auto running = session.stage().busy()) {
         auto title = std::format("{}   {} ... {:.1f} s{}", session.sceneId(), *running, session.stage().busyMs() / 1000.0, session.queuedCount() > 0 ? std::format(", {} queued", session.queuedCount()) : std::string());
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(title.c_str());
     } else if (session.stage().isOpen()) {
-        auto title = std::format("{}   edit target {}{}", session.sceneId(), editTargetCache, session.autosave() ? ", autosave" : "");
+        auto target = editTargetCache == editsLayerCache ? std::string() : std::format("   edit target {}", editTargetCache);
+        auto title = std::format("{}{}{}", session.sceneId(), target, session.autosave() ? ", autosave" : "");
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(title.c_str());
     } else {
@@ -552,7 +574,11 @@ auto compositionChips(const EditorPrim& prim, bool payload) -> bool {
 }
 
 // The last part of a layer's name, for a chip.
+// A layer's file name; the edits layer, named as its scene is, by what it is.
 auto layerShortName(const std::string& layer) -> std::string {
+    if (layer.find(".ngen-editor/edits/") != std::string::npos) {
+        return "edits layer";
+    }
     auto slash = layer.find_last_of('/');
     return slash == std::string::npos ? layer : layer.substr(slash + 1);
 }
@@ -909,8 +935,11 @@ auto EditorPanes::sourceChip(const EditorAttribute& attribute) const -> std::str
     if (!attribute.authored) {
         return "fallback";
     }
-    if (attribute.layer != editTargetCache) {
-        return layerShortName(attribute.layer);
+    if (!editsLayerCache.empty() && attribute.source == editsLayerCache) {
+        return "edit";
+    }
+    if (!attribute.source.empty() && attribute.source != editTargetCache) {
+        return layerShortName(attribute.source);
     }
     return std::string();
 }
@@ -1026,16 +1055,22 @@ auto EditorPanes::drawAttribute(EditorSession& session, const std::string& path,
     };
     if (!chip.empty()) {
         onText(width + spacing);
-        if (attribute.authored) {
-            auto tip = std::format("Authored in {} at {}: an edit of it goes there, not to the edit target", attribute.layer, attribute.specPath);
+        if (attribute.authored && attribute.source == editsLayerCache) {
+            uistyle::chip(chip.c_str(), uistyle::changedColor, "Edited, not applied: the edits layer holds it, and Save moves it into the scene's layers");
+        } else if (attribute.authored && attribute.layer != editTargetCache) {
+            auto tip = std::format("Authored in {} at {}, a file the scene references: an edit of it goes there", attribute.layer, attribute.specPath);
             uistyle::chip(chip.c_str(), uistyle::lodColor, tip);
+        } else if (attribute.authored) {
+            auto tip = std::format("Its strongest opinion is in {}: an edit goes to {}, and Save moves it there", attribute.source, attribute.layer);
+            uistyle::chip(chip.c_str(), dimText(), tip);
         } else {
             uistyle::chip(chip.c_str(), dimText(), "No layer authors it: the value is the schema's fallback, and an edit goes to the edit target");
         }
     }
     if (attribute.authored) {
         onText(width + spacing + (chips > 0.0f ? chips + spacing : 0.0f));
-        auto tip = std::format("Remove this opinion from {}: the next weaker opinion, or the schema's fallback, shows", attribute.layer);
+        auto tip = attribute.source == attribute.layer ? std::format("Remove this opinion from {}: the next weaker opinion, or the schema's fallback, shows", attribute.layer)
+                                                       : std::format("Remove the opinion in {}: the edits layer shows the next weaker one, and Save removes it from {}", attribute.source, attribute.source);
         if (uiwidgets::smallIconButton("##clear", uiwidgets::Icon::Revert, ImGui::GetColorU32(ImGuiCol_Text), tip.c_str())) {
             lastError = session.clearAttribute(path, attribute.name).value_or("");
         }
@@ -1095,6 +1130,9 @@ auto EditorPanes::drawLayers(EditorSession& session) -> void {
         ImGui::TextDisabled("No scene open.");
         return;
     }
+    if (!session.editsLayer().empty()) {
+        drawEdits(session);
+    }
     if (ImGui::BeginTable("layers", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Edit target", ImGuiTableColumnFlags_WidthFixed);
         ImGui::TableSetupColumn("Layer");
@@ -1108,7 +1146,10 @@ auto EditorPanes::drawLayers(EditorSession& session) -> void {
                 lastError = session.stage().setEditTarget(layer.identifier).value_or("");
             }
             ImGui::TableNextColumn();
-            ImGui::Text("%s%s%s", layer.name.c_str(), layer.inLayerStack ? "" : "  (asset)", layer.dirty ? "  (edited, not saved)" : "");
+            ImGui::Text("%s%s%s%s", layer.name.c_str(), layer.edits ? "  (edits)" : "", layer.inLayerStack ? "" : "  (asset)", layer.dirty ? "  (edited, not saved)" : "");
+            if (layer.edits && ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("The edits layer: the strongest layer, over the scene, where edits land until Save applies them; the views open it");
+            }
             if (!layer.inLayerStack && ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("Not in the layer stack: a file the scene references, which an attribute edit wrote to. Every scene using it sees the edit.");
             }
@@ -1123,6 +1164,70 @@ auto EditorPanes::drawLayers(EditorSession& session) -> void {
         ImGui::EndTable();
     }
     ImGui::TextDisabled("Saves: %llu", (unsigned long long) session.saves());
+}
+
+auto EditorPanes::drawEdits(EditorSession& session) -> void {
+    const auto& pending = session.pending();
+    auto stale = session.pendingStale();
+    auto unapplied = pending.size() - stale;
+    ImGui::AlignTextToFramePadding();
+    if (unapplied == 0 && stale == 0) {
+        ImGui::TextDisabled("No edits to apply");
+    } else {
+        ImGui::Text("%zu edit%s not applied%s", unapplied, unapplied == 1 ? "" : "s", stale > 0 ? std::format(", {} stale", stale).c_str() : "");
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(unapplied == 0);
+    if (ImGui::Button("Apply")) {
+        lastError = session.applyEdits().value_or("");
+    }
+    ImGui::SetItemTooltip("Move each opinion into the layer holding the strongest one below it (the scene's root for a new one); undoable");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(pending.empty());
+    if (ImGui::Button("Discard")) {
+        lastError = session.discardEdits().value_or("");
+    }
+    ImGui::SetItemTooltip("Drop every opinion in the edits layer; undoable");
+    ImGui::EndDisabled();
+    if (pending.empty()) {
+        ImGui::Separator();
+        return;
+    }
+    if (ImGui::BeginTable("##pending", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Prim");
+        ImGui::TableSetupColumn("Opinion");
+        ImGui::TableSetupColumn("Goes to");
+        ImGui::TableHeadersRow();
+        for (const auto& entry : pending) {
+            ImGui::PushID(&entry);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            if (ImGui::Selectable(entry.path.c_str(), entry.path == session.selection(), ImGuiSelectableFlags_SpanAllColumns)) {
+                lastError = session.select(entry.path).value_or("");
+            }
+            ImGui::TableNextColumn();
+            auto value = entry.value.is_null() ? std::string() : entry.value.dump();
+            if (value.size() > 48) {
+                value = value.substr(0, 45) + "...";
+            }
+            ImGui::Text("%s%s %s", entry.field.c_str(), entry.clear ? " (clear)" : "", value.c_str());
+            ImGui::TableNextColumn();
+            if (!entry.error.empty()) {
+                ImGui::TextColored(errorText, "%s", entry.error.c_str());
+            } else if (entry.stale) {
+                ImGui::TextDisabled("stale: the scene has no such prim");
+            } else {
+                ImGui::TextUnformatted(layerShortName(entry.layer).c_str());
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("%s", entry.layer.c_str());
+                }
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    ImGui::Separator();
 }
 
 auto EditorPanes::drawHistory(EditorSession& session) -> void {

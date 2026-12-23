@@ -10,7 +10,7 @@
 #include "ground.h"
 #include "rendersnapshot.h"
 #include "shadowcascades.h"
-#include "vieweditorlink.h"
+#include "viewnotices.h"
 #include "viewpicking.h"
 
 #include <glm/glm.hpp>
@@ -152,8 +152,8 @@ public:
     // Prims selected together with it (the World window's multi-selection, which holds selectedPath); frameSelected frames them all.
     std::vector<std::string> selectionGroup;
     ViewPicking picking;
-    // The link to an attached ngen-editor, which owns the selection and authors gizmo edits; unused without one.
-    ViewEditorLink editorLink;
+    // The changes the view made by its own hand (its selection, a gizmo released), told to those subscribed to its topics.
+    ViewNotices notices;
 
     SceneReadiness readiness;
 

@@ -3,6 +3,7 @@
 #include "engineattributes.h"
 #include "log.h"
 
+#include <algorithm>
 #include <chrono>
 #include <format>
 #include <limits>
@@ -24,6 +25,10 @@ auto describe(const EditorEdit& edit) -> std::string {
             return std::format("select {} {} on {}", edit.name, edit.valueAfter.get<std::string>(), edit.path);
         case EditorEdit::Kind::Clear:
             return std::format("clear {}.{}", edit.path, edit.name);
+        case EditorEdit::Kind::Apply:
+            return std::format("apply {} opinion{}", edit.opinions, edit.opinions == 1 ? "" : "s");
+        case EditorEdit::Kind::Discard:
+            return std::format("discard {} opinion{}", edit.opinions, edit.opinions == 1 ? "" : "s");
         case EditorEdit::Kind::Transform:
             break;
     }
@@ -40,6 +45,10 @@ auto kindName(EditorEdit::Kind kind) -> const char* {
             return "variant";
         case EditorEdit::Kind::Clear:
             return "clear";
+        case EditorEdit::Kind::Apply:
+            return "apply";
+        case EditorEdit::Kind::Discard:
+            return "discard";
         case EditorEdit::Kind::Transform:
             break;
     }
@@ -48,12 +57,25 @@ auto kindName(EditorEdit::Kind kind) -> const char* {
 
 } // namespace
 
+auto EditorSession::editsLayerFor(const std::string& scene) -> std::string {
+    constexpr std::string_view directory = ".ngen-editor/edits/";
+    if (scene.starts_with(directory)) {
+        return {};
+    }
+    return std::format("{}{}", directory, scene);
+}
+
 auto EditorSession::open(const std::string& path) -> std::optional<std::string> {
-    if (auto error = editorStage.beginOpen(path)) {
+    auto editsPath = editsLayerFor(path);
+    if (auto error = editorStage.beginOpen(path, editsPath)) {
         LOG_ERROR("Editor", "EditorSceneOpenFailed", path).text(*error);
         return error;
     }
     scene = path;
+    edits = editsPath;
+    viewScene = edits.empty() ? path : edits;
+    pendingFound.clear();
+    pendingStaleCount = 0;
     isOpening = true;
     undoStack.clear();
     redoStack.clear();
@@ -70,11 +92,22 @@ auto EditorSession::update() -> void {
             if (done->error) {
                 LOG_ERROR("Editor", "EditorSceneOpenFailed", done->path).text(*done->error);
             } else {
+                if (done->editsMade) {
+                    LOG_EVENT("Editor", "EditsLayerMade", edits).text(std::format("made the edits layer {} over {}", edits, done->path)).field("scene", done->path);
+                }
                 auto layers = editorStage.layers();
                 LOG_EVENT("Editor", "EditorSceneOpened", done->path)
                     .text(std::format("opened {} with no payload loaded: {} layers in its layer stack, edit target {}, in {:.0f} ms", done->path, layers.size(), editorStage.editTarget(), done->ms))
                     .field("layers", (int64_t) layers.size())
+                    .field("editsLayer", edits)
                     .field("ms", done->ms);
+            }
+        } else if (done->kind == EditorStageWork::Kind::Save) {
+            if (done->error) {
+                LOG_ERROR("Editor", "LayerSaveFailed", done->path).text(*done->error);
+            } else {
+                layerSaves++;
+                LOG_EVENT("Editor", "LayersSaved", done->path).text(std::format("saved {} in {:.0f} ms, on the stage's thread", done->path, done->ms)).field("ms", done->ms);
             }
         } else {
             bool load = done->kind == EditorStageWork::Kind::Load;
@@ -82,6 +115,14 @@ auto EditorSession::update() -> void {
                 .text(std::format("{} {}'s payloads in {:.0f} ms", load ? "loaded" : "unloaded", done->path, done->ms))
                 .field("ms", done->ms);
         }
+    }
+    // The edits layer's opinions, read again when the stage changed and is idle.
+    if (!editorStage.busy() && editorStage.isOpen() && editorStage.revision() != pendingRevision) {
+        pendingRevision = editorStage.revision();
+        pendingFound = editorStage.pendingEdits();
+        pendingStaleCount = (size_t) std::ranges::count_if(pendingFound, [](const EditorPending& entry) {
+            return entry.stale;
+        });
     }
     // The filter's matches, found again when the stage changed (an edit, a load) and is idle.
     if (!filterText.empty() && !editorStage.busy() && editorStage.revision() != filterRevision) {
@@ -248,6 +289,26 @@ auto EditorSession::setVariant(const std::string& path, const std::string& set, 
     });
 }
 
+auto EditorSession::applyEdits() -> std::optional<std::string> {
+    if (deferred("/", "apply", [this] { return applyEdits(); })) {
+        return std::nullopt;
+    }
+    if (edits.empty()) {
+        return "the scene was opened without an edits layer";
+    }
+    return record({.kind = EditorEdit::Kind::Apply, .path = "/", .layer = edits, .specPath = "/"});
+}
+
+auto EditorSession::discardEdits() -> std::optional<std::string> {
+    if (deferred("/", "discard", [this] { return discardEdits(); })) {
+        return std::nullopt;
+    }
+    if (edits.empty()) {
+        return "the scene was opened without an edits layer";
+    }
+    return record({.kind = EditorEdit::Kind::Discard, .path = "/", .layer = edits, .specPath = "/"});
+}
+
 auto EditorSession::record(EditorEdit edit) -> std::optional<std::string> {
     if (auto error = apply(edit, true, "EditAuthored")) {
         return error;
@@ -299,6 +360,38 @@ auto EditorSession::apply(EditorEdit& edit, bool forward, const char* event) -> 
     std::optional<std::string> error;
     auto start = std::chrono::steady_clock::now();
     double captureMs = 0.0;
+    if (edit.kind == EditorEdit::Kind::Apply || edit.kind == EditorEdit::Kind::Discard) {
+        // Forward applies or discards what the edits layer holds now (the same as the first time, after an undo); back puts it all back.
+        if (forward) {
+            EditorApplied applied;
+            error = edit.kind == EditorEdit::Kind::Apply ? editorStage.applyEdits(applied) : editorStage.discardEdits(applied);
+            if (!error) {
+                edit.applied = applied.snapshot;
+                edit.opinions = applied.opinions;
+                edit.layersWritten = applied.layers;
+            }
+        } else {
+            error = editorStage.restoreApplied(edit.applied);
+        }
+        if (error) {
+            LOG_WARNING("Editor", edit.kind == EditorEdit::Kind::Apply ? "ApplyFailed" : "DiscardFailed", edits).text(std::format("{} failed: {}", describe(edit), *error)).field("kind", kindName(edit.kind));
+            return error;
+        }
+        std::string written;
+        for (const auto& layer : edit.layersWritten) {
+            written += (written.empty() ? "" : ", ") + layer;
+        }
+        LOG_EVENT("Editor", forward ? (edit.kind == EditorEdit::Kind::Apply ? "EditsApplied" : "EditsDiscarded") : "EditUndone", edits)
+            .text(std::format("{}{}: {}", forward ? "" : "undid ", describe(edit), written))
+            .field("kind", kindName(edit.kind))
+            .field("opinions", (int64_t) edit.opinions)
+            .field("layers", written)
+            .field("ms", msSince(start));
+        if (autosaveOn) {
+            saveOnThread(edit.layersWritten);
+        }
+        return std::nullopt;
+    }
     if (forward && !edit.specsAfter) {
         edit.specsBefore = editorStage.captureSpecs(edit.layer, edit.specPath);
         captureMs = msSince(start);
@@ -341,7 +434,12 @@ auto EditorSession::apply(EditorEdit& edit, bool forward, const char* event) -> 
         preview(edit.path, forward ? edit.transformAfter : edit.transformBefore);
     }
     if (autosaveOn) {
-        saveLayer(edit.layer);
+        // The edits layer is small and saved at once; a scene's own layer (the edit target chosen in Layers) on the stage's thread.
+        if (edit.layer == edits || edits.empty()) {
+            saveLayer(edit.layer);
+        } else {
+            saveOnThread({edit.layer});
+        }
     }
     return std::nullopt;
 }
@@ -356,15 +454,59 @@ auto EditorSession::saveLayer(const std::string& layer) -> void {
     LOG_EVENT("Editor", "LayerSaved", layer).text(std::format("saved {} in {:.1f} ms", layer, msSince(start))).field("ms", msSince(start));
 }
 
-auto EditorSession::save() -> std::vector<std::string> {
-    std::vector<std::string> saved;
+auto EditorSession::saveOnThread(const std::vector<std::string>& layers) -> void {
+    if (layers.empty()) {
+        return;
+    }
+    // Saving while the stage is busy waits for it, as an edit does.
+    if (editorStage.busy()) {
+        waiting.push_back({.what = "save", .call = [this, layers] {
+                               saveOnThread(layers);
+                               return std::optional<std::string>();
+                           }});
+        return;
+    }
+    if (auto error = editorStage.beginSave(layers)) {
+        LOG_ERROR("Editor", "LayerSaveFailed", "save").text(*error);
+    }
+}
+
+auto EditorSession::saveDirty() -> std::vector<std::string> {
+    std::vector<std::string> dirty;
     for (const auto& layer : editorStage.layers()) {
         if (layer.dirty) {
-            saveLayer(layer.name);
-            saved.push_back(layer.name);
+            dirty.push_back(layer.name);
         }
     }
-    return saved;
+    saveOnThread(dirty);
+    return dirty;
+}
+
+auto EditorSession::save() -> std::vector<std::string> {
+    if (auto running = editorStage.busy()) {
+        lastQueued = *running;
+        waiting.push_back({.what = "save", .call = [this] {
+                               save();
+                               return std::optional<std::string>();
+                           }});
+        return {};
+    }
+    // Saving applies: the edits layer's opinions become the scene's.
+    auto pendingNow = editorStage.pendingEdits();
+    bool applicable = std::ranges::any_of(pendingNow, [](const EditorPending& entry) {
+        return !entry.stale;
+    });
+    if (applicable) {
+        bool autosaved = autosaveOn;
+        autosaveOn = false;
+        auto error = applyEdits();
+        autosaveOn = autosaved;
+        if (error) {
+            LOG_WARNING("Editor", "SaveFailed", scene).text(std::format("saving applies the edits layer first, which failed: {}", *error));
+            return {};
+        }
+    }
+    return saveDirty();
 }
 
 auto EditorSession::setAutosave(bool on) -> void {

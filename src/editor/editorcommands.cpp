@@ -11,8 +11,6 @@
 #include <format>
 #include <sstream>
 
-#include <unistd.h>
-
 using rpc::Json;
 
 namespace {
@@ -89,6 +87,7 @@ auto attributeJson(const EditorAttribute& attribute) -> Json {
         {"authored", attribute.authored},
         {"layer", attribute.layer},
         {"specPath", attribute.specPath},
+        {"source", attribute.source},
         {"role", attribute.role},
         {"allowedTokens", attribute.allowedTokens},
     };
@@ -113,6 +112,12 @@ auto editJson(const EditorEdit& edit) -> Json {
             out["specPath"] = edit.specPath;
             out["before"] = edit.valueBefore;
             out["after"] = edit.valueAfter;
+            break;
+        case EditorEdit::Kind::Apply:
+        case EditorEdit::Kind::Discard:
+            out["kind"] = edit.kind == EditorEdit::Kind::Apply ? "apply" : "discard";
+            out["opinions"] = edit.opinions;
+            out["layersWritten"] = edit.layersWritten;
             break;
         case EditorEdit::Kind::Transform:
             out["kind"] = "transform";
@@ -146,12 +151,63 @@ auto registerScene(RpcRegistry& registry, EditorSession& session) -> void {
     registry.add(
         {
             .name = "scene.save",
-            .summary = "Save every layer of the layer stack edited since it was saved.",
+            .summary = "Save: apply the edits layer's opinions to the scene's layers (scene.apply, one edit in the history), then save every layer "
+                       "edited since it was saved, on the stage's thread (LayersSaved says when).",
             .params = {},
-            .result = "{saved: [layer]}",
+            .result = "{saved: [layer]}: the layers being saved",
         },
         [&session](const Json&, RpcResponder responder) {
             responder.respond({{"saved", session.save()}});
+        });
+    registry.add(
+        {
+            .name = "scene.apply",
+            .summary = "Move the edits layer's opinions into the scene's layers, each into the layer holding the strongest opinion below it (the "
+                       "scene's root for a new one), checking each composes to the value it had; one edit, undoable. With autosave the layers "
+                       "written are saved on the stage's thread. Opinions on prims the scene no longer has stay (stale).",
+            .params = {},
+            .result = "{edit}: the apply, with its opinions and layers written; {queued, loading} while the stage is busy",
+        },
+        [&session](const Json&, RpcResponder responder) {
+            answerQueued(responder, session, session.applyEdits(), [&session] {
+                return Json{{"edit", editJson(session.undoEntries().back())}};
+            });
+        });
+    registry.add(
+        {
+            .name = "scene.discard",
+            .summary = "Drop every opinion in the edits layer; one edit, undoable.",
+            .params = {},
+            .result = "{edit}; {queued, loading} while the stage is busy",
+        },
+        [&session](const Json&, RpcResponder responder) {
+            answerQueued(responder, session, session.discardEdits(), [&session] {
+                return Json{{"edit", editJson(session.undoEntries().back())}};
+            });
+        });
+    registry.add(
+        {
+            .name = "scene.pending",
+            .summary = "The opinions in the edits layer, as scene.apply would move them: per opinion its prim, field, value, whether it is a clear "
+                       "or stale, and the layer it goes to.",
+            .params = {},
+            .result = "{editsLayer, pending: [{prim, field, property, value, clear, layer, stale, error}], stale}",
+        },
+        [&session](const Json&, RpcResponder responder) {
+            auto out = Json::array();
+            for (const auto& entry : session.stage().pendingEdits()) {
+                out.push_back({
+                    {"prim", entry.path},
+                    {"field", entry.field},
+                    {"property", entry.property},
+                    {"value", entry.value},
+                    {"clear", entry.clear},
+                    {"layer", entry.layer},
+                    {"stale", entry.stale},
+                    {"error", entry.error},
+                });
+            }
+            responder.respond({{"editsLayer", session.editsLayer()}, {"pending", out}, {"stale", session.pendingStale()}});
         });
     registry.add(
         {
@@ -353,7 +409,7 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
         {
             .name = "selection.set",
             .summary = "Select a prim; a path inside an instance, or a point of a point instancer, selects the instance or the instancer. Empty "
-                       "deselects. Every attached view selects it too.",
+                       "deselects. The views the editor hosts select it too.",
             .params = {requiredField("prim", RpcType::String, "prim path, or empty")},
             .result = "{prim}: what was selected",
         },
@@ -425,32 +481,6 @@ auto registerFind(RpcRegistry& registry, EditorSession& session) -> void {
             auto out = findJson(session.filterMatches());
             out["text"] = session.filter();
             responder.respond(out);
-        });
-}
-
-auto registerViews(RpcRegistry& registry, EditorSession& session, EditorViews& views) -> void {
-    registry.add(
-        {
-            .name = "view.editor.attach",
-            .summary = "Called by an ngen-view started with --editor=<this port>: the editor connects to the view's port to send it the selection, "
-                       "and the view sends the editor its selections and gizmo edits.",
-            .params = {
-                requiredField("port", RpcType::Int, "the view's endpoint port"),
-                requiredField("pid", RpcType::Int, "the view's process id"),
-            },
-            .result = "{pid}: the editor's process id",
-        },
-        [&session, &views](const Json& p, RpcResponder responder) {
-            auto port = p["port"].get<int>();
-            if (port <= 0 || port > 65535) {
-                responder.fail(rpc::invalidParams, "port must be 1 to 65535");
-                return;
-            }
-            if (auto error = views.attach(p["pid"].get<int>(), (uint16_t) port, session.selection())) {
-                responder.fail(rpc::appError, *error);
-                return;
-            }
-            responder.respond({{"pid", (int) getpid()}});
         });
 }
 
@@ -563,16 +593,18 @@ auto parseVariant(const std::string& args) -> std::expected<Json, std::string> {
 
 } // namespace
 
-auto registerEditorMethods(RpcRegistry& registry, EditorSession& session, EditorViews& views) -> void {
+auto registerEditorMethods(RpcRegistry& registry, EditorSession& session) -> void {
     registerScene(registry, session);
     registerPrims(registry, session);
     registerFind(registry, session);
-    registerViews(registry, session, views);
 }
 
 auto registerEditorConsoleCommands(ConsoleCommands& console) -> void {
     console.add("open", "scene.open", parsePath);
     console.add("save", "scene.save", ConsoleCommands::none);
+    console.add("apply", "scene.apply", ConsoleCommands::none);
+    console.add("discard", "scene.discard", ConsoleCommands::none);
+    console.add("pending", "scene.pending", ConsoleCommands::none);
     console.add("autosave", "scene.autosave", parseOn);
     console.add("edit-target", "layer.setEditTarget", parseLayer);
     console.add("select", "selection.set", parsePrim);
@@ -589,17 +621,29 @@ auto registerEditorConsoleCommands(ConsoleCommands& console) -> void {
 }
 
 auto registerEditorRecords(RpcRecords& records, const EditorSession& session, const EditorViews& views) -> void {
-    records.add("editor", "the editor: its scene, whether it is open, what runs on the stage's thread (busy: opening or loading, for how long) and the calls queued for it, its layers (dirty, edit target, in the layer stack or an asset an attribute edit wrote to), autosave, the selection, the Scene pane's filter and its number of matches, the history's depth, saves, and the views attached", [&session, &views](RpcResponder responder) {
+    records.add("editor", "the editor: its scene, its edits layer and what the views open, the opinions in the edits layer not applied (pending) and those on prims the scene no longer has (stale), whether it is open, what runs on the stage's thread (busy: opening or loading, for how long) and the calls queued for it, its layers (dirty, edit target, in the layer stack or an asset an attribute edit wrote to), autosave, the selection, the Scene pane's filter and its number of matches, the history's depth, saves, and the views attached", [&session, &views](RpcResponder responder) {
         auto layers = Json::array();
         for (const auto& layer : session.stage().layers()) {
-            layers.push_back({{"name", layer.name}, {"identifier", layer.identifier}, {"dirty", layer.dirty}, {"editTarget", layer.editTarget}, {"inLayerStack", layer.inLayerStack}});
+            layers.push_back({{"name", layer.name}, {"identifier", layer.identifier}, {"dirty", layer.dirty}, {"editTarget", layer.editTarget}, {"inLayerStack", layer.inLayerStack}, {"edits", layer.edits}});
         }
         auto attached = Json::array();
         for (const auto& view : views.views()) {
-            attached.push_back({{"pid", view.pid}, {"port", view.port}, {"attached", view.attached}, {"selectionsSent", view.selectionsSent}, {"previewsSent", view.previewsSent}});
+            attached.push_back({
+                {"pid", view.pid},
+                {"port", view.port},
+                {"attached", view.attached},
+                {"selectionsSent", view.selectionsSent},
+                {"previewsSent", view.previewsSent},
+                {"selectionsReceived", view.selectionsReceived},
+                {"releasesReceived", view.releasesReceived},
+            });
         }
         responder.respond({
             {"scene", session.sceneId()},
+            {"editsLayer", session.editsLayer()},
+            {"viewScene", session.viewSceneId()},
+            {"pending", session.pending().size() - session.pendingStale()},
+            {"stale", session.pendingStale()},
             {"open", session.stage().isOpen()},
             {"busy", session.stage().busy() ? Json(*session.stage().busy()) : Json(nullptr)},
             {"busyMs", session.stage().busyMs()},

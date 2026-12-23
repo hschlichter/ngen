@@ -35,8 +35,7 @@ public:
     struct State {
         int pid = 0; // the hosted view's, 0 while none is attached
         std::string tool = "select";
-        bool toolDrawn = false; // the view draws the gizmos (it is attached to an editor)
-        nlohmann::json status;  // view.status: frameMs, fps, scene, text
+        nlohmann::json status; // view.status: frameMs, fps, scene, text
         std::vector<Window> windows;
         nlohmann::json camera;                              // view.camera.get: x, y, z, yaw, pitch
         nlohmann::json cvars = nlohmann::json::object();    // every cvar's value, by name (cvar.get)

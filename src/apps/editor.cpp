@@ -1,6 +1,6 @@
 // ngen-editor: the USD editor (src/editor/README.md), in the app shell. It opens a scene from its working directory, edits it with undo and
-// saves it; a view started with --editor=<the editor's port> attaches to it, and shows an edit once its layer is saved and repacked. Its 3D
-// View pane runs such a view as a process of its own (ngen-view --host) and shows the frames it shares.
+// saves it. Its 3D View pane runs a view as a process of its own (ngen-view --host), shows the frames it shares and drives it through the
+// view's methods and topics; the view shows an edit once its layer is saved and repacked.
 //
 //   ngen-editor [scene] [--validation] [--frames=N] [--screenshot=PATH] [--script=PATH] [--layout=PATH]
 //       scene: a USD file, relative to the working directory (an asset id); --validation: the Vulkan validation layer in the view the 3D
@@ -53,7 +53,7 @@ public:
             // A scene that can't be opened is reported in the log and the window; the editor runs on, and scene.open can try again.
             session.open(scene);
         }
-        registerEditorMethods(shell.registry(), session, views);
+        registerEditorMethods(shell.registry(), session);
         registerEditorConsoleCommands(shell.console());
         registerEditorRecords(shell.records(), session, views);
         registerEditorToolCommands(shell.registry(), shell.console(), shell.records(), session, controls, assets, console);
@@ -67,7 +67,7 @@ public:
     auto update(appshell::Shell& shell) -> appshell::ToolState override {
         session.update();
         views.update(session);
-        viewPane.update(shell, session.sceneId());
+        viewPane.update(shell, session.viewSceneId(), session.sceneId().empty() ? std::string() : session.sceneId() + ".cameras.txt");
         controls.update(views, viewPane.viewPid(), panes.cameraShown());
         assets.update(panes.assetsDetail());
         console.update(viewPane.viewPid());

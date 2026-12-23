@@ -160,11 +160,11 @@ Scene edits go through `ngen-editor` (`src/editor/README.md`), never by writing 
 writes the edit target layer at once, so edit a copy of a tracked test scene, or a layer that sublayers it.
 
 ```sh
-SDL_VIDEODRIVER=offscreen ./ngen-cli editor assets/three_cubes.usda &                  # its port: .ngen-discovery/editor-<pid>.json
-./ngen-cli view --headless assets/three_cubes.usda --editor=<port> &    # attaches; selections and gizmo edits go to the editor
+SDL_VIDEODRIVER=offscreen ./ngen-cli editor assets/three_cubes.usda &                  # starts its hosted view; its port: .ngen-discovery/editor-<pid>.json
 ./ngen-cli introspect call editor prim.setTransform '{"prim":"/World/Cube","translate":[0,3,0]}'
-./ngen-cli introspect call view view.transform '{"prim":"/World/Cube"}'                # the view's value, once the layer is repacked
-./ngen-cli introspect get view editorlink                                               # attached, edits sent, local opinions held and dropped
+./ngen-cli introspect call view view.transform '{"prim":"/World/Cube"}'                # the hosted view's value, once the layer is repacked
+./ngen-cli introspect call view view.translate '{"prim":"/World/Cube","offset":[1,0,0]}'  # as a gizmo release: the editor authors it
+./ngen-cli introspect get view notices                                                  # releases and selections published, local opinions held and dropped
 ./ngen-cli introspect call editor edit.undo
 ```
 

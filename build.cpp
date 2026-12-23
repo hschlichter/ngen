@@ -293,7 +293,7 @@ auto main(int argc, char** argv) -> int {
                 "src/view/cameraflight.cpp",
                 "src/view/assetgoto.cpp",
                 "src/view/viewframe.cpp",
-                "src/view/vieweditorlink.cpp",
+                "src/view/viewnotices.cpp",
                 "src/view/primquery.cpp",
                 "src/view/hostedview.cpp",
             })

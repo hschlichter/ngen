@@ -125,7 +125,7 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
 - `src/scene/` — the plain types the renderer and ngen-view share for what is drawn (`MeshDesc`, `MaterialDesc`, `Transform`, handles). No USD;
   `src/scene/README.md`.
 - `src/editor/` — `ngen-editor`, the USD editor, in the app shell: the stage (`EditorStage`, the only file with OpenUSD, C++20), edits with
-  undo and autosave (`EditorSession`), the views attached to it (`--editor`), its panes, and the 3D View pane (`ViewPane`) showing a hosted
+  undo and autosave (`EditorSession`), the views it hosts (driven through their methods and topics), its panes, and the 3D View pane (`ViewPane`) showing a hosted
   ngen-view. Edits are RPC methods; agents edit through them, not by writing the scene's files. `src/editor/README.md`.
 - `src/sharedframes/` — frames of pixels in memory two processes share: a memfd with a header and three slots that go round as a triple buffer.
   The hosted ngen-view writes them (`Writer`), the editor's 3D View pane shows the newest (`Reader`). No Vulkan, SDL or RPC.
@@ -193,7 +193,7 @@ section documents it:
 - `./ngen-cli asset-server` — run the set variant's `ngen-asset-server` in the foreground; start it in the background before `view`
 - `./ngen-cli set` — print the set variant. **Agents don't change it** (`ngen-cli set <platform> <config>`) unless asked: `_out/set` is shared with
   the human's session. For another variant, pass `-p`/`-c` to `build` and run that variant's binary directly.
-- `./ngen-cli editor [scene]` — run the set variant's `ngen-editor`; views attach with `--editor=<its port>` and show its edits through the asset
+- `./ngen-cli editor [scene]` — run the set variant's `ngen-editor`; the view it hosts shows its edits through the asset
   server, all in the same directory (`src/editor/README.md`)
 - `./ngen-cli introspect list|get|describe|call …` — read the records of, and call, a running ngen-view or asset server (live investigation;
   see the `run-headless` skill and `src/introspect/README.md`)

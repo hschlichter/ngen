@@ -102,10 +102,13 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
   the record's packer and inputs, the source and its depfile's files. It watches their directories (`server/filewatcher.h`, inotify on Linux),
   so a save through a rename is seen; a directory inotify can't watch (out of watches) is polled once a second, and `--watch=poll` polls them
   all. Changes are gathered for 100 ms and checked with the cache's up-to-date test, so a touch or a save of the same bytes says nothing.
+  A changed file is hashed once per notice (`AssetCache::FileHashes`), however many asset ids were made from it: a USD file's 145 on Sponza
+  took 92 s hashed once each, and takes 0.5 s.
   Each connection holding an asset that is out of date gets one `asset.changed` with those ids, every id of the file it holds (a USD file's
   layer pack, meshes and materials together). A connection whose last answer for an id was a failure is also told when the source goes back to
   what the cache holds (a broken edit undone). The server packs nothing for a notice: a client that still wants the asset requests it. A
-  connection is watched until it closes. The log has `AssetChanged` (files, assets, clients told) and a line for changes that tell nobody.
+  connection is watched until it closes. The log has `AssetChanged` (files, assets, clients told, files hashed and the check's time, `ms`) and a
+  line for changes that tell nobody.
 - **The log.** The server's log is its log (`server/assetlog.h`), printed one timestamped line per event like every process's: its
   rules and cache at start-up, clients connecting and leaving, each request with its asset count, per asset whether it was up to date, packed (time, size, inputs, hash) or failed
   (with the packer's output), and per request a summary when it is done (time, assets sent and bytes, held, failed). Redirect it to a file to keep

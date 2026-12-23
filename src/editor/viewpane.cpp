@@ -223,8 +223,8 @@ auto ViewPane::takeFrame(appshell::Shell& appShell) -> void {
     framesShown++;
 }
 
-auto ViewPane::update(appshell::Shell& appShell, const std::string& scene) -> void {
-    process->update(*views, appShell.rpcPort(), scene, camera);
+auto ViewPane::update(appshell::Shell& appShell, const std::string& scene, const std::string& bookmarks) -> void {
+    process->update(*views, scene, bookmarks, camera);
     takeFrame(appShell);
 }
 

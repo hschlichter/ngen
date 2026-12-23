@@ -9,9 +9,9 @@ class ViewControls;
 class RpcRecords;
 class RpcRegistry;
 
-// The editor's RPC methods: scene.*, layer.*, prim.*, selection.set, edit.* and view.editor.attach. Its windows call the same EditorSession functions, so every
+// The editor's RPC methods: scene.*, layer.*, prim.*, selection.set and edit.*. Its windows call the same EditorSession functions, so every
 // edit a human makes, an agent can make (src/editor/README.md has the list).
-auto registerEditorMethods(RpcRegistry& registry, EditorSession& session, EditorViews& views) -> void;
+auto registerEditorMethods(RpcRegistry& registry, EditorSession& session) -> void;
 // The console commands for --script: open, save, autosave, edit-target, select, transform, visible, attr, clear, variant, load, find, filter,
 // undo, redo.
 auto registerEditorConsoleCommands(ConsoleCommands& console) -> void;

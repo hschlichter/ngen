@@ -78,9 +78,7 @@ auto ViewControls::update(EditorViews& editorViews, int pid, bool cameraShown) -
         return;
     }
     if (!toolToSend.empty()) {
-        bool sent = ask("tool", "view.gizmo.tool", {{"tool", toolToSend}}, [this](const nlohmann::json& result) {
-            state.toolDrawn = result.value("drawn", false);
-        });
+        bool sent = ask("tool", "view.gizmo.tool", {{"tool", toolToSend}}, [](const nlohmann::json&) {});
         if (!sent) {
             std::lock_guard lock(mutex);
             toolSentTo = 0;
@@ -220,7 +218,6 @@ auto ViewControls::record() const -> nlohmann::json {
     nlohmann::json out = {
         {"pid", state.pid},
         {"tool", state.tool},
-        {"toolDrawn", state.toolDrawn},
         {"windowsOpen", windows},
         {"windowsKnown", state.windows.size()},
         {"status", state.status},

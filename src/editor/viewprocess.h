@@ -13,13 +13,14 @@
 class EditorViews;
 
 // The view the 3D View pane hosts, as a process (src/editor/README.md): it starts ngen-view with the frames they share (--host), reads the
-// view's end from its pidfd, and sees it attach (EditorViews). Nothing here waits for the view.
+// view's end from its pidfd, finds the view's endpoint by its pid in the discovery files and has EditorViews connect to it and subscribe.
+// Nothing here waits for the view.
 class ViewProcess {
 public:
     enum class State : uint8_t {
         Stopped,
-        Starting, // started, not attached yet
-        Running,  // attached: its methods can be called
+        Starting, // started, not subscribed to yet
+        Running,  // the editor is connected and subscribed: its methods can be called
     };
     struct Options {
         std::string viewBinary;            // ngen-view, beside the editor
@@ -32,9 +33,10 @@ public:
     auto operator=(const ViewProcess&) -> ViewProcess& = delete;
     ~ViewProcess();
 
-    // Once a frame: the view's end, its attach, a scene the editor opened (the view restarts with it), and a start when one is wanted.
-    // `camera` is the one a new view starts with (--camera).
-    auto update(EditorViews& views, uint16_t editorPort, const std::string& scene, const std::optional<std::string>& camera) -> void;
+    // Once a frame: the view's end, its endpoint found and connected to, a scene the editor opened (the view restarts with it), and a start
+    // when one is wanted. `camera` is the one a new view starts with (--camera); `bookmarks` the file it keeps its camera bookmarks in
+    // (--bookmarks), the scene's own when the view opens the edits layer over it.
+    auto update(EditorViews& views, const std::string& scene, const std::string& bookmarks, const std::optional<std::string>& camera) -> void;
     // A new view, stopping the one there is: it's asked to quit (view.quit, or SIGTERM before it attached), and killed if it hasn't ended
     // 2 s later.
     auto restart(EditorViews& views) -> void;
@@ -66,7 +68,9 @@ private:
         std::chrono::steady_clock::time_point killAt;
     };
 
-    auto spawn(uint16_t editorPort, const std::optional<std::string>& camera) -> void;
+    auto spawn(const std::optional<std::string>& camera) -> void;
+    // While Starting: the view's discovery file, looked for every 100 ms, and EditorViews connected to the port it names.
+    auto findEndpoint(EditorViews& views) -> void;
     auto ended(const std::string& reason) -> void;
 
     Options opts;
@@ -77,10 +81,12 @@ private:
     State current = State::Stopped;
     bool wantView = true;
     std::string viewScene;
+    std::string bookmarksFile;
     std::string exit;
     std::string output;
     std::string error;
     uint64_t startCount = 0;
+    std::chrono::steady_clock::time_point lastLook;
 };
 
 auto stateName(ViewProcess::State state) -> const char*;

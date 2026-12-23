@@ -4,7 +4,7 @@ Date: 2026-12-21
 
 ## Status
 
-Accepted
+Accepted; views attaching with `--editor` superseded by [ADR 105](0105_view_knows_no_editor_editor_subscribes_to_its_hosted_view.md); the edit target is an edits layer over the scene, applied on save, by [ADR 106](0106_edits_go_to_an_edits_layer_save_applies_it.md)
 
 Accepts the part of [ADR 58](0058_editor_process_owns_usd.md) that is built: the editor owns USD and the selection, and views apply gizmo
 edits as local opinions. ADR 58's deltas stay proposed.

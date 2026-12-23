@@ -40,8 +40,6 @@ private:
     auto syncStreamingTool(ViewFrame& frame) -> void;
     // Where the gizmo of the selection sits: its pivot, or its bounds' centre when the pivot lies outside what it draws.
     auto gizmoAnchor(const ViewFrame& frame, const ViewScene::PrimTransform& transform) -> glm::vec3;
-    // The tool whose gizmo is drawn and grabbed: the editor's, while one is attached; else Select (no gizmo).
-    auto gizmoTool(const ViewFrame& frame) const -> ViewTool;
     // The selection's bounds, asked for again only when the selection or the scene snapshot changes: bounds() walks the placements a snapshot
     // replaced.
     auto selectionBounds(const ViewFrame& frame) -> const AABB&;

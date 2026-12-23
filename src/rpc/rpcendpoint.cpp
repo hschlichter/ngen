@@ -34,8 +34,12 @@ auto RpcEndpoint::start(const RpcRegistry* methods, std::string endpointKind, st
     kind = std::move(endpointKind);
     server = std::make_unique<RpcServer>();
     logStream = std::make_unique<logging::LogStream>(*server, std::format("{}:{}", kind, getpid()));
+    topics = std::make_unique<RpcTopics>(*server);
     server->setRequestHandler([this](RpcServer::ConnectionId connection, const rpc::Json& message, std::vector<std::byte> attachment) {
         if (logStream->handle(connection, message)) {
+            return;
+        }
+        if (topics->handle(connection, message)) {
             return;
         }
         std::lock_guard lock(queueMutex);
@@ -46,6 +50,7 @@ auto RpcEndpoint::start(const RpcRegistry* methods, std::string endpointKind, st
             LOG_EVENT("Engine", "RpcConnected", kind).text(std::format("rpc: connection {} opened", connection)).field("connection", (int64_t) connection);
         } else {
             logStream->disconnected(connection);
+            topics->disconnected(connection);
             LOG_EVENT("Engine", "RpcDisconnected", kind).text(std::format("rpc: connection {} closed", connection)).field("connection", (int64_t) connection);
         }
     });
@@ -53,6 +58,7 @@ auto RpcEndpoint::start(const RpcRegistry* methods, std::string endpointKind, st
     if (!port) {
         LOG_ERROR("Engine", "RpcListenFailed", kind).text(std::format("rpc: cannot listen: {}", port.error()));
         logStream.reset();
+        topics.reset();
         server.reset();
         return false;
     }
@@ -84,13 +90,21 @@ auto RpcEndpoint::finishLog(std::chrono::milliseconds timeout) -> void {
     }
 }
 
+auto RpcEndpoint::publish(const std::string& topic, const rpc::Json& params) -> size_t {
+    if (!topics) {
+        return 0;
+    }
+    return topics->publish(topic, params);
+}
+
 auto RpcEndpoint::stop() -> void {
-    // The server stops first (its connection handler still reaches the log stream as connections close); the
-    // stream goes before the server object it sends on.
+    // The server stops first (its connection handler still reaches the log stream and the topics as connections close); they go before
+    // the server object they send on.
     if (server) {
         server->stop();
     }
     logStream.reset();
+    topics.reset();
     server.reset();
     if (!discoveryFile.empty()) {
         removeRpcEndpoint(discoveryFile);

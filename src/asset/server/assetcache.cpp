@@ -45,8 +45,8 @@ auto current(const std::string& path) -> std::optional<AssetCache::File> {
     return file;
 }
 
-// Whether a recorded file still has the same contents: the stat fast path first, then the hash.
-auto unchanged(const AssetCache::File& recorded) -> bool {
+// Whether a recorded file still has the same contents: the stat fast path first, then the hash, read once per `hashes`.
+auto unchanged(const AssetCache::File& recorded, AssetCache::FileHashes* hashes) -> bool {
     int64_t size = 0;
     int64_t mtimeNs = 0;
     if (!stat(recorded.path, size, mtimeNs)) {
@@ -55,8 +55,15 @@ auto unchanged(const AssetCache::File& recorded) -> bool {
     if (size == recorded.size && mtimeNs == recorded.mtimeNs) {
         return true;
     }
-    auto hash = hashFile(recorded.path);
-    return hash.has_value() && *hash == recorded.hash;
+    if (hashes == nullptr) {
+        auto hash = hashFile(recorded.path);
+        return hash.has_value() && *hash == recorded.hash;
+    }
+    auto found = hashes->find(recorded.path);
+    if (found == hashes->end()) {
+        found = hashes->emplace(recorded.path, hashFile(recorded.path)).first;
+    }
+    return found->second.has_value() && *found->second == recorded.hash;
 }
 
 auto writeFields(std::ostream& out, const AssetCache::File& file) -> void {
@@ -196,7 +203,7 @@ auto AssetCache::find(const std::string& id) -> std::pair<const Record*, const F
     return {nullptr, nullptr};
 }
 
-auto AssetCache::upToDate(const std::string& id, uint64_t jobKey) -> std::optional<uint64_t> {
+auto AssetCache::upToDate(const std::string& id, uint64_t jobKey, FileHashes* hashes) -> std::optional<uint64_t> {
     File packer;
     File output;
     std::vector<File> inputs;
@@ -210,11 +217,11 @@ auto AssetCache::upToDate(const std::string& id, uint64_t jobKey) -> std::option
         output = *outputFile;
         inputs = record->inputs;
     }
-    if (!unchanged(packer) || !unchanged(output)) {
+    if (!unchanged(packer, hashes) || !unchanged(output, hashes)) {
         return std::nullopt;
     }
     for (const auto& input : inputs) {
-        if (!unchanged(input)) {
+        if (!unchanged(input, hashes)) {
             return std::nullopt;
         }
     }

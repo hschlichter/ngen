@@ -984,6 +984,7 @@ auto AssetServer::watchFiles(const std::string& id, std::vector<std::string> fil
 
 auto AssetServer::onFilesChanged(std::vector<fs::path> files) -> void {
     PROFILE_ZONE_DETAIL("FilesChanged", Assets);
+    auto checkStart = std::chrono::steady_clock::now();
     std::set<std::string> candidates;
     {
         std::lock_guard lock(watchMutex);
@@ -998,9 +999,11 @@ auto AssetServer::onFilesChanged(std::vector<fs::path> files) -> void {
     // was a failure (an edit that broke the source, undone).
     std::vector<std::string> changed;
     std::vector<std::string> restored;
+    // A file is hashed once for the whole notice, however many assets were packed from it.
+    AssetCache::FileHashes hashes;
     for (const auto& id : candidates) {
         auto key = jobKeyFor(id);
-        if (!key || !cache.upToDate(id, *key)) {
+        if (!key || !cache.upToDate(id, *key, &hashes)) {
             changed.push_back(id);
         } else {
             restored.push_back(id);
@@ -1036,8 +1039,9 @@ auto AssetServer::onFilesChanged(std::vector<fs::path> files) -> void {
         }
         told += restoredTold.size();
     }
+    auto checkMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - checkStart).count();
     if (notices.empty()) {
-        logLine("changed: {}; content unchanged, nothing to tell", fileList);
+        logLine("changed: {}; content unchanged, nothing to tell ({} asset{} checked, {} file{} hashed, {:.0f} ms)", fileList, candidates.size(), candidates.size() == 1 ? "" : "s", hashes.size(), hashes.size() == 1 ? "" : "s", checkMs);
         return;
     }
     for (const auto& [connection, ids] : notices) {
@@ -1045,8 +1049,10 @@ auto AssetServer::onFilesChanged(std::vector<fs::path> files) -> void {
         noticesSent++;
     }
     LOG_EVENT("Asset", "AssetChanged", "asset-server")
-        .text(std::format("changed: {}; {} asset{} out of date, {} client{} told", fileList, told, told == 1 ? "" : "s", notices.size(), notices.size() == 1 ? "" : "s"))
+        .text(std::format("changed: {}; {} asset{} out of date, {} client{} told ({} file{} hashed, {:.0f} ms)", fileList, told, told == 1 ? "" : "s", notices.size(), notices.size() == 1 ? "" : "s", hashes.size(), hashes.size() == 1 ? "" : "s", checkMs))
         .field("files", (int64_t) files.size())
+        .field("hashed", (int64_t) hashes.size())
+        .field("ms", checkMs)
         .field("assets", (int64_t) told)
         .field("clients", (int64_t) notices.size());
 }

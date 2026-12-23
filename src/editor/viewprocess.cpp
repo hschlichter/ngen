@@ -2,6 +2,7 @@
 
 #include "editorviews.h"
 #include "log.h"
+#include "rpcdiscovery.h"
 
 #include <nlohmann/json.hpp>
 
@@ -104,7 +105,27 @@ auto ViewProcess::ended(const std::string& reason) -> void {
     wantView = false;
 }
 
-auto ViewProcess::update(EditorViews& views, uint16_t editorPort, const std::string& scene, const std::optional<std::string>& camera) -> void {
+auto ViewProcess::findEndpoint(EditorViews& views) -> void {
+    if (views.connected(view.pid())) {
+        return;
+    }
+    auto now = std::chrono::steady_clock::now();
+    if (now - lastLook < std::chrono::milliseconds(100)) {
+        return;
+    }
+    lastLook = now;
+    for (const auto& endpoint : listRpcEndpoints()) {
+        if (endpoint.kind != "view" || endpoint.pid != view.pid()) {
+            continue;
+        }
+        if (auto failed = views.connect(endpoint.pid, endpoint.port)) {
+            error = *failed;
+        }
+        return;
+    }
+}
+
+auto ViewProcess::update(EditorViews& views, const std::string& scene, const std::string& bookmarks, const std::optional<std::string>& camera) -> void {
     auto now = std::chrono::steady_clock::now();
     std::erase_if(stopping, [&](Stopping& old) {
         if (old.process.poll()) {
@@ -122,19 +143,23 @@ auto ViewProcess::update(EditorViews& views, uint16_t editorPort, const std::str
             ended(*reason);
         }
     }
+    if (current == State::Starting) {
+        findEndpoint(views);
+    }
     if (current == State::Starting && views.attached(view.pid())) {
         current = State::Running;
-        LOG_EVENT("Editor", "HostedViewAttached", "viewprocess").text(std::format("the hosted view (pid {}) attached", view.pid())).field("pid", (int64_t) view.pid());
+        LOG_EVENT("Editor", "HostedViewAttached", "viewprocess").text(std::format("the hosted view (pid {}) is connected and subscribed to", view.pid())).field("pid", (int64_t) view.pid());
     }
     // A scene opened in the editor: the view restarts with it.
     if (scene != viewScene) {
         viewScene = scene;
+        bookmarksFile = bookmarks;
         if (current != State::Stopped) {
             restart(views);
         }
     }
-    if (wantView && current == State::Stopped && editorPort != 0) {
-        spawn(editorPort, camera);
+    if (wantView && current == State::Stopped) {
+        spawn(camera);
     }
 }
 
@@ -144,7 +169,7 @@ auto ViewProcess::restart(EditorViews& views) -> void {
     if (current == State::Stopped) {
         return;
     }
-    // The view quits by its own hand when asked; before it attached it can't be asked.
+    // The view quits by its own hand when asked; before the editor connected to it, it can't be asked.
     if (!views.call(view.pid(), "view.quit", rpc::Json::object())) {
         view.terminate();
     }
@@ -155,7 +180,7 @@ auto ViewProcess::restart(EditorViews& views) -> void {
     exit = "stopped by the editor";
 }
 
-auto ViewProcess::spawn(uint16_t editorPort, const std::optional<std::string>& camera) -> void {
+auto ViewProcess::spawn(const std::optional<std::string>& camera) -> void {
     wantView = false;
     auto largest = largestDisplay();
     auto memory = sharedframes::Memory::create(largest[0], largest[1]);
@@ -170,7 +195,9 @@ auto ViewProcess::spawn(uint16_t editorPort, const std::optional<std::string>& c
         args.push_back(viewScene);
     }
     args.push_back(std::format("--host={}", passAs));
-    args.push_back(std::format("--editor={}", editorPort));
+    if (!bookmarksFile.empty()) {
+        args.push_back(std::format("--bookmarks={}", bookmarksFile));
+    }
     if (camera) {
         args.push_back(std::format("--camera={}", *camera));
     }

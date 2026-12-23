@@ -20,8 +20,10 @@
 #include <pxr/usd/sdf/changeBlock.h>
 #include <pxr/usd/sdf/copyUtils.h>
 #include <pxr/usd/sdf/layer.h>
+#include <pxr/usd/sdf/listOp.h>
 #include <pxr/usd/sdf/path.h>
 #include <pxr/usd/sdf/primSpec.h>
+#include <pxr/usd/sdf/relationshipSpec.h>
 #include <pxr/usd/sdf/schema.h>
 #include <pxr/usd/usd/editContext.h>
 #include <pxr/usd/usd/prim.h>
@@ -41,7 +43,9 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <map>
+#include <set>
 #include <thread>
 #include <type_traits>
 
@@ -324,6 +328,27 @@ struct EditorSpecState {
     SdfPath missing;     // when it didn't: the highest prim at or above it that the layer had no spec for
 };
 
+struct EditorApplyState {
+    struct Field {
+        std::string layer; // the identifier
+        SdfPath path;      // the prim
+        TfToken field;
+        bool had = false; // the layer held the field before
+        VtValue before;
+    };
+    struct Spec {
+        std::string layer;
+        SdfPath path; // a prim the apply made (the highest one it made), or a property it made or changed
+    };
+    std::string edits;                             // the edits layer's identifier
+    SdfLayerRefPtr editsBefore;                    // its content before
+    std::vector<Field> fields;                     // a prim's fields written, as they were
+    std::vector<Spec> createdPrims;                // removed on restore
+    std::vector<Spec> createdProperties;           // removed on restore
+    std::vector<Spec> changedProperties;           // put back from `backups` on restore
+    std::map<std::string, SdfLayerRefPtr> backups; // per layer written: the properties it changed, as they were
+};
+
 namespace {
 
 auto lowered(const std::string& text) -> std::string {
@@ -348,7 +373,24 @@ auto specifierName(SdfSpecifier specifier) -> const char* {
     return "def";
 }
 
-auto describeAttributeOn(const UsdStageRefPtr& stage, const UsdAttribute& attribute) -> EditorAttribute {
+// The stage's edits layer when it is the edit target, so an edit of what the scene's layer stack authors goes there; null otherwise.
+auto editsTarget(const UsdStageRefPtr& stage, const std::string& editsName) -> SdfLayerHandle {
+    if (!stage || editsName.empty()) {
+        return {};
+    }
+    auto root = stage->GetRootLayer();
+    if (layerName(root->GetIdentifier()) != editsName || stage->GetEditTarget().GetLayer() != root) {
+        return {};
+    }
+    return root;
+}
+
+auto inLayerStack(const UsdStageRefPtr& stage, const SdfLayerHandle& layer) -> bool {
+    auto stack = stage->GetLayerStack(false);
+    return std::ranges::find(stack, layer) != stack.end();
+}
+
+auto describeAttributeOn(const UsdStageRefPtr& stage, const UsdAttribute& attribute, const std::string& editsName) -> EditorAttribute {
     EditorAttribute out;
     out.name = attribute.GetName().GetString();
     auto typeName = attribute.GetTypeName();
@@ -368,8 +410,16 @@ auto describeAttributeOn(const UsdStageRefPtr& stage, const UsdAttribute& attrib
     auto stack = attribute.GetPropertyStack(UsdTimeCode::Default());
     if (!stack.empty()) {
         out.authored = true;
-        out.layer = layerName(stack.front()->GetLayer()->GetIdentifier());
+        auto strongest = stack.front()->GetLayer();
+        out.source = layerName(strongest->GetIdentifier());
+        out.layer = out.source;
         out.specPath = stack.front()->GetPath().GetPrimPath().GetString();
+        // What the scene's own layers author is edited in the edits layer; a referenced asset's file stays where it is.
+        auto edits = editsTarget(stage, editsName);
+        if (edits && (strongest == edits || inLayerStack(stage, strongest))) {
+            out.layer = layerName(edits->GetIdentifier());
+            out.specPath = attribute.GetPrim().GetPath().GetString();
+        }
     } else {
         out.layer = layerName(stage->GetEditTarget().GetLayer()->GetIdentifier());
         out.specPath = attribute.GetPrim().GetPath().GetString();
@@ -379,7 +429,7 @@ auto describeAttributeOn(const UsdStageRefPtr& stage, const UsdAttribute& attrib
 
 // The stage's LOD heuristics, one per place one is authored (EditorStage::heuristics). Reads every prim: on the stage's thread after an open or a
 // load, which hold the stage.
-auto scanHeuristics(const UsdStageRefPtr& stage) -> std::vector<EditorHeuristic> {
+auto scanHeuristics(const UsdStageRefPtr& stage, const std::string& editsName) -> std::vector<EditorHeuristic> {
     std::vector<EditorHeuristic> out;
     if (!stage) {
         return out;
@@ -410,7 +460,7 @@ auto scanHeuristics(const UsdStageRefPtr& stage) -> std::vector<EditorHeuristic>
         std::string layer;
         std::string specPath;
         if (thresholds) {
-            auto described = describeAttributeOn(stage, thresholds);
+            auto described = describeAttributeOn(stage, thresholds, editsName);
             layer = described.layer;
             specPath = described.specPath;
         } else {
@@ -446,7 +496,7 @@ auto scanHeuristics(const UsdStageRefPtr& stage) -> std::vector<EditorHeuristic>
         for (const auto* name : valueNames) {
             auto attribute = prim.GetAttribute(TfToken(name));
             if (attribute && attribute.HasValue()) {
-                row.values.push_back(describeAttributeOn(stage, attribute));
+                row.values.push_back(describeAttributeOn(stage, attribute, editsName));
             }
         }
         byAuthored[key] = out.size();
@@ -454,6 +504,107 @@ auto scanHeuristics(const UsdStageRefPtr& stage) -> std::vector<EditorHeuristic>
     }
     return out;
 }
+
+} // namespace
+
+namespace {
+
+// A prim's fields that aren't opinions Apply moves: what the spec is, and its children.
+auto bookkeepingField(const TfToken& field) -> bool {
+    return field == SdfFieldKeys->Specifier || field == SdfFieldKeys->TypeName || field == SdfChildrenKeys->PrimChildren ||
+           field == SdfChildrenKeys->PropertyChildren || field == SdfChildrenKeys->VariantSetChildren;
+}
+
+// A list edit (references, payloads, inherits, API schemas): Apply can't move one without changing what composes.
+auto listEdit(const VtValue& value) -> bool {
+    return value.IsHolding<SdfReferenceListOp>() || value.IsHolding<SdfPayloadListOp>() || value.IsHolding<SdfPathListOp>() ||
+           value.IsHolding<SdfTokenListOp>() || value.IsHolding<SdfStringListOp>();
+}
+
+// An attribute in the edits layer that clears the strongest opinion below it (EditorStage::clearAttribute).
+auto clearMarked(const SdfPropertySpecHandle& spec) -> bool {
+    auto data = spec->GetField(SdfFieldKeys->CustomData);
+    if (!data.IsHolding<VtDictionary>()) {
+        return false;
+    }
+    const auto* marked = data.UncheckedGet<VtDictionary>().GetValueAtPath("ngen:clear");
+    return marked != nullptr && marked->IsHolding<bool>() && marked->UncheckedGet<bool>();
+}
+
+auto anyJson(const VtValue& value) -> Json {
+    if (value.IsHolding<std::string>()) {
+        return value.UncheckedGet<std::string>();
+    }
+    if (value.IsHolding<TfToken>()) {
+        return value.UncheckedGet<TfToken>().GetString();
+    }
+    size_t count = 0;
+    auto json = valueJson(value, value.GetType(), count);
+    return json ? *json : Json(nullptr);
+}
+
+// A prim on the stage, or one inside a payload not loaded, which loading brings: an opinion on it isn't stale.
+auto reachable(const UsdStageRefPtr& stage, const SdfPath& path) -> bool {
+    if (stage->GetPrimAtPath(path)) {
+        return true;
+    }
+    for (auto at = path.GetParentPath(); !at.IsEmpty() && at != SdfPath::AbsoluteRootPath(); at = at.GetParentPath()) {
+        auto prim = stage->GetPrimAtPath(at);
+        if (!prim) {
+            continue;
+        }
+        for (auto up = prim; up && !up.IsPseudoRoot(); up = up.GetParent()) {
+            if (up.HasAuthoredPayloads() && !up.IsLoaded()) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return false;
+}
+
+// Removes a prim spec from its layer.
+auto removePrimSpec(const SdfLayerHandle& layer, const SdfPath& path) -> void {
+    auto spec = layer->GetPrimAtPath(path);
+    if (!spec) {
+        return;
+    }
+    auto parent = path.GetParentPath();
+    if (parent == SdfPath::AbsoluteRootPath()) {
+        layer->RemoveRootPrim(spec);
+    } else if (auto parentSpec = layer->GetPrimAtPath(parent)) {
+        parentSpec->RemoveNameChild(spec);
+    }
+}
+
+// Removes the overs left with nothing in them, children first, so each goes as an inert spec and the stage recomposes nothing for it.
+auto pruneEmptyOvers(const SdfLayerHandle& layer, const SdfPrimSpecHandle& spec) -> void {
+    std::vector<SdfPrimSpecHandle> children;
+    for (const auto& child : spec->GetNameChildren()) {
+        children.push_back(child);
+    }
+    for (const auto& child : children) {
+        pruneEmptyOvers(layer, child);
+    }
+    if (spec->GetSpecifier() != SdfSpecifierOver || !spec->GetNameChildren().empty() || !spec->GetProperties().empty() || !spec->GetTypeName().IsEmpty()) {
+        return;
+    }
+    for (const auto& field : spec->ListFields()) {
+        if (!bookkeepingField(field)) {
+            return;
+        }
+    }
+    removePrimSpec(layer, spec->GetPath());
+}
+
+// One opinion in the edits layer and the layer Apply puts it in.
+struct PendingEntry {
+    EditorPending out;
+    SdfPath prim;
+    TfToken name;           // the property's name, or the prim's field
+    std::string variantSet; // a variant selection's set
+    SdfLayerHandle destination;
+};
 
 } // namespace
 
@@ -480,6 +631,8 @@ struct EditorStage::Impl {
     auto run(EditorStageWork started, Job job) -> void {
         work = std::move(started);
         workDone = false;
+        workScanned = false;
+        workEditsMade = false;
         workError.reset();
         workStart = std::chrono::steady_clock::now();
         worker = std::thread([this, held = std::move(stage), job = std::move(job)]() mutable {
@@ -492,6 +645,14 @@ struct EditorStage::Impl {
     }
     // Layers outside the layer stack that an attribute edit wrote to, by identifier: listed with the stack's, so they are seen and saved.
     std::map<std::string, SdfLayerRefPtr> outside;
+    // The edits layer and the scene, as asset ids (relative to the working directory); the edits layer's empty when the scene was opened
+    // without one. Set on the main thread when an open starts.
+    std::string editsName;
+    std::string sceneName;
+    // Work that read the heuristics again (an open, a load), so poll() takes them; a save doesn't.
+    bool workScanned = false;
+    // The open made the edits layer (it wasn't there).
+    bool workEditsMade = false;
     // The stage's heuristics: read on the stage's thread after an open or a load (workHeuristics, taken by poll()), their values read again
     // after an edit under them, and all of them again when an edit may have changed which prims there are (a variant).
     std::vector<EditorHeuristic> heuristicRows;
@@ -529,7 +690,8 @@ struct EditorStage::Impl {
     // After work on the stage's thread: its heuristics, read there.
     auto scanOnWorker(const UsdStageRefPtr& scanned) -> void {
         auto start = std::chrono::steady_clock::now();
-        workHeuristics = scanHeuristics(scanned);
+        workHeuristics = scanHeuristics(scanned, editsName);
+        workScanned = true;
         workHeuristicsMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     }
 
@@ -569,8 +731,300 @@ struct EditorStage::Impl {
         return {};
     }
 
+    // The edits layer: the stage's root when the scene was opened with one.
+    auto editsHandle() const -> SdfLayerHandle {
+        if (!stage || editsName.empty()) {
+            return {};
+        }
+        auto root = stage->GetRootLayer();
+        if (layerName(root->GetIdentifier()) != editsName) {
+            return {};
+        }
+        return root;
+    }
+
+    // The opinions in the edits layer, each with the layer Apply puts it in: the strongest below the edits layer that holds the same field
+    // (a clear: the value it clears), else the scene's root.
+    auto pending() const -> std::vector<PendingEntry> {
+        std::vector<PendingEntry> out;
+        auto edits = editsHandle();
+        if (!edits) {
+            return out;
+        }
+        auto stack = stage->GetLayerStack(false);
+        auto scene = findLayer(sceneName);
+        auto below = [&](const std::function<bool(const SdfLayerHandle&)>& holds) -> SdfLayerHandle {
+            for (const auto& layer : stack) {
+                if (layer != edits && holds(layer)) {
+                    return layer;
+                }
+            }
+            return scene;
+        };
+        std::function<void(const SdfPrimSpecHandle&)> visit = [&](const SdfPrimSpecHandle& spec) {
+            auto path = spec->GetPath();
+            bool stale = !reachable(stage, path);
+            auto add = [&](PendingEntry entry) {
+                entry.prim = path;
+                entry.out.path = path.GetString();
+                entry.out.stale = stale;
+                if (entry.destination) {
+                    entry.out.layer = layerName(entry.destination->GetIdentifier());
+                }
+                out.push_back(std::move(entry));
+            };
+            for (const auto& field : spec->ListFields()) {
+                if (bookkeepingField(field)) {
+                    continue;
+                }
+                if (field == SdfFieldKeys->VariantSelection) {
+                    for (const auto& [set, variant] : spec->GetVariantSelections()) {
+                        PendingEntry entry;
+                        entry.name = field;
+                        entry.variantSet = set;
+                        entry.out.field = std::format("variantSelection:{}", set);
+                        entry.out.value = variant;
+                        entry.destination = below([&path, &set](const SdfLayerHandle& layer) {
+                            auto other = layer->GetPrimAtPath(path);
+                            if (!other) {
+                                return false;
+                            }
+                            auto selections = other->GetVariantSelections();
+                            return selections.find(set) != selections.end();
+                        });
+                        add(std::move(entry));
+                    }
+                    continue;
+                }
+                auto value = spec->GetField(field);
+                PendingEntry entry;
+                entry.name = field;
+                entry.out.field = field.GetString();
+                entry.out.value = anyJson(value);
+                if (listEdit(value)) {
+                    entry.out.error = std::format("{} on {} is a list edit, which Apply can't move: edit it in its layer", field.GetString(), path.GetString());
+                }
+                entry.destination = below([&path, &field](const SdfLayerHandle& layer) {
+                    return layer->HasField(path, field);
+                });
+                add(std::move(entry));
+            }
+            if (!spec->GetVariantSets().empty()) {
+                PendingEntry entry;
+                entry.name = SdfChildrenKeys->VariantSetChildren;
+                entry.out.field = "variantSets";
+                entry.out.error = std::format("{} has variant sets in the edits layer, which Apply can't move: author them in a layer of the scene", path.GetString());
+                add(std::move(entry));
+            }
+            for (const auto& property : spec->GetProperties()) {
+                PendingEntry entry;
+                entry.name = property->GetNameToken();
+                entry.out.field = property->GetName();
+                entry.out.property = true;
+                auto propertyPath = property->GetPath();
+                if (auto attribute = edits->GetAttributeAtPath(propertyPath)) {
+                    entry.out.clear = clearMarked(property);
+                    entry.out.value = attribute->HasDefaultValue() ? anyJson(attribute->GetDefaultValue()) : Json(nullptr);
+                } else if (auto relationship = edits->GetRelationshipAtPath(propertyPath)) {
+                    auto targets = Json::array();
+                    for (const auto& target : relationship->GetTargetPathList().GetAppliedItems()) {
+                        targets.push_back(target.GetString());
+                    }
+                    entry.out.value = targets;
+                }
+                bool clear = entry.out.clear;
+                entry.destination = below([&propertyPath, clear](const SdfLayerHandle& layer) {
+                    if (clear) {
+                        return layer->HasField(propertyPath, SdfFieldKeys->Default);
+                    }
+                    return static_cast<bool>(layer->GetPropertyAtPath(propertyPath));
+                });
+                add(std::move(entry));
+            }
+            for (const auto& child : spec->GetNameChildren()) {
+                visit(child);
+            }
+        };
+        for (const auto& root : edits->GetRootPrims()) {
+            visit(root);
+        }
+        return out;
+    }
+
+    // What the stage composes for an opinion's field, at the default time.
+    auto composed(const PendingEntry& entry) const -> VtValue {
+        auto prim = stage->GetPrimAtPath(entry.prim);
+        if (!prim) {
+            return {};
+        }
+        if (entry.out.property) {
+            if (auto attribute = prim.GetAttribute(entry.name)) {
+                VtValue value;
+                attribute.Get(&value, UsdTimeCode::Default());
+                return value;
+            }
+            if (auto relationship = prim.GetRelationship(entry.name)) {
+                SdfPathVector targets;
+                relationship.GetTargets(&targets);
+                return VtValue(targets);
+            }
+            return {};
+        }
+        if (!entry.variantSet.empty()) {
+            return VtValue(prim.GetVariantSet(entry.variantSet).GetVariantSelection());
+        }
+        VtValue value;
+        prim.GetMetadata(entry.name, &value);
+        return value;
+    }
+
+    // Moves one opinion from the edits layer into its destination, noting in `state` what the destination held before.
+    auto moveOpinion(const SdfLayerHandle& edits, const PendingEntry& entry, EditorApplyState& state) -> void {
+        const auto& destination = entry.destination;
+        auto id = destination->GetIdentifier();
+        // The prim's spec in the destination: made when it has none, an over, or what the edits layer defines.
+        if (!destination->GetPrimAtPath(entry.prim)) {
+            auto missing = entry.prim;
+            for (auto parent = missing.GetParentPath(); parent != SdfPath::AbsoluteRootPath() && !destination->GetPrimAtPath(parent); parent = parent.GetParentPath()) {
+                missing = parent;
+            }
+            state.createdPrims.push_back({.layer = id, .path = missing});
+            SdfCreatePrimInLayer(destination, entry.prim);
+            for (auto at = entry.prim; at.HasPrefix(missing); at = at.GetParentPath()) {
+                auto defined = edits->GetPrimAtPath(at);
+                auto made = destination->GetPrimAtPath(at);
+                if (defined && made && defined->GetSpecifier() != SdfSpecifierOver) {
+                    made->SetSpecifier(defined->GetSpecifier());
+                    made->SetTypeName(defined->GetTypeName());
+                }
+                if (at == missing) {
+                    break;
+                }
+            }
+        }
+        auto primSpec = destination->GetPrimAtPath(entry.prim);
+        auto editsPrim = edits->GetPrimAtPath(entry.prim);
+        if (entry.out.property) {
+            auto path = entry.prim.AppendProperty(entry.name);
+            auto existing = destination->GetPropertyAtPath(path);
+            if (existing) {
+                bool noted = std::ranges::any_of(state.changedProperties, [&id, &path](const EditorApplyState::Spec& spec) {
+                    return spec.layer == id && spec.path == path;
+                });
+                if (!noted) {
+                    auto& backup = state.backups[id];
+                    if (!backup) {
+                        backup = SdfLayer::CreateAnonymous("editorapply.usda");
+                    }
+                    SdfCreatePrimInLayer(backup, entry.prim);
+                    SdfCopySpec(destination, path, backup, path);
+                    state.changedProperties.push_back({.layer = id, .path = path});
+                }
+            } else if (!entry.out.clear) {
+                state.createdProperties.push_back({.layer = id, .path = path});
+            }
+            if (entry.out.clear) {
+                auto attribute = destination->GetAttributeAtPath(path);
+                if (attribute && attribute->HasDefaultValue()) {
+                    attribute->ClearDefaultValue();
+                    if (!attribute->HasInfo(SdfFieldKeys->TimeSamples) && !attribute->HasConnectionPaths()) {
+                        primSpec->RemoveProperty(attribute);
+                    }
+                }
+            } else if (!existing) {
+                SdfCopySpec(edits, path, destination, path);
+            } else {
+                for (const auto& field : edits->ListFields(path)) {
+                    if (field == SdfFieldKeys->TypeName || field == SdfFieldKeys->Custom || field == SdfFieldKeys->Variability || TfStringEndsWith(field.GetString(), "Children")) {
+                        continue;
+                    }
+                    destination->SetField(path, field, edits->GetField(path, field));
+                }
+            }
+            editsPrim->RemoveProperty(edits->GetPropertyAtPath(path));
+            return;
+        }
+        bool noted = std::ranges::any_of(state.fields, [&id, &entry](const EditorApplyState::Field& field) {
+            return field.layer == id && field.path == entry.prim && field.field == entry.name;
+        });
+        if (!noted) {
+            state.fields.push_back({
+                .layer = id,
+                .path = entry.prim,
+                .field = entry.name,
+                .had = destination->HasField(entry.prim, entry.name),
+                .before = destination->GetField(entry.prim, entry.name),
+            });
+        }
+        if (!entry.variantSet.empty()) {
+            primSpec->SetVariantSelection(entry.variantSet, entry.out.value.get<std::string>());
+            editsPrim->GetVariantSelections().erase(entry.variantSet);
+            return;
+        }
+        destination->SetField(entry.prim, entry.name, edits->GetField(entry.prim, entry.name));
+        edits->EraseField(entry.prim, entry.name);
+    }
+
+    // A clear of the strongest opinion below the edits layer, which only Apply can remove from its layer: the edits layer authors the value
+    // the next weaker opinion gives (a value block when only the fallback is left), marked as a clear.
+    auto clearBelowEdits(const UsdPrim& prim, const std::string& name) -> std::optional<std::string> {
+        auto edits = editsHandle();
+        auto attribute = prim.GetAttribute(TfToken(name));
+        if (!edits || !attribute) {
+            return std::format("{} has no attribute {}", prim.GetPath().GetString(), name);
+        }
+        std::vector<SdfPropertySpecHandle> below;
+        for (const auto& spec : attribute.GetPropertyStack(UsdTimeCode::Default())) {
+            if (spec->GetLayer() != edits) {
+                below.push_back(spec);
+            }
+        }
+        if (below.empty()) {
+            return std::format("no layer below the edits layer authors {}.{}", prim.GetPath().GetString(), name);
+        }
+        if (!inLayerStack(stage, below.front()->GetLayer())) {
+            return std::format("{}.{} is authored in {}, a referenced asset's file: clear it there", prim.GetPath().GetString(), name, layerName(below.front()->GetLayer()->GetIdentifier()));
+        }
+        // What shows once the opinion is gone: the next weaker value, else the schema's fallback (authored as a value, since a blocked
+        // attribute reads as having none), else a block.
+        std::optional<VtValue> shown;
+        for (size_t i = 1; i < below.size(); i++) {
+            if (below[i]->HasDefaultValue()) {
+                shown = below[i]->GetDefaultValue();
+                break;
+            }
+        }
+        if (!shown) {
+            VtValue fallback;
+            if (prim.GetPrimDefinition().GetAttributeFallbackValue(TfToken(name), &fallback)) {
+                shown = fallback;
+            } else {
+                shown = VtValue(SdfValueBlock());
+            }
+        }
+        auto path = prim.GetPath();
+        {
+            SdfChangeBlock block;
+            auto primSpec = SdfCreatePrimInLayer(edits, path);
+            if (!primSpec) {
+                return std::format("OpenUSD can't make a spec for {} in the edits layer", path.GetString());
+            }
+            auto spec = edits->GetAttributeAtPath(path.AppendProperty(TfToken(name)));
+            if (!spec) {
+                spec = SdfAttributeSpec::New(primSpec, name, attribute.GetTypeName(), attribute.GetVariability(), attribute.IsCustom());
+            }
+            if (!spec || !spec->SetDefaultValue(*shown)) {
+                return std::format("OpenUSD can't author the clear of {}.{} in the edits layer", path.GetString(), name);
+            }
+            spec->SetCustomData("ngen", VtValue(VtDictionary{{"clear", VtValue(true)}}));
+        }
+        refreshHeuristics(path);
+        revision++;
+        return std::nullopt;
+    }
+
     auto describeAttribute(const UsdAttribute& attribute) const -> EditorAttribute {
-        return describeAttributeOn(stage, attribute);
+        return describeAttributeOn(stage, attribute, editsName);
     }
 
     auto describe(const UsdPrim& prim) const -> EditorPrim {
@@ -612,23 +1066,124 @@ EditorStage::EditorStage() : impl(std::make_unique<Impl>()) {
 
 EditorStage::~EditorStage() = default;
 
-auto EditorStage::beginOpen(const std::string& path) -> std::optional<std::string> {
+namespace {
+
+// The scene's stage metadata, which a stage reads from its root layer only: the edits layer carries the scene's.
+auto stageMetadataKeys() -> std::vector<TfToken> {
+    return {
+        UsdGeomTokens->upAxis,
+        UsdGeomTokens->metersPerUnit,
+        TfToken("kilogramsPerUnit"),
+        SdfFieldKeys->DefaultPrim,
+        SdfFieldKeys->TimeCodesPerSecond,
+        SdfFieldKeys->FramesPerSecond,
+        SdfFieldKeys->StartTimeCode,
+        SdfFieldKeys->EndTimeCode,
+    };
+}
+
+// Makes the edits layer when it isn't there, and keeps it a layer over the scene: its one sublayer the scene (by a path relative to it), its
+// stage metadata the scene's. Saved when that changed anything; the opinions in it are kept. `scene` needs only its metadata read.
+auto prepareEditsLayer(const SdfLayerRefPtr& scene, const std::string& scenePath, const std::string& editsPath, bool& made) -> std::optional<std::string> {
+    std::error_code error;
+    auto file = std::filesystem::absolute(editsPath, error);
+    std::filesystem::create_directories(file.parent_path(), error);
+    if (error) {
+        return std::format("can't make the directory of the edits layer {}: {}", editsPath, error.message());
+    }
+    made = !std::filesystem::exists(file);
+    auto layer = made ? SdfLayer::CreateNew(editsPath) : SdfLayer::FindOrOpen(editsPath);
+    if (!layer) {
+        return std::format("OpenUSD can't {} the edits layer {}", made ? "make" : "open", editsPath);
+    }
+    // The scene named from the edits layer's folder by the two paths alone, as the asset server names files: nothing on disk is looked up,
+    // so a scene reached through a link is named through it.
+    auto sublayer = std::filesystem::path(scenePath).lexically_normal().lexically_relative(std::filesystem::path(editsPath).parent_path().lexically_normal()).generic_string();
+    if (sublayer.empty()) {
+        return std::format("can't name {} relative to the edits layer {}", scenePath, editsPath);
+    }
+    if (layer->GetSubLayerPaths().size() != 1 || layer->GetSubLayerPaths()[0] != sublayer) {
+        layer->SetSubLayerPaths({sublayer});
+    }
+    auto root = SdfPath::AbsoluteRootPath();
+    for (const auto& key : stageMetadataKeys()) {
+        if (scene->HasField(root, key)) {
+            auto value = scene->GetField(root, key);
+            if (layer->GetField(root, key) != value) {
+                layer->SetField(root, key, value);
+            }
+        } else if (layer->HasField(root, key)) {
+            layer->EraseField(root, key);
+        }
+    }
+    if (layer->IsDirty() && !layer->Save()) {
+        return std::format("OpenUSD can't save the edits layer {}", editsPath);
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+auto EditorStage::beginOpen(const std::string& path, const std::string& editsLayer) -> std::optional<std::string> {
     if (auto running = busy()) {
         return std::format("the stage is busy {}", *running);
     }
     if (!std::filesystem::exists(path)) {
         return std::format("{} doesn't exist (paths are relative to the working directory)", path);
     }
+    // The edits layer is made here, before the open, from the scene's metadata alone (no prim is read): a view started with the open asks
+    // for it at once.
+    bool made = false;
+    if (!editsLayer.empty()) {
+        auto header = SdfLayer::OpenAsAnonymous(path, true);
+        if (!header) {
+            return std::format("OpenUSD can't read {}", path);
+        }
+        if (auto error = prepareEditsLayer(header, path, editsLayer, made)) {
+            return error;
+        }
+    }
     impl->outside.clear();
+    impl->editsName = editsLayer;
+    impl->sceneName = path;
     impl->revision++;
-    impl->run({.kind = EditorStageWork::Kind::Open, .path = path}, [this, path](UsdStageRefPtr old) -> UsdStageRefPtr {
+    impl->run({.kind = EditorStageWork::Kind::Open, .path = path}, [this, path, editsLayer, made](UsdStageRefPtr old) -> UsdStageRefPtr {
         // A stage with payloads loaded takes seconds to let go: here, not on the main thread.
         old.Reset();
-        auto stage = UsdStage::Open(path, UsdStage::LoadNone);
+        impl->workEditsMade = made;
+        auto root = editsLayer.empty() ? path : editsLayer;
+        auto stage = UsdStage::Open(root, UsdStage::LoadNone);
         if (!stage) {
-            impl->workError = std::format("OpenUSD can't open {}", path);
+            impl->workError = std::format("OpenUSD can't open {}", root);
+            return nullptr;
         }
         impl->scanOnWorker(stage);
+        return stage;
+    });
+    return std::nullopt;
+}
+
+auto EditorStage::beginSave(const std::vector<std::string>& names) -> std::optional<std::string> {
+    if (auto running = busy()) {
+        return std::format("the stage is busy {}", *running);
+    }
+    std::vector<SdfLayerRefPtr> handles;
+    std::string list;
+    for (const auto& name : names) {
+        auto handle = impl->findLayer(name);
+        if (!handle) {
+            return std::format("{} isn't a layer the stage uses", name);
+        }
+        handles.emplace_back(handle);
+        list += (list.empty() ? "" : ", ") + layerName(handle->GetIdentifier());
+    }
+    impl->revision++;
+    impl->run({.kind = EditorStageWork::Kind::Save, .path = list}, [this, handles](UsdStageRefPtr stage) -> UsdStageRefPtr {
+        for (const auto& handle : handles) {
+            if (!handle->Save()) {
+                impl->workError = std::format("OpenUSD can't save {}", layerName(handle->GetIdentifier()));
+            }
+        }
         return stage;
     });
     return std::nullopt;
@@ -669,11 +1224,14 @@ auto EditorStage::poll() -> std::optional<EditorStageWork> {
     impl->work.reset();
     done.error = impl->workError;
     done.ms = impl->workMs;
-    impl->heuristicRows = std::move(impl->workHeuristics);
-    impl->workHeuristics.clear();
-    impl->heuristicsMs = impl->workHeuristicsMs;
-    impl->heuristicsStale = false;
-    impl->heuristicsRevision++;
+    done.editsMade = impl->workEditsMade;
+    if (impl->workScanned) {
+        impl->heuristicRows = std::move(impl->workHeuristics);
+        impl->workHeuristics.clear();
+        impl->heuristicsMs = impl->workHeuristicsMs;
+        impl->heuristicsStale = false;
+        impl->heuristicsRevision++;
+    }
     impl->revision++;
     return done;
 }
@@ -687,6 +1245,8 @@ auto EditorStage::busy() const -> std::optional<std::string> {
             return std::format("loading {}", impl->work->path);
         case EditorStageWork::Kind::Unload:
             return std::format("unloading {}", impl->work->path);
+        case EditorStageWork::Kind::Save:
+            return std::format("saving {}", impl->work->path);
         case EditorStageWork::Kind::Open:
             break;
     }
@@ -722,6 +1282,7 @@ auto EditorStage::layers() const -> std::vector<EditorLayer> {
         entry.name = error || relative.empty() ? entry.identifier : relative.generic_string();
         entry.dirty = layer->IsDirty();
         entry.editTarget = layer == target;
+        entry.edits = !impl->editsName.empty() && layer == impl->stage->GetRootLayer() && entry.name == impl->editsName;
         out.push_back(std::move(entry));
     }
     for (const auto& [identifier, layer] : impl->outside) {
@@ -946,7 +1507,7 @@ auto EditorStage::attributes(const std::string& path) const -> std::vector<Edito
 auto EditorStage::heuristics() const -> const std::vector<EditorHeuristic>& {
     if (impl->heuristicsStale && impl->stage) {
         auto start = std::chrono::steady_clock::now();
-        impl->heuristicRows = scanHeuristics(impl->stage);
+        impl->heuristicRows = scanHeuristics(impl->stage, impl->editsName);
         impl->heuristicsMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         impl->heuristicsStale = false;
         impl->heuristicsRevision++;
@@ -1040,6 +1601,10 @@ auto EditorStage::clearAttribute(const std::string& path, const std::string& nam
     auto at = SdfPath(specPath);
     auto propertyPath = at.AppendProperty(TfToken(name));
     auto spec = handle->GetAttributeAtPath(propertyPath);
+    auto edits = impl->editsHandle();
+    if (edits && handle == edits && (!spec || !spec->HasDefaultValue())) {
+        return impl->clearBelowEdits(prim, name);
+    }
     if (!spec || !spec->HasDefaultValue()) {
         return std::format("{} holds no value for {}", layerName(handle->GetIdentifier()), propertyPath.GetString());
     }
@@ -1134,6 +1699,199 @@ auto EditorStage::setVariant(const std::string& path, const std::string& set, co
         return std::format("OpenUSD can't select {} in {}'s {}", variant, path, set);
     }
     // Another variant may hold other heuristics: they are read again when next asked for.
+    impl->heuristicsStale = true;
+    impl->revision++;
+    return std::nullopt;
+}
+
+auto EditorStage::editsLayer() const -> std::string {
+    return impl->editsHandle() ? impl->editsName : std::string();
+}
+
+auto EditorStage::pendingEdits() const -> std::vector<EditorPending> {
+    std::vector<EditorPending> out;
+    for (auto& entry : impl->pending()) {
+        out.push_back(std::move(entry.out));
+    }
+    return out;
+}
+
+auto EditorStage::applyEdits(EditorApplied& applied) -> std::optional<std::string> {
+    auto edits = impl->editsHandle();
+    if (!edits) {
+        return "the scene was opened without an edits layer";
+    }
+    auto entries = impl->pending();
+    std::vector<size_t> moving;
+    applied = EditorApplied();
+    for (size_t i = 0; i < entries.size(); i++) {
+        const auto& entry = entries[i];
+        if (!entry.out.error.empty()) {
+            return entry.out.error;
+        }
+        if (entry.out.stale) {
+            applied.stale++;
+            continue;
+        }
+        if (!entry.destination) {
+            return std::format("no layer of the scene to put {} on {} in", entry.out.field, entry.out.path);
+        }
+        moving.push_back(i);
+    }
+    if (moving.empty()) {
+        return applied.stale > 0 ? std::string("every opinion in the edits layer is on a prim the scene no longer has: discard them") : std::string("the edits layer holds nothing to apply");
+    }
+    std::vector<VtValue> before;
+    for (auto i : moving) {
+        before.push_back(impl->composed(entries[i]));
+    }
+    auto state = std::make_shared<EditorApplyState>();
+    state->edits = edits->GetIdentifier();
+    state->editsBefore = SdfLayer::CreateAnonymous("editoredits.usda");
+    state->editsBefore->TransferContent(edits);
+    std::set<std::string> written;
+    {
+        SdfChangeBlock block;
+        for (auto i : moving) {
+            impl->moveOpinion(edits, entries[i], *state);
+            written.insert(layerName(entries[i].destination->GetIdentifier()));
+        }
+        std::vector<SdfPrimSpecHandle> roots;
+        for (const auto& root : edits->GetRootPrims()) {
+            roots.push_back(root);
+        }
+        for (const auto& root : roots) {
+            pruneEmptyOvers(edits, root);
+        }
+    }
+    // Every field moved composes to the value it had: else nothing is kept.
+    for (size_t k = 0; k < moving.size(); k++) {
+        const auto& entry = entries[moving[k]];
+        if (impl->composed(entry) != before[k]) {
+            restoreApplied(state);
+            return std::format("{} on {} would compose differently once in {}: nothing was applied", entry.out.field, entry.out.path, entry.out.layer);
+        }
+    }
+    applied.snapshot = state;
+    applied.opinions = moving.size();
+    applied.layers.assign(written.begin(), written.end());
+    applied.layers.push_back(impl->editsName);
+    impl->heuristicsStale = true;
+    impl->revision++;
+    return std::nullopt;
+}
+
+auto EditorStage::discardEdits(EditorApplied& discarded) -> std::optional<std::string> {
+    auto edits = impl->editsHandle();
+    if (!edits) {
+        return "the scene was opened without an edits layer";
+    }
+    auto entries = impl->pending();
+    if (entries.empty() && edits->GetRootPrims().empty()) {
+        return "the edits layer holds nothing to discard";
+    }
+    auto state = std::make_shared<EditorApplyState>();
+    state->edits = edits->GetIdentifier();
+    state->editsBefore = SdfLayer::CreateAnonymous("editoredits.usda");
+    state->editsBefore->TransferContent(edits);
+    {
+        SdfChangeBlock block;
+        // The opinions first and the emptied overs after, so each over goes as an inert spec; what is left (a prim the edits layer defines) last.
+        for (const auto& entry : entries) {
+            auto editsPrim = edits->GetPrimAtPath(entry.prim);
+            if (!editsPrim) {
+                continue;
+            }
+            if (entry.out.property) {
+                if (auto property = edits->GetPropertyAtPath(entry.prim.AppendProperty(entry.name))) {
+                    editsPrim->RemoveProperty(property);
+                }
+            } else if (!entry.variantSet.empty()) {
+                editsPrim->GetVariantSelections().erase(entry.variantSet);
+            } else if (entry.name != SdfChildrenKeys->VariantSetChildren) {
+                edits->EraseField(entry.prim, entry.name);
+            }
+        }
+        std::vector<SdfPrimSpecHandle> roots;
+        for (const auto& root : edits->GetRootPrims()) {
+            roots.push_back(root);
+        }
+        for (const auto& root : roots) {
+            pruneEmptyOvers(edits, root);
+        }
+        roots.clear();
+        for (const auto& root : edits->GetRootPrims()) {
+            roots.push_back(root);
+        }
+        for (const auto& root : roots) {
+            edits->RemoveRootPrim(root);
+        }
+    }
+    discarded = EditorApplied();
+    discarded.snapshot = state;
+    discarded.opinions = entries.size();
+    discarded.layers = {impl->editsName};
+    impl->heuristicsStale = true;
+    impl->revision++;
+    return std::nullopt;
+}
+
+auto EditorStage::restoreApplied(const EditorApplySnapshot& snapshot) -> std::optional<std::string> {
+    if (!snapshot) {
+        return "nothing to restore";
+    }
+    auto edits = SdfLayer::Find(snapshot->edits);
+    if (!edits) {
+        return std::format("the edits layer {} isn't open", snapshot->edits);
+    }
+    {
+        SdfChangeBlock block;
+        for (const auto& spec : snapshot->changedProperties) {
+            auto layer = SdfLayer::Find(spec.layer);
+            auto backup = snapshot->backups.find(spec.layer);
+            if (layer && backup != snapshot->backups.end()) {
+                SdfCopySpec(backup->second, spec.path, layer, spec.path);
+            }
+        }
+        for (const auto& spec : snapshot->createdProperties) {
+            auto layer = SdfLayer::Find(spec.layer);
+            if (!layer) {
+                continue;
+            }
+            auto prim = layer->GetPrimAtPath(spec.path.GetPrimPath());
+            auto property = layer->GetPropertyAtPath(spec.path);
+            if (prim && property) {
+                prim->RemoveProperty(property);
+            }
+        }
+        for (auto it = snapshot->fields.rbegin(); it != snapshot->fields.rend(); ++it) {
+            auto layer = SdfLayer::Find(it->layer);
+            if (!layer || !layer->GetPrimAtPath(it->path)) {
+                continue;
+            }
+            if (it->had) {
+                layer->SetField(it->path, it->field, it->before);
+            } else {
+                layer->EraseField(it->path, it->field);
+            }
+        }
+        for (auto it = snapshot->createdPrims.rbegin(); it != snapshot->createdPrims.rend(); ++it) {
+            if (auto layer = SdfLayer::Find(it->layer)) {
+                removePrimSpec(layer, it->path);
+            }
+        }
+        // The edits layer as it was: what is in it now goes, its specs from before come back.
+        std::vector<SdfPrimSpecHandle> roots;
+        for (const auto& root : edits->GetRootPrims()) {
+            roots.push_back(root);
+        }
+        for (const auto& root : roots) {
+            edits->RemoveRootPrim(root);
+        }
+        for (const auto& root : snapshot->editsBefore->GetRootPrims()) {
+            SdfCopySpec(snapshot->editsBefore, root->GetPath(), edits, root->GetPath());
+        }
+    }
     impl->heuristicsStale = true;
     impl->revision++;
     return std::nullopt;

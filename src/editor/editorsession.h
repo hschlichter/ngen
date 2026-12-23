@@ -18,7 +18,9 @@ struct EditorEdit {
         Visibility,
         Attribute,
         Variant,
-        Clear, // an attribute's opinion removed from the layer of its strongest opinion
+        Clear,   // an attribute's opinion removed from the layer of its strongest opinion, or cleared in the edits layer
+        Apply,   // the edits layer's opinions moved into the scene's layers
+        Discard, // the edits layer's opinions dropped
     };
     Kind kind = Kind::Transform;
     std::string path;
@@ -34,13 +36,20 @@ struct EditorEdit {
     // The layer's specs for the prim before and after the edit: what undo and redo put back.
     EditorSpecSnapshot specsBefore;
     EditorSpecSnapshot specsAfter;
+    // An apply's or a discard's: what it changed (undo puts it back; redo applies or discards again), the opinions it moved or dropped, and
+    // the layers it wrote.
+    EditorApplySnapshot applied;
+    size_t opinions = 0;
+    std::vector<std::string> layersWritten;
 };
 
 // The editor's state and every edit it makes: the stage, the undo history, the selection, and saving. The windows and the RPC methods call
 // the same functions, so a human's edit and an agent's are the same edit (src/editor/README.md).
 //
-// With autosave on (the default), each edit, undo and redo saves the layer it wrote, so the asset server notices the file and every view
-// shows the edit; with it off, edits stay in memory until save().
+// A scene opens through its edits layer (.ngen-editor/edits/<the scene's id>, EditorStage), the edit target: an edit lands there. With
+// autosave on (the default), each edit, undo and redo saves the layer it wrote, so the asset server notices the file and every view shows the
+// edit; with it off, edits stay in memory until save(). Saving means applying: save() moves the edits layer's opinions into the scene's layers
+// (applyEdits, one edit in the history) and saves every dirty layer on the stage's thread.
 //
 // The stage opens, and payloads load, on a thread of their own (EditorStage::busy). An edit or a selection made meanwhile, or aimed at a prim
 // inside a payload not loaded (which it starts loading), is queued and made once the stage is back: the call succeeds, and queued() says why
@@ -62,8 +71,14 @@ public:
     auto queuedCount() const -> size_t { return waiting.size(); }
     auto stage() -> EditorStage& { return editorStage; }
     auto stage() const -> const EditorStage& { return editorStage; }
-    // The scene as it was asked for: the views showing the same id are this editor's.
+    // The scene as it was asked for.
     auto sceneId() const -> const std::string& { return scene; }
+    // What the views open: the edits layer over the scene (it sublayers the scene).
+    auto viewSceneId() const -> const std::string& { return viewScene; }
+    // The edits layer, as an asset id; empty for a scene opened without one (a file in the edits directory itself).
+    auto editsLayer() const -> const std::string& { return edits; }
+    // The edits layer for a scene: .ngen-editor/edits/<the scene's id>; empty for a scene already in that directory.
+    static auto editsLayerFor(const std::string& scene) -> std::string;
 
     auto setTransform(const std::string& path, const glm::mat4& local) -> std::optional<std::string>;
     auto setVisible(const std::string& path, bool visible) -> std::optional<std::string>;
@@ -75,12 +90,21 @@ public:
     auto clearAttribute(const std::string& path, const std::string& name) -> std::optional<std::string>;
     // A variant selection, in the edit target.
     auto setVariant(const std::string& path, const std::string& set, const std::string& variant) -> std::optional<std::string>;
+    // Moves the edits layer's opinions into the scene's layers (EditorStage::applyEdits), as one edit; with autosave, saves what it wrote on
+    // the stage's thread.
+    auto applyEdits() -> std::optional<std::string>;
+    // Drops the edits layer's opinions, as one edit.
+    auto discardEdits() -> std::optional<std::string>;
+    // The edits layer's opinions, read again when the stage changed and is idle; stale ones are counted too.
+    auto pending() const -> const std::vector<EditorPending>& { return pendingFound; }
+    auto pendingStale() const -> size_t { return pendingStaleCount; }
     auto undo() -> std::optional<std::string>;
     auto redo() -> std::optional<std::string>;
     auto undoEntries() const -> const std::vector<EditorEdit>& { return undoStack; }
     auto redoEntries() const -> const std::vector<EditorEdit>& { return redoStack; }
 
-    // Saves every dirty layer; the names of those saved.
+    // Applies the edits layer when it holds opinions, then saves every dirty layer on the stage's thread; the names of those being saved
+    // (LayersSaved says when they are).
     auto save() -> std::vector<std::string>;
     auto autosave() const -> bool { return autosaveOn; }
     auto setAutosave(bool on) -> void;
@@ -120,9 +144,18 @@ private:
     // Applies a new edit and puts it on the undo stack, dropping the redo stack.
     auto record(EditorEdit edit) -> std::optional<std::string>;
     auto saveLayer(const std::string& layer) -> void;
+    // Saves layers on the stage's thread (EditorStage::beginSave): a scene's layer can be hundreds of megabytes.
+    auto saveOnThread(const std::vector<std::string>& layers) -> void;
+    // Every dirty layer, saved on the stage's thread.
+    auto saveDirty() -> std::vector<std::string>;
 
     EditorStage editorStage;
     std::string scene;
+    std::string viewScene;
+    std::string edits;
+    std::vector<EditorPending> pendingFound;
+    size_t pendingStaleCount = 0;
+    uint64_t pendingRevision = 0; // the stage's revision pendingFound was read at
     std::vector<EditorEdit> undoStack;
     std::vector<EditorEdit> redoStack;
     std::string selected;

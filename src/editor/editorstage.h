@@ -13,6 +13,10 @@
 // and the edits the editor makes to it: a prim's local transform, its visibility and its variant selections, authored into the edit target
 // layer, and the engine's attributes, authored where their strongest opinion is. Nothing here draws.
 //
+// A scene is opened through its edits layer: a small layer of the editor's own that sublayers the scene, is the stage's root and the edit
+// target. Edits land there, so saving one writes a few hundred bytes; applyEdits() moves its opinions into the scene's layers, each into the
+// layer holding the strongest opinion below it (the scene's root for a new one), and empties it.
+//
 // Opening a scene and loading or unloading payloads run on a thread of their own, which holds the stage while it works: every reader on the
 // main thread sees no stage meanwhile (busy() says what runs), and poll() takes it back. Nothing reads the stage while USD changes it.
 //
@@ -25,11 +29,12 @@ struct EditorLayer {
     bool dirty = false;     // edited since it was last saved
     bool editTarget = false;
     bool inLayerStack = true; // false: a layer the stage reaches through an arc (a referenced asset) that an attribute edit wrote to
+    bool edits = false;       // the editor's edits layer over the scene
 };
 
-// An attribute of a prim as the editor shows and edits it. Where an edit of it goes: the layer holding its strongest opinion, at the prim's
-// path in that layer (a referenced asset's file, for a prim the scene references); the edit target at the prim's own path when nothing
-// authors it.
+// An attribute of a prim as the editor shows and edits it. Where an edit of it goes: the edits layer, when its strongest opinion is in the
+// scene's layer stack and the edits layer is the edit target; else the layer holding its strongest opinion, at the prim's path in that layer
+// (a referenced asset's file, for a prim the scene references); the edit target at the prim's own path when nothing authors it.
 struct EditorAttribute {
     std::string name;
     std::string type;                       // its value type as USD names it: "float[]", "token", ...
@@ -38,6 +43,7 @@ struct EditorAttribute {
     size_t count = 0;                       // an array's length
     bool authored = false;                  // a layer authors it; else the value is the schema's fallback
     std::string layer;                      // where an edit goes: the layer's name (relative to the working directory)
+    std::string source;                     // the layer holding its strongest opinion, where its value comes from; empty for the fallback
     std::string specPath;                   // and the prim's path in it
     std::string role;                       // its type's role as USD names it ("Color", "Point", "Normal", "Vector", ...); empty for none
     std::vector<std::string> allowedTokens; // the tokens its schema allows, for a token; empty when any is
@@ -95,17 +101,43 @@ struct EditorPrim {
     bool over = false;       // the edit target holds an over for it: an opinion on a prim a weaker layer or an asset defines
 };
 
-// Work on the stage that ran on its own thread: a scene opened, or a prim's payloads loaded or unloaded.
+// One opinion in the edits layer, as applyEdits() would move it.
+struct EditorPending {
+    std::string path;      // the prim
+    std::string field;     // an attribute's name, or a prim's field: "variantSelection:<set>", "active", ...
+    bool property = false; // an attribute or a relationship
+    nlohmann::json value;  // null when the editor doesn't read its type
+    bool clear = false;    // a clear: Apply removes the opinion from `layer` instead of writing one
+    std::string layer;     // where Apply puts it: the layer holding the strongest opinion below the edits layer, or the scene's root
+    bool stale = false;    // no prim is on the stage at its path, nor inside a payload not loaded: Apply leaves it in the edits layer
+    std::string error;     // what Apply can't move (a list edit such as references): Apply refuses while one is there
+};
+
+// What applyEdits() or discardEdits() changed, so it can be undone: the values the destination layers held for every field written, the
+// specs it created, and the edits layer as it was. Defined in editorstage.cpp.
+struct EditorApplyState;
+using EditorApplySnapshot = std::shared_ptr<const EditorApplyState>;
+
+struct EditorApplied {
+    EditorApplySnapshot snapshot;
+    size_t opinions = 0;             // moved (or, for a discard, dropped)
+    size_t stale = 0;                // left in the edits layer
+    std::vector<std::string> layers; // written, by name
+};
+
+// Work on the stage that ran on its own thread: a scene opened, a prim's payloads loaded or unloaded, or layers saved.
 struct EditorStageWork {
     enum class Kind : uint8_t {
         Open,
         Load,
         Unload,
+        Save,
     };
     Kind kind = Kind::Open;
-    std::string path; // the scene, or the prim
+    std::string path; // the scene, or the prim; the layers saved, for a save
     std::optional<std::string> error;
     double ms = 0.0;
+    bool editsMade = false; // an open made the edits layer, which wasn't there
 };
 
 // A local transform as the editor shows it: translate, rotate (degrees about X, then Y, then Z) and scale, and the matrix they make.
@@ -132,8 +164,12 @@ public:
     auto operator=(const EditorStage&) -> EditorStage& = delete;
 
     // Opens a USD file (a path relative to the working directory) with no payload loaded, on a thread of its own; the stage open before is
-    // let go there too. An error when the file isn't there or work runs; whether it opened, poll() says.
-    auto beginOpen(const std::string& path) -> std::optional<std::string>;
+    // let go there too. With `editsLayer` (a path relative to the working directory), the stage opens on that layer, made when it isn't
+    // there: it sublayers the scene and takes the scene's stage metadata (up axis, units, default prim). An error when the file isn't there
+    // or work runs; whether it opened, poll() says.
+    auto beginOpen(const std::string& path, const std::string& editsLayer = std::string()) -> std::optional<std::string>;
+    // Saves layers (names or identifiers) on the stage's thread, as an open does: a large scene's layer takes seconds to write.
+    auto beginSave(const std::vector<std::string>& layers) -> std::optional<std::string>;
     // Loads or unloads a prim's payloads, and those under it, on a thread of its own.
     auto beginLoad(const std::string& path, bool load) -> std::optional<std::string>;
     // On the main thread, each frame: the work that finished since the last call, its stage taken back.
@@ -150,6 +186,18 @@ public:
     auto setEditTarget(const std::string& layer) -> std::optional<std::string>;
     auto editTarget() const -> std::string;
     auto save(const std::string& layer) -> std::optional<std::string>;
+    // The edits layer's name, empty when the scene was opened without one.
+    auto editsLayer() const -> std::string;
+    // The opinions in the edits layer, in its order, with where Apply puts each.
+    auto pendingEdits() const -> std::vector<EditorPending>;
+    // Moves every pending opinion that isn't stale into its layer and removes it from the edits layer; checks every field moved composes to
+    // the value it had. An error, with nothing changed, when an opinion can't be moved or a field composes differently. (This header builds
+    // as C++20 too, so no std::expected.)
+    auto applyEdits(EditorApplied& applied) -> std::optional<std::string>;
+    // Empties the edits layer (its sublayers kept): its opinions are dropped.
+    auto discardEdits(EditorApplied& discarded) -> std::optional<std::string>;
+    // Puts back what an apply or a discard changed.
+    auto restoreApplied(const EditorApplySnapshot& snapshot) -> std::optional<std::string>;
     // Saves every dirty layer layers() lists; the names of those saved.
     auto saveDirty() -> std::vector<std::string>;
 
@@ -178,7 +226,9 @@ public:
     // where attribute() says an edit goes. The type is the attribute's on the stage; an error says when the value doesn't fit it.
     auto setAttribute(const std::string& path, const std::string& name, const nlohmann::json& value, const std::string& layer, const std::string& specPath) -> std::optional<std::string>;
     // Removes an attribute's opinion from `layer` at `specPath`: its default value, and the attribute's spec when nothing else is left in it,
-    // so the next weaker opinion or the schema's fallback shows. An error when the layer holds none.
+    // so the next weaker opinion or the schema's fallback shows. An error when the layer holds none. When `layer` is the edits layer and it
+    // holds no value, the strongest opinion below it is cleared there: the edits layer authors the value the next weaker opinion gives (a
+    // value block when only the fallback is left), marked as a clear, and Apply removes the opinion from its layer.
     auto clearAttribute(const std::string& path, const std::string& name, const std::string& layer, const std::string& specPath) -> std::optional<std::string>;
     // The layers holding an opinion on the prim, strongest first.
     auto opinions(const std::string& path) const -> std::vector<EditorOpinion>;

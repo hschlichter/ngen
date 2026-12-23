@@ -94,11 +94,12 @@ auto ToolsHooks::event(ViewFrame& frame, const SDL_Event& event) -> bool {
         }
         return true;
     }
-    // The release: an attached editor authors the move, and its saved layer replaces the local opinion when it arrives.
+    // The release: told to those subscribed (view.gizmo.released); the editor hosting the view authors the move, and its saved layer replaces
+    // the local opinion when it arrives.
     if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT && dragging) {
         if (auto local = dragTo(event.button.x, event.button.y)) {
             frame.scene.setLocalTransform(frame.selectedPath, local->toMat4());
-            frame.editorLink.sendTransform(frame.selectedPath, local->toMat4());
+            frame.notices.transformReleased(frame.selectedPath, local->toMat4());
         }
         translateGizmo.release();
         rotateGizmo.release();
@@ -124,7 +125,7 @@ auto ToolsHooks::event(ViewFrame& frame, const SDL_Event& event) -> bool {
     }
     auto local = decomposeTransform(xf->local);
     auto anchor = gizmoAnchor(frame, *xf);
-    switch (gizmoTool(frame)) {
+    switch (tools.activeTool) {
         case ViewTool::Translate:
             return translateGizmo.tryGrab(mx, my, extent, view, frame.proj, anchor, local, xf->world);
         case ViewTool::Rotate:
@@ -135,13 +136,6 @@ auto ToolsHooks::event(ViewFrame& frame, const SDL_Event& event) -> bool {
             return false;
     }
     return false;
-}
-
-auto ToolsHooks::gizmoTool(const ViewFrame& frame) const -> ViewTool {
-    if (!frame.editorLink.stats().attached) {
-        return ViewTool::Select;
-    }
-    return tools.activeTool;
 }
 
 auto ToolsHooks::afterCamera(ViewFrame& frame) -> void {
@@ -362,7 +356,7 @@ auto ToolsHooks::fillSnapshot(ViewFrame& frame, RenderSnapshot& snapshot) -> voi
         auto extent = RhiExtent2D{.width = (uint32_t) frame.width, .height = (uint32_t) frame.height};
         const auto& camera = *frame.cameras.view;
         auto view = camera.viewMatrix();
-        auto tool = gizmoTool(frame);
+        auto tool = tools.activeTool;
         translateGizmo.update(extent, view, frame.proj, camera.position, frame.mouse.x, frame.mouse.y, shown && tool == ViewTool::Translate, anchor);
         rotateGizmo.update(extent, view, frame.proj, camera.position, frame.mouse.x, frame.mouse.y, shown && tool == ViewTool::Rotate, anchor);
         scaleGizmo.update(extent, view, frame.proj, camera.position, frame.mouse.x, frame.mouse.y, shown && tool == ViewTool::Scale, anchor);

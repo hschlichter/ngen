@@ -57,8 +57,14 @@ public:
     // Every job's record, by its primary asset id, sorted.
     auto entries() -> std::vector<std::pair<std::string, Record>>;
 
-    // The packed file's hash when the asset is up to date for this job; nullopt otherwise.
-    auto upToDate(const std::string& id, uint64_t jobKey) -> std::optional<uint64_t>;
+    // The contents' hash of each file a check found changed on disk (its size or modification time differs from the record), by path;
+    // nullopt when it can't be read. One check of many assets passes the same map, so a file many assets were packed from, changed, is
+    // hashed once: a scene's layer that hundreds of sub-assets come from.
+    using FileHashes = std::unordered_map<std::string, std::optional<uint64_t>>;
+
+    // The packed file's hash when the asset is up to date for this job; nullopt otherwise. `hashes`, when given, holds the hashes of the
+    // changed files this check and those before it with the same map read.
+    auto upToDate(const std::string& id, uint64_t jobKey, FileHashes* hashes = nullptr) -> std::optional<uint64_t>;
 
     // Records a finished job; the cache is saved within a second. `inputs` are the source and the depfile's files; `subAssets` the job's
     // sub-assets (id and file), kept in the job's record; they replace those an earlier run of the job wrote. Returns the packed file's hash, or nullopt when a file can't be read.

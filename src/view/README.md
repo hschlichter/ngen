@@ -206,7 +206,8 @@ do its instances: only where it is placed.
   lists them with their poses. The view takes a camera's position and the direction it looks (its local -Z); roll, focal length and
   aperture aren't read (the packer doesn't keep them), so the view's 45° field of view stays.
 - **Camera bookmarks** (`CameraBookmarks` in `camera.*`, held by the `ViewFrame`): named poses (position, yaw, pitch) kept in
-  `<scene>.cameras.txt` beside the scene, saved on each change. The Camera window lists them, adds the current pose and goes to one;
+  `<scene>.cameras.txt` beside the scene (or the file `--bookmarks` names: the editor names its scene's, as its view opens the edits layer
+  over it), saved on each change. The Camera window lists them, adds the current pose and goes to one;
   `view.camera.bookmarks` (`{bookmarks: [{name, x, y, z, yaw, pitch}], file}`), `view.camera.bookmark.add {name}` (the bookmark; a name's
   spaces become underscores, the same name is replaced), `view.camera.bookmark.remove {name}` (`{removed}`) and `view.camera.bookmark.go
   {name}` (the pose) do the same for an agent or the editor, as `bookmark-add`, `bookmark-remove` and `bookmark-go` do in a script.
@@ -492,7 +493,7 @@ The selection is a prim's full path (instances expanded), so a prim inside an in
 last pass that writes it (the second phase's geometry pass with occlusion), and a few frames later the instance under the cursor maps to its prim (`instancePath`); nothing drawn there deselects. The `pick <x> <y>`
 console command and `view.pick` do the same at a framebuffer pixel and answer with the path; `select` and `view.select` select by path, any
 prim with something drawn at or under it (as R, selecting the parent, gives). Keys: Z
-deselects, R selects the parent, F frames the selection; the Edit menu has the same. The gizmo tool is the editor's ("The editor link").
+deselects, R selects the parent, F frames the selection; the Edit menu has the same. The gizmo tool is set by a client, the editor hosting the view ("Notices").
 
 ![Picking: a click's capture watch on gbuffer.instance after the geometry pass that writes it last, read back a few frames later and mapped through instancePath to the selected prim](../../screenshots/view_picking.svg)
 
@@ -514,25 +515,27 @@ that layer pack arrives changed, the opinions at or below the noted sequence are
 (`LocalOpinionsDropped`), so the layer's value shows. An opinion set since, a drag still under way, stays. So an opinion lasts until a layer of
 the scene changes at its source, or until the view closes.
 
-### The editor link
+### Notices: what the view changed by its own hand
 
-Editing the scene for real is `ngen-editor`'s (`src/editor/README.md`). A view started with `--editor=<port>`, or asked with
-`view.editor.attach {port}`, attaches to the editor at that endpoint port (`ViewEditorLink`, `src/view/vieweditorlink.*`, held by `ViewFrame`):
+Editing the scene for real is `ngen-editor`'s (`src/editor/README.md`). The view has no link to an editor and knows nothing of one: it tells
+whoever subscribed to its topics (`rpc.subscribe`, `src/rpc/README.md`) what it changed by its own hand, and takes the generic methods any
+client calls (`ViewNotices`, `src/view/viewnotices.*`, held by `ViewFrame`). The editor hosting the view is that client:
 
-- a gizmo release and `view.translate` send `prim.setTransform` to the editor, which authors and saves it; the saved layer then drops the
-  opinion as above, with nothing moving, since the layer holds what the opinion did;
-- a selection the view makes by its own hand (a click, a key, `view.select`) goes to the editor (`selection.set`), which owns the selection;
-  the editor's selection comes back as `view.editor.select`, taken without being sent back;
-- the editor picks the gizmo tool (`view.gizmo.tool {tool?}`, select, translate, rotate or scale, answering `{tool, drawn}`; `gizmo-tool
-  <name>`): the gizmos are drawn and dragged only while an editor is attached, as only the editor saves a move; standalone, a click selects;
-- the editor sends every transform it edits, undoes or redoes, and a Properties field while it is dragged, as `view.editor.preview {prim,
-  matrix}`: the view takes it as a local opinion, as a gizmo drag, so the prim moves at once, before its layer is saved, repacked and
-  composed; the changed layer pack drops it as above. Visibility, attributes and variants have no preview and show when the layer arrives.
+- `view.selection.changed {prim}`: the selection changed by a click, a key, the World window or `view.pick`. A selection set with `view.select`
+  isn't told: its caller set it, so a client setting the view's selection never hears it back, and two quick selections can't chase each
+  other. `view.select {prim, ifDrawn?}` fails for a prim with nothing drawn at or under it, or with `ifDrawn` deselects;
+- `view.gizmo.released {prim, matrix}`: a gizmo drag ended, or `view.translate` moved a prim, with the prim's new local transform (16 numbers,
+  column-major). The view holds it as a local opinion; the editor authors and saves it, and the saved layer drops the opinion as above, with
+  nothing moving, since the layer holds what the opinion did;
+- the gizmo tool (`view.gizmo.tool {tool?}`, select, translate, rotate or scale, answering `{tool}`; `gizmo-tool <name>`) is set by a client:
+  the editor sets it from its toolbar. A view starts on Select, so a view on its own shows and debugs, and a click selects;
+- `view.setLocalTransform {prim, matrix}`: a local opinion a client sets, as a gizmo drag does. The editor sends every transform it edits,
+  undoes or redoes, and a Properties field while it is dragged, so the prim moves at once, before its layer is saved, repacked and composed;
+  the changed layer pack drops it as above. Visibility, attributes and variants have no preview and show when the layer arrives.
 
 Thresholds, radii and variant selections are the editor's to author (its LOD, Streaming and Properties panes); the view sends none. The
-`editorlink` record has the link (attached, the editor's pid and port, edits and selections sent and received, previews received), the
-opinions held and dropped, and the gizmo tool (`gizmoTool`); the log has `EditorAttached`, `EditorDetached`, `EditSent`, `EditFailed`,
-`EditorAttachFailed`, `EditorSelectFailed` and `GizmoToolChanged`.
+`notices` record has the selections and releases published, the selections set by `view.select`, the notifications delivered, and the
+opinions held and dropped; `rpc.subscriptions` lists who is subscribed. The log has `RpcSubscribed`, `RpcUnsubscribed` and `GizmoToolChanged`.
 
 ### Headless
 
@@ -562,8 +565,8 @@ renders (`src/editor/README.md`). It is headless, as above, with these differenc
   taking (minimized) slows the view to 10 frames a second.
 - **The view ends with the editor.** The editor is the view's parent; when the parent changes (`getppid`), the loop logs `HostClosed` and
   quits. The editor stops a view with `view.quit`, as any view's.
-- The view also attaches to the editor as `--editor=<port>` does (the editor passes it, with `--camera` for the camera of the last frame it
-  showed), so selections and gizmo edits take the path above.
+- **The editor finds it by its pid** in the discovery files, connects to its endpoint and subscribes to its topics, so selections and gizmo
+  releases take the path above. The editor passes `--camera` for the camera of the last frame it showed.
 - **Its UI is the engine's debugging over the editor's picture.** `ViewUI::setHosted` drops the menu bar and the status bar, and
   `uistyle::applyHosted` gives the windows a near-black, slightly see-through look with a teal accent, rgb(64, 170, 200), the colour the
   editor frames the picture in, so what is the view's reads apart from the editor around it. The editor's 3D View opens the windows from its line

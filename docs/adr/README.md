@@ -72,7 +72,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [55](0055_reversed_z_infinite_far.md) | 2026-10-13 | Reversed-Z with an infinite far plane | Accepted |
 | [56](0056_cutout_buckets.md) | 2026-10-13 | Cutout materials in their own buckets and pipelines | Accepted |
 | [57](0057_asset_change_notices.md) | 2026-10-13 | Asset change notices: the server notifies, the client requests again | Accepted |
-| [58](0058_editor_process_owns_usd.md) | 2026-10-13 | `ngen-editor` owns USD; changes reach views as deltas | Proposed; the editor owning USD and the selection, and gizmo edits as local opinions, accepted in 98 |
+| [58](0058_editor_process_owns_usd.md) | 2026-10-13 | `ngen-editor` owns USD; changes reach views as deltas | Proposed; the editor owning USD and the selection, and gizmo edits as local opinions, accepted in 98; how an unsaved edit becomes packed data settled by 106 |
 | [59](0059_districts_streaming.md) | 2026-10-15 | Districts streaming: kept contents and a whole-world extract | Superseded by 67 |
 | [60](0060_time_based_unload_delay.md) | 2026-10-15 | A time-based unload delay | Superseded by 70 |
 | [61](0061_switch_when_complete.md) | 2026-10-15 | Switch only when the finer level is complete; no frustum in the heuristic | Accepted |
@@ -112,20 +112,22 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [95](0095_code_layout_kept_between_runs.md) | 2026-12-17 | ngen-code keeps its panes' layout between runs; every pane opens on its own | Accepted |
 | [96](0096_tools_in_an_app_shell_with_shared_widgets.md) | 2026-12-21 | Windowed tools run in an app shell and draw with shared widgets; the shell draws through a backend, SDL's renderer for now | Accepted |
 | [97](0097_app_names_every_tool_answers.md) | 2026-12-21 | Every tool in the app shell answers the same names: `app.*` for its window, `introspect.record` for a record at a frame | Accepted |
-| [98](0098_editor_owns_the_stage_edits_reach_views_as_saved_layers.md) | 2026-12-21 | `ngen-editor` owns the stage in the app shell; edits reach views as saved layers; views attach with `--editor` | Accepted |
+| [98](0098_editor_owns_the_stage_edits_reach_views_as_saved_layers.md) | 2026-12-21 | `ngen-editor` owns the stage in the app shell; edits reach views as saved layers; views attach with `--editor` | Accepted; the attach superseded by 105 |
 | [99](0099_editors_3d_view_is_a_hosted_view_sharing_frames_as_pixels.md) | 2026-12-21 | The editor's 3D view is an ngen-view in its own process; its frames reach the editor as pixels in shared memory, its control over RPC | Accepted |
 | [100](0100_headless_view_renders_offscreen.md) | 2026-12-21 | A headless ngen-view renders into images of its own, with no window and no SDL video driver | Accepted |
 | [101](0101_editor_authors_attributes_where_their_strongest_opinion_is.md) | 2026-12-22 | The editor authors an attribute where its strongest opinion is, a referenced asset's file included; a view's LOD tuning is authored through it | Accepted; the view-side flow superseded by 104 |
 | [102](0102_editor_stage_loads_nothing_and_works_on_its_own_thread.md) | 2026-12-22 | The editor's stage opens with no payload loaded and works on a thread of its own; calls wait in a queue; transforms preview in the views | Accepted |
 | [103](0103_composer_keeps_what_a_changed_pack_does_not_reach.md) | 2026-12-22 | The composer keeps the contents a changed layer pack doesn't reach, by the sites each content read | Accepted |
 | [104](0104_tools_that_change_the_scene_are_the_editors.md) | 2026-12-22 | The tools that change the scene are the editor's; ngen-view keeps the windows that show what the runtime does; the boundary between them made visible | Accepted (branch `editor-tools`) |
+| [105](0105_view_knows_no_editor_editor_subscribes_to_its_hosted_view.md) | 2026-12-23 | The view knows no editor: the editor subscribes to its hosted view's topics and drives it through the view's own methods | Accepted |
+| [106](0106_edits_go_to_an_edits_layer_save_applies_it.md) | 2026-12-23 | Edits go to an edits layer over the scene; saving applies it to the scene's layers | Accepted |
 
 ## By area
 
 - **Build:** 11, 12, 13, 14, 15, 16, 17, 18, 32, 33, 40
 - **RHI:** 2, 19, 20, 21, 25, 64, 100
 - **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79
-- **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88, 98, 101, 102, 103, 104
+- **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88, 98, 101, 102, 103, 104, 105, 106
 - **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73
 - **Observability, configuration and layering:** 10, 23, 24, 31, 46, 47, 48, 62, 63, 74, 75, 76, 78, 81, 82, 83, 84, 85

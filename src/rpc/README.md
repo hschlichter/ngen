@@ -102,9 +102,23 @@ Engine category events: `RpcListening` (port, discovery file), `RpcConnected` an
 `RpcCallFailed` (method, message, error code) for each call that fails. Calls that work aren't logged: their result goes to the caller.
 Failing to listen or to write the discovery file are errors (`RpcListenFailed`, `RpcDiscoveryFailed`).
 
+## Topics
+
+An endpoint's process tells what it changed by its own hand to the connections that asked: a topic is a notification's method name, and a
+client subscribes to the topics it wants. `RpcEndpoint` answers these itself, on the I/O thread, as it answers the log's (`RpcTopics`,
+`rpctopics.*`); they are not registry methods, so `rpc.describe` doesn't list them:
+
+- `rpc.subscribe {topics: [string]}` answers `{topics}`, the connection's topics after it;
+- `rpc.unsubscribe {topics?}` answers the same, every topic dropped when `topics` is absent; a closed connection drops its topics;
+- `rpc.subscriptions` answers `{connections: [{connection, topics}], published: {topic: count}}`.
+
+`RpcEndpoint::publish(topic, params)` sends the notification to every connection subscribed to the topic, from any thread, and says to how
+many. The log has `RpcSubscribed` and `RpcUnsubscribed`, not each notification. ngen-view's topics (`view.selection.changed`,
+`view.gizmo.released`) are how the editor hosting it hears what changed there (`src/view/README.md`, "Notices").
+
 ## Known gaps
 
 - Loopback only, no authentication: any local process can drive an endpoint.
-- The log is the only subscription; records are polled.
+- Records are polled: a topic tells what changed, not a record's new value.
 - Bulk results (screenshots, captures) travel as base64 or as files, not yet as attachments.
 - `--no-rpc` turns ngen-view's endpoint off. It's compiled out of `gamerelease` (`NGEN_INTROSPECTION`).
