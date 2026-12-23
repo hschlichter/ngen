@@ -402,11 +402,14 @@ is a USD file relative to it. It starts its 3D View's ngen-view (`--host`), whic
 | `save` | `scene.save` | Save every dirty layer. |
 | `autosave on\|off` | `scene.autosave {on}` | Save on every edit (on at the start), or not. |
 | `edit-target <layer>` | `layer.setEditTarget {layer}` | The layer edits go into. |
-| | `prim.get {prim}`, `prim.children {prim}` | A prim; the prims under one (`/` for the root's). |
+| | `prim.get {prim}`, `prim.children {prim}` | A prim (its composition, attributes and the layers holding an opinion on it); the prims under one (`/` for the root's). |
 | `transform <prim> <x> <y> <z>` | `prim.setTransform {prim, translate?, rotate?, scale?, matrix?}` | Author a local transform. |
 | `visible <prim> on\|off` | `prim.setVisible {prim, visible}` | Author visibility. |
 | `attr <prim> <name> <value>` | `prim.setAttribute {prim, name, value}` | Author an attribute the engine reads where its strongest opinion is (a referenced asset's file); the value as JSON, or a string. |
+| `clear <prim> <name>` | `prim.clearAttribute {prim, name}` | Remove an attribute's strongest opinion, so the next weaker one or the fallback shows. |
 | `variant <prim> <set> <variant>` | `prim.setVariant {prim, set, variant}` | Select a variant, in the edit target. |
+| `find <text>` | `scene.find {text, limit?}` | The loaded prims whose name or type holds the text. |
+| `filter <text>` | `scene.filter {text}` | The Scene pane's filter; empty shows the whole tree. |
 | `select <prim>` | `selection.set {prim}` | Select, in the editor and every attached view. |
 | `undo`, `redo` | `edit.undo`, `edit.redo` | Undo or redo the last edit. |
 | | `view.editor.attach {port, pid}` | A view attaching (`ngen-view --editor`). |

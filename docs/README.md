@@ -104,6 +104,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_editor_responsiveness.md](plan_editor_responsiveness.md) — the editor on the stream world: no payload loaded at open, opening and loading on the stage's own thread, calls queued meanwhile, panes reading the stage only when it changed, transforms previewed in the views (landed)
 - [plan_view_incremental_repack.md](plan_view_incremental_repack.md) — a changed layer pack composes again only the contents it reaches (the sites each content read), so the view places only what changed; `ngen-worldcheck --swap` (landed)
 - [plan_editor_tools.md](plan_editor_tools.md) — the tools that change the scene in the editor only (LOD, Streaming, Camera and Assets panes, a menu bar and toolbar, the gizmo mode), ngen-view keeping its debugging windows; the boundary between the two made visible (landed on the branch `editor-tools`)
+- [plan_editor_scene_properties.md](plan_editor_scene_properties.md) — the editor's Scene and Properties panes made easier to read: prim-type icons, the tree as a table with badges and a filter (`scene.find`, `scene.filter`), Properties in sections with where each value comes from, typed fields and clearing an opinion (`prim.clearAttribute`) (landed on the branch `editor-tools`)
 
 ## Infrastructure
 

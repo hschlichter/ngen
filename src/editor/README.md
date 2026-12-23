@@ -171,11 +171,14 @@ command:
 | `scene.save` | `save` | save every dirty layer; answers the layers saved |
 | `scene.autosave {on}` | `autosave on\|off` | save on every edit, or not |
 | `layer.setEditTarget {layer}` | `edit-target <layer>` | the layer edits go into, by name or identifier |
-| `prim.get {prim}`, `prim.children {prim}` | | a prim (type, visibility, instance, whether it has payloads and they are loaded, local transform, the engine's attributes with where an edit of each goes, its variant sets), the prims under one (`/` for the root's, prims whose payloads aren't loaded among them) |
+| `prim.get {prim}`, `prim.children {prim}` | | a prim (type, visibility, instance, its children's count, whether it has payloads and they are loaded, references, variant sets, an over in the edit target, local transform, the engine's attributes with where an edit of each goes, their role and allowed tokens, its variant sets, the layers holding an opinion on it strongest first), the prims under one (`/` for the root's, prims whose payloads aren't loaded among them) |
 | `prim.setTransform {prim, translate?, rotate?, scale?, matrix?}` | `transform <prim> <x> <y> <z>` | author a local transform; rotate in degrees, X then Y then Z; the matrix column-major |
 | `prim.setVisible {prim, visible}` | `visible <prim> on\|off` | author visibility |
 | `prim.setAttribute {prim, name, value}` | `attr <prim> <name> <value>` | author an attribute the engine reads where its strongest opinion is; the console's value is JSON, or a string |
+| `prim.clearAttribute {prim, name}` | `clear <prim> <name>` | remove an attribute's strongest opinion from the layer holding it, so the next weaker one or the schema's fallback shows; refused when none authors it |
 | `prim.setVariant {prim, set, variant}` | `variant <prim> <set> <variant>` | select a variant, in the edit target |
+| `scene.find {text, limit?}` | `find <text>` | the loaded prims whose name or type holds the text, case ignored: `{paths, total}`; no payload is opened, an instance's children aren't searched |
+| `scene.filter {text}` | `filter <text>` | set the Scene pane's filter to what `scene.find` finds; empty shows the whole tree. The `editor` record has `filter` and `filterMatches` |
 | `selection.set {prim}` | `select <prim>` | select; answers what was selected |
 | `edit.undo`, `edit.redo` | `undo`, `redo` | answer the edit undone or redone |
 
@@ -246,13 +249,24 @@ the shortcuts. The view keeps what acts on the picture: flying, picking, the giz
   every cvar of the view twice a second (`cvar.get`) and sets them with `cvar.set`; the icons are `uiwidgets::Icon`, drawn as shapes. The mouse over the image and the keys while the
   pane has focus go to the view: fly with the right button and WASD, click to pick, the gizmos. A size fixed by `viewpane.resize` is fitted
   into the pane, its aspect kept.
-- **Scene**: the prim tree, a visibility box per imageable prim, *load* or *unload* on a prim with payloads (marked "not loaded" until they
-  are). Only expanded prims are read from the stage, and only again when it changed, so a large scene costs what is open, and a frame with
-  nothing changed reads nothing from USD. A selection from a view or an agent opens the tree down to it.
-- **Properties**: the selected prim's visibility, translate, rotate and scale; a field is authored as one edit when it is let go, and the
-  views show it as it is dragged. Then the
-  attributes the engine reads, each as text (JSON; a string bare) authored on Enter, a bool as a checkbox, a long array by its length, the
-  tooltip saying where an edit goes; and a combo per variant set.
+- **Scene**: a filter line over the prim tree (`scene.filter`: the matches and the prims above them, opened down to them, those above
+  dimmed). The tree is a table, a prim a row: its kind's icon in its kind's colour (groups, geometry, point instancers, shading, lights,
+  cameras, LOD heuristics), its name, its children's count while closed, and chips for its composition: `inst` (an instance), `ref`
+  (references), `var` (variant sets), `over` (the edit target overrides it). On the right, a payload icon on a prim with payloads (dim until
+  they are loaded; a click loads or unloads them) and an eye on an imageable prim (closed while hidden; a click shows or hides it). A prim not
+  shown is dimmed. The Type column is hidden at first; the header's right-click menu shows it, and a row's tooltip has its path and type. A
+  row's right-click menu: Select, Frame, Select Parent, Hide or Show, Load or Unload Payloads, Copy Path. Only expanded prims are read from
+  the stage, and only again when it changed, so a large scene costs what is open, and a frame with nothing changed reads nothing from USD. A
+  selection from a view or an agent opens the tree down to it.
+- **Properties**: a header (the kind's icon, the name, the path as links selecting each prim above it, the type, the children's count, the
+  composition's chips), then sections that fold: Transform (translate, rotate and scale as X, Y and Z fields marked in the gizmo's axis
+  colours; a field is authored as one edit when it is let go, and the views show it as it is dragged), Display (visibility), Variants (a list
+  per variant set), a section per namespace of the attributes the engine reads (`inputs:`, `lod:`, `streaming:`, the rest as Attributes,
+  each row named without it), and Composition (the layers holding an opinion on the prim, strongest first, the edit target marked). An
+  attribute's value is bright when authored and dim when it is the schema's fallback (a `fallback` chip); a chip names the layer when it is
+  authored somewhere other than the edit target, where an edit goes; a button removes the opinion (`prim.clearAttribute`). Numbers and vectors
+  are drag fields, a colour a swatch with its numbers, a token with allowed values a list, a bool a checkbox, anything else text (JSON; a
+  string bare) authored on Enter; a long array is shown by its length. A drag or a pick is authored once it is let go, as one edit.
 - **Layers**: the layer stack, the edit target, what is edited and not saved, Save; and the assets outside the stack an attribute edit
   wrote to.
 - **History**: the edits, oldest first; undone ones greyed until a new edit drops them.

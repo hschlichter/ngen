@@ -59,9 +59,14 @@ a Copy button for the tool's toolbar.
 `Icon` names an icon drawn as lines and shapes into the draw list, in the text colour, at any size, so no font or image file holds it:
 `Windows` (two windows), `Overlays` (three stacked layers), `ViewMode` (a sphere half in shadow), `Reconnect` (a circular arrow), and the
 gizmo tools': `Select` (a mouse pointer), `Move` (arrows to the four sides), `Rotate` (an orbit round an upright axis) and `Scale` (a small
-box in a large one, an arrow between their corners).
+box in a large one, an arrow between their corners). A prim's kind: `Xform` (three axes), `Scope` (a folder), `Prim` (a hollow diamond, no
+type), `Mesh` (a cube), `Subset` (a square a quarter filled), `Instancer` (four small squares), `Material` (a sphere), `Shader` (a node),
+`Light` (a sun), `Camera` (a film camera), `Lod` (three bars, each shorter). States and actions: `Eye`, `EyeClosed`, `Payload` (a box with an
+arrow into it) and `Revert` (a curved arrow back).
 `drawIcon` draws one in a square; `iconButton(id, icon, tooltip, on)` is a square button the frame's height with the icon in it, drawn pressed
-when `on`. ngen-editor's toolbar uses them for the gizmo tools, and its 3D View pane for the view's toolbar. A new icon is a case in `drawIcon`, drawn in the unit square.
+when `on`; `icon(icon, colour)` is the icon as an item in a row of text; `smallIconButton(id, icon, colour, tooltip)` a button with no frame
+the text line's height, for a row of a list or a tree. ngen-editor's toolbar uses them for the gizmo tools, its 3D View pane for the view's
+toolbar, and its Scene and Properties panes for the prims' kinds, visibility, payloads and removing an opinion. A new icon is a case in `drawIcon`, drawn in the unit square.
 
 ## Files
 

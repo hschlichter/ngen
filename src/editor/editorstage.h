@@ -32,13 +32,29 @@ struct EditorLayer {
 // authors it.
 struct EditorAttribute {
     std::string name;
-    std::string type;      // its value type as USD names it: "float[]", "token", ...
-    nlohmann::json value;  // null when it has no value, or its type is one the editor doesn't read
-    bool editable = false; // its type is one the editor converts
-    size_t count = 0;      // an array's length
-    bool authored = false; // a layer authors it; else the value is the schema's fallback
-    std::string layer;     // where an edit goes: the layer's name (relative to the working directory)
-    std::string specPath;  // and the prim's path in it
+    std::string type;                       // its value type as USD names it: "float[]", "token", ...
+    nlohmann::json value;                   // null when it has no value, or its type is one the editor doesn't read
+    bool editable = false;                  // its type is one the editor converts
+    size_t count = 0;                       // an array's length
+    bool authored = false;                  // a layer authors it; else the value is the schema's fallback
+    std::string layer;                      // where an edit goes: the layer's name (relative to the working directory)
+    std::string specPath;                   // and the prim's path in it
+    std::string role;                       // its type's role as USD names it ("Color", "Point", "Normal", "Vector", ...); empty for none
+    std::vector<std::string> allowedTokens; // the tokens its schema allows, for a token; empty when any is
+};
+
+// One layer's opinion on a prim: a spec for it in a layer the stage composes, strongest first as USD's prim stack has them.
+struct EditorOpinion {
+    std::string layer;     // the layer's name (relative to the working directory)
+    std::string specPath;  // the prim's path in that layer: another path in a referenced asset's file
+    std::string specifier; // def, over or class
+    bool editTarget = false;
+};
+
+// The prims whose name or type holds a text: what the Scene pane's filter shows, scene.find answers.
+struct EditorFind {
+    std::vector<std::string> paths; // in the stage's order, at most the limit asked for
+    size_t total = 0;               // every match, past the limit too
 };
 
 // A LOD heuristic as the scene authors it: one per place its thresholds are authored, however many placements reach it (an instanced asset's
@@ -71,8 +87,12 @@ struct EditorPrim {
     bool instance = false; // an instanceable prim: what is under it isn't editable
     bool active = true;
     bool hasChildren = false;
-    bool payload = false; // it authors payloads
-    bool loaded = true;   // its payloads are loaded (true for a prim with none)
+    uint32_t childCount = 0; // the children the tree lists (children())
+    bool payload = false;    // it authors payloads
+    bool loaded = true;      // its payloads are loaded (true for a prim with none)
+    bool references = false; // it authors references
+    bool variants = false;   // it has variant sets
+    bool over = false;       // the edit target holds an over for it: an opinion on a prim a weaker layer or an asset defines
 };
 
 // Work on the stage that ran on its own thread: a scene opened, or a prim's payloads loaded or unloaded.
@@ -157,6 +177,14 @@ public:
     // Authors an attribute's value (JSON: a number, a string, a bool, or an array of them, as its type takes) into `layer` at `specPath`,
     // where attribute() says an edit goes. The type is the attribute's on the stage; an error says when the value doesn't fit it.
     auto setAttribute(const std::string& path, const std::string& name, const nlohmann::json& value, const std::string& layer, const std::string& specPath) -> std::optional<std::string>;
+    // Removes an attribute's opinion from `layer` at `specPath`: its default value, and the attribute's spec when nothing else is left in it,
+    // so the next weaker opinion or the schema's fallback shows. An error when the layer holds none.
+    auto clearAttribute(const std::string& path, const std::string& name, const std::string& layer, const std::string& specPath) -> std::optional<std::string>;
+    // The layers holding an opinion on the prim, strongest first.
+    auto opinions(const std::string& path) const -> std::vector<EditorOpinion>;
+    // The loaded prims (no payload opened for it, an instance's children not walked) whose name or type holds `text`, case ignored; at most
+    // `limit` paths.
+    auto find(const std::string& text, size_t limit) const -> EditorFind;
 
     // The scene's LOD heuristics, in what is loaded, instances included; a heuristic authored once is listed once. Read on the stage's thread
     // after an open or a load (every prim is read); an edit reads again the values under it, and a variant selection all of them, when next

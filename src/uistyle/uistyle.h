@@ -13,6 +13,21 @@ inline constexpr ImVec4 addedColor(0x73 / 255.0f, 0xc9 / 255.0f, 0x91 / 255.0f, 
 inline constexpr ImVec4 changedColor(0xe2 / 255.0f, 0xc0 / 255.0f, 0x8d / 255.0f, 1.0f);
 inline constexpr ImVec4 removedColor(0xf2 / 255.0f, 0x77 / 255.0f, 0x7a / 255.0f, 1.0f);
 
+// The colours of a prim's kind, in the editor's Scene and Properties panes, each drawn with its icon so the kind is never told by colour
+// alone: groups (Xform, Scope), geometry, point instancers, shading (materials, shaders), lights, cameras and LOD heuristics.
+inline constexpr ImVec4 groupColor(0x9a / 255.0f, 0xa8 / 255.0f, 0xb8 / 255.0f, 1.0f);
+inline constexpr ImVec4 geometryColor(0xe6 / 255.0f, 0xa4 / 255.0f, 0x6a / 255.0f, 1.0f);
+inline constexpr ImVec4 instancerColor(0xc2 / 255.0f, 0x94 / 255.0f, 0xe8 / 255.0f, 1.0f);
+inline constexpr ImVec4 shadingColor(0xe4 / 255.0f, 0x86 / 255.0f, 0xb4 / 255.0f, 1.0f);
+inline constexpr ImVec4 lightColor(0xf0 / 255.0f, 0xd2 / 255.0f, 0x64 / 255.0f, 1.0f);
+inline constexpr ImVec4 cameraColor(0x84 / 255.0f, 0xcc / 255.0f, 0x8c / 255.0f, 1.0f);
+inline constexpr ImVec4 lodColor(0x8c / 255.0f, 0xaa / 255.0f, 0xfa / 255.0f, 1.0f);
+
+// The axes' colours, as the gizmos draw them, a little softer: X red, Y green, Z blue.
+inline constexpr ImVec4 axisXColor(0xf0 / 255.0f, 0x64 / 255.0f, 0x64 / 255.0f, 1.0f);
+inline constexpr ImVec4 axisYColor(0x78 / 255.0f, 0xd2 / 255.0f, 0x6e / 255.0f, 1.0f);
+inline constexpr ImVec4 axisZColor(0x64 / 255.0f, 0x96 / 255.0f, 0xff / 255.0f, 1.0f);
+
 // Sets the style and loads the fonts into the current ImGui context. Call once, after ImGui::CreateContext() and before the first frame.
 auto apply() -> void;
 // The hosted view's look, after apply(): a view the editor shows in its 3D View pane draws near black, its windows a little see-through, with
@@ -57,6 +72,21 @@ auto radioButton(const char* label, int* value, int buttonValue) -> bool;
 auto sliderScalar(const char* label, ImGuiDataType type, void* value, const void* min, const void* max, const char* format = nullptr, ImGuiSliderFlags flags = 0) -> bool;
 auto sliderFloat(const char* label, float* value, float min, float max, const char* format = "%.3f", ImGuiSliderFlags flags = 0) -> bool;
 auto sliderInt(const char* label, int* value, int min, int max, const char* format = "%d", ImGuiSliderFlags flags = 0) -> bool;
+
+// A chip: a short word in a colour on a tint of it, rounded, the text line's height; a badge in a row (instance, ref, over) or a layer's name
+// beside a value. The tooltip shows while hovered.
+auto chip(const char* text, ImVec4 color, std::string_view tooltip = {}) -> void;
+// The width chip() takes for the text.
+auto chipWidth(const char* text) -> float;
+
+// Three numbers as three drag fields side by side, filling the width, each marked on its left by its axis's colour (X, Y, Z). What the
+// fields did this frame: a value changed, one is being dragged or typed in, one was let go after a change (when an edit is authored).
+struct AxesEdit {
+    bool changed = false;
+    bool active = false;
+    bool released = false;
+};
+auto dragAxes(const char* id, float* values, float speed, const char* format = "%.3f") -> AxesEdit;
 
 // Begins a property grid, an inspector's layout of settings: one row per setting, its name on the left in a dimmer colour, its widget
 // filling the right. Rows come from property(); end the grid with endProperties() when this returns true.

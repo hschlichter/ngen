@@ -18,6 +18,7 @@ struct EditorEdit {
         Visibility,
         Attribute,
         Variant,
+        Clear, // an attribute's opinion removed from the layer of its strongest opinion
     };
     Kind kind = Kind::Transform;
     std::string path;
@@ -69,6 +70,9 @@ public:
     // An attribute the engine reads, authored where its strongest opinion is (EditorAttribute): a heuristic's thresholds in the asset that
     // authors them, so every placement of the asset takes them. Refused for an attribute the engine doesn't read.
     auto setAttribute(const std::string& path, const std::string& name, const nlohmann::json& value) -> std::optional<std::string>;
+    // Removes an attribute's strongest opinion (the engine's attributes only), so the next weaker one or the schema's fallback shows.
+    // Refused when no layer authors it.
+    auto clearAttribute(const std::string& path, const std::string& name) -> std::optional<std::string>;
     // A variant selection, in the edit target.
     auto setVariant(const std::string& path, const std::string& set, const std::string& variant) -> std::optional<std::string>;
     auto undo() -> std::optional<std::string>;
@@ -93,6 +97,15 @@ public:
     auto selection() const -> const std::string& { return selected; }
     // Moves on each time the selection changes, so the views can be told.
     auto selectionRevision() const -> uint64_t { return selectedRevision; }
+
+    // The Scene pane's filter: the prims whose name or type holds the text (EditorStage::find), found again when the stage changes. Empty
+    // text shows the whole tree.
+    static constexpr size_t filterLimit = 2000;
+    auto setFilter(const std::string& text) -> void;
+    auto filter() const -> const std::string& { return filterText; }
+    auto filterMatches() const -> const EditorFind& { return filterFound; }
+    // Moves on each time the matches are found again.
+    auto filterGeneration() const -> uint64_t { return filterFoundGeneration; }
 
 private:
     struct Queued {
@@ -120,4 +133,8 @@ private:
     std::deque<Queued> waiting;
     std::optional<std::string> lastQueued;
     std::vector<std::pair<std::string, glm::mat4>> previews;
+    std::string filterText;
+    EditorFind filterFound;
+    uint64_t filterFoundGeneration = 0;
+    uint64_t filterRevision = 0; // the stage's revision filterFound was found at
 };

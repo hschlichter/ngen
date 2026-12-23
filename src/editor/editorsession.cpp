@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <format>
+#include <limits>
 #include <utility>
 
 namespace {
@@ -21,6 +22,8 @@ auto describe(const EditorEdit& edit) -> std::string {
             return std::format("set {}.{} to {}", edit.path, edit.name, edit.valueAfter.dump());
         case EditorEdit::Kind::Variant:
             return std::format("select {} {} on {}", edit.name, edit.valueAfter.get<std::string>(), edit.path);
+        case EditorEdit::Kind::Clear:
+            return std::format("clear {}.{}", edit.path, edit.name);
         case EditorEdit::Kind::Transform:
             break;
     }
@@ -35,6 +38,8 @@ auto kindName(EditorEdit::Kind kind) -> const char* {
             return "attribute";
         case EditorEdit::Kind::Variant:
             return "variant";
+        case EditorEdit::Kind::Clear:
+            return "clear";
         case EditorEdit::Kind::Transform:
             break;
     }
@@ -77,6 +82,10 @@ auto EditorSession::update() -> void {
                 .text(std::format("{} {}'s payloads in {:.0f} ms", load ? "loaded" : "unloaded", done->path, done->ms))
                 .field("ms", done->ms);
         }
+    }
+    // The filter's matches, found again when the stage changed (an edit, a load) and is idle.
+    if (!filterText.empty() && !editorStage.busy() && editorStage.revision() != filterRevision) {
+        setFilter(filterText);
     }
     // The calls queued for the stage, in order, until one starts work on it again.
     while (!waiting.empty() && !editorStage.busy()) {
@@ -185,6 +194,39 @@ auto EditorSession::setAttribute(const std::string& path, const std::string& nam
     });
 }
 
+auto EditorSession::clearAttribute(const std::string& path, const std::string& name) -> std::optional<std::string> {
+    if (!isEngineAttribute(name)) {
+        return std::format("{} isn't one of the attributes a layer pack keeps, which are those the editor edits", name);
+    }
+    if (deferred(path, std::format("clear {}.{}", path, name), [this, path, name] { return clearAttribute(path, name); })) {
+        return std::nullopt;
+    }
+    auto attribute = editorStage.attribute(path, name);
+    if (!attribute) {
+        return std::format("{} has no attribute {}", path, name);
+    }
+    if (!attribute->authored) {
+        return std::format("{}.{} isn't authored: its value is the schema's fallback", path, name);
+    }
+    return record({
+        .kind = EditorEdit::Kind::Clear,
+        .path = path,
+        .layer = attribute->layer,
+        .specPath = attribute->specPath,
+        .name = name,
+        .valueBefore = attribute->value,
+        .valueAfter = nullptr,
+    });
+}
+
+auto EditorSession::setFilter(const std::string& text) -> void {
+    filterText = text;
+    filterFound = editorStage.find(text, filterLimit);
+    filterFoundGeneration++;
+    // While the stage is busy there is none to search: update() finds them once it is back.
+    filterRevision = editorStage.busy() ? std::numeric_limits<uint64_t>::max() : editorStage.revision();
+}
+
 auto EditorSession::setVariant(const std::string& path, const std::string& set, const std::string& variant) -> std::optional<std::string> {
     if (deferred(path, std::format("select {} {} on {}", set, variant, path), [this, path, set, variant] { return setVariant(path, set, variant); })) {
         return std::nullopt;
@@ -272,6 +314,9 @@ auto EditorSession::apply(EditorEdit& edit, bool forward, const char* event) -> 
                 break;
             case EditorEdit::Kind::Variant:
                 error = editorStage.setVariant(edit.path, edit.name, edit.valueAfter.get<std::string>());
+                break;
+            case EditorEdit::Kind::Clear:
+                error = editorStage.clearAttribute(edit.path, edit.name, edit.layer, edit.specPath);
                 break;
         }
         if (!error) {

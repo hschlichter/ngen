@@ -5,6 +5,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
@@ -450,6 +451,48 @@ auto sliderFloat(const char* label, float* value, float min, float max, const ch
 
 auto sliderInt(const char* label, int* value, int min, int max, const char* format, ImGuiSliderFlags flags) -> bool {
     return sliderScalar(label, ImGuiDataType_S32, value, &min, &max, format, flags);
+}
+
+auto chipWidth(const char* text) -> float {
+    return ImGui::CalcTextSize(text).x + 2.0f * std::floor(ImGui::GetFontSize() * 0.35f);
+}
+
+auto chip(const char* text, ImVec4 color, std::string_view tooltip) -> void {
+    auto size = ImVec2(chipWidth(text), ImGui::GetTextLineHeight());
+    auto min = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(size);
+    auto* drawList = ImGui::GetWindowDrawList();
+    auto max = ImVec2(min.x + size.x, min.y + size.y);
+    drawList->AddRectFilled(min, max, ImGui::GetColorU32(withAlpha(color, 0.16f)), size.y * 0.3f);
+    drawList->AddText(ImVec2(min.x + std::floor(ImGui::GetFontSize() * 0.35f), min.y), ImGui::GetColorU32(color), text);
+    if (!tooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        ImGui::SetTooltip("%.*s", (int) tooltip.size(), tooltip.data());
+    }
+}
+
+auto dragAxes(const char* id, float* values, float speed, const char* format) -> AxesEdit {
+    AxesEdit out;
+    constexpr std::array<ImVec4, 3> colors = {axisXColor, axisYColor, axisZColor};
+    constexpr std::array<const char*, 3> ids = {"##x", "##y", "##z"};
+    float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+    float width = std::floor((ImGui::CalcItemWidth() - 2.0f * spacing) / 3.0f);
+    ImGui::PushID(id);
+    for (int i = 0; i < 3; i++) {
+        if (i > 0) {
+            ImGui::SameLine(0.0f, spacing);
+        }
+        ImGui::SetNextItemWidth(width);
+        out.changed = ImGui::DragFloat(ids[i], &values[i], speed, 0.0f, 0.0f, format) || out.changed;
+        out.active = out.active || ImGui::IsItemActive();
+        out.released = out.released || ImGui::IsItemDeactivatedAfterEdit();
+        // The axis's mark: a bar down the field's left edge, inside its rounding.
+        auto min = ImGui::GetItemRectMin();
+        auto max = ImGui::GetItemRectMax();
+        float bar = std::max(2.0f, std::floor(ImGui::GetFontSize() * 0.18f));
+        ImGui::GetWindowDrawList()->AddRectFilled(min, ImVec2(min.x + bar, max.y), ImGui::GetColorU32(colors[i]), ImGui::GetStyle().FrameRounding, ImDrawFlags_RoundCornersLeft);
+    }
+    ImGui::PopID();
+    return out;
 }
 
 auto beginProperties(const char* id) -> bool {

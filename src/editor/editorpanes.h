@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -21,10 +23,10 @@ class EditorViews;
 class ViewControls;
 class ViewPane;
 
-// The editor's window in the app shell (src/editor/README.md): a menu bar (File, Edit, Debug: the hosted view's windows, Window: the panes), a
-// toolbar (back and forward through the selections, the gizmo tool, undo, redo, save, the scene and its edit target, what runs, the pane
-// buttons), the panes, and a status line (the hosted view's, the asset server's). The panes: Scene (the prim tree), 3D View (the hosted
-// ngen-view, ViewPane), Properties (the selected prim's transform, visibility, the attributes the engine reads and its variant sets), Layers
+// The editor's window in the app shell (src/editor/README.md): a menu bar (File, Edit, Window: the panes), a toolbar (back and forward
+// through the selections, the gizmo tool, undo, redo, save, the scene and its edit target, what runs), the panes, and a status line (the hosted view's, the asset server's). The panes: Scene (the prim tree as a table, filtered,
+// with each prim's kind, composition, payloads and visibility), 3D View (the hosted ngen-view, ViewPane), Properties (the selected prim in
+// sections: its transform, visibility, variant sets, the attributes the engine reads with where each comes from, and its opinions), Layers
 // (the layer stack: edit target, dirty, save; and the assets an attribute edit wrote to), History (the edits, undone ones greyed), LOD and
 // Streaming (the scene's heuristics, their thresholds and radii edited), Camera (the hosted view's camera and bookmarks) and Assets (the
 // asset server: packing, requests, cache, log). Every edit goes through EditorSession, as the RPC methods' do.
@@ -58,10 +60,19 @@ private:
     auto drawConsole(appshell::Shell& shell, EditorConsole& console) -> void;
     // The 3D View pane's buttons: the view's windows, its overlays and its view mode, each a popup.
     auto drawViewToolbar(ViewControls& controls) -> void;
-    auto drawTree(EditorSession& session, const std::string& path, int depth) -> void;
+    auto drawScene(EditorSession& session, ViewControls& controls) -> void;
+    auto drawTree(EditorSession& session, ViewControls& controls, const std::string& path, int depth, bool filtering) -> void;
+    // A row's right-click menu in the Scene pane.
+    auto drawPrimMenu(EditorSession& session, ViewControls& controls, const EditorPrim& prim) -> void;
     auto drawProperties(EditorSession& session) -> void;
+    auto drawPrimHeader(EditorSession& session, const EditorPrim& prim) -> void;
     auto drawAttributes(EditorSession& session, const std::string& path) -> void;
+    // One attribute's row; `chips` is the width of the column its chip goes in, `typing` is set to its name while its text field is typed in.
+    auto drawAttribute(EditorSession& session, const std::string& path, const EditorAttribute& attribute, const std::string& label, float chips, std::string& typing) -> void;
+    // The chip naming where an attribute's value comes from: "fallback", the layer's file when it isn't the edit target, or none.
+    auto sourceChip(const EditorAttribute& attribute) const -> std::string;
     auto drawVariants(EditorSession& session, const std::string& path) -> void;
+    auto drawComposition() -> void;
     auto drawLayers(EditorSession& session) -> void;
     auto drawHistory(EditorSession& session) -> void;
     auto shortcuts(EditorSession& session) -> void;
@@ -89,6 +100,15 @@ private:
     std::string attributesPath;
     std::map<std::string, std::array<char, 1024>> attributeText;
     std::string attributeTyping;
+    // A drag or a pick in an attribute's field: its value is the pane's own (attributePending) until nothing is held, then it is authored.
+    std::string attributeEditName;
+    std::optional<std::pair<std::string, nlohmann::json>> attributePending;
+    // The Scene pane's filter as typed, and the matches and the prims above them, as of the session's filterGeneration.
+    std::array<char, 256> sceneFilter = {};
+    bool sceneFilterTyping = false;
+    uint64_t filterSeen = std::numeric_limits<uint64_t>::max();
+    std::set<std::string> filterMatches;
+    std::set<std::string> filterAncestors;
     std::string lastError;
     // What was read from the stage at cachedRevision: the tree's children by parent path, the layers and the edit target, and the selected
     // prim's properties.
@@ -104,6 +124,7 @@ private:
         std::optional<EditorTransform> transform;
         std::vector<EditorAttribute> attributes;
         std::vector<EditorVariantSet> variantSets;
+        std::vector<EditorOpinion> opinions;
     };
     Properties properties;
     uint64_t revealRevision = 0; // the selection the tree last opened down to

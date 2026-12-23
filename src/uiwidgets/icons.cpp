@@ -124,6 +124,153 @@ auto drawScale(ImDrawList* drawList, const Square& square, ImU32 colour, float t
     arrowhead(drawList, square.at(0.80f, 0.20f), ImVec2(0.7071f, -0.7071f), 0.26f * square.size, colour);
 }
 
+auto drawXform(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // Three axes from a corner: up, right, and towards the viewer down to the left.
+    auto origin = square.at(0.36f, 0.64f);
+    float head = 0.22f * square.size;
+    drawList->AddLine(origin, square.at(0.36f, 0.20f), colour, thickness);
+    arrowhead(drawList, square.at(0.36f, 0.04f), ImVec2(0.0f, -1.0f), head, colour);
+    drawList->AddLine(origin, square.at(0.80f, 0.64f), colour, thickness);
+    arrowhead(drawList, square.at(0.96f, 0.64f), ImVec2(1.0f, 0.0f), head, colour);
+    drawList->AddLine(origin, square.at(0.08f, 0.92f), colour, thickness);
+}
+
+auto drawScope(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A folder: its tab filled, its body outlined.
+    drawList->AddRectFilled(square.at(0.08f, 0.16f), square.at(0.44f, 0.30f), colour, 0.06f * square.size);
+    drawList->AddRect(square.at(0.08f, 0.28f), square.at(0.92f, 0.86f), colour, 0.06f * square.size, ImDrawFlags_None, thickness);
+}
+
+auto drawPrim(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    drawList->AddQuad(square.at(0.5f, 0.10f), square.at(0.90f, 0.5f), square.at(0.5f, 0.90f), square.at(0.10f, 0.5f), colour, thickness);
+}
+
+auto drawMesh(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A cube seen from above a corner: its top face filled, its outline and the edges down from its near corner.
+    auto top = square.at(0.5f, 0.06f);
+    auto upperRight = square.at(0.90f, 0.27f);
+    auto lowerRight = square.at(0.90f, 0.73f);
+    auto bottom = square.at(0.5f, 0.94f);
+    auto lowerLeft = square.at(0.10f, 0.73f);
+    auto upperLeft = square.at(0.10f, 0.27f);
+    auto near = square.at(0.5f, 0.48f);
+    drawList->AddQuadFilled(top, upperRight, near, upperLeft, colour);
+    std::array<ImVec2, 6> outline = {top, upperRight, lowerRight, bottom, lowerLeft, upperLeft};
+    drawList->AddPolyline(outline.data(), (int) outline.size(), colour, ImDrawFlags_Closed, thickness);
+    drawList->AddLine(near, bottom, colour, thickness);
+}
+
+auto drawSubset(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    drawList->AddRect(square.at(0.12f, 0.12f), square.at(0.88f, 0.88f), colour, 0.0f, ImDrawFlags_None, thickness);
+    drawList->AddRectFilled(square.at(0.12f, 0.50f), square.at(0.50f, 0.88f), colour);
+}
+
+auto drawInstancer(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    (void) thickness;
+    for (float y : {0.10f, 0.56f}) {
+        for (float x : {0.10f, 0.56f}) {
+            drawList->AddRectFilled(square.at(x, y), square.at(x + 0.34f, y + 0.34f), colour, 0.05f * square.size);
+        }
+    }
+}
+
+auto drawMaterial(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A sphere: its outline, its lower half filled, a highlight up and to the left.
+    auto centre = square.at(0.5f, 0.5f);
+    float radius = 0.42f * square.size;
+    drawList->AddCircle(centre, radius, colour, 0, thickness);
+    drawList->PathArcTo(centre, radius, 0.0f, std::numbers::pi_v<float>);
+    drawList->PathFillConvex(colour);
+    drawList->AddCircleFilled(square.at(0.36f, 0.32f), 0.09f * square.size, colour);
+}
+
+auto drawShader(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A node: a box, two inputs on its left and an output on its right.
+    drawList->AddRect(square.at(0.26f, 0.18f), square.at(0.74f, 0.82f), colour, 0.08f * square.size, ImDrawFlags_None, thickness);
+    float dot = 0.08f * square.size;
+    drawList->AddLine(square.at(0.06f, 0.38f), square.at(0.26f, 0.38f), colour, thickness);
+    drawList->AddLine(square.at(0.06f, 0.62f), square.at(0.26f, 0.62f), colour, thickness);
+    drawList->AddLine(square.at(0.74f, 0.5f), square.at(0.94f, 0.5f), colour, thickness);
+    drawList->AddCircleFilled(square.at(0.06f, 0.38f), dot, colour);
+    drawList->AddCircleFilled(square.at(0.06f, 0.62f), dot, colour);
+    drawList->AddCircleFilled(square.at(0.94f, 0.5f), dot, colour);
+}
+
+auto drawLight(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A sun: a disc and eight rays.
+    auto centre = square.at(0.5f, 0.5f);
+    drawList->AddCircleFilled(centre, 0.20f * square.size, colour);
+    for (int i = 0; i < 8; i++) {
+        float angle = (float) i * std::numbers::pi_v<float> * 0.25f;
+        auto direction = ImVec2(std::cos(angle), std::sin(angle));
+        auto from = ImVec2(centre.x + direction.x * 0.31f * square.size, centre.y + direction.y * 0.31f * square.size);
+        auto to = ImVec2(centre.x + direction.x * 0.46f * square.size, centre.y + direction.y * 0.46f * square.size);
+        drawList->AddLine(from, to, colour, thickness);
+    }
+}
+
+auto drawCamera(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A film camera: two reels on top, the body, and the lens's cone to the right.
+    drawList->AddCircle(square.at(0.22f, 0.24f), 0.13f * square.size, colour, 0, thickness);
+    drawList->AddCircle(square.at(0.50f, 0.24f), 0.13f * square.size, colour, 0, thickness);
+    drawList->AddRectFilled(square.at(0.06f, 0.42f), square.at(0.66f, 0.86f), colour, 0.05f * square.size);
+    drawList->AddTriangleFilled(square.at(0.66f, 0.64f), square.at(0.96f, 0.44f), square.at(0.96f, 0.84f), colour);
+}
+
+auto drawLod(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    (void) thickness;
+    drawList->AddRectFilled(square.at(0.08f, 0.08f), square.at(0.30f, 0.92f), colour);
+    drawList->AddRectFilled(square.at(0.39f, 0.36f), square.at(0.61f, 0.92f), colour);
+    drawList->AddRectFilled(square.at(0.70f, 0.62f), square.at(0.92f, 0.92f), colour);
+}
+
+// The curve of an eye's lid, from its left corner to its right: `height` above (negative) or below the middle at the centre.
+auto eyelid(ImDrawList* drawList, const Square& square, float height) -> void {
+    constexpr int segments = 12;
+    for (int i = 0; i <= segments; i++) {
+        float t = (float) i / (float) segments;
+        drawList->PathLineTo(square.at(0.04f + 0.92f * t, 0.5f + height * std::sin(std::numbers::pi_v<float> * t)));
+    }
+}
+
+auto drawEye(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    eyelid(drawList, square, -0.34f);
+    drawList->PathStroke(colour, ImDrawFlags_None, thickness);
+    eyelid(drawList, square, 0.34f);
+    drawList->PathStroke(colour, ImDrawFlags_None, thickness);
+    drawList->AddCircleFilled(square.at(0.5f, 0.5f), 0.17f * square.size, colour);
+}
+
+auto drawEyeClosed(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // The lower lid alone, and three lashes down from it.
+    eyelid(drawList, square, 0.20f);
+    drawList->PathStroke(colour, ImDrawFlags_None, thickness);
+    drawList->AddLine(square.at(0.5f, 0.70f), square.at(0.5f, 0.90f), colour, thickness);
+    drawList->AddLine(square.at(0.26f, 0.64f), square.at(0.16f, 0.82f), colour, thickness);
+    drawList->AddLine(square.at(0.74f, 0.64f), square.at(0.84f, 0.82f), colour, thickness);
+}
+
+auto drawPayload(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // An open box, and an arrow down into it.
+    std::array<ImVec2, 4> box = {square.at(0.10f, 0.46f), square.at(0.10f, 0.92f), square.at(0.90f, 0.92f), square.at(0.90f, 0.46f)};
+    drawList->AddPolyline(box.data(), (int) box.size(), colour, ImDrawFlags_None, thickness);
+    drawList->AddLine(square.at(0.5f, 0.04f), square.at(0.5f, 0.50f), colour, thickness);
+    arrowhead(drawList, square.at(0.5f, 0.74f), ImVec2(0.0f, 1.0f), 0.30f * square.size, colour);
+}
+
+auto drawRevert(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // From the lower right, up over the top and down on the left, ending in an arrowhead pointing down.
+    auto centre = square.at(0.54f, 0.56f);
+    float radius = 0.34f * square.size;
+    float pi = std::numbers::pi_v<float>;
+    float start = pi * 0.30f;
+    float end = -pi;
+    drawList->PathArcTo(centre, radius, start, end);
+    drawList->PathStroke(colour, ImDrawFlags_None, thickness);
+    auto tip = ImVec2(centre.x + std::cos(end) * radius, centre.y + std::sin(end) * radius + 0.20f * square.size);
+    arrowhead(drawList, tip, ImVec2(0.0f, 1.0f), 0.28f * square.size, colour);
+}
+
 } // namespace
 
 auto drawIcon(ImDrawList* drawList, ImVec2 min, float size, Icon icon, ImU32 colour) -> void {
@@ -154,6 +301,51 @@ auto drawIcon(ImDrawList* drawList, ImVec2 min, float size, Icon icon, ImU32 col
         case Icon::Scale:
             drawScale(drawList, square, colour, thickness);
             break;
+        case Icon::Xform:
+            drawXform(drawList, square, colour, thickness);
+            break;
+        case Icon::Scope:
+            drawScope(drawList, square, colour, thickness);
+            break;
+        case Icon::Prim:
+            drawPrim(drawList, square, colour, thickness);
+            break;
+        case Icon::Mesh:
+            drawMesh(drawList, square, colour, thickness);
+            break;
+        case Icon::Subset:
+            drawSubset(drawList, square, colour, thickness);
+            break;
+        case Icon::Instancer:
+            drawInstancer(drawList, square, colour, thickness);
+            break;
+        case Icon::Material:
+            drawMaterial(drawList, square, colour, thickness);
+            break;
+        case Icon::Shader:
+            drawShader(drawList, square, colour, thickness);
+            break;
+        case Icon::Light:
+            drawLight(drawList, square, colour, thickness);
+            break;
+        case Icon::Camera:
+            drawCamera(drawList, square, colour, thickness);
+            break;
+        case Icon::Lod:
+            drawLod(drawList, square, colour, thickness);
+            break;
+        case Icon::Eye:
+            drawEye(drawList, square, colour, thickness);
+            break;
+        case Icon::EyeClosed:
+            drawEyeClosed(drawList, square, colour, thickness);
+            break;
+        case Icon::Payload:
+            drawPayload(drawList, square, colour, thickness);
+            break;
+        case Icon::Revert:
+            drawRevert(drawList, square, colour, thickness);
+            break;
     }
 }
 
@@ -173,6 +365,30 @@ auto iconButton(const char* id, Icon icon, const char* tooltip, bool on) -> bool
     if (tooltip != nullptr && ImGui::IsItemHovered()) {
         ImGui::SetTooltip("%s", tooltip);
     }
+    return clicked;
+}
+
+auto icon(Icon icon, ImU32 colour, float size) -> void {
+    float side = size > 0.0f ? size : ImGui::GetTextLineHeight();
+    auto min = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(side, side));
+    float padding = std::floor(side * 0.08f);
+    drawIcon(ImGui::GetWindowDrawList(), ImVec2(min.x + padding, min.y + padding), side - 2.0f * padding, icon, colour);
+}
+
+auto smallIconButton(const char* id, Icon icon, ImU32 colour, const char* tooltip) -> bool {
+    float side = ImGui::GetTextLineHeight();
+    auto min = ImGui::GetCursorScreenPos();
+    bool clicked = ImGui::InvisibleButton(id, ImVec2(side, side));
+    auto* drawList = ImGui::GetWindowDrawList();
+    if (ImGui::IsItemHovered()) {
+        drawList->AddRectFilled(min, ImVec2(min.x + side, min.y + side), ImGui::GetColorU32(ImGuiCol_FrameBgHovered), 0.15f * side);
+        if (tooltip != nullptr) {
+            ImGui::SetTooltip("%s", tooltip);
+        }
+    }
+    float padding = std::floor(side * 0.12f);
+    drawIcon(drawList, ImVec2(min.x + padding, min.y + padding), side - 2.0f * padding, icon, colour);
     return clicked;
 }
 

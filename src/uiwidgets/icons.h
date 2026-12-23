@@ -14,6 +14,23 @@ enum class Icon {
     Move,      // arrows to the four sides: the move gizmo
     Rotate,    // two curved arrows round a centre: the rotate gizmo
     Scale,     // a small box in a large one, an arrow from one corner to the other: the scale gizmo
+    // A prim's kind, in the editor's Scene and Properties panes.
+    Xform,     // three axes from a corner: a transform
+    Scope,     // a folder: a group with no transform
+    Prim,      // a hollow diamond: a prim with no type, or one no other icon is for
+    Mesh,      // a cube: geometry
+    Subset,    // a square, a quarter of it filled: a part of a mesh (a GeomSubset)
+    Instancer, // four small squares: a point instancer
+    Material,  // a sphere, its lower half filled, a highlight: a material
+    Shader,    // a box with inputs on the left and an output on the right: a shader or a node graph
+    Light,     // a sun: a light
+    Camera,    // a film camera: a camera
+    Lod,       // three bars, each shorter: a LOD heuristic
+    // States and actions.
+    Eye,       // an open eye: shown
+    EyeClosed, // a closed eye: hidden
+    Payload,   // a box with an arrow into it: payloads, loaded or not
+    Revert,    // a curved arrow back to the left: remove what was authored
 };
 
 // Draws the icon in the square at `min`, `size` pixels a side.
@@ -22,5 +39,12 @@ auto drawIcon(ImDrawList* drawList, ImVec2 min, float size, Icon icon, ImU32 col
 // A square button the frame's height with the icon in it; `on` draws it as pressed (what it opens is open, what it shows is not the
 // default). The tooltip shows while hovered. True when clicked.
 auto iconButton(const char* id, Icon icon, const char* tooltip, bool on = false) -> bool;
+
+// The icon as an item the text line's height (or `size` pixels), at the cursor, in a colour: in a row of text.
+auto icon(Icon icon, ImU32 colour, float size = 0.0f) -> void;
+
+// A button with no frame, the text line's height, that is only the icon in a colour; hovered, a frame shows behind it. For a row of a list
+// or a tree, where a framed button would stand out. True when clicked.
+auto smallIconButton(const char* id, Icon icon, ImU32 colour, const char* tooltip) -> bool;
 
 } // namespace uiwidgets

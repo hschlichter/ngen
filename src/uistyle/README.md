@@ -25,6 +25,14 @@ record shows the style and no method changes it; the view's `view.ui.windows` sa
   `#40aac8` (`uistyle::hostedAccent()`), the colour the editor frames that picture in, apart from the editor's blue.
 - **Changes.** Added `#73c991`, changed `#e2c08d`, removed `#f2777a` (`uistyle::addedColor`, `changedColor`, `removedColor`), for a tool that
   marks what a change did. Each is drawn with its glyph (`+`, `~`, `−`), so a change is never told by colour alone.
+- **Prims' kinds.** Groups `#9aa8b8`, geometry `#e6a46a`, point instancers `#c294e8`, shading `#e486b4`, lights `#f0d264`, cameras
+  `#84cc8c`, LOD heuristics `#8caafa` (`uistyle::groupColor`, `geometryColor`, …), the colours of the editor's prim icons; each is drawn
+  with its icon (`uiwidgets::Icon`), so a kind is never told by colour alone.
+- **Axes.** X `#f06464`, Y `#78d26e`, Z `#6496ff` (`uistyle::axisXColor`, …), the gizmos' red, green and blue a little softer.
+  `uistyle::dragAxes()` draws three numbers as X, Y and Z drag fields side by side, each marked by a bar of its colour on its left edge, and
+  says whether a value changed, one is held, and one was let go after a change (where an edit is authored).
+- **Chips.** `uistyle::chip(text, colour, tooltip)`: a short word in a colour on a tint of it, rounded, the text line's height, as a badge in
+  a row (`inst`, `ref`, `over`) or a layer's name beside a value; `chipWidth()` the room it takes.
 - **Fields, buttons and toggles look different**. Fields (text, numbers, sliders, a combo's value, an unchecked box) are inset:
   darker than the window's background, so they show on it and on a panel. Buttons are raised: lighter than the panel. A checked box or radio
   button is filled with the accent. `uistyle::checkbox()` and `uistyle::radioButton()` draw them, as ImGui has no colour for a checked box

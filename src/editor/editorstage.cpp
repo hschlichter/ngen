@@ -22,6 +22,7 @@
 #include <pxr/usd/sdf/layer.h>
 #include <pxr/usd/sdf/path.h>
 #include <pxr/usd/sdf/primSpec.h>
+#include <pxr/usd/sdf/schema.h>
 #include <pxr/usd/usd/editContext.h>
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/primRange.h>
@@ -35,6 +36,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -324,6 +326,28 @@ struct EditorSpecState {
 
 namespace {
 
+auto lowered(const std::string& text) -> std::string {
+    std::string out = text;
+    std::ranges::transform(out, out.begin(), [](unsigned char c) {
+        return (char) std::tolower(c);
+    });
+    return out;
+}
+
+auto specifierName(SdfSpecifier specifier) -> const char* {
+    switch (specifier) {
+        case SdfSpecifierDef:
+            return "def";
+        case SdfSpecifierOver:
+            return "over";
+        case SdfSpecifierClass:
+            return "class";
+        case SdfNumSpecifiers:
+            break;
+    }
+    return "def";
+}
+
 auto describeAttributeOn(const UsdStageRefPtr& stage, const UsdAttribute& attribute) -> EditorAttribute {
     EditorAttribute out;
     out.name = attribute.GetName().GetString();
@@ -334,6 +358,13 @@ auto describeAttributeOn(const UsdStageRefPtr& stage, const UsdAttribute& attrib
     auto json = valueJson(value, typeName.GetType(), out.count);
     out.editable = json.has_value() && out.count <= maxArrayValues;
     out.value = json ? *json : Json(nullptr);
+    out.role = typeName.GetRole().GetString();
+    VtTokenArray allowed;
+    if (attribute.GetMetadata(SdfFieldKeys->AllowedTokens, &allowed)) {
+        for (const auto& token : allowed) {
+            out.allowedTokens.push_back(token.GetString());
+        }
+    }
     auto stack = attribute.GetPropertyStack(UsdTimeCode::Default());
     if (!stack.empty()) {
         out.authored = true;
@@ -550,9 +581,20 @@ struct EditorStage::Impl {
         out.xformable = prim.IsA<UsdGeomXformable>();
         out.instance = prim.IsInstance();
         out.active = prim.IsActive();
-        out.hasChildren = !prim.IsInstance() && !prim.GetFilteredChildren(childPredicate()).empty();
+        if (!prim.IsInstance()) {
+            for (const auto& child : prim.GetFilteredChildren(childPredicate())) {
+                (void) child;
+                out.childCount++;
+            }
+        }
+        out.hasChildren = out.childCount > 0;
         out.payload = prim.HasAuthoredPayloads();
         out.loaded = !out.payload || prim.IsLoaded();
+        out.references = prim.HasAuthoredReferences();
+        out.variants = prim.HasVariantSets();
+        if (auto spec = stage->GetEditTarget().GetPrimSpecForScenePath(prim.GetPath())) {
+            out.over = spec->GetSpecifier() == SdfSpecifierOver;
+        }
         UsdGeomImageable imageable(prim);
         if (imageable) {
             out.imageable = true;
@@ -981,6 +1023,79 @@ auto EditorStage::setAttribute(const std::string& path, const std::string& name,
     impl->refreshHeuristics(prim.GetPath());
     impl->revision++;
     return std::nullopt;
+}
+
+auto EditorStage::clearAttribute(const std::string& path, const std::string& name, const std::string& layer, const std::string& specPath) -> std::optional<std::string> {
+    auto prim = impl->primAt(path);
+    if (!prim) {
+        return std::format("no prim at {}", path);
+    }
+    auto handle = impl->findLayer(layer);
+    if (!handle) {
+        return std::format("{} isn't a layer the stage uses", layer);
+    }
+    if (!SdfPath::IsValidPathString(specPath)) {
+        return std::format("{} isn't a prim path", specPath);
+    }
+    auto at = SdfPath(specPath);
+    auto propertyPath = at.AppendProperty(TfToken(name));
+    auto spec = handle->GetAttributeAtPath(propertyPath);
+    if (!spec || !spec->HasDefaultValue()) {
+        return std::format("{} holds no value for {}", layerName(handle->GetIdentifier()), propertyPath.GetString());
+    }
+    {
+        SdfChangeBlock block;
+        spec->ClearDefaultValue();
+        // Nothing else of it in this layer: the spec goes too, as if it had never been authored here.
+        if (!spec->HasInfo(SdfFieldKeys->TimeSamples) && !spec->HasConnectionPaths()) {
+            if (auto primSpec = handle->GetPrimAtPath(at)) {
+                primSpec->RemoveProperty(spec);
+            }
+        }
+    }
+    impl->refreshHeuristics(at);
+    impl->refreshHeuristics(prim.GetPath());
+    impl->revision++;
+    return std::nullopt;
+}
+
+auto EditorStage::opinions(const std::string& path) const -> std::vector<EditorOpinion> {
+    std::vector<EditorOpinion> out;
+    auto prim = impl->primAt(path);
+    if (!prim) {
+        return out;
+    }
+    auto target = impl->stage->GetEditTarget().GetLayer();
+    for (const auto& spec : prim.GetPrimStack()) {
+        out.push_back({
+            .layer = layerName(spec->GetLayer()->GetIdentifier()),
+            .specPath = spec->GetPath().GetString(),
+            .specifier = specifierName(spec->GetSpecifier()),
+            .editTarget = spec->GetLayer() == target && spec->GetPath() == prim.GetPath(),
+        });
+    }
+    return out;
+}
+
+auto EditorStage::find(const std::string& text, size_t limit) const -> EditorFind {
+    EditorFind out;
+    if (!impl->stage || text.empty()) {
+        return out;
+    }
+    auto wanted = lowered(text);
+    for (const auto& prim : UsdPrimRange(impl->stage->GetPseudoRoot(), childPredicate())) {
+        if (prim.IsPseudoRoot()) {
+            continue;
+        }
+        if (lowered(prim.GetName().GetString()).find(wanted) == std::string::npos && lowered(prim.GetTypeName().GetString()).find(wanted) == std::string::npos) {
+            continue;
+        }
+        out.total++;
+        if (out.paths.size() < limit) {
+            out.paths.push_back(prim.GetPath().GetString());
+        }
+    }
+    return out;
 }
 
 auto EditorStage::variantSets(const std::string& path) const -> std::vector<EditorVariantSet> {

@@ -168,6 +168,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Edit target** (ngen-editor) — the layer the editor authors edits into: the root layer unless another of the layer stack is set. With
   *autosave* (on by default) each edit, undo and redo saves it at once, so the asset server repacks it and every view shows the edit. An
   attribute edit goes where the attribute's *strongest opinion* is instead, which may be a referenced asset's file.
+- **Fallback** — the value a schema gives an attribute no layer authors. ngen-editor's Properties pane draws it dim with a `fallback` chip;
+  `prim.clearAttribute` removing the last opinion brings it back.
 - **Fingerprint** — one line per prim (path, type, point count, optionally its world matrix) printed by `ngen-worldcheck` and `ngen-usdcheck`.
 - **Gap** — an arc to a pack not held yet, composed as nothing for now; the content is composed again once the pack arrives.
 - **Instance / instanceable** — an instanceable prim with arcs that bring specs; it names a shared *prototype* and has no children of its own.
@@ -177,7 +179,11 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Material instance** — a material pack with one set of values for its inputs; one pack used with different inputs is one material
   instance per set of values. Its **key** (`materialInstanceKey`) is the pack's asset id plus the values (`<asset>?<input>=<value>&…`), and is
   what a binding names.
-- **Opinion** — a value a layer authors for an attribute or metadata; the strongest wins.
+- **Opinion** — a value a layer authors for an attribute or metadata; the strongest wins. ngen-editor's Properties pane lists the layers
+  holding one on the selected prim (Composition, `prim.get`'s `opinions`) and removes an attribute's strongest (`prim.clearAttribute`).
+- **Over** — a prim spec that adds opinions to a prim without defining it (USD's `over` specifier, beside `def` and `class`). An edit in
+  ngen-editor makes one in the edit target when the prim is defined elsewhere; the Scene pane marks such a prim with an `over` chip
+  (`EditorPrim::over`).
 - **Payload** — an arc whose target loads separately; in the engine, payloads under LOD levels are what streams.
 - **Pcp** — OpenUSD's prim cache population, the composition engine `WorldComposer` follows.
 - **PointInstancer / point** — a prim that draws prototypes at per-point transforms; each visible point draws its prototype.
