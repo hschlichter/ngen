@@ -117,7 +117,8 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
   was for, and what it says:
   - `queued` for a worker (`forced` for a repack), or `waiting` on the same id already queued for another request;
   - `checking` (a worker checks the cache, or waits for its file's job), then `packing` (`packer`) when it runs one;
-  - `up to date`, `packed` (`ms`, `hash`, `packer`) or `failed` (the last error);
+  - `up to date`, `packed` (`ms`, `hash`, `packer`) or `failed` (the last error); when a packer ran, its CPU time (`cpuMs`, user and system,
+    from `wait4`) and peak resident memory (`maxRssBytes`);
   - `delayed` (`ms`) while the test aid holds its answer;
   - per client: `streaming` (`bytes`, as it is queued to the connection), then `sent`; `held` when the client had that hash; `failed` when its
     packed file can't be read;
@@ -130,7 +131,7 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
   flow: `onAssetRequest` and `subscribe` (queued, waiting), a pack worker (checking, packing, the outcome, delayed), `deliver` and `pump` (streaming,
   sent, held), the file watcher (changed). ngen-editor's Assets pane shows them as they happen.
 - **The log.** The server's log is its log (`server/assetlog.h`), printed one timestamped line per event like every process's: its
-  rules and cache at start-up, clients connecting and leaving, each request with its asset count, per asset whether it was up to date, packed (time, size, inputs, hash) or failed
+  rules and cache at start-up, clients connecting and leaving, each request with its asset count, per asset whether it was up to date, packed (time, the packer's CPU time and peak memory, size, inputs, hash) or failed
   (with the packer's output), and per request a summary when it is done (time, assets sent and bytes, held, failed). Redirect it to a file to keep
   it: `./ngen-cli asset-server > /tmp/asset-server.log 2>&1 &`. Every line is a log event (category `Asset`, type `Message`, the line in
   `text`), streamed like any process's log (`src/log/README.md`), so `ngen-introspect` shows it next to the view's events. A request
@@ -142,14 +143,16 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
   write, the USD packer's specs, meshes, materials and meshlets), but runs for milliseconds and starts Tracy only when `NGEN_TRACY=1` is set
   in the server's environment, which its packers inherit; its zones reach nothing else.
 - **Records** (`introspect.list`, `introspect.get`; [`src/introspect/README.md`](../introspect/README.md)): `status` (pid, variant, clients,
-  tasks running and queued, `packerRuns`, the number of packer processes run so far, `watchedDirectories` and `polledDirectories`, and
-  `changeNotices` sent), `rules`, `cache` (every packed asset with its inputs), `requests` (in flight and recently finished) and `clients` (bytes
+  tasks running and queued, `packerRuns`, the number of packer processes run so far, and `packerCpuMs`, their CPU time; `packers`, the packer
+  processes running now (`pid`, `asset`, `packer`, `ms` so far), each listed from its spawn until `wait4` reaps it; `watchedDirectories` and
+  `polledDirectories`, and `changeNotices` sent), `rules`, `cache` (every packed asset with its inputs), `requests` (in flight and recently finished) and `clients` (bytes
   queued and peak queued, assets waiting to stream, `received`, the assets it is watched for, and the `process` and `pid` it named), `assets`
   (each asset's steps, above), and `packs`: the pack tasks, one per asset
   id in flight, running (`checking` the cache or waiting for its file's job, `packing` while its packer runs) and `queued` for a worker, each
   with its request, whether it is forced, its packer, when it was queued (`queuedUnixMs`), how long it waited and has run; the last 200 that ran a packer or
   failed (`ms`, `packed` with the content hash, or the failure's last message); and how many were `packed`, `failed` and answered `upToDate`
-  from the cache since the server started. ngen-editor's Assets pane shows the steps and the cache (`src/editor/README.md`, "The tools"). For example
+  from the cache since the server started. ngen-editor's Assets pane shows the steps and the cache, its Processes pane the server and its
+  running packers with what each costs (`src/editor/README.md`, "The tools"). For example
   `./ngen-cli introspect get asset packs`.
 
 ## The cache

@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <spawn.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -71,7 +72,7 @@ auto PackJobs::work(unsigned index) -> void {
     }
 }
 
-auto runProcess(const std::vector<std::string>& argv) -> ProcessResult {
+auto runProcess(const std::vector<std::string>& argv, const std::function<void(int pid)>& started) -> ProcessResult {
     ProcessResult result;
     std::array<int, 2> pipeFds = {-1, -1};
     if (pipe2(pipeFds.data(), O_CLOEXEC) != 0) {
@@ -96,6 +97,9 @@ auto runProcess(const std::vector<std::string>& argv) -> ProcessResult {
         result.output = "cannot run " + argv[0];
         return result;
     }
+    if (started) {
+        started((int) pid);
+    }
     std::array<char, 4096> buffer = {};
     while (true) {
         auto count = read(pipeFds[0], buffer.data(), buffer.size());
@@ -110,8 +114,15 @@ auto runProcess(const std::vector<std::string>& argv) -> ProcessResult {
     }
     close(pipeFds[0]);
     int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    struct rusage usage{};
+    while (wait4(pid, &status, 0, &usage) < 0 && errno == EINTR) {
     }
     result.exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    auto ms = [](const timeval& time) {
+        return (double) time.tv_sec * 1000.0 + (double) time.tv_usec / 1000.0;
+    };
+    result.cpuMs = ms(usage.ru_utime) + ms(usage.ru_stime);
+    // ru_maxrss is in kilobytes on Linux.
+    result.maxRssBytes = (uint64_t) usage.ru_maxrss * 1024ull;
     return result;
 }

@@ -130,6 +130,9 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
 - `src/sharedframes/` — frames of pixels in memory two processes share: a memfd with a header and three slots that go round as a triple buffer.
   The hosted ngen-view writes them (`Writer`), the editor's 3D View pane shows the newest (`Reader`). No Vulkan, SDL or RPC.
   `src/sharedframes/README.md`.
+- `src/procstat/` — what a process costs, read from outside by pid: CPU time, resident memory, and the GPU driver's per-client busy time and
+  memory (`/proc/<pid>/fdinfo`), with the machine's totals; `Watch` turns samples into rates and a minute of history. Standard library only;
+  platform files by suffix (`procstatlinux.cpp`). The editor's Processes pane uses it. `src/procstat/README.md`.
 - `src/world/` — the runtime scene: `World`, composed from scene packs by `WorldComposer` as USD composes a stage, with no OpenUSD. Composition,
   instancing, LOD loading and the `ngen-worldcheck` / `ngen-usdcheck` comparison in `src/world/README.md`.
 - `src/rpc/` — how processes and agents talk: the RPC core (`core/`, no engine code, shared with the build server) and the engine layer (method

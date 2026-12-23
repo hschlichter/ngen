@@ -1,6 +1,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -37,7 +38,10 @@ struct ProcessResult {
     int exitCode = -1;
     // stdout and stderr together, in the order written.
     std::string output;
+    // What it cost, from wait4: user and system CPU time, and its peak resident memory.
+    double cpuMs = 0.0;
+    uint64_t maxRssBytes = 0;
 };
 
-// Runs a program with arguments, no shell, and waits for it.
-auto runProcess(const std::vector<std::string>& argv) -> ProcessResult;
+// Runs a program with arguments, no shell, and waits for it. `started`, when given, is called with the child's pid once it runs.
+auto runProcess(const std::vector<std::string>& argv, const std::function<void(int pid)>& started = {}) -> ProcessResult;

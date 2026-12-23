@@ -2,6 +2,7 @@
 
 #include "editorassets.h"
 #include "editorconsole.h"
+#include "editorprocesses.h"
 #include "editorstage.h"
 #include "textview.h"
 
@@ -39,7 +40,7 @@ class ViewPane;
 class EditorPanes {
 public:
     auto declare(appshell::Shell& shell) -> void;
-    auto draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console) -> void;
+    auto draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console, const EditorProcesses& processes) -> void;
     // What the panes want read this frame: whether the Assets pane shows the asset server's cache (its Cache tab, or a selected asset's
     // details), and whether the Camera pane is open.
     auto assetsCacheWanted(const EditorAssets& assets) const -> bool;
@@ -59,6 +60,7 @@ private:
     auto drawCamera(EditorSession& session, ViewControls& controls) -> void;
     auto drawAssets(EditorAssets& assets) -> void;
     auto drawConsole(appshell::Shell& shell, EditorConsole& console) -> void;
+    auto drawProcesses(const EditorProcesses& processes) -> void;
     // The 3D View pane's buttons: the view's windows, its overlays and its view mode, each a popup.
     auto drawViewToolbar(ViewControls& controls) -> void;
     auto drawViewStatus(ViewControls& controls, float end) -> void;
@@ -94,6 +96,7 @@ private:
     bool streamingOpen = false;
     bool cameraOpen = false;
     bool assetsOpen = false;
+    bool processesOpen = false;
     bool consoleOpen = false;
     bool quit = false;
     // The transform fields while a drag in them is under way; authored when the field is let go.

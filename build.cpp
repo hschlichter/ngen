@@ -154,6 +154,12 @@ auto main(int argc, char** argv) -> int {
             .public_include({"src/jobs"})
             .link(profile);
 
+    // What a process costs and the machine it runs on, read from the OS by pid (src/procstat/README.md). Standard library only.
+    auto procstat =
+        cxx::static_library("procstat")
+            .sources(glob({.include = "src/procstat/*.cpp"}))
+            .public_include({"src/procstat"});
+
     // The profiler's records and dump (src/profile/README.md) for any process with an RPC endpoint: ngen-view and the asset server.
     auto profileRpc =
         cxx::static_library("profilerpc")
@@ -758,6 +764,8 @@ auto main(int argc, char** argv) -> int {
             .for_source("src/editor/usddiagnostics.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
             .link(appshell)
             .link(sharedframes)
+            .link(procstat)
+            .link(jobs)
             .link(rpc)
             .link(rpccore)
             .link(logLib)
@@ -771,6 +779,8 @@ auto main(int argc, char** argv) -> int {
             .link(appshell)
             .link(editorLib)
             .link(sharedframes)
+            .link(procstat)
+            .link(jobs)
             .link(profileRpc)
             .link(session)
             .link(rpc)

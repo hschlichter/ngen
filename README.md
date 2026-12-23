@@ -129,6 +129,7 @@ Each library documents its design and rules in a README next to the code:
 - [`src/scene/README.md`](src/scene/README.md) — the plain types the renderer and ngen-view share for what is drawn.
 - [`src/editor/README.md`](src/editor/README.md) — `ngen-editor`, the USD editor: the stage, edits with undo, saving, the views attached to it, the 3D View pane.
 - [`src/sharedframes/README.md`](src/sharedframes/README.md) — frames in memory two processes share: how the hosted view's frames reach the editor's 3D View.
+- [`src/procstat/README.md`](src/procstat/README.md) — what a process costs (CPU, memory, GPU, GPU memory) and the machine it runs on, read from the OS by pid: the editor's Processes pane.
 - [`src/asset/README.md`](src/asset/README.md) — the asset system: asset ids, `ngen-asset-server`, its cache and stream, `AssetClient`, and packing (`pack.cpp` rules, packers, meshlet building).
 - [`src/view/README.md`](src/view/README.md) — ngen-view's scene: the World composed from packs and flattened into the renderer's inputs; its commands and dumps.
 - [`src/tools/README.md`](src/tools/README.md) — the tools: the LOD and Streaming tools and the debug camera, their data and state, apart from the UI that draws them.

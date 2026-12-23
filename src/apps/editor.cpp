@@ -11,9 +11,11 @@
 #include "editorcommands.h"
 #include "editorconsole.h"
 #include "editorpanes.h"
+#include "editorprocesses.h"
 #include "editorsession.h"
 #include "editorviews.h"
 #include "history.h"
+#include "jobsystem.h"
 #include "log.h"
 #include "profile.h"
 #include "profilecommands.h"
@@ -56,7 +58,7 @@ public:
         registerEditorMethods(shell.registry(), session);
         registerEditorConsoleCommands(shell.console());
         registerEditorRecords(shell.records(), session, views);
-        registerEditorToolCommands(shell.registry(), shell.console(), shell.records(), session, controls, assets, console);
+        registerEditorToolCommands(shell.registry(), shell.console(), shell.records(), session, controls, assets, console, processes);
         // The profiler's records: the 3D View pane's upload is a zone, its frames shown and input to shown are plots.
         profile::registerProfileRecords(shell.records());
         panes.declare(shell);
@@ -71,12 +73,13 @@ public:
         controls.update(views, viewPane.viewPid(), panes.cameraShown());
         assets.update(panes.assetsCacheWanted(assets));
         console.update(viewPane.viewPid());
+        processes.update(viewPane.viewProcess(), assets);
         selections.note(session.selection(), std::string());
         return session.opening() ? appshell::ToolState::Starting : appshell::ToolState::Ready;
     }
 
     auto draw(appshell::Shell& shell) -> void override {
-        panes.draw(shell, session, views, viewPane, controls, assets, console);
+        panes.draw(shell, session, views, viewPane, controls, assets, console, processes);
         if (panes.quitRequested()) {
             shell.requestQuit();
         }
@@ -124,6 +127,7 @@ private:
     ViewControls controls;
     EditorAssets assets;
     EditorConsole console;
+    EditorProcesses processes;
     EditorViews views;
     EditorPanes panes;
     ViewPane viewPane;
@@ -162,5 +166,9 @@ auto main(int argc, char** argv) -> int {
     }
     appshell::Shell shell(options);
     EditorTool tool(scene, viewOptions);
-    return shell.run(tool, std::make_unique<appshell::WindowBackendSdl>());
+    // Two workers for the editor's background jobs (the Processes pane's samples); the frame runs no jobs of its own.
+    JobSystem::init(2);
+    auto result = shell.run(tool, std::make_unique<appshell::WindowBackendSdl>());
+    JobSystem::shutdown();
+    return result;
 }

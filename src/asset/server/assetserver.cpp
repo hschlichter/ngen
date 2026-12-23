@@ -326,7 +326,7 @@ auto AssetServer::onAssetRequest(RpcServer::ConnectionId connection, const rpc::
 
 auto AssetServer::addRecords() -> void {
     profile::registerProfileRecords(records);
-    records.add("status", "pid, variant, directory, clients connected, pack tasks running and queued, packer runs", [this](RpcResponder responder) {
+    records.add("status", "pid, variant, directory, clients connected, pack tasks running and queued, packer runs and their CPU time, the packer processes running now (pid, asset, packer, ms)", [this](RpcResponder responder) {
         responder.respond(status());
     });
     records.add("rules", "the pack rules from pack.cpp: extensions, packer, parameters, version", [this](RpcResponder responder) {
@@ -442,6 +442,19 @@ auto AssetServer::delaysJson() -> rpc::Json {
 }
 
 auto AssetServer::status() -> rpc::Json {
+    auto packers = rpc::Json::array();
+    {
+        auto now = std::chrono::steady_clock::now();
+        std::lock_guard lock(packersMutex);
+        for (const auto& packer : runningPackers) {
+            packers.push_back({
+                {"pid", packer.pid},
+                {"asset", packer.asset},
+                {"packer", packer.packer},
+                {"ms", std::chrono::duration<double, std::milli>(now - packer.started).count()},
+            });
+        }
+    }
     size_t clients = 0;
     {
         std::lock_guard lock(streamMutex);
@@ -455,6 +468,8 @@ auto AssetServer::status() -> rpc::Json {
         {"tasksRunning", jobs->running()},
         {"tasksQueued", jobs->queued()},
         {"packerRuns", packerRuns.load()},
+        {"packerCpuMs", (double) packerCpuUs.load() / 1000.0},
+        {"packers", packers},
         {"watchedDirectories", watcher.watchedDirectories()},
         {"polledDirectories", watcher.polledDirectories()},
         {"changeNotices", noticesSent.load()},
@@ -611,6 +626,10 @@ auto AssetServer::subscribe(const std::string& id, Subscriber subscriber, int64_
             if (!outcome.packer.empty()) {
                 detail["packer"] = outcome.packer;
             }
+            if (outcome.ranPacker) {
+                detail["cpuMs"] = outcome.cpuMs;
+                detail["maxRssBytes"] = outcome.maxRssBytes;
+            }
             if (outcome.ok) {
                 detail["hash"] = hashText(outcome.hash);
             } else if (!outcome.errors.empty()) {
@@ -742,6 +761,9 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
     taskState(id, "packing", rule.packer);
     activityStep(id, "packing", {{"packer", rule.packer}});
     auto ran = runPacker(primary, rule, key);
+    outcome.ranPacker = ran.ranPacker;
+    outcome.cpuMs = ran.cpuMs;
+    outcome.maxRssBytes = ran.maxRssBytes;
     if (!ran.ok) {
         outcome.errors = std::move(ran.errors);
         return outcome;
@@ -785,15 +807,28 @@ auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, ui
     packerRuns++;
     auto started = std::chrono::steady_clock::now();
     ProcessResult result;
+    int childPid = 0;
     {
-        // The packer is a child process: this thread waits for it.
+        // The packer is a child process: this thread waits for it. It is listed in the status record while it runs.
         PROFILE_ZONE("PackerRun", Wait);
-        result = runProcess(argv);
+        result = runProcess(argv, [&](int pid) {
+            childPid = pid;
+            std::lock_guard lock(packersMutex);
+            runningPackers.push_back({.pid = pid, .asset = primary, .packer = rule.packer, .started = started});
+        });
     }
+    if (childPid != 0) {
+        std::lock_guard lock(packersMutex);
+        std::erase_if(runningPackers, [&](const RunningPacker& packer) { return packer.pid == childPid; });
+    }
+    packerCpuUs += (uint64_t) (result.cpuMs * 1000.0);
+    outcome.ranPacker = childPid != 0;
+    outcome.cpuMs = result.cpuMs;
+    outcome.maxRssBytes = result.maxRssBytes;
     if (result.exitCode != 0) {
         outcome.errors = splitLines(result.output);
         outcome.errors.push_back(std::format("{} exited with {}", rule.packer, result.exitCode));
-        logWarning("  {}  failed after {} ms: {} exited with {}", primary, millisSince(started), rule.packer, result.exitCode);
+        logWarning("  {}  failed after {} ms ({:.0f} ms CPU, {} peak): {} exited with {}", primary, millisSince(started), result.cpuMs, bytesText(result.maxRssBytes), rule.packer, result.exitCode);
         for (const auto& line : splitLines(result.output)) {
             logWarning("  {}    {}", primary, line);
         }
@@ -824,11 +859,13 @@ auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, ui
     std::error_code ec;
     auto size = fs::file_size(output, ec);
     if (subAssets.empty()) {
-        logLine("  {}  packed in {} ms, {}, {} inputs ({})", primary, millisSince(started), bytesText(ec ? 0 : size), inputs.size(), hashText(*hash));
+        logLine("  {}  packed in {} ms ({:.0f} ms CPU, {} peak), {}, {} inputs ({})", primary, millisSince(started), result.cpuMs, bytesText(result.maxRssBytes), bytesText(ec ? 0 : size), inputs.size(), hashText(*hash));
     } else {
-        logLine("  {}  packed in {} ms, {} and {} more outputs, {} inputs ({})",
+        logLine("  {}  packed in {} ms ({:.0f} ms CPU, {} peak), {} and {} more outputs, {} inputs ({})",
                 primary,
                 millisSince(started),
+                result.cpuMs,
+                bytesText(result.maxRssBytes),
                 bytesText(ec ? 0 : size),
                 subAssets.size(),
                 inputs.size(),

@@ -204,7 +204,7 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .extent = 300.0f,
                    .under = {"3D View"},
                    .focusWhenOpened = true,
-                   .tooltip = "The asset server: what it packs, what waits, what it packed and what failed, the clients' requests, the cache"});
+                   .tooltip = "The asset server as it works: every asset asked for and its steps as they happen (queued, packing, packed or from the cache, sent), its clients, the cache"});
     panes.declare({.name = "Console",
                    .dock = appshell::PaneDock::Below,
                    .open = &consoleOpen,
@@ -212,6 +212,13 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .under = {"3D View"},
                    .focusWhenOpened = true,
                    .tooltip = "The log of the editor, its 3D View's ngen-view and the asset server, as one list; the editor's console commands"});
+    panes.declare({.name = "Processes",
+                   .dock = appshell::PaneDock::Below,
+                   .open = &processesOpen,
+                   .extent = 300.0f,
+                   .under = {"3D View"},
+                   .focusWhenOpened = true,
+                   .tooltip = "The processes the editor works with, running or not, and what each costs: CPU, memory, GPU and GPU memory"});
 }
 
 auto EditorPanes::assetsCacheWanted(const EditorAssets& assets) const -> bool {
@@ -270,7 +277,7 @@ auto EditorPanes::childrenOf(EditorSession& session, const std::string& path) ->
     return &childrenCache.emplace(path, session.stage().children(path)).first->second;
 }
 
-auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console) -> void {
+auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console, const EditorProcesses& processes) -> void {
     refresh(session);
     auto& panes = shell.panes();
     // The menu bar takes the top of the viewport; the main window fills what is left.
@@ -391,6 +398,12 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
     panes.drawPane("Console", [&] {
         if (uistyle::beginPanel("##console")) {
             drawConsole(shell, console);
+        }
+        uistyle::endPanel();
+    });
+    panes.drawPane("Processes", [&] {
+        if (uistyle::beginPanel("##processes")) {
+            drawProcesses(processes);
         }
         uistyle::endPanel();
     });

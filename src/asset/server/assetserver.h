@@ -71,6 +71,18 @@ private:
         std::string path;
         std::string packer; // the rule's packer, once a rule was found
         std::vector<std::string> errors;
+        // When this task ran the packer: its CPU time and peak resident memory.
+        bool ranPacker = false;
+        double cpuMs = 0.0;
+        uint64_t maxRssBytes = 0;
+    };
+
+    // A packer process running now, for the status record.
+    struct RunningPacker {
+        int pid = 0;
+        std::string asset;
+        std::string packer;
+        std::chrono::steady_clock::time_point started;
     };
 
     // A pack task for the packs record: one per asset id in flight (subscribe), from queued to finished.
@@ -218,6 +230,9 @@ private:
     std::filesystem::path discoveryFile;
     std::atomic<int64_t> nextRequest{1};
     std::atomic<uint64_t> packerRuns{0};
+    std::atomic<uint64_t> packerCpuUs{0}; // every packer run's CPU time
+    std::mutex packersMutex;
+    std::vector<RunningPacker> runningPackers;
 
     std::mutex inFlightMutex;
     std::unordered_map<std::string, std::vector<Subscriber>> inFlight;

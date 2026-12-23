@@ -94,6 +94,10 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   elsewhere or floats; a closable one closes, and opens again where it was. Open until closed, empty or not; where they are is kept between
   runs in the tool's layout file (`.ngen-code/layout.ini`, `.ngen-introspect/layout.ini`). `ngen-code`'s are Outline, Changes, Canvas, Flow
   (the flow pane), Code (the code drawer) and Inspector, all but the canvas closable; `ngen-introspect`'s are Processes, Record and Log.
+- **Processes** — two panes by that name. `ngen-introspect`'s lists the processes with an endpoint, to read their records and logs.
+  ngen-editor's lists the processes of its directory (its view, the asset server and its running packers, the other tools) and those it
+  expects that don't run, with what each costs as the OS counts it (CPU %, memory, GPU %, GPU memory; `src/procstat`). *GTT* there is
+  system memory the GPU has mapped; on an APU, *VRAM* is system memory set aside for the GPU.
 - **Hand-off** (ngen-code) — work passed from one thread to another through a member: written in a function only one thread runs, read or
   taken in one only the other runs, under a common lock or atomically. Inferred from the code, not proven.
 - **Edge** — one command in the IR: a compile, archive, link, tool run or phony.

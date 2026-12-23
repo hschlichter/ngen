@@ -3,6 +3,7 @@
 class ConsoleCommands;
 class EditorAssets;
 class EditorConsole;
+class EditorProcesses;
 class EditorSession;
 class EditorViews;
 class ViewControls;
@@ -21,4 +22,4 @@ auto registerEditorRecords(RpcRecords& records, const EditorSession& session, co
 // menu), assets.repack and `repack`; the
 // `hostedview` record (what the editor sets and reads of the 3D View's view), `assetserver` (the link to the asset server) and `heuristics`
 // (the scene's LOD heuristics, as the LOD and Streaming panes list them).
-auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, EditorSession& session, ViewControls& controls, EditorAssets& assets, EditorConsole& logConsole) -> void;
+auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, EditorSession& session, ViewControls& controls, EditorAssets& assets, EditorConsole& logConsole, const EditorProcesses& processes) -> void;

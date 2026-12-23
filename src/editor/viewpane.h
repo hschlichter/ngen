@@ -55,6 +55,10 @@ public:
     auto record() const -> rpc::Json;
     // The hosted view's pid while it runs and is attached; 0 otherwise.
     auto viewPid() const -> int;
+    // The hosted view's process, whatever its state; null before the pane starts one.
+    auto viewProcess() const -> const ViewProcess* {
+        return process ? &*process : nullptr;
+    }
 
 private:
     auto takeFrame(appshell::Shell& shell) -> void;

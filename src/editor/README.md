@@ -22,11 +22,12 @@ stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
 | `editorsession.*` | `EditorSession`: the stage, the undo history (Apply and Discard among its edits), the selection, autosave, the pending opinions, the calls queued while the stage is busy, the previews for the views. The panes and the RPC methods call the same functions |
 | `editorcommands.*` | the RPC methods, console commands and the `editor` and `history` records |
 | `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them; calls to a view, with or without an answer |
-| `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar and toolbar, and the Scene, 3D View, Properties, Layers, History, LOD, Streaming, Camera and Assets panes |
+| `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar and toolbar, and the Scene, 3D View, Properties, Changes, Layers, History, LOD, Streaming, Camera, Assets, Console and Processes panes |
 | `viewcontrols.*` | `ViewControls`: what the editor sets and reads of the hosted view: the gizmo tool, its windows, its status, the camera and bookmarks |
 | `editorassets.*` | `EditorAssets`: the link to the asset server the Assets pane shows (each asset's steps from `asset.activity`, the server's status, clients and cache), and repacks |
 | `editorconsole.*` | `EditorConsole`: the Console pane's log (the editor's ring, the hosted view's and the asset server's streams) and its command line |
-| `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `assets.view`, `editor.debugWindow`, `editor.console`, `console.view`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`) |
+| `editorprocesses.*` | `EditorProcesses`: the processes the Processes pane lists, sampled from the OS (`procstat`) in a background job twice a second, and the `processes` record |
+| `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `assets.view`, `editor.debugWindow`, `editor.console`, `console.view`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`, `processes`) |
 | `viewpane.*` | `ViewPane`: the 3D View pane. It shows the newest frame as a texture, forwards input, keeps the camera a new view starts at, and has the `viewpane.*` methods and the `viewpane` record |
 | `viewprocess.*` | `ViewProcess`: the hosted view's life. It makes the shared frames, starts the view, sees it attach and end, and stops it for a new one |
 | `childprocess.*` | `ChildProcess`: a process started in its own session (`posix_spawn`), its output in a file, one fd passed as fd 3, and its end seen through a pidfd |
@@ -261,8 +262,10 @@ asset server: connected, pid, tasks running and queued, packer runs, repacks ask
 changed, packed, cached), the steps received on `asset.activity`, the newest `seq` and the record's; `pane`: the tab, the kinds shown, the filter,
 the selected asset, the details and their height, the rows shown), `console` (the
 Console pane's lines kept, the editor's events it missed, the commands run, its subscriptions to the hosted view and the asset server, and
-`pane`: the chips and filter, follow, whether the details are open and their height, the rows shown and selected, the selected events and the last copy) and
-`heuristics` (the scene's LOD heuristics as the LOD and Streaming panes list them, and how long reading them took). How the pane keeps up is in the profiler's records (`zones`,
+`pane`: the chips and filter, follow, whether the details are open and their height, the rows shown and selected, the selected events and the last copy),
+`heuristics` (the scene's LOD heuristics as the LOD and Streaming panes list them, and how long reading them took) and `processes` (the
+Processes pane's rows: each process's kind, pid, label, state and why it doesn't run, name, uptime, `cpuPercent`, `residentBytes`, `gpuPercent`,
+`vramBytes`, `gttBytes`, a packer's `parent`, `program` and `runningMs`; the machine's; how many samples were taken and the last one's time, `sampleMs`). How the pane keeps up is in the profiler's records (`zones`,
 `plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and `3D View input to frame ms`.
 
 ```sh
@@ -395,11 +398,29 @@ Every tool that changes the scene or manages the project is a pane of the editor
   calls, Up and Down go through those run, Escape clears it; the line and its answer are logged, so they are in the list and in
   `ngen-cli introspect log`. `console.view` sets the chips and the filter, selects rows and copies them, for an agent. The view's console commands are not reachable from it:
   the view has no method that runs one.
+- **Processes**: what runs of ngen around the editor, and what each costs (`EditorProcesses`). Its line is the machine's: CPU as cores' worth
+  busy of the cores there are, memory in use, the GPU's busy percentage, VRAM and GTT used of their size. Then a row per process: the
+  program in its kind's colour (the view teal, the asset server and its packers violet) with its label (the view's scene, the server's
+  variant, a packer's asset; in full in the tooltip, with the server's packer runs and their CPU time), pid, state as a chip (running,
+  starting, not running, disconnected, exited; a packer's time so far), uptime, CPU % and GPU % each with a minute of history as a graph,
+  resident memory, and GPU memory (VRAM and GTT, split in the tooltip). The editor, its 3D View's view and the asset server are listed when
+  they don't run, dimmed, with why: the view's exit or *disconnected by the editor*, the asset server's connection error. The packers the
+  asset server runs now sit under it (its `status` record's `packers`), and every other process with an endpoint in the directory's
+  `.ngen-discovery` (ngen-code, ngen-introspect) is listed while it runs. A click on the view's row focuses the 3D View, on the asset
+  server's opens Assets; a right click copies a pid.
+
+  The numbers are read from outside, by pid (`src/procstat/README.md`): a process does nothing for them, so one that hangs is measured the
+  same. CPU % is per core (one core busy is 100%). The editor's main thread gathers what it knows (the view's process, the asset server's
+  status) and a background job (`ProcessSample`, on one of the editor's two job workers) lists the endpoints and samples, about a
+  millisecond every half second; the pane shows the last sample.
 
 The layout is kept in `.ngen-editor/layout.ini` (or `--layout=PATH`; none for a `--script` or `--frames` run). Headless:
 `SDL_VIDEODRIVER=offscreen ngen-editor <scene> --script=<file>` with `screenshot` and `record` lines.
 
 ## Known gaps
+
+- The Processes pane lists the processes of the editor's directory; another directory's asset server or editor isn't there. GPU numbers
+  come from the amdgpu and other DRM drivers' per-client counters (`fdinfo`); on a driver without them the GPU columns say `no GPU`.
 
 - Transforms, visibility, the engine's attributes and variant selections only. Creating, removing and referencing prims, display colour, and
   muting and adding layers aren't there yet.

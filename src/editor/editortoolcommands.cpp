@@ -2,6 +2,7 @@
 #include "editorassets.h"
 #include "editorcommands.h"
 #include "editorconsole.h"
+#include "editorprocesses.h"
 #include "editorsession.h"
 #include "rpcregistry.h"
 #include "viewcontrols.h"
@@ -132,7 +133,7 @@ auto parseAssets(const std::string& args) -> std::expected<Json, std::string> {
 
 } // namespace
 
-auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, EditorSession& session, ViewControls& controls, EditorAssets& assets, EditorConsole& logConsole) -> void {
+auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, EditorSession& session, ViewControls& controls, EditorAssets& assets, EditorConsole& logConsole, const EditorProcesses& processes) -> void {
     registry.add(
         {
             .name = "editor.tool",
@@ -259,6 +260,14 @@ auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console,
     records.add("console", "the Console pane's log: the lines kept and the newest's seq, the editor's events let go before it read them, the console commands run from it, the hosted view's and the asset server's subscriptions (pid, port, lines received, why not subscribed), and what the pane shows (`pane`: the processes, severities and connection events shown, the text filter, whether it follows the newest line, the lines shown and selected)", [&logConsole](RpcResponder responder) {
         responder.respond(logConsole.record());
     });
+    records.add("processes",
+                "the processes the editor works with, as the Processes pane lists them: the editor, its hosted view and the asset server (listed when they "
+                "don't run, with why), the packers the asset server runs now, and every other process with an endpoint in the directory; each one's kind, pid, "
+                "label, state, uptime, CPU % (one core is 100%), resident memory, GPU %, VRAM and GTT, read from the OS; the machine's cores, CPU %, memory "
+                "and GPU; and how long the last sample took (sampleMs)",
+                [&processes](RpcResponder responder) {
+                    responder.respond(processes.record());
+                });
     records.add("heuristics", "the scene's LOD heuristics in what is loaded, one per place it is authored: its first path, the root naming it, type, domain, placements, where it is authored, its values; and how long the last full read took (on the stage's thread after an open or a load)", [&session](RpcResponder responder) {
         responder.respond(heuristicsJson(session));
     });

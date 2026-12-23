@@ -6,6 +6,7 @@
 
 #include "appshell.h"
 #include "editorconsole.h"
+#include "editorprocesses.h"
 #include "editorsession.h"
 #include "icons.h"
 #include "logevent.h"
@@ -16,8 +17,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <format>
 #include <map>
 #include <unordered_set>
@@ -1063,6 +1066,182 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
     ImGui::EndTabBar();
     assetsTabDrawn = shown.tab;
     assets.setShown(shown);
+}
+
+namespace {
+
+// A minute of a rate as a small line graph, scaled to at least 100%, with its value after it.
+auto rateGraph(const char* id, const std::array<float, procstat::Watch::historyLength>& history, float value, ImVec4 color) -> void {
+    float top = 100.0f;
+    for (auto sample : history) {
+        top = std::max(top, sample);
+    }
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_PlotLines, color);
+    ImGui::PlotLines(id, history.data(), (int) history.size(), 0, nullptr, 0.0f, top, ImVec2(ImGui::GetFontSize() * 3.5f, ImGui::GetTextLineHeight()));
+    ImGui::PopStyleColor(2);
+    ImGui::SameLine();
+    ImGui::Text("%.0f%%", value);
+}
+
+// How long a process has run: 45 s, 12 min, 3 h 20 min.
+auto uptimeText(double seconds) -> std::string {
+    if (seconds < 60.0) {
+        return std::format("{:.0f} s", seconds);
+    }
+    if (seconds < 3600.0) {
+        return std::format("{:.0f} min", seconds / 60.0);
+    }
+    return std::format("{} h {} min", (int) (seconds / 3600.0), (int) std::fmod(seconds / 60.0, 60.0));
+}
+
+} // namespace
+
+// The processes the editor works with, one row each: its kind in its colour (the view teal, the asset server violet), pid, label, state,
+// uptime, CPU % and GPU % with a minute's graph each (one core is 100%), resident memory and GPU memory. The editor, its view and the asset
+// server are listed whether they run or not; the asset server's packers sit under it while they run. Above, the machine's line.
+auto EditorPanes::drawProcesses(const EditorProcesses& processes) -> void {
+    const auto& watch = processes.watch();
+    const auto& machine = watch.machine();
+    auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+
+    // The machine: CPU as cores' worth, memory, the GPU.
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("CPU");
+    ImGui::SameLine();
+    ImGui::Text("%.1f of %u cores", watch.machineCpuPercent() / 100.0f, machine.cores);
+    ImGui::SameLine();
+    ImGui::TextDisabled("· memory");
+    ImGui::SameLine();
+    ImGui::Text("%s of %s", shortBytes(machine.memoryTotalBytes - std::min(machine.memoryTotalBytes, machine.memoryAvailableBytes)).c_str(), shortBytes(machine.memoryTotalBytes).c_str());
+    if (machine.gpu) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("· GPU");
+        ImGui::SameLine();
+        ImGui::Text("%u%%", machine.gpuBusyPercent);
+        ImGui::SameLine();
+        ImGui::TextDisabled("· VRAM");
+        ImGui::SameLine();
+        ImGui::Text("%s of %s", shortBytes(machine.vramUsedBytes).c_str(), shortBytes(machine.vramTotalBytes).c_str());
+        ImGui::SameLine();
+        ImGui::TextDisabled("· GTT");
+        ImGui::SameLine();
+        ImGui::Text("%s of %s", shortBytes(machine.gttUsedBytes).c_str(), shortBytes(machine.gttTotalBytes).c_str());
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("GTT: system memory the GPU has mapped. On an APU, VRAM is the carve-out of system memory set aside for the GPU");
+        }
+    }
+
+    auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit;
+    if (!ImGui::BeginTable("##processes", 8, flags)) {
+        return;
+    }
+    ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn("Process", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("PID", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.5f);
+    ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.5f);
+    ImGui::TableSetupColumn("Up", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.5f);
+    ImGui::TableSetupColumn("CPU", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.5f);
+    ImGui::TableSetupColumn("Memory", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.0f);
+    ImGui::TableSetupColumn("GPU", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.5f);
+    ImGui::TableSetupColumn("GPU memory", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.0f);
+    ImGui::TableHeadersRow();
+    for (const auto& process : processes.processes()) {
+        bool running = process.pid != 0;
+        const auto* row = running ? watch.row(process.pid) : nullptr;
+        ImGui::PushID(process.kind.c_str());
+        ImGui::PushID(process.pid);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        // The view's row focuses the 3D View; the asset server's opens Assets.
+        if (ImGui::Selectable("##row", false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
+            if (process.kind == "view") {
+                ImGui::SetWindowFocus("3D View");
+            } else if (process.kind == "asset") {
+                assetsWanted = true;
+            }
+        }
+        if (running && ImGui::BeginPopupContextItem("##processmenu")) {
+            if (ImGui::MenuItem("Copy pid")) {
+                ImGui::SetClipboardText(std::to_string(process.pid).c_str());
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine(0.0f, 0.0f);
+        bool child = process.kind == "packer";
+        if (child) {
+            ImGui::Indent(ImGui::GetFontSize());
+        }
+        auto color = processColor(child ? "asset" : process.kind);
+        if (!running) {
+            color = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+        }
+        // The program as its process is named: ngen-view, ngen-asset-server, a packer's program.
+        auto name = child ? process.program : (process.kind == "asset" ? std::string("ngen-asset-server") : "ngen-" + process.kind);
+        ImGui::TextColored(color, "%s", name.c_str());
+        // The label short (a scene's file name), in full in the tooltip with the asset server's packer runs.
+        auto label = process.label;
+        if (process.kind == "view" || child) {
+            label = std::filesystem::path(process.label).filename().string();
+        }
+        if (!label.empty()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", label.c_str());
+        }
+        if (ImGui::IsItemHovered()) {
+            std::string tip = name;
+            if (!process.label.empty()) {
+                tip += "\n" + process.label;
+            }
+            if (process.kind == "asset" && running) {
+                tip += std::format("\n{} packer runs, {:.1f} s of CPU", processes.packerRuns(), processes.packerCpuMs() / 1000.0);
+            }
+            if (!process.reason.empty()) {
+                tip += "\n" + process.reason;
+            }
+            ImGui::SetTooltip("%s", tip.c_str());
+        }
+        if (child) {
+            ImGui::Unindent(ImGui::GetFontSize());
+        }
+        ImGui::TableNextColumn();
+        if (running) {
+            ImGui::TextDisabled("%d", process.pid);
+        }
+        ImGui::TableNextColumn();
+        auto stateColor = process.state == "running" ? uistyle::addedColor : (process.state == "starting" ? uistyle::lodColor : uistyle::removedColor);
+        if (process.state == "disconnected") {
+            stateColor = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+        }
+        auto state = child ? std::format("{:.0f} ms", process.runningMs) : process.state;
+        uistyle::chip(state.c_str(), stateColor, process.reason.empty() ? std::string_view() : std::string_view(process.reason));
+        ImGui::TableNextColumn();
+        if (row != nullptr && row->sample.alive) {
+            ImGui::TextDisabled("%s", uptimeText((double) std::max<int64_t>(0, nowMs - row->sample.startedUnixMs) / 1000.0).c_str());
+            ImGui::TableNextColumn();
+            rateGraph("##cpu", row->cpuHistory, row->cpuPercent, uistyle::lodColor);
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(shortBytes(row->sample.residentBytes).c_str());
+            ImGui::TableNextColumn();
+            if (row->sample.gpu) {
+                rateGraph("##gpu", row->gpuHistory, row->gpuPercent, uistyle::hostedAccent());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(shortBytes(row->sample.vramBytes + row->sample.gttBytes).c_str());
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("%s in VRAM, %s in GTT", shortBytes(row->sample.vramBytes).c_str(), shortBytes(row->sample.gttBytes).c_str());
+                }
+            } else {
+                ImGui::TextDisabled("no GPU");
+                ImGui::TableNextColumn();
+            }
+        } else if (!running && !process.reason.empty()) {
+            ImGui::TableSetColumnIndex(4);
+            ImGui::TextDisabled("%s", process.reason.c_str());
+        }
+        ImGui::PopID();
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
 }
 
 // The log as one list, newest at the bottom, followed while scrolled to the bottom: a toolbar of chips that choose the processes, severities
