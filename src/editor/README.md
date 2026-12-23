@@ -8,7 +8,7 @@ Its 3D View pane is an ngen-view running as a process of its own (`--host`), who
 3D View", below). The editor starts it; like any view, it needs the asset server running in the directory. If the view crashes, the editor
 stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
 
-![ngen-editor on three_cubes: the Scene pane with the prim tree and Layers under it, the 3D View with the hosted view's frame, its own menu bar and status bar, and the selected cube outlined, the selected cube's Properties and History under them](../../screenshots/editor_hero.png)
+![ngen-editor on Eldermark: the Scene pane opened down to a castle tower, the 3D View pane with the hosted view's frame and the tower outlined in it, the tower's Properties with its transform rotated, the Changes pane listing the three opinions the edit made and the toolbar counting them as not applied, and the History pane with the edit](../../screenshots/editor_hero.png)
 
 ```sh
 ./ngen-cli editor assets/three_cubes.usda        # the editor and its 3D view; its endpoint port is in .ngen-discovery/editor-<pid>.json
@@ -35,6 +35,8 @@ stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
 
 ## Where it sits
 
+![The editor's processes: ngen-editor holds the OpenUSD stage (EditorStage), the edits and undo (EditorSession), the panes and the 3D View pane; it saves the edits layer and the scene's layers to disk; it calls the hosted ngen-view (view.select, view.setLocalTransform, view.host.input, cvar.set) and gets its notifications (view.selection.changed, view.gizmo.released); the view's offscreen frames reach the 3D View pane through shared frames, a memfd with a header and three slots; the asset server sees the layers change, repacks them and sends the packs to the view, and tells the editor each asset's steps](../../screenshots/editor_processes.svg)
+
 The editor is one of the processes of ADR 34: it owns the authoring state, the USD stage, and nothing it holds lives in a view. An edit goes
 from the editor to the views through files and the asset server, not through a channel of its own:
 
@@ -46,6 +48,8 @@ from the editor to the views through files and the asset server, not through a c
 
 A transform doesn't wait for that: the editor sends it to the views as it is edited (`view.setLocalTransform`), and each shows it at once as a
 local opinion, which the repacked layer then replaces with the same value ("Views", below).
+
+![The life of an edit, top to bottom: the edit starts in the editor or as a gizmo released in the view; EditorSession authors it into the edits layer; the editor sends the view a preview (view.setLocalTransform) and the prim moves at once; autosave writes the edits layer; the asset server sees the change, settles 100 ms and repacks it; it tells the view (asset.changed), which fetches the layer pack, composes it and drops the local opinion, about 350 ms after the save on the stream world; later, Apply moves each opinion into the scene's layer with the strongest opinion below the edits layer, and Save writes the scene's layers, which are repacked and shown the same way](../../screenshots/editor_edit_flow.svg)
 
 A view that crashes or closes takes nothing of the editor with it: the stage, the history and the selection stay, and the view detaches
 (`ViewDetached`).
@@ -298,6 +302,8 @@ number, `command`); warnings
 `Scene`), its `notices` record and `rpc.subscriptions`.
 
 ## The panes
+
+![Three of the editor's panes: the Console with the editor's, the view's and the asset server's log lines merged by time, filtered to a castle tile, and one line's fields below; the Assets pane with the asset server's assets, newest first, each with its state, last pack and client; and the Processes pane with the editor, its view and the asset server, each with its CPU, memory and GPU](../../screenshots/editor_panes.png)
 
 **Where the editor stops and the view starts.** Inside the 3D View's frame is the running engine, for debugging; everything outside it is the
 editor, which edits the scene and manages the project. The frame and the view's line in the pane are in the view's colour (teal), and the

@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="800" viewBox="0 0 1100 800" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <style>
+    .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
+    .h { font-size: 15px; font-weight: 700; fill: #1f2733; }
+    .t { font-size: 12.5px; fill: #3a4452; }
+    .s { font-size: 11.5px; fill: #5a6575; }
+    .mono { font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .edge { font-size: 11.5px; fill: #334155; font-weight: 600; }
+    .n { font-size: 11px; font-weight: 700; fill: #ffffff; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1100" height="800" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="28" y="40" class="title">ngen-editor: the life of an edit</text>
+  <text x="28" y="62" class="s">Top to bottom in the order it happens, here a transform. Solid: calls and writes; dashed: notifications.</text>
+
+  <!-- Lanes -->
+  <rect x="70" y="84" width="200" height="40" rx="8" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="170" y="109" class="h mono" text-anchor="middle">ngen-editor</text>
+  <rect x="320" y="84" width="200" height="40" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="420" y="109" class="h" text-anchor="middle">the layers on disk</text>
+  <rect x="570" y="84" width="200" height="40" rx="8" fill="#fff7ed" stroke="#fb923c" stroke-width="1.5"/>
+  <text x="670" y="109" class="h mono" text-anchor="middle">ngen-asset-server</text>
+  <rect x="820" y="84" width="200" height="40" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="920" y="109" class="h mono" text-anchor="middle">ngen-view --host</text>
+
+  <line x1="170" y1="124" x2="170" y2="780" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <line x1="420" y1="124" x2="420" y2="780" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <line x1="670" y1="124" x2="670" y2="780" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <line x1="920" y1="124" x2="920" y2="780" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="3 4"/>
+
+  <!-- 1: the edit starts -->
+  <circle cx="40" cy="160" r="10" fill="#8b5cf6"/>
+  <text x="40" y="164" class="n" text-anchor="middle">1</text>
+  <line x1="920" y1="160" x2="174" y2="160" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
+  <text x="440" y="152" class="edge">a gizmo drag released in the view: </text>
+  <text x="668" y="152" class="s mono">view.gizmo.released</text>
+  <text x="440" y="176" class="s">or the edit starts in the editor: a Properties field, or a method (prim.setTransform)</text>
+
+  <!-- 2: authored -->
+  <circle cx="40" cy="214" r="10" fill="#8b5cf6"/>
+  <text x="40" y="218" class="n" text-anchor="middle">2</text>
+  <rect x="60" y="192" width="300" height="46" rx="7" fill="#ffffff" stroke="#ddd6fe"/>
+  <text x="74" y="211" class="t"><tspan font-weight="700">EditorSession</tspan> authors it into the edits layer</text>
+  <text x="74" y="228" class="s">one history entry: the layer's specs before and after</text>
+
+  <!-- 3: preview -->
+  <circle cx="40" cy="270" r="10" fill="#8b5cf6"/>
+  <text x="40" y="274" class="n" text-anchor="middle">3</text>
+  <line x1="170" y1="270" x2="916" y2="270" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="440" y="262" class="edge">preview: </text>
+  <text x="506" y="262" class="s mono">view.setLocalTransform {prim, matrix}</text>
+  <rect x="790" y="282" width="290" height="46" rx="7" fill="#ffffff" stroke="#bfdbfe"/>
+  <text x="804" y="301" class="t">the prim moves at once, a local opinion</text>
+  <text x="804" y="318" class="s">about 75 ms on the stream world; transforms only</text>
+
+  <!-- 4: autosave -->
+  <circle cx="40" cy="352" r="10" fill="#8b5cf6"/>
+  <text x="40" y="356" class="n" text-anchor="middle">4</text>
+  <line x1="170" y1="352" x2="416" y2="352" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="182" y="344" class="edge">autosave: the edits layer</text>
+  <text x="182" y="370" class="s">a small file: under a millisecond</text>
+
+  <!-- 5: seen and repacked -->
+  <circle cx="40" cy="404" r="10" fill="#8b5cf6"/>
+  <text x="40" y="408" class="n" text-anchor="middle">5</text>
+  <line x1="420" y1="404" x2="666" y2="404" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
+  <text x="432" y="396" class="edge">the file changed</text>
+  <rect x="540" y="416" width="260" height="46" rx="7" fill="#ffffff" stroke="#fed7aa"/>
+  <text x="554" y="435" class="t">settles 100 ms, repacks the layer</text>
+  <text x="554" y="452" class="s mono">ngen-packer-usd</text>
+
+  <!-- 6: told -->
+  <circle cx="40" cy="490" r="10" fill="#8b5cf6"/>
+  <text x="40" y="494" class="n" text-anchor="middle">6</text>
+  <line x1="670" y1="490" x2="916" y2="490" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
+  <text x="682" y="482" class="s mono">asset.changed</text>
+  <line x1="920" y1="522" x2="674" y2="522" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="682" y="514" class="edge">fetches the layer pack again</text>
+
+  <!-- 7: composed -->
+  <circle cx="40" cy="560" r="10" fill="#8b5cf6"/>
+  <text x="40" y="564" class="n" text-anchor="middle">7</text>
+  <rect x="740" y="538" width="340" height="62" rx="7" fill="#ffffff" stroke="#bfdbfe"/>
+  <text x="754" y="557" class="t">composes what the change reaches, and drops</text>
+  <text x="754" y="574" class="t">the local opinion: the prim doesn't move</text>
+  <text x="754" y="591" class="s">about 350 ms after the save on the stream world</text>
+
+  <!-- Later -->
+  <line x1="28" y1="628" x2="1072" y2="628" stroke="#cbd5e1" stroke-width="1.2"/>
+  <rect x="28" y="618" width="300" height="20" fill="#f8fafc"/>
+  <text x="28" y="633" class="edge">later: Save (Ctrl+S), or Apply in the Changes pane</text>
+
+  <!-- 8: apply -->
+  <circle cx="40" cy="674" r="10" fill="#8b5cf6"/>
+  <text x="40" y="678" class="n" text-anchor="middle">8</text>
+  <rect x="60" y="650" width="330" height="62" rx="7" fill="#ffffff" stroke="#ddd6fe"/>
+  <text x="74" y="669" class="t"><tspan font-weight="700">Apply</tspan> moves each opinion into the scene's layer</text>
+  <text x="74" y="686" class="t">with the strongest opinion below the edits layer</text>
+  <text x="74" y="703" class="s">checked to compose the same; one edit, undoable</text>
+
+  <!-- 9: save -->
+  <circle cx="40" cy="744" r="10" fill="#8b5cf6"/>
+  <text x="40" y="748" class="n" text-anchor="middle">9</text>
+  <line x1="170" y1="744" x2="416" y2="744" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="182" y="736" class="edge">Save writes the scene's layers and the emptied edits layer</text>
+  <text x="182" y="762" class="s">the asset server repacks them and the views show them, as steps 5 to 7</text>
+</svg>

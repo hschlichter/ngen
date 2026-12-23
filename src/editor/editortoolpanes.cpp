@@ -1185,7 +1185,7 @@ auto EditorPanes::drawProcesses(const EditorProcesses& processes, bool editorIdl
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn("Process", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("PID", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.5f);
-    ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.5f);
+    ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 7.5f);
     ImGui::TableSetupColumn("Up", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.5f);
     ImGui::TableSetupColumn("CPU", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.5f);
     ImGui::TableSetupColumn("Memory", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.0f);

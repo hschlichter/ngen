@@ -45,9 +45,19 @@ out and changes level around the camera as it moves.*
 - **For agents**: every window's data is also a record, every action an RPC method and a console command. `ngen-view` runs headless with a script
   (`--script`, `--screenshot`), and `ngen-introspect` lists, reads and calls any running process, and streams its log.
 
+**Editing**
+- **`ngen-editor`, a USD editor**: the scene as an OpenUSD stage, with a prim tree, properties, undo, and gizmos dragged in the view. Edits go
+  into a small edits layer, which the view shows about 100 ms after the edit; Save applies them to the scene's own layers.
+- **The engine inside the editor**: the 3D View pane is an `ngen-view` running as a process of its own, its frames shared in memory; if it
+  crashes, the editor stays up with the last frame and a Reconnect button.
+- **The whole pipeline in panes**: the edits not yet applied, the LOD and Streaming tools' heuristics, the asset server's work asset by
+  asset, every process's log in one console, and what each process costs (CPU, memory, GPU).
+- **Idle when nothing happens**: without input the editor draws 10 frames a second, and the view it hosts draws one frame a second while
+  it is not focused and nothing changes.
+
 **Tooling**
 - **A self-hosted build system**, `ngen-build`: the project is a C++ program (`build.cpp`) against a reusable framework; no CMake, no Ninja.
-- **`ngen-cli`**, the front door: build, run the view and the asset server, introspect.
+- **`ngen-cli`**, the front door: build, run the view, the editor and the asset server, introspect.
 - **`ngen-code`**, a code browser: the code as one graph on a canvas, from the build's targets down to files and symbols, indexed with
   libclang.
 - **Cvars**: every engine setting is a typed value declared by its owner, readable and settable at runtime (`cvar.*`).
@@ -90,13 +100,47 @@ tagged (LOD root, instance) and a prim with a payload coloured by its state; bel
 transforms and what is drawn under it. Variant selections and payload load rules set here are session opinions the composer applies
 ([`src/view/README.md`](src/view/README.md), "The hierarchy").*
 
+## The editor
+
+![ngen-editor on Eldermark: the Scene pane opened down to a castle tower, the 3D View pane with the hosted view's frame and the tower outlined in it, the tower's Properties with its transform rotated, the Changes pane listing the three opinions the edit made and the toolbar counting them as not applied, and the History pane with the edit](screenshots/editor_hero.png)
+
+*`ngen-editor` on Eldermark: a castle tower selected in the view and rotated. The edit is in the edits layer and shows in the view; the
+Changes pane lists what Apply will move into the scene's layers, and the toolbar counts it until then.*
+
+`ngen-editor` holds the scene as an OpenUSD stage and edits it; `ngen-view` stays a runtime with no OpenUSD and no editor code. Its 3D View
+pane shows an `ngen-view` that the editor starts with `--host`: the same program as a windowed view, rendering offscreen into frames in
+shared memory. The editor drives the view with the view's own RPC methods, and the view's notifications (a click, a gizmo released) come
+back the same way. The editor needs the asset server running in the same directory, as the view does:
+
+```bash
+./ngen-cli asset-server &
+./ngen-cli editor assets/three_cubes.usda
+```
+
+![The life of an edit: the editor authors it into the edits layer and sends the view a preview; autosave writes the layer; the asset server sees the change, repacks it and tells the view, which fetches the layer pack, composes it and drops the preview; later, Save or Apply moves the opinions into the scene's layers, which are repacked and shown the same way](screenshots/editor_edit_flow.svg)
+
+An edit never travels to the view on a channel of its own. It goes through a file and the asset server, as any change does. The editor
+authors it into the edits layer, a small file in `.ngen-editor/` that sublayers the scene. Autosave writes that file, and the asset server
+repacks it in about 100 ms. Meanwhile a transform shows at once in the view as a preview. Save, or Apply in the Changes pane, moves the
+opinions into the scene's own layers, each into the layer that held the opinion below it; Apply is undone in one step.
+
+![Three of the editor's panes: the Console with the editor's, the view's and the asset server's log lines merged by time, filtered to a castle tile, and one line's fields below; the Assets pane with the asset server's assets, newest first, each with its state, last pack and client; and the Processes pane with the editor, its view and the asset server, each with its CPU, memory and GPU](screenshots/editor_panes.png)
+
+*The Console (every process's log, merged), Assets (what the asset server packs and sends, as it happens) and Processes (what each process
+costs).*
+
+An agent drives the editor through the same methods as its panes: `selection.set`, `prim.setTransform`, `scene.apply` and `scene.save`, for
+example. Each pane's state is a record (`./ngen-cli introspect get editor console`), `./ngen-cli introspect describe editor` lists the
+methods, and [`src/editor/README.md`](src/editor/README.md) has them all with the console commands.
+
 ## Architecture
 
-![The processes: ngen-asset-server packs source files on request and streams them to ngen-view; ngen-introspect reads and calls every running process](screenshots/architecture_processes.svg)
+![The processes: ngen-asset-server packs source files on request and streams them to ngen-view; ngen-editor edits and saves the USD layers and hosts a view; ngen-introspect reads and calls every running process](screenshots/architecture_processes.svg)
 
 `ngen-asset-server` packs the authored files on request into engine-ready packs and streams them to `ngen-view` by asset id. The view composes
-them on its scene thread, steps its frame on the main thread and renders on its own thread. `ngen-introspect`, scripts and agents read every
-running process's records and log and call its methods.
+them on its scene thread, steps its frame on the main thread and renders on its own thread. `ngen-editor` edits the USD layers and saves
+them, and the asset server repacks what it saved; the view it hosts is an `ngen-view` like any other. `ngen-introspect`, scripts and agents
+read every running process's records and log and call its methods.
 
 ![The code's layers: Foundation, Engine, Instrumentation, Tools, UI and the program, each linking only the layers below it](screenshots/architecture_layers.svg)
 
@@ -280,6 +324,7 @@ Forwarded tools replace the cli process, so their output, signals and exit code 
 ./ngen-cli asset-server &                                        # once, and leave it running
 ./ngen-cli view assets/three_cubes.usda
 ./ngen-cli view assets/streamtest-world/world/root.usda --camera=/cameras/village
+./ngen-cli editor assets/three_cubes.usda                        # the editor, with a view in its 3D View pane
 ```
 
 | Flag | What it does |
