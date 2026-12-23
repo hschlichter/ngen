@@ -65,8 +65,9 @@ shared, so the editor draws with SDL's renderer and has no Vulkan device.
 4. The mouse over the image and the keys while the pane has focus go to the view as `view.host.input`, in the frame's pixels. Each frame says
    the mouse cursor the view's ImGui asks for and whether it wants typed text, and the pane follows.
 5. The view ends: `ChildProcess` sees it through its pidfd, and the pane shows the last frame it took, dimmed, with the exit status or signal.
-   *Reconnect* starts a new view at the camera of that frame. A view still running is asked to quit first (`view.quit`, `SIGTERM` to a view
-   the editor isn't connected to yet), and `SIGKILL` follows if it still runs 2 s later.
+   *Reconnect* starts a new view at the camera of that frame. While a view runs, the button is *Disconnect* instead: the view is asked to
+   quit (`view.quit`, `SIGTERM` to a view the editor isn't connected to yet), `SIGKILL` follows if it still runs 2 s later, and none starts
+   until Reconnect (`viewpane.reconnect` still restarts a running view in one step).
 
 When the editor ends, the view sees its parent change and quits by itself (`HostClosed`). The editor and the view run in separate sessions
 (`POSIX_SPAWN_SETSID`), so a signal to one doesn't reach the other. The view's output is in `.ngen-editor/view.log`. An agent drives the hosted
@@ -235,6 +236,7 @@ command:
 The edits, `selection.set`, `prim.load` and undo and redo answer `{queued: true, loading}` instead when the stage is busy or the prim is inside
 a payload not loaded: the call is made once the stage is back, and the log says how it went.
 | `viewpane.reconnect` | `view-reconnect` | start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame |
+| `viewpane.disconnect` | `view-disconnect` | stop the 3D View pane's view and start none until `viewpane.reconnect`; the last frame stays, dimmed |
 | `viewpane.resize {width, height}` | `view-resize <w> <h>` | the size the view renders at, in pixels, for a script; `0 0` follows the pane again |
 | `editor.tool {tool?}` | `tool [select\|translate\|rotate\|scale]` | the gizmo tool the 3D View draws; without one answers it |
 | `assets.repack {ids}` | `repack <asset>...` | has the asset server pack the assets again, though their cache is up to date |
@@ -297,7 +299,7 @@ the shortcuts. The view keeps what acts on the picture: flying, picking, the giz
   view's pid (hover for the frame's size and number), its numbers as its own status bar has them (`view.status`: frame rate and time,
   GPU time, triangles drawn of the scene's, the camera's speed, CPU and GPU memory, its assets with those in flight and failed), each
   opening the view's window that shows it in full (Performance, Culling, Camera, Memory, Assets) and dropped from the right behind `...`
-  when the pane is narrow, and, at the right, *Reconnect* (a circular arrow). **Windows** (two windows): the view's debugging windows by the menu
+  when the pane is narrow, and, at the right, *Disconnect* (a plug pulled from its socket) while a view runs or starts, *Reconnect* (a circular arrow) once none does. **Windows** (two windows): the view's debugging windows by the menu
   they are in there (`view.ui.windows`), ticked while open, drawn in its frame. **Overlays** (stacked layers): the cvars that switch what the
   view draws over the picture, under Scene (guides, proxies), Helpers (grid, origin, gizmos, bounds, cull results, cascade frusta), LOD and
   Streaming (the tools' labels, heuristics and radii) and Frame (the budget, the G-buffer and shadow strips), each with its description as

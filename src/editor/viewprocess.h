@@ -40,6 +40,8 @@ public:
     // A new view, stopping the one there is: it's asked to quit (view.quit, or SIGTERM before it attached), and killed if it hasn't ended
     // 2 s later.
     auto restart(EditorViews& views) -> void;
+    // Stops the view there is, as restart does, and starts none until restart: the pane is disconnected.
+    auto stop(EditorViews& views) -> void;
 
     [[nodiscard]] auto state() const -> State { return current; }
     [[nodiscard]] auto wanted() const -> bool { return wantView; }
@@ -72,6 +74,8 @@ private:
     // While Starting: the view's discovery file, looked for every 100 ms, and EditorViews connected to the port it names.
     auto findEndpoint(EditorViews& views) -> void;
     auto ended(const std::string& reason) -> void;
+    // Asks the running view to quit (view.quit, or SIGTERM before it attached), and kills it if it hasn't ended 2 s later.
+    auto stopRunning(EditorViews& views, const std::string& reason) -> void;
 
     Options opts;
     ChildProcess view;

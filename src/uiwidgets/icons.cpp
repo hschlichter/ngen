@@ -55,6 +55,18 @@ auto arrowhead(ImDrawList* drawList, ImVec2 tip, ImVec2 direction, float length,
     drawList->AddTriangleFilled(tip, ImVec2(base.x + side.x, base.y + side.y), ImVec2(base.x - side.x, base.y - side.y), colour);
 }
 
+auto drawDisconnect(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // On the left the socket: a half-round cup open to the right; on the right the plug, pulled away: its body, two prongs towards the
+    // socket and its cord out to the right edge.
+    drawList->PathArcTo(square.at(0.30f, 0.5f), 0.20f * square.size, std::numbers::pi_v<float> * 0.5f, std::numbers::pi_v<float> * 1.5f);
+    drawList->PathStroke(colour, ImDrawFlags_None, thickness);
+    drawList->AddLine(square.at(0.06f, 0.5f), square.at(0.10f, 0.5f), colour, thickness);
+    drawList->AddRectFilled(square.at(0.58f, 0.30f), square.at(0.76f, 0.70f), colour, 0.04f * square.size);
+    drawList->AddLine(square.at(0.58f, 0.40f), square.at(0.46f, 0.40f), colour, thickness);
+    drawList->AddLine(square.at(0.58f, 0.60f), square.at(0.46f, 0.60f), colour, thickness);
+    drawList->AddLine(square.at(0.76f, 0.5f), square.at(0.94f, 0.5f), colour, thickness);
+}
+
 auto drawReconnect(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
     // Most of a circle, clockwise on screen from just right of the top, and an arrowhead where it ends.
     auto centre = square.at(0.5f, 0.52f);
@@ -367,6 +379,9 @@ auto drawIcon(ImDrawList* drawList, ImVec2 min, float size, Icon icon, ImU32 col
             break;
         case Icon::Reconnect:
             drawReconnect(drawList, square, colour, thickness);
+            break;
+        case Icon::Disconnect:
+            drawDisconnect(drawList, square, colour, thickness);
             break;
         case Icon::Select:
             drawSelect(drawList, square, colour, thickness);

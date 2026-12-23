@@ -6,14 +6,15 @@ namespace uiwidgets {
 
 // Icons drawn as lines and shapes in the draw list, in the text colour, at any size: no font or image holds them.
 enum class Icon {
-    Windows,   // two windows, one over the other: the windows a view opens
-    Overlays,  // three stacked layers: what is drawn over the picture
-    ViewMode,  // a sphere lit from one side: how the picture is shaded
-    Reconnect, // a circle of arrow: start again
-    Select,    // a mouse pointer: pick, nothing to drag
-    Move,      // arrows to the four sides: the move gizmo
-    Rotate,    // two curved arrows round a centre: the rotate gizmo
-    Scale,     // a small box in a large one, an arrow from one corner to the other: the scale gizmo
+    Windows,    // two windows, one over the other: the windows a view opens
+    Overlays,   // three stacked layers: what is drawn over the picture
+    ViewMode,   // a sphere lit from one side: how the picture is shaded
+    Reconnect,  // a circle of arrow: start again
+    Disconnect, // a plug pulled out of its socket: stop it
+    Select,     // a mouse pointer: pick, nothing to drag
+    Move,       // arrows to the four sides: the move gizmo
+    Rotate,     // two curved arrows round a centre: the rotate gizmo
+    Scale,      // a small box in a large one, an arrow from one corner to the other: the scale gizmo
     // A prim's kind, in the editor's Scene and Properties panes.
     Xform,     // three axes from a corner: a transform
     Scope,     // a folder: a group with no transform

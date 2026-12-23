@@ -25,7 +25,7 @@ class Shell;
 
 // The editor's 3D View pane (src/editor/README.md): an ngen-view in a process of its own (ViewProcess), whose frames arrive in memory the two
 // share (src/sharedframes); the newest is uploaded into a texture and shown. The editor never waits for the view: a view that crashed, hangs
-// leaves its last frame, dimmed, and a Reconnect button, and a new view starts at the camera of that frame. Keys and the mouse over the image
+// leaves its last frame, dimmed, and a Reconnect button (Disconnect while one runs), and a new view starts at the camera of that frame. Keys and the mouse over the image
 // go to the view (view.host.input), which takes them as its window's. The upload is the profiler's ViewUpload zone; the time between frames
 // shown and from input to the frame that took it are plots.
 class ViewPane {
@@ -48,6 +48,8 @@ public:
 
     // viewpane.reconnect: stops the view there is and starts a new one.
     auto reconnect() -> void;
+    // viewpane.disconnect: stops the view there is and starts none until Reconnect.
+    auto disconnect() -> void;
     // viewpane.resize: the frames' size in pixels, for a script; 0 by 0 follows the pane again.
     auto setFixedSize(uint32_t width, uint32_t height) -> void;
     auto record() const -> rpc::Json;

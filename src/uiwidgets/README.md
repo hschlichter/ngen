@@ -58,7 +58,7 @@ a Copy button for the tool's toolbar.
 ## Icons
 
 `Icon` names an icon drawn as lines and shapes into the draw list, in the text colour, at any size, so no font or image file holds it:
-`Windows` (two windows), `Overlays` (three stacked layers), `ViewMode` (a sphere half in shadow), `Reconnect` (a circular arrow), and the
+`Windows` (two windows), `Overlays` (three stacked layers), `ViewMode` (a sphere half in shadow), `Reconnect` (a circular arrow), `Disconnect` (a plug pulled from its socket), and the
 gizmo tools': `Select` (a mouse pointer), `Move` (arrows to the four sides), `Rotate` (an orbit round an upright axis) and `Scale` (a small
 box in a large one, an arrow between their corners). A prim's kind: `Xform` (three axes), `Scope` (a folder), `Prim` (a hollow diamond, no
 type), `Mesh` (a cube), `Subset` (a square a quarter filled), `Instancer` (four small squares), `Material` (a sphere), `Shader` (a node),

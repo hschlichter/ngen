@@ -67,6 +67,17 @@ auto ViewPane::start(appshell::Shell& appShell, EditorViews& editorViews, ViewPr
         });
     registry.add(
         {
+            .name = "viewpane.disconnect",
+            .summary = "Stop the view in the 3D View pane and start none: the pane keeps its last frame, dimmed, until viewpane.reconnect.",
+            .params = {},
+            .result = "{}",
+        },
+        [this](const Json&, RpcResponder responder) {
+            disconnect();
+            responder.respond(Json::object());
+        });
+    registry.add(
+        {
             .name = "viewpane.resize",
             .summary = "The size in pixels the view renders at; 0 by 0 follows the pane's size again.",
             .params = {requiredField("width", RpcType::Int, "pixels"), requiredField("height", RpcType::Int, "pixels")},
@@ -84,6 +95,7 @@ auto ViewPane::start(appshell::Shell& appShell, EditorViews& editorViews, ViewPr
         });
     auto& console = appShell.console();
     console.add("view-reconnect", "viewpane.reconnect", ConsoleCommands::none);
+    console.add("view-disconnect", "viewpane.disconnect", ConsoleCommands::none);
     console.add("view-resize", "viewpane.resize", [](const std::string& args) -> std::expected<Json, std::string> {
         uint32_t width = 0;
         uint32_t height = 0;
@@ -150,6 +162,10 @@ auto ViewPane::record() const -> Json {
 
 auto ViewPane::reconnect() -> void {
     process->restart(*views);
+}
+
+auto ViewPane::disconnect() -> void {
+    process->stop(*views);
 }
 
 auto ViewPane::setFixedSize(uint32_t width, uint32_t height) -> void {
@@ -361,6 +377,8 @@ auto ViewPane::draw(appshell::Shell& appShell, const std::function<void()>& tool
         ImGui::TextDisabled("Starting the view...");
     } else if (!process->startError().empty()) {
         ImGui::TextColored(uistyle::removedColor, "%s", process->startError().c_str());
+    } else if (process->exitReason() == "disconnected by the editor") {
+        ImGui::TextDisabled("Disconnected: Reconnect, at the right, starts a view again");
     } else if (!process->exitReason().empty()) {
         ImGui::TextColored(uistyle::removedColor, "The view stopped: %s", process->exitReason().c_str());
         if (!process->lastOutput().empty()) {
@@ -371,7 +389,12 @@ auto ViewPane::draw(appshell::Shell& appShell, const std::function<void()>& tool
         ImGui::TextDisabled("The view is stopped.");
     }
     ImGui::SameLine(std::max(ImGui::GetCursorPosX(), reconnectX));
-    if (uiwidgets::iconButton("reconnect", uiwidgets::Icon::Reconnect, "Reconnect: start a new view, stopping the one there is, at the camera of the last frame")) {
+    // Disconnect while a view runs or starts; Reconnect once none does.
+    if (alive) {
+        if (uiwidgets::iconButton("disconnect", uiwidgets::Icon::Disconnect, "Disconnect: stop the view; its last frame stays, dimmed, until Reconnect")) {
+            disconnect();
+        }
+    } else if (uiwidgets::iconButton("reconnect", uiwidgets::Icon::Reconnect, "Reconnect: start a new view at the camera of the last frame")) {
         reconnect();
     }
 

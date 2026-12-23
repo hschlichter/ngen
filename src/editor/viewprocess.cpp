@@ -169,6 +169,18 @@ auto ViewProcess::restart(EditorViews& views) -> void {
     if (current == State::Stopped) {
         return;
     }
+    stopRunning(views, "stopped by the editor");
+}
+
+auto ViewProcess::stop(EditorViews& views) -> void {
+    wantView = false;
+    if (current == State::Stopped) {
+        return;
+    }
+    stopRunning(views, "disconnected by the editor");
+}
+
+auto ViewProcess::stopRunning(EditorViews& views, const std::string& reason) -> void {
     // The view quits by its own hand when asked; before the editor connected to it, it can't be asked.
     if (!views.call(view.pid(), "view.quit", rpc::Json::object())) {
         view.terminate();
@@ -177,7 +189,7 @@ auto ViewProcess::restart(EditorViews& views) -> void {
     stopping.push_back({.process = std::move(view), .killAt = std::chrono::steady_clock::now() + std::chrono::seconds(2)});
     view = ChildProcess();
     current = State::Stopped;
-    exit = "stopped by the editor";
+    exit = reason;
 }
 
 auto ViewProcess::spawn(const std::optional<std::string>& camera) -> void {

@@ -418,6 +418,7 @@ its 3D View's ngen-view on the edits layer (`--host`), which needs the asset ser
 | `select <prim>` | `selection.set {prim}` | Select, in the editor and the views it hosts. |
 | `undo`, `redo` | `edit.undo`, `edit.redo` | Undo or redo the last edit. |
 | `view-reconnect` | `viewpane.reconnect` | Start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame. |
+| `view-disconnect` | `viewpane.disconnect` | Stop the 3D View pane's view and start none until `view-reconnect`. |
 | `view-resize <w> <h>` | `viewpane.resize {width, height}` | The size the view renders at, in pixels; `0 0` follows the pane. |
 | `tool [select\|translate\|rotate\|scale]` | `editor.tool {tool?}` | The gizmo tool the 3D View draws on the selection (the toolbar's). |
 | | `editor.debugWindow {name, open}` | Open or close one of the 3D View's debugging windows (its Windows button). |
