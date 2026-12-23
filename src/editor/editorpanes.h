@@ -160,6 +160,12 @@ private:
     std::string assetsTabDrawn = "activity";
     std::vector<std::string> assetOrder;
     bool assetListHovered = false;
+    // The Activity tab's order, kind counts and rows, made again only when the assets (EditorAssets::generation), the filter or the kinds
+    // shown change: sorting thousands of assets each frame was most of the editor's frame.
+    uint64_t assetOrderGeneration = UINT64_MAX;
+    std::string assetRowsKey;
+    std::array<size_t, EditorAssets::kindCount> assetCounts = {};
+    std::vector<const std::string*> assetRows;
 
     // The Console pane: the lines taken so far, a command with its answer's rows under it; the rows the filters let through, rebuilt each
     // frame (an entry and which of its rows: -1 the line itself, else its answer's row); the filters, the selection, the command being typed

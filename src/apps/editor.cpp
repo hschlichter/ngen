@@ -67,18 +67,42 @@ public:
     }
 
     auto update(appshell::Shell& shell) -> appshell::ToolState override {
-        session.update();
-        views.update(session);
-        viewPane.update(shell, session.viewSceneId(), session.sceneId().empty() ? std::string() : session.sceneId() + ".cameras.txt");
-        controls.update(views, viewPane.viewPid(), panes.cameraShown());
-        assets.update(panes.assetsCacheWanted(assets));
-        console.update(viewPane.viewPid());
-        processes.update(viewPane.viewProcess(), assets);
+        // The frame's steps as zones (the zones record), so where the editor's time goes can be read while it runs.
+        PROFILE_ZONE("EditorUpdate", Ui);
+        {
+            PROFILE_ZONE("SessionUpdate", Ui);
+            session.update();
+        }
+        {
+            PROFILE_ZONE("ViewsUpdate", Io);
+            views.update(session);
+        }
+        {
+            PROFILE_ZONE("ViewPaneUpdate", Ui);
+            viewPane.update(shell, session.viewSceneId(), session.sceneId().empty() ? std::string() : session.sceneId() + ".cameras.txt");
+        }
+        {
+            PROFILE_ZONE("ControlsUpdate", Io);
+            controls.update(views, viewPane.viewPid(), panes.cameraShown());
+        }
+        {
+            PROFILE_ZONE("AssetsUpdate", Io);
+            assets.update(panes.assetsCacheWanted(assets));
+        }
+        {
+            PROFILE_ZONE("ConsoleUpdate", Io);
+            console.update(viewPane.viewPid());
+        }
+        {
+            PROFILE_ZONE("ProcessesUpdate", Ui);
+            processes.update(viewPane.viewProcess(), assets);
+        }
         selections.note(session.selection(), std::string());
         return session.opening() ? appshell::ToolState::Starting : appshell::ToolState::Ready;
     }
 
     auto draw(appshell::Shell& shell) -> void override {
+        PROFILE_ZONE("EditorDraw", Ui);
         panes.draw(shell, session, views, viewPane, controls, assets, console, processes);
         if (panes.quitRequested()) {
             shell.requestQuit();

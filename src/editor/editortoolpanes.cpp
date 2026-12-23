@@ -875,13 +875,70 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
         if (!tabChanged) {
             shown.tab = "activity";
         }
-        // The kinds, with their counts among the assets the text filter lets through.
-        std::array<size_t, EditorAssets::kindCount> counts = {};
-        for (const auto& [id, asset] : all) {
-            if (filter.empty() || holds(id, filter)) {
-                counts[(size_t) EditorAssets::kindOf(asset)]++;
+        // The order: newest step first, held while the mouse is over the list so a row doesn't move from under a click; assets new since
+        // go on top. Made again only when an asset changed.
+        bool orderChanged = false;
+        if (assets.generation() != assetOrderGeneration && !assetListHovered) {
+            assetOrderGeneration = assets.generation();
+            orderChanged = true;
+            std::vector<std::pair<int64_t, const std::string*>> bySeq;
+            bySeq.reserve(all.size());
+            for (const auto& [id, asset] : all) {
+                bySeq.push_back({asset.seq, &id});
+            }
+            std::sort(bySeq.begin(), bySeq.end(), [](const auto& a, const auto& b) {
+                return a.first > b.first;
+            });
+            assetOrder.clear();
+            assetOrder.reserve(bySeq.size());
+            for (const auto& [seq, id] : bySeq) {
+                assetOrder.push_back(*id);
+            }
+        } else if (assetOrder.size() < all.size()) {
+            orderChanged = true;
+            std::unordered_set<std::string> listed(assetOrder.begin(), assetOrder.end());
+            std::vector<std::string> fresh;
+            for (const auto& [id, asset] : all) {
+                if (!listed.contains(id)) {
+                    fresh.push_back(id);
+                }
+            }
+            std::sort(fresh.begin(), fresh.end(), [&](const std::string& a, const std::string& b) {
+                return all.at(a).seq > all.at(b).seq;
+            });
+            assetOrder.insert(assetOrder.begin(), fresh.begin(), fresh.end());
+        }
+        // The kinds' counts among the assets the text filter lets through, and the rows the filters let through, kept until either moves.
+        std::string kindsShown;
+        for (bool on : shown.kinds) {
+            kindsShown += on ? '1' : '0';
+        }
+        auto rowsKey = std::format("{} {} {}", assets.generation(), kindsShown, filter);
+        if (orderChanged || rowsKey != assetRowsKey) {
+            assetRowsKey = rowsKey;
+            assetCounts = {};
+            for (const auto& [id, asset] : all) {
+                if (filter.empty() || holds(id, filter)) {
+                    assetCounts[(size_t) EditorAssets::kindOf(asset)]++;
+                }
+            }
+            assetRows.clear();
+            for (const auto& id : assetOrder) {
+                auto found = all.find(id);
+                if (found == all.end()) {
+                    continue;
+                }
+                if (!shown.kinds[(size_t) EditorAssets::kindOf(found->second)]) {
+                    continue;
+                }
+                if (!filter.empty() && !holds(id, filter)) {
+                    continue;
+                }
+                assetRows.push_back(&id);
             }
         }
+        const auto& counts = assetCounts;
+        const auto& rows = assetRows;
         for (size_t i = 0; i < EditorAssets::kindCount; i++) {
             auto kind = (EditorAssets::Kind) i;
             auto text = std::format("{} {}", kindLabel(kind), counts[i]);
@@ -896,43 +953,6 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
             shown.details = !shown.details;
         }
 
-        // The order: newest step first, held while the mouse is over the list so a row doesn't move from under a click; assets new since
-        // go on top.
-        if (!assetListHovered || assetOrder.size() > all.size()) {
-            assetOrder.clear();
-            for (const auto& [id, asset] : all) {
-                assetOrder.push_back(id);
-            }
-            std::sort(assetOrder.begin(), assetOrder.end(), [&](const std::string& a, const std::string& b) {
-                return all.at(a).seq > all.at(b).seq;
-            });
-        } else if (assetOrder.size() < all.size()) {
-            std::unordered_set<std::string> listed(assetOrder.begin(), assetOrder.end());
-            std::vector<std::string> fresh;
-            for (const auto& [id, asset] : all) {
-                if (!listed.contains(id)) {
-                    fresh.push_back(id);
-                }
-            }
-            std::sort(fresh.begin(), fresh.end(), [&](const std::string& a, const std::string& b) {
-                return all.at(a).seq > all.at(b).seq;
-            });
-            assetOrder.insert(assetOrder.begin(), fresh.begin(), fresh.end());
-        }
-        std::vector<const std::string*> rows;
-        for (const auto& id : assetOrder) {
-            auto found = all.find(id);
-            if (found == all.end()) {
-                continue;
-            }
-            if (!shown.kinds[(size_t) EditorAssets::kindOf(found->second)]) {
-                continue;
-            }
-            if (!filter.empty() && !holds(id, filter)) {
-                continue;
-            }
-            rows.push_back(&id);
-        }
         shown.rows = rows.size();
 
         float detailsHeight = 0.0f;

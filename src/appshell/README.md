@@ -22,6 +22,11 @@ elsewhere as a texture the backend makes (`Shell::createTexture`): the editor's 
 
 ![One frame of the app shell, top to bottom: SDL's events; the endpoint's drain runs the RPC calls that arrived; Tool::update polls the tool's background work and says Starting, Ready or Failed; the script's commands due at this ready frame run; the backend and ImGui begin a frame; Tool::draw draws the main window and the panes through PaneSet::drawPane; PaneSet::endFrame notes which panes were drawn and docked; ImGui renders and the backend draws it; a requested screenshot is written; the frame is presented; and the ready frame counts up when the tool is ready and its clock runs. Before the first frame the shell starts SDL, ImGui, uistyle, the backend, the shared commands, the tool, the layout file and the endpoint; after the last it saves the layout and stops.](../../screenshots/appshell_frame.svg)
 
+**In the profiler** (`src/profile/README.md`) a frame is marked at the top of the loop, and its steps are zones on the Main track:
+`ShellCalls` (the drain), `ShellNewFrame`, `ImGuiRender`, `ShellRender` (the backend drawing ImGui's lists) and `ShellPresent` (group Wait:
+it waits for the display's refresh while vsync holds it), with the tool's own zones inside `Tool::update` and `Tool::draw`. A tool's `zones`
+record then says where a frame's time goes while it runs.
+
 A run starts the window and ImGui, then `Tool::start`, where the tool registers its methods, records, console commands and panes. The
 endpoint starts after that, so the first call finds everything registered. `Shell::run` returns 0, 1 when a screenshot failed or a scripted
 tool failed to start, or 3 for a bad script.

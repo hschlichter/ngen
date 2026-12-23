@@ -659,6 +659,7 @@ auto main(int argc, char** argv) -> int {
             .link(rpc)
             .link(rpccore)
             .link(logLib)
+            .link(profile)
             .link(session)
             .link(uistyle)
             .link(freetype)

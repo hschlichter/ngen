@@ -91,6 +91,8 @@ public:
     auto snapshot() const -> Snapshot;
     // The assets by id; on the main thread.
     auto assets() const -> const std::unordered_map<std::string, Asset>& { return activity; }
+    // Counts every change to assets(): a step applied, or the assets started afresh. What is derived from them is kept until it moves.
+    auto generation() const -> uint64_t { return activityGeneration; }
     // The server's cache record as last read (null until it is), and one packed file's entry in it by its id (a sub-asset's is its file's);
     // on the main thread. Read once every two seconds at most, and never copied: it holds every packed file with its inputs.
     auto cache() const -> const nlohmann::json& { return cacheRecord; }
@@ -125,6 +127,7 @@ private:
     Shown shown;
     // On the main thread.
     std::unordered_map<std::string, Asset> activity;
+    uint64_t activityGeneration = 0;
     nlohmann::json cacheRecord;
     std::unordered_map<std::string, size_t> cacheIndex; // a packed file's id: its entry in cacheRecord["assets"]
     uint64_t stepsReceived = 0;

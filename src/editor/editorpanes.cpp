@@ -1,5 +1,7 @@
 #include "editorpanes.h"
 
+#include "profile.h"
+
 #include "appshell.h"
 #include "editorsession.h"
 #include "editorviews.h"
@@ -281,9 +283,12 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
     refresh(session);
     auto& panes = shell.panes();
     // The menu bar takes the top of the viewport; the main window fills what is left.
-    drawMenuBar(shell, session, controls);
-    appshell::beginMainWindow("ngen-editor");
-    drawToolbar(shell, session, views, controls, assets);
+    {
+        PROFILE_ZONE("EditorToolbar", Ui);
+        drawMenuBar(shell, session, controls);
+        appshell::beginMainWindow("ngen-editor");
+        drawToolbar(shell, session, views, controls, assets);
+    }
     // The Changes pane asked for (the toolbar's count, a layer's pending changes): opened, or brought to the front of its tabs.
     if (changesWanted) {
         changesWanted = false;
@@ -313,6 +318,7 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         }
     };
     panes.drawPane("Scene", [&] {
+        PROFILE_ZONE("PaneScene", Ui);
         if (uistyle::beginPanel("##scene")) {
             busyLine();
             ImGui::BeginDisabled(busy);
@@ -325,6 +331,7 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         uistyle::endPanel();
     });
     panes.drawPane("3D View", [&] {
+        PROFILE_ZONE("Pane3DView", Ui);
         viewPane.draw(
             shell,
             [&] {
@@ -335,6 +342,7 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
             });
     });
     panes.drawPane("Properties", [&] {
+        PROFILE_ZONE("PaneProperties", Ui);
         if (uistyle::beginPanel("##properties")) {
             busyLine();
             ImGui::BeginDisabled(busy);
@@ -344,6 +352,7 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         uistyle::endPanel();
     });
     panes.drawPane("Changes", [&] {
+        PROFILE_ZONE("PaneChanges", Ui);
         if (uistyle::beginPanel("##changes")) {
             ImGui::BeginDisabled(busy);
             drawChanges(session);
@@ -352,6 +361,7 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         uistyle::endPanel();
     });
     panes.drawPane("Layers", [&] {
+        PROFILE_ZONE("PaneLayers", Ui);
         if (uistyle::beginPanel("##layers")) {
             ImGui::BeginDisabled(busy);
             drawLayers(session);
@@ -360,12 +370,14 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         uistyle::endPanel();
     });
     panes.drawPane("History", [&] {
+        PROFILE_ZONE("PaneHistory", Ui);
         if (uistyle::beginPanel("##history")) {
             drawHistory(session);
         }
         uistyle::endPanel();
     });
     panes.drawPane("LOD", [&] {
+        PROFILE_ZONE("PaneLOD", Ui);
         if (uistyle::beginPanel("##lod")) {
             busyLine();
             ImGui::BeginDisabled(busy);
@@ -375,6 +387,7 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         uistyle::endPanel();
     });
     panes.drawPane("Streaming", [&] {
+        PROFILE_ZONE("PaneStreaming", Ui);
         if (uistyle::beginPanel("##streaming")) {
             busyLine();
             ImGui::BeginDisabled(busy);
@@ -384,24 +397,28 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         uistyle::endPanel();
     });
     panes.drawPane("Camera", [&] {
+        PROFILE_ZONE("PaneCamera", Ui);
         if (uistyle::beginPanel("##camera")) {
             drawCamera(session, controls);
         }
         uistyle::endPanel();
     });
     panes.drawPane("Assets", [&] {
+        PROFILE_ZONE("PaneAssets", Ui);
         if (uistyle::beginPanel("##assets")) {
             drawAssets(assets);
         }
         uistyle::endPanel();
     });
     panes.drawPane("Console", [&] {
+        PROFILE_ZONE("PaneConsole", Ui);
         if (uistyle::beginPanel("##console")) {
             drawConsole(shell, console);
         }
         uistyle::endPanel();
     });
     panes.drawPane("Processes", [&] {
+        PROFILE_ZONE("PaneProcesses", Ui);
         if (uistyle::beginPanel("##processes")) {
             drawProcesses(processes);
         }

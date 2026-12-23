@@ -270,7 +270,10 @@ Console pane's lines kept, the editor's events it missed, the commands run, its 
 `heuristics` (the scene's LOD heuristics as the LOD and Streaming panes list them, and how long reading them took) and `processes` (the
 Processes pane's rows: each process's kind, pid, label, state and why it doesn't run, name, uptime, `cpuPercent`, `residentBytes`, `gpuPercent`,
 `vramBytes`, `gttBytes`, a packer's `parent`, `program` and `runningMs`; the machine's; how many samples were taken and the last one's time, `sampleMs`). How the pane keeps up is in the profiler's records (`zones`,
-`plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and `3D View input to frame ms`.
+`plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and `3D View input to frame ms`. The editor's frame is zones too:
+`EditorUpdate` with a zone per thing it polls (`SessionUpdate`, `ViewsUpdate`, `ViewPaneUpdate`, `ControlsUpdate`, `AssetsUpdate`,
+`ConsoleUpdate`, `ProcessesUpdate`), and `EditorDraw` with `EditorToolbar` and a zone per pane (`PaneScene`, `PaneAssets`, …), inside the
+shell's (`src/appshell/README.md`).
 
 ```sh
 ./ngen-cli introspect call editor prim.setTransform '{"prim": "/World/Cube", "translate": [0, 3, 0]}'
@@ -377,7 +380,8 @@ Every tool that changes the scene or manages the project is a pane of the editor
     before its `#path`), its state as a chip (in progress in blue, sent and packed green, from the cache and held grey, failed red, changed
     amber), its last pack (`packed 62 ms`, `from cache`, `failed`), its client, its size and how long ago. A row that took a step in the last
     second is tinted, fading; the order holds while the mouse is over the list, so a row doesn't move from under a click, and assets new since
-    go on top. Chips with counts show or hide each kind (in progress, failed, changed, packed, from the cache); a filter matches ids, case
+    go on top. The order, the counts and the rows are made again only when an asset takes a step or the filters change
+    (`EditorAssets::generation`), not each frame. Chips with counts show or hide each kind (in progress, failed, changed, packed, from the cache); a filter matches ids, case
     ignored. A right click repacks an asset or copies its id.
   - **Cache**: the packed files (the server's `cache`, read every two seconds while shown): id, packer, size, inputs, sub-assets.
 

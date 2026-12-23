@@ -183,6 +183,7 @@ auto EditorAssets::update(bool cache) -> void {
         pendingReset = false;
     }
     if (reset) {
+        activityGeneration++;
         activity.clear();
         stepsReceived = 0;
         newestSeq = 0;
@@ -241,6 +242,7 @@ auto EditorAssets::apply(const std::string& id, Step step, std::chrono::steady_c
     if (!asset.steps.empty() && step.seq <= asset.steps.back().seq) {
         return;
     }
+    activityGeneration++;
     asset.state = step.state;
     asset.seq = step.seq;
     asset.unixMs = step.unixMs;

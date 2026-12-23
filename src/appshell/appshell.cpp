@@ -1,6 +1,7 @@
 #include "appshell.h"
 
 #include "log.h"
+#include "profile.h"
 #include "uistyle.h"
 
 #include <SDL3/SDL.h>
@@ -193,6 +194,8 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     LOG_EVENT("Engine", "MainLoopStarted", name).text(std::format("main loop started, {:.0f} ms after start", logging::msSinceStart()));
     auto frameStart = std::chrono::steady_clock::now();
     while (!quit) {
+        // The frame's steps are profiler zones (a tool's own inside them), so where a tool's time goes can be read while it runs.
+        PROFILE_FRAME_MARK();
         SDL_Event event;
         events.clear();
         while (SDL_PollEvent(&event)) {
@@ -205,7 +208,10 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
                 quit = true;
             }
         }
-        endpoint.drain();
+        {
+            PROFILE_ZONE("ShellCalls", Io);
+            endpoint.drain();
+        }
         auto state = tool.update(*this);
         ready = state == ToolState::Ready;
         toolReady = ready;
@@ -234,12 +240,21 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
             }
         }
 
-        backend->beginFrame();
-        ImGui::NewFrame();
+        {
+            PROFILE_ZONE("ShellNewFrame", Ui);
+            backend->beginFrame();
+            ImGui::NewFrame();
+        }
         tool.draw(*this);
         paneSet.endFrame();
-        ImGui::Render();
-        backend->render();
+        {
+            PROFILE_ZONE("ImGuiRender", Ui);
+            ImGui::Render();
+        }
+        {
+            PROFILE_ZONE("ShellRender", Ui);
+            backend->render();
+        }
 
         bool last = ready && opts.frames > 0 && readyFrame + 1 >= opts.frames;
         if (last && !opts.screenshot.empty()) {
@@ -255,7 +270,11 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
             }
         }
         screenshots.clear();
-        backend->present();
+        {
+            // Waits for the display's refresh while vsync holds it: a Wait zone, not the tool's work.
+            PROFILE_ZONE("ShellPresent", Wait);
+            backend->present();
+        }
         if (quitRequested) {
             quit = true;
         }
