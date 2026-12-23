@@ -575,6 +575,7 @@ auto main(int argc, char** argv) -> int {
             })
             .link(logLib)
             .link(profileRpc)
+            .link(rpc)
             .link(rpccore)
             .link(packer)
             .link(profile)

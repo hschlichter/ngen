@@ -125,6 +125,9 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Asset** — engine-ready data the asset server serves: a shader, a texture, a layer pack, a mesh, a material.
 - **Asset id** — the source path relative to the asset server's working directory, forward slashes (`shaders/gbuffer.mesh`,
   `assets/textures/brick.png`). Never changes when the content does. A scene argument to the view is an asset id.
+- **Asset step** — one thing the asset server did with an asset id, numbered in the server's order: queued, waiting, checking, packing, up
+  to date, packed, failed, delayed, streaming, sent, held, changed. The server's `assets` record keeps each asset's last 32; `asset.activity`
+  carries each as it happens; ngen-editor's Assets pane lists them.
 - **AssetClient** — the engine side of the stream: `request`, `find`, `take`, `takeChanged`, `log`. The rest of the engine uses it directly.
 - **Cache** — `.ngen-assets/<platform>/<config>/` in the server's directory: packed files by asset id, and `.ngen-assetcache` recording what
   each was packed from.
@@ -148,7 +151,7 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Packer** — a standalone program for one asset type, run with a fixed argument contract (`--source`, `--out`, `--depfile`, `--param`).
 - **Pack rule** — an entry in the root `pack.cpp`: extensions, packer, parameters and a version to bump on a format change. Compiled into the
   asset server.
-- **Repack** — ask the server to pack assets again even when its cache is up to date (`force`); the view's Assets window and `repack` console command.
+- **Repack** — ask the server to pack assets again even when its cache is up to date (`force`); the view's Assets window, the editor's Assets pane and `repack` console command.
 - **Scene pack** — the binary `NGPK` format for layer, mesh and material packs: a header, a string table and typed sections.
 - **Sub-asset** — an asset a file's job writes besides the file itself, with the id `<file>#<fragment>`: a USD file's meshes and materials
   are `<file>#<prim path>`.
@@ -516,9 +519,9 @@ sense of a map; that is a scene.
 | root | a LOD root; the root layer; the asset server's working directory (asset ids are relative to it) |
 | slot | an instance slot; a texture slot; a streaming root's slot (streaming view); one of the three frames in the shared frames |
 | snapshot | `SceneSnapshot` (scene thread → main); `RenderSnapshot` (main → render); a debug snapshot (render tools → main) |
-| state | a resource state (RHI barriers); a streaming state (finest resident level); a tool's state struct |
+| state | a resource state (RHI barriers); a streaming state (finest resident level); a tool's state struct; an asset's state in the asset server, its last step |
 | outline | ngen-code's Outline pane, the targets by row; a function's flow outline in `ngen-code`'s flow pane |
-| step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function; its calls numbered through the function) |
+| step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function; its calls numbered through the function); an asset step, what the asset server did with an asset |
 | tag | the LOD tag (normal alpha); a GPU zone's tag (its source location's id) |
 | variant | a build variant (platform/config); a USD variant (of a variant set) |
 | view | ngen-view; the `view` library; a hosted view (the editor's 3D View); a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command); a canvas's camera for one frame (`uiwidgets::CanvasView`) |

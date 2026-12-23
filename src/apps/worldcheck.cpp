@@ -150,7 +150,7 @@ auto main(int argc, char** argv) -> int {
     auto bin = std::filesystem::canonical("/proc/self/exe", ec).parent_path();
     auto variant = bin.parent_path().filename().string() + "/" + bin.filename().string();
     AssetClient client;
-    if (auto connected = client.connect(variant); !connected) {
+    if (auto connected = client.connect(variant, "ngen-worldcheck"); !connected) {
         std::println(stderr, "ngen-worldcheck: {}", connected.error());
         return 1;
     }

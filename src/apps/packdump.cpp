@@ -288,7 +288,7 @@ auto main(int argc, char** argv) -> int {
         std::error_code ec;
         auto bin = std::filesystem::canonical("/proc/self/exe", ec).parent_path();
         auto variant = bin.parent_path().filename().string() + "/" + bin.filename().string();
-        if (auto connected = client.connect(variant); !connected) {
+        if (auto connected = client.connect(variant, "ngen-packdump"); !connected) {
             std::println(stderr, "ngen-packdump: {}", connected.error());
             return 1;
         }

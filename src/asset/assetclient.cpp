@@ -13,6 +13,7 @@
 #include <format>
 #include <mutex>
 #include <set>
+#include <unistd.h>
 #include <unordered_map>
 #include <utility>
 
@@ -161,7 +162,7 @@ AssetClient::~AssetClient() {
     state->rpc.stop();
 }
 
-auto AssetClient::connect(const std::string& variant) -> std::expected<RpcEndpointInfo, std::string> {
+auto AssetClient::connect(const std::string& variant, const std::string& process) -> std::expected<RpcEndpointInfo, std::string> {
     const RpcEndpointInfo* server = nullptr;
     auto endpoints = listRpcEndpoints();
     for (const auto& endpoint : endpoints) {
@@ -195,6 +196,8 @@ auto AssetClient::connect(const std::string& variant) -> std::expected<RpcEndpoi
         state->rpc.stop();
         return std::unexpected(std::format("cannot reach the asset server on port {}: {}", server->port, connection.error()));
     }
+    // First on the connection, so the server knows the client by name before its first request.
+    state->rpc.call(*connection, "asset.hello", {{"process", process}, {"pid", (int64_t) getpid()}}, [](const rpc::Json&, std::vector<std::byte>) {});
     std::lock_guard lock(state->mutex);
     state->connection = *connection;
     state->connected = true;

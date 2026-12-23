@@ -423,12 +423,14 @@ its 3D View's ngen-view on the edits layer (`--host`), which needs the asset ser
 | `tool [select\|translate\|rotate\|scale]` | `editor.tool {tool?}` | The gizmo tool the 3D View draws on the selection (the toolbar's). |
 | | `editor.debugWindow {name, open}` | Open or close one of the 3D View's debugging windows (its Windows button). |
 | `repack <asset>...` | `assets.repack {ids}` | Have the asset server pack the assets again (the Assets pane's Repack). |
+| `assets-view key=value,...` | `assets.view` | Set the Assets pane's kinds and filter (`failed=off`, `text=textures`), the tab (`tab=cache`), the details (`details=off`, `detailsHeight=120`) and the asset whose steps they show (`select=assets/layered/rock.usda`, `select=none`). |
 | `help` (Console only) | `editor.console {line}` | Run a console line as the Console pane's command line does; the answer is logged (`ConsoleAnswered`). |
 | `console-view key=value,...` | `console.view` | Set the Console pane's chips and filter (`connections=on`, `text=Edits`), the details (`details=off`, `detailsHeight=120`, 0 the first height), select rows (`select=-3:-1`, `select=none`) and copy them (`copy=lines\|json`). |
 
 Records: `editor`, `history`, `viewpane`, `hostedview` (the 3D View's view as the editor drives it), `assetserver` (the link to the asset
-server), `console` (the Console pane's lines and subscriptions) and `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them). The asset server's `packs` record lists its
-pack tasks: running, queued and the last 200 packed or failed.
+server), `console` (the Console pane's lines and subscriptions) and `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them). The asset server's `assets` record has
+each asset's steps (queued, checking, packing, packed or up to date or failed, streaming, sent, held, changed) and its topic `asset.activity`
+carries them as they happen; its `packs` record lists its pack tasks: running, queued and the last 200 packed or failed.
 
 Records `editor`, `history`, `viewpane` (the pane's view, the shared frames, the frame shown, frames shown and skipped), and the profiler's
 `zones` and `plots` (the pane's upload, `3D View frame interval ms`, `3D View input to frame ms`). The view's side is its `notices` record,

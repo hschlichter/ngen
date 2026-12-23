@@ -114,7 +114,9 @@ client subscribes to the topics it wants. `RpcEndpoint` answers these itself, on
 
 `RpcEndpoint::publish(topic, params)` sends the notification to every connection subscribed to the topic, from any thread, and says to how
 many. The log has `RpcSubscribed` and `RpcUnsubscribed`, not each notification. ngen-view's topics (`view.selection.changed`,
-`view.gizmo.released`) are how the editor hosting it hears what changed there (`src/view/README.md`, "Notices").
+`view.gizmo.released`) are how the editor hosting it hears what changed there (`src/view/README.md`, "Notices"). The asset server answers
+the same three methods through `RpcTopics` on its own `RpcServer`; its topic `asset.activity` carries each step an asset takes there
+(`src/asset/README.md`, "Each asset's steps").
 
 ## Known gaps
 

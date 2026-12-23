@@ -69,7 +69,7 @@ public:
         views.update(session);
         viewPane.update(shell, session.viewSceneId(), session.sceneId().empty() ? std::string() : session.sceneId() + ".cameras.txt");
         controls.update(views, viewPane.viewPid(), panes.cameraShown());
-        assets.update(panes.assetsDetail());
+        assets.update(panes.assetsCacheWanted(assets));
         console.update(viewPane.viewPid());
         selections.note(session.selection(), std::string());
         return session.opening() ? appshell::ToolState::Starting : appshell::ToolState::Ready;

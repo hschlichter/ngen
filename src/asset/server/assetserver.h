@@ -9,6 +9,9 @@
 #include "rpcprotocol.h"
 #include "rpcrecords.h"
 #include "rpcserver.h"
+#include "rpctopics.h"
+
+#include <nlohmann/json.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -121,6 +124,37 @@ private:
         size_t peakQueued = 0;
     };
 
+    // One step of an asset on its way through the server: queued, waiting (on the same id packing for another request), checking (a
+    // worker checks its cache), packing, up to date, packed, failed, delayed (the test aid holds its answer), streaming, sent, held (the
+    // client had it), changed (its sources changed on disk). The assets record keeps the last of them; asset.activity carries each.
+    struct ActivityStep {
+        int64_t seq = 0;
+        int64_t unixMs = 0;
+        std::string state;
+        RpcServer::ConnectionId connection = 0;
+        int64_t request = 0;
+        rpc::Json detail;
+        // The client's name when the step was taken: a client that has gone keeps it.
+        std::string client;
+        int pid = 0;
+    };
+    // An asset id asked for since the server started: its last step, what its last pack said, and its last steps, oldest first.
+    struct AssetActivity {
+        std::string state;
+        std::string outcome; // up to date, packed or failed: its last pack's
+        std::string packer;
+        uint64_t bytes = 0;                     // its packed file's, from its last answer
+        RpcServer::ConnectionId connection = 0; // the client of its last request
+        int64_t request = 0;
+        int64_t seq = 0;
+        std::deque<ActivityStep> steps;
+    };
+    // A client by the name it gave (asset.hello), or "client <connection>".
+    struct ClientName {
+        std::string process;
+        int pid = 0;
+    };
+
     auto onMessage(RpcServer::ConnectionId connection, const rpc::Json& message) -> void;
     auto onAssetRequest(RpcServer::ConnectionId connection, const rpc::Json& id, const rpc::Json& params) -> void;
     auto addRecords() -> void;
@@ -131,6 +165,12 @@ private:
     auto cacheRecord() -> rpc::Json;
     auto rulesRecord() const -> rpc::Json;
     auto packsRecord() -> rpc::Json;
+    auto assetsRecord() -> rpc::Json;
+    // An asset took a step: kept for the assets record and published on asset.activity. With no connection the step is for the asset's
+    // last request (a worker's steps, for the request that queued the task).
+    auto activityStep(const std::string& id, const std::string& state, rpc::Json detail, RpcServer::ConnectionId connection = 0, int64_t request = 0) -> void;
+    // The JSON of a step, as the record and the topic give it.
+    static auto stepJson(const ActivityStep& step) -> rpc::Json;
     // The pack task of an id moved on: a worker took it, or its packer started.
     auto taskState(const std::string& id, const std::string& state, const std::string& packer) -> void;
 
@@ -220,6 +260,16 @@ private:
     std::unordered_map<std::string, std::vector<std::string>> filesOfAsset;
     std::unordered_map<std::string, std::unordered_set<std::string>> assetsOfFile;
     std::atomic<uint64_t> noticesSent{0};
+
+    // Each asset's steps, the clients' names; guarded by activityMutex, taken after any other lock and never before one.
+    std::mutex activityMutex;
+    std::unordered_map<std::string, AssetActivity> activity;
+    std::unordered_map<RpcServer::ConnectionId, ClientName> clientNames;
+    int64_t activitySeq = 0;
+    static constexpr size_t activityStepsKept = 32;
+    static constexpr size_t activityAssetsKept = 20000;
+    // Answers rpc.subscribe for asset.activity; created in start(), reset in stop() after rpc has stopped.
+    std::unique_ptr<RpcTopics> topics;
 
     std::mutex streamMutex;
     // The test aid's delays: options.delays at start, changed by asset.delay.set while running.

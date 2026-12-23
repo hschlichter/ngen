@@ -214,17 +214,12 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .tooltip = "The log of the editor, its 3D View's ngen-view and the asset server, as one list; the editor's console commands"});
 }
 
-auto EditorPanes::assetsDetail() const -> std::string {
+auto EditorPanes::assetsCacheWanted(const EditorAssets& assets) const -> bool {
     if (!assetsOpen) {
-        return std::string();
+        return false;
     }
-    if (assetsTab == "Requests") {
-        return "requests";
-    }
-    if (assetsTab == "Cache") {
-        return "cache";
-    }
-    return std::string();
+    auto shown = assets.shownNow();
+    return shown.tab == "cache" || (shown.details && !shown.selected.empty());
 }
 
 auto EditorPanes::refresh(EditorSession& session) -> void {

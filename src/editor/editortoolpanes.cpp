@@ -19,6 +19,8 @@
 #include <cstring>
 #include <ctime>
 #include <format>
+#include <map>
+#include <unordered_set>
 
 namespace {
 
@@ -69,11 +71,28 @@ auto eventClockText(uint64_t tsNs) -> std::string {
     return clockText(wallNs - ago);
 }
 
-auto numberText(const nlohmann::json& value, const char* key) -> std::string {
-    if (!value.contains(key) || !value[key].is_number()) {
-        return std::string();
+// A count as the view's status bar shows it: 7.5K, 1.20M.
+auto shortCount(uint64_t count) -> std::string {
+    if (count >= 1'000'000) {
+        return std::format("{:.2f}M", (double) count / 1'000'000.0);
     }
-    return std::format("{:.0f}", value[key].get<double>());
+    if (count >= 1'000) {
+        return std::format("{:.1f}K", (double) count / 1'000.0);
+    }
+    return std::format("{}", count);
+}
+
+auto shortBytes(uint64_t bytes) -> std::string {
+    if (bytes >= 1024ull * 1024 * 1024) {
+        return std::format("{:.2f} GB", (double) bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+    if (bytes >= 1024ull * 1024) {
+        return std::format("{:.0f} MB", (double) bytes / (1024.0 * 1024.0));
+    }
+    if (bytes < 1024) {
+        return std::format("{} B", bytes);
+    }
+    return std::format("{:.0f} KB", (double) bytes / 1024.0);
 }
 
 } // namespace
@@ -298,191 +317,6 @@ auto EditorPanes::drawCamera(EditorSession& session, ViewControls& controls) -> 
     }
 }
 
-auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
-    auto server = assets.snapshot();
-    if (!server.connected) {
-        ImGui::TextDisabled("Not connected: %s", server.error.empty() ? "connecting" : server.error.c_str());
-        return;
-    }
-    ImGui::Text("ngen-asset-server, pid %d, port %u", server.pid, (unsigned) server.port);
-    if (server.status.is_object()) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("  %lld packing, %lld queued, %lld clients, %lld packer runs", (long long) server.status.value("tasksRunning", (int64_t) 0), (long long) server.status.value("tasksQueued", (int64_t) 0), (long long) server.status.value("clients", (int64_t) 0), (long long) server.status.value("packerRuns", (int64_t) 0));
-    }
-    if (!ImGui::BeginTabBar("##assettabs")) {
-        return;
-    }
-    auto tab = [&](const char* name) -> bool {
-        if (!ImGui::BeginTabItem(name)) {
-            return false;
-        }
-        assetsTab = name;
-        return true;
-    };
-    auto repackButton = [&](const std::string& id) {
-        if (ImGui::SmallButton("Repack")) {
-            lastError = assets.repack({id}).value_or("");
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Pack %s again, though its cache is up to date; every client holding it is sent it if it changed", id.c_str());
-        }
-    };
-    if (tab("Packing")) {
-        const auto& packs = server.packs;
-        if (!packs.is_object()) {
-            ImGui::TextDisabled("Asking the server for its pack tasks...");
-        } else {
-            ImGui::TextDisabled("%lld packed, %lld failed, %lld answered from the cache since it started", (long long) packs.value("packed", (int64_t) 0), (long long) packs.value("failed", (int64_t) 0), (long long) packs.value("upToDate", (int64_t) 0));
-            auto table = [&](const char* id, const nlohmann::json& rows, bool finished) {
-                if (!ImGui::BeginTable(id, 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerV)) {
-                    return;
-                }
-                ImGui::TableSetupColumn("Asset", ImGuiTableColumnFlags_WidthStretch, 2.5f);
-                ImGui::TableSetupColumn("Packer", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-                ImGui::TableSetupColumn(finished ? "Queued at" : "State", ImGuiTableColumnFlags_WidthStretch, 0.8f);
-                ImGui::TableSetupColumn("ms", ImGuiTableColumnFlags_WidthStretch, 0.5f);
-                ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 1.5f);
-                ImGui::TableHeadersRow();
-                // The newest finished first.
-                std::vector<nlohmann::json> ordered(rows.begin(), rows.end());
-                if (finished) {
-                    std::reverse(ordered.begin(), ordered.end());
-                }
-                for (const auto& row : ordered) {
-                    auto asset = row.value("asset", std::string());
-                    if (assetFilter[0] != '\0' && asset.find(assetFilter.data()) == std::string::npos) {
-                        continue;
-                    }
-                    ImGui::PushID(asset.c_str());
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn();
-                    ImGui::TextUnformatted(asset.c_str());
-                    ImGui::TableNextColumn();
-                    ImGui::TextUnformatted(row.value("packer", std::string()).c_str());
-                    ImGui::TableNextColumn();
-                    if (finished) {
-                        ImGui::TextUnformatted(clockText((uint64_t) row.value("queuedUnixMs", (int64_t) 0) * 1000000ull).c_str());
-                    } else {
-                        ImGui::Text("%s%s", row.value("state", std::string()).c_str(), row.value("forced", false) ? ", forced" : "");
-                    }
-                    ImGui::TableNextColumn();
-                    ImGui::Text("%.0f", row.value(row.contains("ms") ? "ms" : "waitedMs", 0.0));
-                    ImGui::TableNextColumn();
-                    if (finished) {
-                        if (!row.value("ok", false)) {
-                            ImGui::TextColored(errorText, "failed: %s", row.value("error", std::string()).c_str());
-                        } else {
-                            ImGui::TextDisabled("packed %s", row.value("hash", std::string()).c_str());
-                        }
-                        ImGui::SameLine();
-                        repackButton(asset);
-                    } else if (row.value("waitedMs", 0.0) > 0.0 && row.value("state", std::string()) != "queued") {
-                        ImGui::TextDisabled("waited %.0f ms", row.value("waitedMs", 0.0));
-                    }
-                    ImGui::PopID();
-                }
-                ImGui::EndTable();
-            };
-            auto running = packs.value("running", nlohmann::json::array());
-            auto queued = packs.value("queued", nlohmann::json::array());
-            ImGui::SeparatorText(std::format("Running ({})", running.size()).c_str());
-            if (!running.empty()) {
-                table("running", running, false);
-            }
-            ImGui::SeparatorText(std::format("Queued ({})", queued.size()).c_str());
-            if (!queued.empty()) {
-                table("queued", queued, false);
-            }
-            auto finished = packs.value("finished", nlohmann::json::array());
-            ImGui::SeparatorText(std::format("Packed or failed, newest first ({})", finished.size()).c_str());
-            ImGui::SetNextItemWidth(240.0f);
-            ImGui::InputTextWithHint("##filter", "filter assets", assetFilter.data(), assetFilter.size());
-            table("finished", finished, true);
-        }
-        ImGui::EndTabItem();
-    }
-    if (tab("Requests")) {
-        const auto& requests = server.requests;
-        if (!requests.is_object()) {
-            ImGui::TextDisabled("Asking the server for its requests...");
-        } else {
-            auto rows = [&](const char* id, const nlohmann::json& list) {
-                if (!ImGui::BeginTable(id, 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-                    return;
-                }
-                for (const char* name : {"Request", "Client", "Assets", "Sent", "Held", "Failed", "ms"}) {
-                    ImGui::TableSetupColumn(name);
-                }
-                ImGui::TableHeadersRow();
-                for (const auto& row : list) {
-                    ImGui::TableNextRow();
-                    for (const char* key : {"request", "connection", "assets", "sent", "held", "failed", "ms"}) {
-                        ImGui::TableNextColumn();
-                        ImGui::TextUnformatted(numberText(row, key).c_str());
-                    }
-                }
-                ImGui::EndTable();
-            };
-            auto inFlight = requests.value("inFlight", nlohmann::json::array());
-            ImGui::SeparatorText(std::format("In flight ({})", inFlight.size()).c_str());
-            rows("inflight", inFlight);
-            auto finished = requests.value("finished", nlohmann::json::array());
-            std::reverse(finished.begin(), finished.end());
-            ImGui::SeparatorText(std::format("Finished, newest first ({})", finished.size()).c_str());
-            rows("finishedrequests", finished);
-        }
-        ImGui::EndTabItem();
-    }
-    if (tab("Cache")) {
-        const auto& cache = server.cache;
-        if (!cache.is_object()) {
-            ImGui::TextDisabled("Asking the server for its cache...");
-        } else {
-            auto list = cache.value("assets", nlohmann::json::array());
-            ImGui::TextDisabled("%zu packed assets in %s", list.size(), cache.value("directory", std::string()).c_str());
-            ImGui::SetNextItemWidth(240.0f);
-            ImGui::InputTextWithHint("##cachefilter", "filter assets", assetFilter.data(), assetFilter.size());
-            if (ImGui::BeginTable("cache", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY)) {
-                ImGui::TableSetupScrollFreeze(0, 1);
-                ImGui::TableSetupColumn("Asset", ImGuiTableColumnFlags_WidthStretch, 2.5f);
-                ImGui::TableSetupColumn("Hash", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-                ImGui::TableSetupColumn("Inputs, sub-assets", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-                ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 0.5f);
-                ImGui::TableHeadersRow();
-                for (const auto& asset : list) {
-                    auto id = asset.value("id", std::string());
-                    if (assetFilter[0] != '\0' && id.find(assetFilter.data()) == std::string::npos) {
-                        continue;
-                    }
-                    ImGui::PushID(id.c_str());
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn();
-                    if (ImGui::Selectable(id.c_str(), selectedAsset == id, ImGuiSelectableFlags_AllowOverlap)) {
-                        selectedAsset = id;
-                    }
-                    ImGui::TableNextColumn();
-                    ImGui::TextDisabled("%s", asset.value("hash", std::string()).c_str());
-                    ImGui::TableNextColumn();
-                    ImGui::TextDisabled("%zu, %zu", asset.value("inputs", nlohmann::json::array()).size(), asset.value("subAssets", nlohmann::json::array()).size());
-                    if (ImGui::IsItemHovered()) {
-                        std::string inputs;
-                        for (const auto& input : asset.value("inputs", nlohmann::json::array())) {
-                            inputs += input.value("path", std::string()) + "\n";
-                        }
-                        ImGui::SetTooltip("Inputs:\n%s", inputs.c_str());
-                    }
-                    ImGui::TableNextColumn();
-                    repackButton(id);
-                    ImGui::PopID();
-                }
-                ImGui::EndTable();
-            }
-        }
-        ImGui::EndTabItem();
-    }
-    ImGui::EndTabBar();
-}
-
 namespace {
 
 const ImVec4 warningText = ImVec4(1.0f, 0.78f, 0.35f, 1.0f);
@@ -613,6 +447,623 @@ auto commandMatches(const std::vector<std::string>& names, std::string_view word
 }
 
 } // namespace
+
+namespace {
+
+// A splitter across a pane above the details under its list: a line, brighter while hovered or dragged, with a grip in the middle; dragging
+// it up makes the details taller. Sets `wanted` (the details' height) while dragged, and to 0 (their first height) on a double click.
+auto detailsSplitter(const char* id, float splitterHeight, float detailsHeight, float detailsMin, float& wanted) -> void {
+    auto splitterMin = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton(id, ImVec2(ImGui::GetContentRegionAvail().x, splitterHeight));
+    bool splitterHovered = ImGui::IsItemHovered();
+    bool splitterActive = ImGui::IsItemActive();
+    if (splitterHovered || splitterActive) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+    }
+    if (splitterHovered && !splitterActive) {
+        ImGui::SetTooltip("Drag to resize the details; a double click gives them their first height");
+    }
+    if (splitterActive && ImGui::GetIO().MouseDelta.y != 0.0f) {
+        wanted = std::max(detailsMin, detailsHeight - ImGui::GetIO().MouseDelta.y);
+    }
+    if (splitterHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        wanted = 0.0f;
+    }
+    auto splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive : (splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator));
+    float splitterY = std::floor(splitterMin.y + splitterHeight * 0.5f);
+    float splitterWidth = ImGui::GetItemRectSize().x;
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(splitterMin.x, splitterY), ImVec2(splitterMin.x + splitterWidth, splitterY), splitterColor, splitterHovered || splitterActive ? 2.0f : 1.0f);
+    // A grip in the middle, in the dim text's colour until hovered: three short pairs of lines.
+    auto gripColor = splitterHovered || splitterActive ? splitterColor : ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    float gripX = splitterMin.x + splitterWidth * 0.5f;
+    for (int i = -1; i <= 1; i++) {
+        float x = gripX + (float) i * ImGui::GetFontSize() * 0.35f;
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(x - 4.0f, splitterY - 2.0f), ImVec2(x + 4.0f, splitterY - 2.0f), gripColor, 1.0f);
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(x - 4.0f, splitterY + 2.0f), ImVec2(x + 4.0f, splitterY + 2.0f), gripColor, 1.0f);
+    }
+}
+
+// The colour of an asset's step: in progress in the LOD blue (waiting dim), packed and sent green, answered from the cache or held by the
+// client grey, failed red, changed on disk and delayed amber.
+auto stepColor(const std::string& state) -> ImVec4 {
+    if (state == "queued" || state == "waiting") {
+        return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    }
+    if (state == "checking" || state == "packing" || state == "streaming") {
+        return uistyle::lodColor;
+    }
+    if (state == "packed" || state == "sent") {
+        return uistyle::addedColor;
+    }
+    if (state == "failed") {
+        return uistyle::removedColor;
+    }
+    if (state == "changed" || state == "delayed") {
+        return uistyle::changedColor;
+    }
+    return uistyle::groupColor;
+}
+
+auto kindColor(EditorAssets::Kind kind) -> ImVec4 {
+    switch (kind) {
+        case EditorAssets::Kind::Active:
+            return uistyle::lodColor;
+        case EditorAssets::Kind::Failed:
+            return uistyle::removedColor;
+        case EditorAssets::Kind::Changed:
+            return uistyle::changedColor;
+        case EditorAssets::Kind::Packed:
+            return uistyle::addedColor;
+        case EditorAssets::Kind::Cached:
+            return uistyle::groupColor;
+    }
+    return uistyle::groupColor;
+}
+
+auto kindLabel(EditorAssets::Kind kind) -> const char* {
+    switch (kind) {
+        case EditorAssets::Kind::Active:
+            return "in progress";
+        case EditorAssets::Kind::Failed:
+            return "failed";
+        case EditorAssets::Kind::Changed:
+            return "changed";
+        case EditorAssets::Kind::Packed:
+            return "packed";
+        case EditorAssets::Kind::Cached:
+            return "from cache";
+    }
+    return "";
+}
+
+auto kindTooltip(EditorAssets::Kind kind) -> const char* {
+    switch (kind) {
+        case EditorAssets::Kind::Active:
+            return "Assets on their way: queued, waiting on the same asset for another request, checking the cache, packing, delayed by the test aid, "
+                   "streaming to the client";
+        case EditorAssets::Kind::Failed:
+            return "Assets whose last pack failed: no rule, no such file, or the packer failed";
+        case EditorAssets::Kind::Changed:
+            return "Assets whose sources changed on disk since their client received them; the client asks for them again";
+        case EditorAssets::Kind::Packed:
+            return "Assets a packer ran for at their last request";
+        case EditorAssets::Kind::Cached:
+            return "Assets the cache answered at their last request: up to date, so no packer ran";
+    }
+    return "";
+}
+
+// How long ago a step was: 0.4 s, 12 s, 3 min, 2 h.
+auto agoText(int64_t unixMs) -> std::string {
+    auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    auto seconds = (double) std::max<int64_t>(0, nowMs - unixMs) / 1000.0;
+    if (seconds < 10.0) {
+        return std::format("{:.1f} s", seconds);
+    }
+    if (seconds < 60.0) {
+        return std::format("{:.0f} s", seconds);
+    }
+    if (seconds < 3600.0) {
+        return std::format("{:.0f} min", seconds / 60.0);
+    }
+    return std::format("{:.0f} h", seconds / 3600.0);
+}
+
+// What a step says besides its state: the packer, the time, the hash, the size, the error, the files changed.
+auto stepDetail(const EditorAssets::Step& step) -> std::string {
+    const auto& detail = step.detail;
+    const auto& state = step.state;
+    if (state == "queued") {
+        return detail.value("forced", false) ? "forced repack" : "";
+    }
+    if (state == "waiting") {
+        return "on the same asset, already queued for an earlier request";
+    }
+    if (state == "packing") {
+        return std::format("with {}", detail.value("packer", std::string()));
+    }
+    if (state == "up to date" || state == "packed") {
+        return std::format("{:.0f} ms, {}", detail.value("ms", 0.0), detail.value("hash", std::string()));
+    }
+    if (state == "failed") {
+        return detail.value("error", std::string());
+    }
+    if (state == "delayed") {
+        return std::format("answer held {} ms by the test aid", detail.value("ms", 0));
+    }
+    if (state == "streaming" || state == "sent" || state == "held") {
+        auto bytes = detail.value("bytes", (uint64_t) 0);
+        return state == "held" ? std::format("the client has it, {}", shortBytes(bytes)) : shortBytes(bytes);
+    }
+    if (state == "changed") {
+        std::string files;
+        for (const auto& file : detail.value("files", nlohmann::json::array())) {
+            files += (files.empty() ? "" : ", ") + file.get<std::string>();
+        }
+        return files;
+    }
+    return "";
+}
+
+// An asset id: a sub-asset's file dim before its #path, so the part that differs reads first.
+auto assetIdText(const std::string& id) -> void {
+    auto hash = id.find('#');
+    if (hash == std::string::npos) {
+        ImGui::TextUnformatted(id.c_str());
+        return;
+    }
+    ImGui::TextDisabled("%s", id.substr(0, hash).c_str());
+    ImGui::SameLine(0.0f, 0.0f);
+    ImGui::TextUnformatted(id.c_str() + hash);
+}
+
+// A packer's program name from its path.
+auto packerName(const std::string& path) -> std::string {
+    auto slash = path.find_last_of('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+} // namespace
+
+// The asset server's side of every asset, as it happens: what each one asked for is doing now (queued, checking, packing, streaming), what
+// its last pack said (packed, from the cache, failed), for which client, its size and how long ago; newest first, a row that just changed
+// tinted, the order held while the mouse is over the list. Chips choose the kinds shown; a selected asset's steps are in the details under
+// the list. The Cache tab lists the packed assets.
+auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
+    auto server = assets.snapshot();
+    auto shown = assets.shownNow();
+    const auto& all = assets.assets();
+    float spacing = ImGui::GetStyle().ItemSpacing.x;
+
+    // The server and its clients, on one line.
+    if (!server.connected) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(errorText, "No asset server");
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", server.error.empty() ? "connecting" : server.error.c_str());
+    } else {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(uistyle::instancerColor, "ngen-asset-server");
+        ImGui::SameLine();
+        ImGui::TextDisabled("%d, port %u", server.pid, (unsigned) server.port);
+        if (server.status.is_object()) {
+            auto running = server.status.value("tasksRunning", (int64_t) 0);
+            auto queued = server.status.value("tasksQueued", (int64_t) 0);
+            ImGui::SameLine();
+            if (running > 0 || queued > 0) {
+                ImGui::TextColored(uistyle::lodColor, "· %lld packing, %lld queued", (long long) running, (long long) queued);
+            } else {
+                ImGui::TextDisabled("· idle");
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("· %lld packer runs", (long long) server.status.value("packerRuns", (int64_t) 0));
+        }
+        // The clients connected that named themselves: what they received, and what waits to stream to them.
+        if (server.clients.is_array()) {
+            for (const auto& client : server.clients) {
+                auto process = client.value("process", std::string());
+                if (process.empty()) {
+                    continue;
+                }
+                auto waiting = client.value("assetsWaiting", (int64_t) 0);
+                auto text = waiting > 0 ? std::format("{} {} · {} · {} waiting", process, client.value("pid", 0), client.value("received", (int64_t) 0), waiting) : std::format("{} {} · {}", process, client.value("pid", 0), client.value("received", (int64_t) 0));
+                auto tooltip = std::format("{}, pid {}, connection {}: {} assets received; {} waiting to stream, {} queued to send (at most {})",
+                                           process,
+                                           client.value("pid", 0),
+                                           client.value("connection", (int64_t) 0),
+                                           client.value("received", (int64_t) 0),
+                                           waiting,
+                                           shortBytes(client.value("queuedBytes", (uint64_t) 0)),
+                                           shortBytes(client.value("peakQueuedBytes", (uint64_t) 0)));
+                ImGui::SameLine();
+                uistyle::chip(text.c_str(), process == "ngen-view" ? uistyle::hostedAccent() : uistyle::groupColor, tooltip);
+            }
+        }
+    }
+
+    // assets.view may have chosen the tab since the last frame.
+    bool tabChanged = shown.tab != assetsTabDrawn;
+    if (!ImGui::BeginTabBar("##assettabs")) {
+        assets.setShown(shown);
+        return;
+    }
+    auto copyFilter = [&]() {
+        if (shown.text != assetFilter.data()) {
+            copyText(shown.text, assetFilter.data(), assetFilter.size());
+        }
+    };
+    copyFilter();
+    auto filterField = [&]() {
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+        if (ImGui::InputTextWithHint("##assetfilter", "filter assets", assetFilter.data(), assetFilter.size())) {
+            shown.text = assetFilter.data();
+        }
+    };
+    auto filter = lowered(assetFilter.data());
+    auto repackSelected = [&](const std::string& id) {
+        lastError = assets.repack({id}).value_or("");
+    };
+    // A row's menu: repack, copy the id.
+    auto rowMenu = [&](const std::string& id) {
+        if (ImGui::BeginPopupContextItem("##assetmenu")) {
+            if (ImGui::MenuItem("Repack")) {
+                repackSelected(id);
+            }
+            if (ImGui::MenuItem("Copy id")) {
+                ImGui::SetClipboardText(id.c_str());
+            }
+            ImGui::EndPopup();
+        }
+    };
+
+    // The list's height: what is left above the details while they are open.
+    float splitterHeight = std::floor(ImGui::GetFontSize() * 0.5f);
+    float itemSpacing = ImGui::GetStyle().ItemSpacing.y;
+    float panelPadding = ImGui::GetStyle().WindowPadding.y;
+    float stepRow = ImGui::GetTextLineHeight() + 2.0f * ImGui::GetStyle().CellPadding.y;
+    float detailsMin = ImGui::GetFrameHeight() + 2.0f * panelPadding;
+    float detailsFit = detailsMin + 2.0f * itemSpacing + ImGui::GetTextLineHeight() + 5.0f * stepRow + 2.0f;
+    float listMin = 4.0f * ImGui::GetTextLineHeight() + ImGui::GetStyle().ScrollbarSize;
+    auto listHeight = [&](float& detailsHeight) -> float {
+        float below = ImGui::GetContentRegionAvail().y;
+        if (!shown.details) {
+            detailsHeight = 0.0f;
+            return below;
+        }
+        float wanted = shown.detailsHeight > 0.0f ? shown.detailsHeight : detailsFit;
+        detailsHeight = std::max(detailsMin, std::min(wanted, below - listMin - splitterHeight - 2.0f * itemSpacing));
+        return below - detailsHeight - splitterHeight - 2.0f * itemSpacing;
+    };
+
+    // The selected asset's details: its steps, and what the cache has of it.
+    auto details = [&](float detailsHeight) {
+        detailsSplitter("##assetsplitter", splitterHeight, detailsHeight, detailsMin, shown.detailsHeight);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImGui::GetStyleColorVec4(ImGuiCol_Separator));
+        ImGui::BeginChild("##assetdetails", ImVec2(0.0f, detailsHeight), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+        ImGui::PopStyleColor(2);
+        float detailsLeft = ImGui::GetCursorPosX();
+        auto found = all.find(shown.selected);
+        const EditorAssets::Asset* asset = found != all.end() ? &found->second : nullptr;
+        ImGui::AlignTextToFramePadding();
+        if (shown.selected.empty()) {
+            ImGui::TextDisabled("Select an asset for its steps: when it was asked for, by which client, how it was packed and sent");
+        } else {
+            assetIdText(shown.selected);
+            if (asset != nullptr) {
+                ImGui::SameLine();
+                uistyle::chip(asset->state.c_str(), stepColor(asset->state));
+                if (!asset->packer.empty()) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%s", asset->packer.c_str());
+                }
+            }
+        }
+        // At the right: repack, copy the id, close.
+        float closeWidth = ImGui::GetTextLineHeight();
+        float buttons = shown.selected.empty() ? 0.0f : ImGui::CalcTextSize("Repack").x + ImGui::CalcTextSize("Copy id").x + 4.0f * ImGui::GetStyle().FramePadding.x + 2.0f * spacing;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX(), detailsLeft + ImGui::GetContentRegionAvail().x - buttons - closeWidth));
+        if (!shown.selected.empty()) {
+            if (ImGui::SmallButton("Repack")) {
+                repackSelected(shown.selected);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Pack it again, though its cache is up to date; every client holding it is sent it if it changed");
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Copy id")) {
+                ImGui::SetClipboardText(shown.selected.c_str());
+            }
+            ImGui::SameLine();
+        }
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y);
+        if (uiwidgets::smallIconButton("##assetdetailsclose", uiwidgets::Icon::Close, ImGui::GetColorU32(ImGuiCol_TextDisabled), "Close the details; the details button opens them again")) {
+            shown.details = false;
+        }
+        // What the cache has of it, under its name: its packed file's size (the file and its hash in the tooltip) and the files it was packed from.
+        if (!shown.selected.empty()) {
+            auto primary = shown.selected.substr(0, shown.selected.find('#'));
+            const auto* cached = assets.cached(primary);
+            if (cached != nullptr) {
+                const auto& output = (*cached)["output"];
+                ImGui::TextDisabled("%s packed from", shortBytes(output.value("size", (uint64_t) 0)).c_str());
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("The packed file: %s, hash %s", output.value("path", std::string()).c_str(), output.value("hash", std::string()).c_str());
+                }
+                for (const auto& input : (*cached)["inputs"]) {
+                    ImGui::SameLine();
+                    ImGui::Text("%s", input.value("path", std::string()).c_str());
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("%s, hash %s", shortBytes(input.value("size", (uint64_t) 0)).c_str(), input.value("hash", std::string()).c_str());
+                    }
+                }
+            }
+        }
+        // Its steps, newest first, as the list above is.
+        if (!shown.selected.empty() && ImGui::BeginChild("##assetsteps", ImVec2(0.0f, 0.0f))) {
+            if (asset != nullptr && ImGui::BeginTable("##steps", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+                ImGui::TableSetupColumn("time", ImGuiTableColumnFlags_WidthFixed);
+                ImGui::TableSetupColumn("step", ImGuiTableColumnFlags_WidthFixed);
+                ImGui::TableSetupColumn("client", ImGuiTableColumnFlags_WidthFixed);
+                ImGui::TableSetupColumn("request", ImGuiTableColumnFlags_WidthFixed);
+                ImGui::TableSetupColumn("detail", ImGuiTableColumnFlags_WidthStretch);
+                for (auto it = asset->steps.rbegin(); it != asset->steps.rend(); ++it) {
+                    const auto& step = *it;
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", clockText((uint64_t) step.unixMs * 1000000ull).c_str());
+                    ImGui::TableNextColumn();
+                    uistyle::chip(step.state.c_str(), stepColor(step.state));
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", step.client.c_str());
+                    if (step.pid != 0 && ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("%s, pid %d", step.client.c_str(), step.pid);
+                    }
+                    ImGui::TableNextColumn();
+                    if (step.request != 0) {
+                        ImGui::TextDisabled("request %lld", (long long) step.request);
+                    }
+                    ImGui::TableNextColumn();
+                    auto text = stepDetail(step);
+                    if (step.state == "failed") {
+                        ImGui::TextColored(errorText, "%s", text.c_str());
+                    } else {
+                        ImGui::TextUnformatted(text.c_str());
+                    }
+                }
+                ImGui::EndTable();
+            } else if (asset == nullptr) {
+                ImGui::TextDisabled("Not asked for since the editor connected");
+            }
+        }
+        if (!shown.selected.empty()) {
+            ImGui::EndChild();
+        }
+        ImGui::EndChild();
+    };
+
+    if (ImGui::BeginTabItem("Activity", nullptr, tabChanged && shown.tab == "activity" ? ImGuiTabItemFlags_SetSelected : 0)) {
+        if (!tabChanged) {
+            shown.tab = "activity";
+        }
+        // The kinds, with their counts among the assets the text filter lets through.
+        std::array<size_t, EditorAssets::kindCount> counts = {};
+        for (const auto& [id, asset] : all) {
+            if (filter.empty() || holds(id, filter)) {
+                counts[(size_t) EditorAssets::kindOf(asset)]++;
+            }
+        }
+        for (size_t i = 0; i < EditorAssets::kindCount; i++) {
+            auto kind = (EditorAssets::Kind) i;
+            auto text = std::format("{} {}", kindLabel(kind), counts[i]);
+            if (toggleChip(text.c_str(), kindColor(kind), shown.kinds[i], kindTooltip(kind))) {
+                shown.kinds[i] = !shown.kinds[i];
+            }
+            ImGui::SameLine();
+        }
+        filterField();
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight()));
+        if (uiwidgets::iconButton("##assetdetails", uiwidgets::Icon::Details, "Show the selected asset's steps under the list", shown.details)) {
+            shown.details = !shown.details;
+        }
+
+        // The order: newest step first, held while the mouse is over the list so a row doesn't move from under a click; assets new since
+        // go on top.
+        if (!assetListHovered || assetOrder.size() > all.size()) {
+            assetOrder.clear();
+            for (const auto& [id, asset] : all) {
+                assetOrder.push_back(id);
+            }
+            std::sort(assetOrder.begin(), assetOrder.end(), [&](const std::string& a, const std::string& b) {
+                return all.at(a).seq > all.at(b).seq;
+            });
+        } else if (assetOrder.size() < all.size()) {
+            std::unordered_set<std::string> listed(assetOrder.begin(), assetOrder.end());
+            std::vector<std::string> fresh;
+            for (const auto& [id, asset] : all) {
+                if (!listed.contains(id)) {
+                    fresh.push_back(id);
+                }
+            }
+            std::sort(fresh.begin(), fresh.end(), [&](const std::string& a, const std::string& b) {
+                return all.at(a).seq > all.at(b).seq;
+            });
+            assetOrder.insert(assetOrder.begin(), fresh.begin(), fresh.end());
+        }
+        std::vector<const std::string*> rows;
+        for (const auto& id : assetOrder) {
+            auto found = all.find(id);
+            if (found == all.end()) {
+                continue;
+            }
+            if (!shown.kinds[(size_t) EditorAssets::kindOf(found->second)]) {
+                continue;
+            }
+            if (!filter.empty() && !holds(id, filter)) {
+                continue;
+            }
+            rows.push_back(&id);
+        }
+        shown.rows = rows.size();
+
+        float detailsHeight = 0.0f;
+        float height = listHeight(detailsHeight);
+        auto now = std::chrono::steady_clock::now();
+        auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit;
+        assetListHovered = false;
+        if (ImGui::BeginTable("##assetactivity", 6, flags, ImVec2(0.0f, height))) {
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableSetupColumn("Asset", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.5f);
+            ImGui::TableSetupColumn("Last pack", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 7.0f);
+            ImGui::TableSetupColumn("Client", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.0f);
+            ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.0f);
+            ImGui::TableSetupColumn("When", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.5f);
+            ImGui::TableHeadersRow();
+            ImGuiListClipper clipper;
+            clipper.Begin((int) rows.size());
+            while (clipper.Step()) {
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+                    const auto& id = *rows[(size_t) i];
+                    const auto& asset = all.at(id);
+                    ImGui::PushID(id.c_str());
+                    ImGui::TableNextRow();
+                    // A step in the last second tints the row, fading.
+                    auto age = std::chrono::duration<float>(now - asset.heardAt).count();
+                    if (age < 1.0f) {
+                        auto tint = uistyle::lodColor;
+                        tint.w = 0.22f * (1.0f - age);
+                        ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(tint));
+                    }
+                    ImGui::TableNextColumn();
+                    if (ImGui::Selectable("##row", shown.selected == id, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
+                        shown.selected = id;
+                        shown.details = true;
+                    }
+                    rowMenu(id);
+                    ImGui::SameLine(0.0f, 0.0f);
+                    assetIdText(id);
+                    ImGui::TableNextColumn();
+                    uistyle::chip(asset.state.c_str(), stepColor(asset.state));
+                    ImGui::TableNextColumn();
+                    if (asset.outcome == "packed") {
+                        // The time of the pack, from its step.
+                        double ms = 0.0;
+                        for (auto it = asset.steps.rbegin(); it != asset.steps.rend(); ++it) {
+                            if (it->state == "packed") {
+                                ms = it->detail.value("ms", 0.0);
+                                break;
+                            }
+                        }
+                        ImGui::TextColored(uistyle::addedColor, "packed %.0f ms", ms);
+                    } else if (asset.outcome == "failed") {
+                        ImGui::TextColored(errorText, "failed");
+                    } else if (asset.outcome == "up to date") {
+                        ImGui::TextDisabled("from cache");
+                    }
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", asset.client.c_str());
+                    if (asset.pid != 0 && ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("%s, pid %d", asset.client.c_str(), asset.pid);
+                    }
+                    ImGui::TableNextColumn();
+                    if (asset.bytes > 0) {
+                        ImGui::TextDisabled("%s", shortBytes(asset.bytes).c_str());
+                    }
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", agoText(asset.unixMs).c_str());
+                    ImGui::PopID();
+                }
+            }
+            if (rows.empty()) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                if (all.empty()) {
+                    ImGui::TextDisabled("No asset asked for since the editor connected; the 3D View's view asks for its scene's as it loads");
+                } else {
+                    ImGui::TextDisabled("No asset the chips and the filter let through");
+                }
+            }
+            assetListHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
+            ImGui::EndTable();
+        }
+        if (shown.details) {
+            details(detailsHeight);
+        }
+        ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem("Cache", nullptr, tabChanged && shown.tab == "cache" ? ImGuiTabItemFlags_SetSelected : 0)) {
+        if (!tabChanged) {
+            shown.tab = "cache";
+        }
+        const auto& cache = assets.cache();
+        if (!cache.is_object() || !cache.contains("assets") || !cache["assets"].is_array()) {
+            ImGui::TextDisabled("Asking the server for its cache...");
+        } else {
+            // By reference: the record holds every packed file with its inputs, too much to copy a frame.
+            const auto& list = cache["assets"];
+            filterField();
+            ImGui::SameLine();
+            ImGui::TextDisabled("%zu packed files in %s", list.size(), cache.value("directory", std::string()).c_str());
+            std::vector<const nlohmann::json*> rows;
+            for (const auto& entry : list) {
+                if (filter.empty() || (entry.contains("id") && entry["id"].is_string() && holds(entry["id"].get_ref<const std::string&>(), filter))) {
+                    rows.push_back(&entry);
+                }
+            }
+            float detailsHeight = 0.0f;
+            float height = listHeight(detailsHeight);
+            auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit;
+            if (ImGui::BeginTable("##assetcache", 5, flags, ImVec2(0.0f, height))) {
+                ImGui::TableSetupScrollFreeze(0, 1);
+                ImGui::TableSetupColumn("Asset", ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn("Packer", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 7.0f);
+                ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.0f);
+                ImGui::TableSetupColumn("Inputs", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.5f);
+                ImGui::TableSetupColumn("Sub-assets", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.0f);
+                ImGui::TableHeadersRow();
+                ImGuiListClipper clipper;
+                clipper.Begin((int) rows.size());
+                while (clipper.Step()) {
+                    for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+                        const auto& entry = *rows[(size_t) i];
+                        auto id = entry.value("id", std::string());
+                        ImGui::PushID(id.c_str());
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        if (ImGui::Selectable("##row", shown.selected == id, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
+                            shown.selected = id;
+                            shown.details = true;
+                        }
+                        rowMenu(id);
+                        ImGui::SameLine(0.0f, 0.0f);
+                        assetIdText(id);
+                        ImGui::TableNextColumn();
+                        ImGui::TextDisabled("%s", packerName(entry["packer"].value("path", std::string())).c_str());
+                        ImGui::TableNextColumn();
+                        ImGui::TextDisabled("%s", shortBytes(entry["output"].value("size", (uint64_t) 0)).c_str());
+                        ImGui::TableNextColumn();
+                        ImGui::TextDisabled("%zu", entry.contains("inputs") ? entry["inputs"].size() : (size_t) 0);
+                        ImGui::TableNextColumn();
+                        auto subAssets = entry.contains("subAssets") ? entry["subAssets"].size() : (size_t) 0;
+                        if (subAssets > 0) {
+                            ImGui::TextDisabled("%zu", subAssets);
+                        }
+                        ImGui::PopID();
+                    }
+                }
+                ImGui::EndTable();
+            }
+            if (shown.details) {
+                details(detailsHeight);
+            }
+        }
+        ImGui::EndTabItem();
+    }
+    ImGui::EndTabBar();
+    assetsTabDrawn = shown.tab;
+    assets.setShown(shown);
+}
 
 // The log as one list, newest at the bottom, followed while scrolled to the bottom: a toolbar of chips that choose the processes, severities
 // and connection events shown, with their counts, and a text filter; the lines in the monospace font with aligned columns, a command with its
@@ -993,36 +1444,7 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
     consoleView.end();
 
     if (detailsShown) {
-        // The splitter: a line across, brighter while hovered or dragged; dragging it up makes the details taller. A double click gives them
-        // their first height again.
-        auto splitterMin = ImGui::GetCursorScreenPos();
-        ImGui::InvisibleButton("##consolesplitter", ImVec2(ImGui::GetContentRegionAvail().x, splitterHeight));
-        bool splitterHovered = ImGui::IsItemHovered();
-        bool splitterActive = ImGui::IsItemActive();
-        if (splitterHovered || splitterActive) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
-        }
-        if (splitterHovered && !splitterActive) {
-            ImGui::SetTooltip("Drag to resize the details; a double click gives them their first height");
-        }
-        if (splitterActive && ImGui::GetIO().MouseDelta.y != 0.0f) {
-            shown.detailsHeight = std::max(detailsMin, detailsHeight - ImGui::GetIO().MouseDelta.y);
-        }
-        if (splitterHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            shown.detailsHeight = 0.0f;
-        }
-        auto splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive : (splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator));
-        float splitterY = std::floor(splitterMin.y + splitterHeight * 0.5f);
-        float splitterWidth = ImGui::GetItemRectSize().x;
-        ImGui::GetWindowDrawList()->AddLine(ImVec2(splitterMin.x, splitterY), ImVec2(splitterMin.x + splitterWidth, splitterY), splitterColor, splitterHovered || splitterActive ? 2.0f : 1.0f);
-        // A grip in the middle, in the dim text's colour until hovered: three short pairs of lines.
-        auto gripColor = splitterHovered || splitterActive ? splitterColor : ImGui::GetColorU32(ImGuiCol_TextDisabled);
-        float gripX = splitterMin.x + splitterWidth * 0.5f;
-        for (int i = -1; i <= 1; i++) {
-            float x = gripX + (float) i * ImGui::GetFontSize() * 0.35f;
-            ImGui::GetWindowDrawList()->AddLine(ImVec2(x - 4.0f, splitterY - 2.0f), ImVec2(x + 4.0f, splitterY - 2.0f), gripColor, 1.0f);
-            ImGui::GetWindowDrawList()->AddLine(ImVec2(x - 4.0f, splitterY + 2.0f), ImVec2(x + 4.0f, splitterY + 2.0f), gripColor, 1.0f);
-        }
+        detailsSplitter("##consolesplitter", splitterHeight, detailsHeight, detailsMin, shown.detailsHeight);
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
         ImGui::PushStyleColor(ImGuiCol_Border, ImGui::GetStyleColorVec4(ImGuiCol_Separator));
@@ -1305,27 +1727,6 @@ auto changed(const ViewControls::State& view, const char* name) -> bool {
         return false;
     }
     return !view.cvarInfo[name].value("isDefault", true);
-}
-
-// A count as the view's status bar shows it: 7.5K, 1.20M.
-auto shortCount(uint64_t count) -> std::string {
-    if (count >= 1'000'000) {
-        return std::format("{:.2f}M", (double) count / 1'000'000.0);
-    }
-    if (count >= 1'000) {
-        return std::format("{:.1f}K", (double) count / 1'000.0);
-    }
-    return std::format("{}", count);
-}
-
-auto shortBytes(uint64_t bytes) -> std::string {
-    if (bytes >= 1024ull * 1024 * 1024) {
-        return std::format("{:.2f} GB", (double) bytes / (1024.0 * 1024.0 * 1024.0));
-    }
-    if (bytes >= 1024ull * 1024) {
-        return std::format("{:.0f} MB", (double) bytes / (1024.0 * 1024.0));
-    }
-    return std::format("{:.0f} KB", (double) bytes / 1024.0);
 }
 
 // A part of the hosted view's status: its text, the view's window that shows it in full, what the window is, and its colour (dim, or a

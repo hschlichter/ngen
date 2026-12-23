@@ -89,6 +89,9 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
     failed, or a `<file>#<fragment>` id the file's job didn't write
 - **`asset.changed`** `{ids: [...]}`, a notification the server sends by itself: the sources of these assets, which the connection received,
   changed (below, "Change notices").
+- **`asset.hello`** `{process, pid}` answers `{connection}`: a client names itself, first on its connection (`AssetClient::connect` takes the
+  program's name). The `clients` record, the steps below and the log (`client 4 is ngen-view 3195136`) say it in place of the connection's
+  number; a client that doesn't is `client <connection>`.
 - **Sub-assets.** An id with a `#` is served by its file's job: the rule is the file's, and the file is packed (once, for every id of it in
   flight) when it is out of date. One file is packed by one job at a time.
 - **Bulk and shared.** A request's assets are packed in parallel on one worker per hardware thread. An id already being packed, for any client, is
@@ -109,6 +112,23 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
   what the cache holds (a broken edit undone). The server packs nothing for a notice: a client that still wants the asset requests it. A
   connection is watched until it closes. The log has `AssetChanged` (files, assets, clients told, files hashed and the check's time, `ms`) and a
   line for changes that tell nobody.
+- **Each asset's steps.** The server keeps, for every asset id asked for since it started (up to 20,000, the longest unasked going first),
+  the steps it took, in the order the server took them, each numbered (`seq`, one count for the server) with its time, the client and request it
+  was for, and what it says:
+  - `queued` for a worker (`forced` for a repack), or `waiting` on the same id already queued for another request;
+  - `checking` (a worker checks the cache, or waits for its file's job), then `packing` (`packer`) when it runs one;
+  - `up to date`, `packed` (`ms`, `hash`, `packer`) or `failed` (the last error);
+  - `delayed` (`ms`) while the test aid holds its answer;
+  - per client: `streaming` (`bytes`, as it is queued to the connection), then `sent`; `held` when the client had that hash; `failed` when its
+    packed file can't be read;
+  - `changed` (`files`) when its sources changed on disk after a client received it.
+
+  The `assets` record gives each asset's state (its last step), its last pack's `outcome`, packer and size, and its last 32 steps, newest
+  asset first, with the newest `seq` and the clients' names. The topic **`asset.activity`** carries each step as the server takes it
+  (`{seq, unixMs, id, state, connection, request, client, pid, detail}`), in `seq` order; a client subscribes with `rpc.subscribe`
+  (`src/rpc/README.md`, "Topics"), then reads the record, and drops the steps the record already had. A request's flow in steps is the server's
+  flow: `onAssetRequest` and `subscribe` (queued, waiting), a pack worker (checking, packing, the outcome, delayed), `deliver` and `pump` (streaming,
+  sent, held), the file watcher (changed). ngen-editor's Assets pane shows them as they happen.
 - **The log.** The server's log is its log (`server/assetlog.h`), printed one timestamped line per event like every process's: its
   rules and cache at start-up, clients connecting and leaving, each request with its asset count, per asset whether it was up to date, packed (time, size, inputs, hash) or failed
   (with the packer's output), and per request a summary when it is done (time, assets sent and bytes, held, failed). Redirect it to a file to keep
@@ -124,11 +144,12 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
 - **Records** (`introspect.list`, `introspect.get`; [`src/introspect/README.md`](../introspect/README.md)): `status` (pid, variant, clients,
   tasks running and queued, `packerRuns`, the number of packer processes run so far, `watchedDirectories` and `polledDirectories`, and
   `changeNotices` sent), `rules`, `cache` (every packed asset with its inputs), `requests` (in flight and recently finished) and `clients` (bytes
-  queued and peak queued, assets waiting to stream, and `received`, the assets it is watched for), and `packs`: the pack tasks, one per asset
+  queued and peak queued, assets waiting to stream, `received`, the assets it is watched for, and the `process` and `pid` it named), `assets`
+  (each asset's steps, above), and `packs`: the pack tasks, one per asset
   id in flight, running (`checking` the cache or waiting for its file's job, `packing` while its packer runs) and `queued` for a worker, each
   with its request, whether it is forced, its packer, when it was queued (`queuedUnixMs`), how long it waited and has run; the last 200 that ran a packer or
   failed (`ms`, `packed` with the content hash, or the failure's last message); and how many were `packed`, `failed` and answered `upToDate`
-  from the cache since the server started. ngen-editor's Assets pane shows them (`src/editor/README.md`, "The tools"). For example
+  from the cache since the server started. ngen-editor's Assets pane shows the steps and the cache (`src/editor/README.md`, "The tools"). For example
   `./ngen-cli introspect get asset packs`.
 
 ## The cache

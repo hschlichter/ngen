@@ -40,9 +40,9 @@ class EditorPanes {
 public:
     auto declare(appshell::Shell& shell) -> void;
     auto draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console) -> void;
-    // What the panes want read this frame: the asset server's record the Assets pane shows ("requests", "cache" or none), and whether the
-    // Camera pane is open.
-    auto assetsDetail() const -> std::string;
+    // What the panes want read this frame: whether the Assets pane shows the asset server's cache (its Cache tab, or a selected asset's
+    // details), and whether the Camera pane is open.
+    auto assetsCacheWanted(const EditorAssets& assets) const -> bool;
     auto cameraShown() const -> bool {
         return cameraOpen;
     }
@@ -151,9 +151,12 @@ private:
     bool cameraDragging = false;
     std::array<char, 128> bookmarkName = {};
 
-    // The Assets pane: its tab and the history filter.
-    std::string assetsTab = "Packing";
+    // The Assets pane: the filter as typed, the tab drawn last (assets.view may choose another), the list's order (held while the mouse is
+    // over it) and whether it was.
     std::array<char, 128> assetFilter = {};
+    std::string assetsTabDrawn = "activity";
+    std::vector<std::string> assetOrder;
+    bool assetListHovered = false;
 
     // The Console pane: the lines taken so far, a command with its answer's rows under it; the rows the filters let through, rebuilt each
     // frame (an entry and which of its rows: -1 the line itself, else its answer's row); the filters, the selection, the command being typed
@@ -184,7 +187,6 @@ private:
     std::vector<std::string> consoleHistory;
     int consoleHistoryAt = -1;
     bool consoleScrollDown = false;
-    std::string selectedAsset;
 
     // File > Open's path.
     std::array<char, 512> openPath = {};

@@ -93,6 +93,30 @@ auto parseConsoleView(const std::string& args) -> std::expected<Json, std::strin
     return params;
 }
 
+// `key=value` items: on|off for the kinds (active, failed, changed, packed, cached) and details, text=, tab=activity|cache, select=<asset id>
+// (none clears), detailsHeight=<pixels> (0 the first).
+auto parseAssetsView(const std::string& args) -> std::expected<Json, std::string> {
+    auto params = Json::object();
+    for (const auto& [key, value] : ConsoleCommands::items(args)) {
+        if (key == "text" || key == "tab") {
+            params[key] = value;
+        } else if (key == "select") {
+            params["select"] = value == "none" ? std::string() : value;
+        } else if (key == "detailsHeight") {
+            try {
+                params["detailsHeight"] = std::stof(value);
+            } catch (const std::exception&) {
+                return std::unexpected(std::format("detailsHeight={}: a height in pixels, 0 for the first", value));
+            }
+        } else if (value == "on" || value == "off") {
+            params[key] = value == "on";
+        } else {
+            return std::unexpected(std::format("{}={}: on or off", key, value));
+        }
+    }
+    return params;
+}
+
 auto parseAssets(const std::string& args) -> std::expected<Json, std::string> {
     std::istringstream in(args);
     auto ids = Json::array();
@@ -128,7 +152,7 @@ auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console,
     registry.add(
         {
             .name = "assets.repack",
-            .summary = "Has the asset server pack assets again, though their cache is up to date (the Assets pane's Repack): a forced asset.request; the Packing tab and the packs record show it.",
+            .summary = "Has the asset server pack assets again, though their cache is up to date (the Assets pane's Repack): a forced asset.request; the Assets pane's Activity tab and the server's assets record show its steps.",
             .params = {requiredField("ids", RpcType::Array, "asset ids")},
             .result = "{requested}",
         },
@@ -201,11 +225,35 @@ auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console,
             responder.respond(logConsole.record());
         });
     console.add("console-view", "console.view", parseConsoleView);
+    registry.add(
+        {
+            .name = "assets.view",
+            .summary = "Set what the Assets pane shows, as its tabs, chips and filter do, and select an asset for its steps in the details",
+            .params = {optionalField("active", RpcType::Bool, "show the assets in progress (queued, waiting, checking, packing, delayed, streaming)"),
+                       optionalField("failed", RpcType::Bool, "show the assets whose last pack failed"),
+                       optionalField("changed", RpcType::Bool, "show the assets whose sources changed on disk"),
+                       optionalField("packed", RpcType::Bool, "show the assets a packer ran for at their last request"),
+                       optionalField("cached", RpcType::Bool, "show the assets the cache answered at their last request"),
+                       optionalField("text", RpcType::String, "the text filter on the asset ids, case ignored; empty shows every asset"),
+                       {.name = "tab", .type = RpcType::Enum, .required = false, .description = "the tab: the assets' activity, or the packed assets in the cache", .enumValues = {"activity", "cache"}},
+                       optionalField("select", RpcType::String, "an asset id the editor has heard of, whose steps the details show; empty clears"),
+                       optionalField("details", RpcType::Bool, "open the details under the list, or close them"),
+                       optionalField("detailsHeight", RpcType::Float, "the height of the details under the list, in pixels; 0 is their first height")},
+            .result = "the assetserver record after the change; the pane draws it at its next frame",
+        },
+        [&assets](const Json& params, RpcResponder responder) {
+            if (auto error = assets.setView(params)) {
+                responder.fail(rpc::invalidParams, *error);
+                return;
+            }
+            responder.respond(assets.record());
+        });
+    console.add("assets-view", "assets.view", parseAssetsView);
 
     records.add("hostedview", "what the editor sets and reads of the 3D View's ngen-view: its pid, the gizmo tool and whether the view draws it, its windows open, its status (view.status, as the 3D View's line shows it), the calls sent and failed", [&controls](RpcResponder responder) {
         responder.respond(controls.record());
     });
-    records.add("assetserver", "the editor's link to the asset server: connected, its pid and port, tasks running and queued, packer runs, packed, failed and answered from the cache, repacks asked for", [&assets](RpcResponder responder) {
+    records.add("assetserver", "the editor's link to the asset server: connected, its pid and port, tasks running and queued, packer runs, repacks asked for; the assets heard of by kind (in progress, failed, changed, packed, from the cache), the steps received on asset.activity and the newest seq; and what the Assets pane shows (`pane`: tab, kinds, text filter, selected asset, details, rows)", [&assets](RpcResponder responder) {
         responder.respond(assets.record());
     });
     records.add("console", "the Console pane's log: the lines kept and the newest's seq, the editor's events let go before it read them, the console commands run from it, the hosted view's and the asset server's subscriptions (pid, port, lines received, why not subscribed), and what the pane shows (`pane`: the processes, severities and connection events shown, the text filter, whether it follows the newest line, the lines shown and selected)", [&logConsole](RpcResponder responder) {

@@ -24,9 +24,9 @@ stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
 | `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them; calls to a view, with or without an answer |
 | `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar and toolbar, and the Scene, 3D View, Properties, Layers, History, LOD, Streaming, Camera and Assets panes |
 | `viewcontrols.*` | `ViewControls`: what the editor sets and reads of the hosted view: the gizmo tool, its windows, its status, the camera and bookmarks |
-| `editorassets.*` | `EditorAssets`: the link to the asset server (its records) the Assets pane shows, and repacks |
+| `editorassets.*` | `EditorAssets`: the link to the asset server the Assets pane shows (each asset's steps from `asset.activity`, the server's status, clients and cache), and repacks |
 | `editorconsole.*` | `EditorConsole`: the Console pane's log (the editor's ring, the hosted view's and the asset server's streams) and its command line |
-| `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `editor.debugWindow`, `editor.console`, `console.view`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`) |
+| `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `assets.view`, `editor.debugWindow`, `editor.console`, `console.view`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`) |
 | `viewpane.*` | `ViewPane`: the 3D View pane. It shows the newest frame as a texture, forwards input, keeps the camera a new view starts at, and has the `viewpane.*` methods and the `viewpane` record |
 | `viewprocess.*` | `ViewProcess`: the hosted view's life. It makes the shared frames, starts the view, sees it attach and end, and stops it for a new one |
 | `childprocess.*` | `ChildProcess`: a process started in its own session (`posix_spawn`), its output in a file, one fd passed as fd 3, and its end seen through a pidfd |
@@ -240,6 +240,7 @@ a payload not loaded: the call is made once the stage is back, and the log says 
 | `viewpane.resize {width, height}` | `view-resize <w> <h>` | the size the view renders at, in pixels, for a script; `0 0` follows the pane again |
 | `editor.tool {tool?}` | `tool [select\|translate\|rotate\|scale]` | the gizmo tool the 3D View draws; without one answers it |
 | `assets.repack {ids}` | `repack <asset>...` | has the asset server pack the assets again, though their cache is up to date |
+| `assets.view {active?, failed?, changed?, packed?, cached?, text?, tab?, select?, details?, detailsHeight?}` | `assets-view key=value,...` | sets what the Assets pane shows as its tabs, chips, filter, details button and splitter do, and selects an asset for its steps (an id the editor has heard of; empty clears); answers the `assetserver` record |
 | `editor.debugWindow {name, open}` | | opens or closes one of the 3D View's debugging windows, as its Windows button does |
 | `editor.console {line}` | | runs a console line as the Console pane's command line does; its answer is logged (`ConsoleAnswered`), not returned |
 | `console.view {editor?, view?, asset?, info?, warnings?, errors?, connections?, text?, follow?, details?, detailsHeight?, select?, copy?}` | `console-view key=value,...` | sets what the Console pane shows as its chips, filter, details button and splitter do, selects rows (`[first, last]`, negative from the last) and copies them (`lines`, `json`); the pane does it at its next frame |
@@ -256,7 +257,9 @@ attached, the starts, its log), the shared frames (generation, bytes, largest si
 it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown and skipped, input events sent, the pane's size
 and a size fixed by `viewpane.resize`, and the camera a new view starts at; `hostedview` (what the editor sets and reads of the 3D View's view:
 its pid, the tool, its windows open, its status, the calls sent and failed), `assetserver` (the link to the
-asset server: connected, pid, tasks running and queued, packed, failed and answered from the cache, repacks asked for), `console` (the
+asset server: connected, pid, tasks running and queued, packer runs, repacks asked for; the assets heard of by kind (`byKind`: active, failed,
+changed, packed, cached), the steps received on `asset.activity`, the newest `seq` and the record's; `pane`: the tab, the kinds shown, the filter,
+the selected asset, the details and their height, the rows shown), `console` (the
 Console pane's lines kept, the editor's events it missed, the commands run, its subscriptions to the hosted view and the asset server, and
 `pane`: the chips and filter, follow, whether the details are open and their height, the rows shown and selected, the selected events and the last copy) and
 `heuristics` (the scene's LOD heuristics as the LOD and Streaming panes list them, and how long reading them took). How the pane keeps up is in the profiler's records (`zones`,
@@ -357,11 +360,24 @@ Every tool that changes the scene or manages the project is a pane of the editor
 - **Camera**: the 3D View's main camera (its pose, edited when a field is let go; Copy as flag), Frame scene and Frame selected, follow
   ground and the debug camera (their cvars), the scene's cameras (*Use*), and the bookmarks the view keeps (*Go*, remove, *Add current*):
   `view.camera.*` and `cvar.*` on the hosted view (`ViewControls`). The view's own Camera window does the same.
-- **Assets**: the asset server in the editor's directory (`EditorAssets`, found in `.ngen-discovery`, connected again when it restarts):
-  Packing (the tasks running and queued, and the last 200 that ran a packer or failed, newest first, with *Repack*: the server's `packs`
-  record), Requests (every client's, in flight and finished) and Cache (the packed assets, their inputs, *Repack*); the server's log is in the
-  Console. A repack is a forced `asset.request` holding the cached hash, so no bytes come back to the editor; every client holding the
-  asset is sent it if it changed. The view keeps its Assets window, on its own client's requests.
+- **Assets**: the asset server in the editor's directory (`EditorAssets`, found in `.ngen-discovery`, connected again when it restarts), as it
+  works. The editor names itself (`asset.hello`), subscribes to `asset.activity`, then reads the server's `assets` record once; from then on
+  each step an asset takes there reaches the pane as it happens (`src/asset/README.md`, "Each asset's steps"). Its line: the server (pid,
+  port, packing or idle, packer runs: its `status`) and a chip per connected client that named itself, with the assets it received and those
+  waiting to stream to it (its `clients`, both read twice a second). Two tabs:
+  - **Activity**: every asset the server has been asked for since it started, one row each, newest step first: its id (a sub-asset's file dim
+    before its `#path`), its state as a chip (in progress in blue, sent and packed green, from the cache and held grey, failed red, changed
+    amber), its last pack (`packed 62 ms`, `from cache`, `failed`), its client, its size and how long ago. A row that took a step in the last
+    second is tinted, fading; the order holds while the mouse is over the list, so a row doesn't move from under a click, and assets new since
+    go on top. Chips with counts show or hide each kind (in progress, failed, changed, packed, from the cache); a filter matches ids, case
+    ignored. A right click repacks an asset or copies its id.
+  - **Cache**: the packed files (the server's `cache`, read every two seconds while shown): id, packer, size, inputs, sub-assets.
+
+  A selected asset's details sit under a splitter, as the Console's: its state and packer, *Repack* and *Copy id*, its packed file's size and
+  the files it was packed from (from the cache), and its last 32 steps, newest first, each with its time, client, request and what it says
+  (the packer, the time and hash, the bytes, the error, the files changed). The server's log is in the Console. A repack is a forced
+  `asset.request` holding the asset's last hash, so no bytes come back to the editor; every client holding the asset is sent it if it changed.
+  The view keeps its Assets window, on its own client's requests.
 - **Console**: the log of the editor (read from its ring), the hosted view and the asset server (each subscribed to with `log.subscribe`, again
   after a restart from the last event received) as one list in time order (`EditorConsole`, 20,000 lines kept). The toolbar's chips show or
   hide a process's lines (each in its colour, with its pid, dim while not connected), each severity's (with their counts), and the

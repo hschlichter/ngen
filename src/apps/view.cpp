@@ -324,7 +324,7 @@ auto main(int argc, char* argv[]) -> int {
     auto binDirectory = std::filesystem::canonical("/proc/self/exe", binError).parent_path();
     {
         auto variant = binDirectory.parent_path().filename().string() + "/" + binDirectory.filename().string();
-        auto connected = assetClient.connect(variant);
+        auto connected = assetClient.connect(variant, "ngen-view");
         if (!connected) {
             std::println(stderr, "ngen-view: {}", connected.error());
             return 1;

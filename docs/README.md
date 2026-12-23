@@ -109,6 +109,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_editor_edits_layer.md](plan_editor_edits_layer.md) — edits go to a small edits layer over the scene, in `.ngen-editor/edits/`; Save applies its opinions to the scene's layers, undoable; the asset server hashes a changed file once (landed)
 - [plan_editor_changes_layers_panes.md](plan_editor_changes_layers_panes.md) — the editor's Changes and Layers panes made easier to read: opinions grouped by prim with before → after, dropping one opinion (`scene.discard {prim, field}`), the layer stack nested with chips and a pending count per layer (landed)
 - [plan_editor_console_pane.md](plan_editor_console_pane.md) — the editor's Console pane made easier to read: process and severity chips with counts, the connection churn hidden, aligned monospace lines with selection and copy, a selected line's fields, commands and answers as pairs, Tab completion (landed)
+- [plan_editor_assets_pane.md](plan_editor_assets_pane.md) — the editor's Assets pane as a live list of every asset's way through the asset server (requested, queued, packing, packed or up to date, sent), each asset's timeline, clients by name; the server's `assets` record and `asset.activity` topic (landed)
 
 ## Infrastructure
 

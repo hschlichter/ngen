@@ -121,6 +121,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [104](0104_tools_that_change_the_scene_are_the_editors.md) | 2026-12-22 | The tools that change the scene are the editor's; ngen-view keeps the windows that show what the runtime does; the boundary between them made visible | Accepted (branch `editor-tools`) |
 | [105](0105_view_knows_no_editor_editor_subscribes_to_its_hosted_view.md) | 2026-12-23 | The view knows no editor: the editor subscribes to its hosted view's topics and drives it through the view's own methods | Accepted |
 | [106](0106_edits_go_to_an_edits_layer_save_applies_it.md) | 2026-12-23 | Edits go to an edits layer over the scene; saving applies it to the scene's layers | Accepted |
+| [107](0107_asset_server_tells_each_assets_steps_on_a_topic.md) | 2026-12-23 | The asset server keeps each asset's steps in a record and tells them on a topic (`asset.activity`); clients name themselves (`asset.hello`) | Accepted |
 
 ## By area
 
@@ -128,7 +129,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 - **RHI:** 2, 19, 20, 21, 25, 64, 100
 - **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79
 - **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88, 98, 101, 102, 103, 104, 105, 106
-- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99
+- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 107
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73
 - **Observability, configuration and layering:** 10, 23, 24, 31, 46, 47, 48, 62, 63, 74, 75, 76, 78, 81, 82, 83, 84, 85
 
