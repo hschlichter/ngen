@@ -26,7 +26,7 @@ stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
 | `viewcontrols.*` | `ViewControls`: what the editor sets and reads of the hosted view: the gizmo tool, its windows, its status, the camera and bookmarks |
 | `editorassets.*` | `EditorAssets`: the link to the asset server (its records) the Assets pane shows, and repacks |
 | `editorconsole.*` | `EditorConsole`: the Console pane's log (the editor's ring, the hosted view's and the asset server's streams) and its command line |
-| `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `editor.debugWindow`, `editor.console`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`) |
+| `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `editor.debugWindow`, `editor.console`, `console.view`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`) |
 | `viewpane.*` | `ViewPane`: the 3D View pane. It shows the newest frame as a texture, forwards input, keeps the camera a new view starts at, and has the `viewpane.*` methods and the `viewpane` record |
 | `viewprocess.*` | `ViewProcess`: the hosted view's life. It makes the shared frames, starts the view, sees it attach and end, and stops it for a new one |
 | `childprocess.*` | `ChildProcess`: a process started in its own session (`posix_spawn`), its output in a file, one fd passed as fd 3, and its end seen through a pidfd |
@@ -240,6 +240,7 @@ a payload not loaded: the call is made once the stage is back, and the log says 
 | `assets.repack {ids}` | `repack <asset>...` | has the asset server pack the assets again, though their cache is up to date |
 | `editor.debugWindow {name, open}` | | opens or closes one of the 3D View's debugging windows, as its Windows button does |
 | `editor.console {line}` | | runs a console line as the Console pane's command line does; its answer is logged (`ConsoleAnswered`), not returned |
+| `console.view {editor?, view?, asset?, info?, warnings?, errors?, connections?, text?, follow?, details?, detailsHeight?, select?, copy?}` | `console-view key=value,...` | sets what the Console pane shows as its chips, filter, details button and splitter do, selects rows (`[first, last]`, negative from the last) and copies them (`lines`, `json`); the pane does it at its next frame |
 
 The shell adds `app.window`, `app.pane`, `app.layout.reset`, `app.screenshot`, `app.history.back`, `app.history.forward` and
 `introspect.record` (`record <name> <file>`), as every tool has them.
@@ -254,7 +255,8 @@ it took, the mouse cursor the view's ImGui asks for and whether it wants text), 
 and a size fixed by `viewpane.resize`, and the camera a new view starts at; `hostedview` (what the editor sets and reads of the 3D View's view:
 its pid, the tool, its windows open, its status, the calls sent and failed), `assetserver` (the link to the
 asset server: connected, pid, tasks running and queued, packed, failed and answered from the cache, repacks asked for), `console` (the
-Console pane's lines kept, the editor's events it missed, the commands run, and its subscriptions to the hosted view and the asset server) and
+Console pane's lines kept, the editor's events it missed, the commands run, its subscriptions to the hosted view and the asset server, and
+`pane`: the chips and filter, follow, whether the details are open and their height, the rows shown and selected, the selected events and the last copy) and
 `heuristics` (the scene's LOD heuristics as the LOD and Streaming panes list them, and how long reading them took). How the pane keeps up is in the profiler's records (`zones`,
 `plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and `3D View input to frame ms`.
 
@@ -268,7 +270,8 @@ The log (category `Editor`): `EditsLayerMade`, `EditorSceneOpened` (with its edi
 `EditUndone`, `EditRedone` (each with its kind and its time, `ms`, of which `captureMs` the undo snapshots), `LayerSaved` (with its time), `EditsApplied` and `EditsDiscarded` (the opinions, the layers written, the time), `LayersSaved` (saved on the
 stage's thread, with its time),
 `AutosaveChanged`, `SelectionChanged`, `ViewConnected`, `ViewSubscribed`, `ViewDetached`, `ToolChanged`, `AssetServerConnected`, `RepackRequested`,
-`ConsoleCommand` (a line run from the Console, `> line`), `ConsoleAnswered` (its answer; an error when it failed); warnings
+`ConsoleCommand` (a line run from the Console, `> line`), `ConsoleAnswered` (its answer; an error when it failed; both with the command's
+number, `command`); warnings
 `EditFailed`, `ApplyFailed` (the field that would compose differently, or the opinion that can't move), `DiscardFailed`, `SaveFailed`, `QueuedCallFailed`, `ViewUnreachable`, `ViewSubscribeFailed`, `ViewSelectFailed`, `ViewSelectionRefused`, `ViewReleaseInvalid`,
 `ViewReleaseRefused`, `ViewPreviewFailed`, `AssetServerLost`, `RepackFailed`; errors `EditorSceneOpenFailed`,
 `LayerSaveFailed`, and OpenUSD's own (`UsdError`, `UsdWarning`). The 3D View pane adds `ViewStarted`, `HostedViewAttached`, `ViewStopRequested`,
@@ -356,10 +359,21 @@ Every tool that changes the scene or manages the project is a pane of the editor
   Console. A repack is a forced `asset.request` holding the cached hash, so no bytes come back to the editor; every client holding the
   asset is sent it if it changed. The view keeps its Assets window, on its own client's requests.
 - **Console**: the log of the editor (read from its ring), the hosted view and the asset server (each subscribed to with `log.subscribe`, again
-  after a restart from the last event received) as one list in the order the events arrive, each line with its time, process, category and
-  type; filtered by process, severity and text, and followed while scrolled to the bottom (`EditorConsole`, 20,000 lines kept). Under it a
-  command line runs the editor's console commands, as a `--script` line does (`help` lists them; Up and Down go through those run); the line
-  and its answer are logged, so they are in the list and in `ngen-cli introspect log`. The view's console commands are not reachable from it:
+  after a restart from the last event received) as one list in time order (`EditorConsole`, 20,000 lines kept). The toolbar's chips show or
+  hide a process's lines (each in its colour, with its pid, dim while not connected), each severity's (with their counts), and the
+  connection events (`RpcConnected`, `RpcDisconnected`: hidden unless on, since every call an agent makes adds a pair); a filter matches
+  text, category, type, name and a command's answer, case ignored; Follow keeps to the newest line (scrolling up or a click on a row stops it,
+  scrolling back to the bottom starts it again, and a button over the list's bottom counts the lines that came since), Details opens or
+  closes the details under the list, Clear empties the list. The lines are monospace rows with aligned columns: the time,
+  the process in its colour, a mark for a warning or an error, the type, the text. A command is `> line` in the accent with its answer under
+  it (a long JSON answer indented over up to 20 rows, an error in red), marked as its answer is. Rows select as in a text view (drag,
+  Shift-click; Ctrl+C or the right click's menu copies them as shown, or the events as JSON); the details under the list, in a framed panel
+  below a splitter, show one selected line's time with the date, process, severity, category and type, name and fields (with a hint
+  while nothing is selected, so a click never moves the list); dragging the splitter resizes the panel (the list keeps four rows), a
+  double click gives it its first height, its cross closes it. Under that a command line (`>`) runs the editor's console
+  commands, as a `--script` line does: Tab completes a command's name, a list over the line names those that match and the method each
+  calls, Up and Down go through those run, Escape clears it; the line and its answer are logged, so they are in the list and in
+  `ngen-cli introspect log`. `console.view` sets the chips and the filter, selects rows and copies them, for an agent. The view's console commands are not reachable from it:
   the view has no method that runs one.
 
 The layout is kept in `.ngen-editor/layout.ini` (or `--layout=PATH`; none for a `--script` or `--frames` run). Headless:

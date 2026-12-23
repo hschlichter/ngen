@@ -423,6 +423,7 @@ its 3D View's ngen-view on the edits layer (`--host`), which needs the asset ser
 | | `editor.debugWindow {name, open}` | Open or close one of the 3D View's debugging windows (its Windows button). |
 | `repack <asset>...` | `assets.repack {ids}` | Have the asset server pack the assets again (the Assets pane's Repack). |
 | `help` (Console only) | `editor.console {line}` | Run a console line as the Console pane's command line does; the answer is logged (`ConsoleAnswered`). |
+| `console-view key=value,...` | `console.view` | Set the Console pane's chips and filter (`connections=on`, `text=Edits`), the details (`details=off`, `detailsHeight=120`, 0 the first height), select rows (`select=-3:-1`, `select=none`) and copy them (`copy=lines\|json`). |
 
 Records: `editor`, `history`, `viewpane`, `hostedview` (the 3D View's view as the editor drives it), `assetserver` (the link to the asset
 server), `console` (the Console pane's lines and subscriptions) and `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them). The asset server's `packs` record lists its

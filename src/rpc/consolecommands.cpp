@@ -58,6 +58,14 @@ auto ConsoleCommands::names() const -> std::vector<std::string> {
     return out;
 }
 
+auto ConsoleCommands::method(std::string_view name) const -> std::string {
+    auto found = commands.find(name);
+    if (found == commands.end()) {
+        return std::string();
+    }
+    return found->second.method;
+}
+
 auto ConsoleCommands::items(const std::string& args) -> std::vector<std::pair<std::string, std::string>> {
     std::vector<std::pair<std::string, std::string>> items;
     size_t start = 0;

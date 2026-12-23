@@ -3,6 +3,7 @@
 #include "editorassets.h"
 #include "editorconsole.h"
 #include "editorstage.h"
+#include "textview.h"
 
 #include <array>
 #include <cstdint>
@@ -153,14 +154,31 @@ private:
     std::string assetsTab = "Packing";
     std::array<char, 128> assetFilter = {};
 
-    // The Console pane: the lines taken so far, its filters, the command being typed and those run (Up and Down go through them).
-    std::vector<EditorConsole::Line> consoleLines;
+    // The Console pane: the lines taken so far, a command with its answer's rows under it; the rows the filters let through, rebuilt each
+    // frame (an entry and which of its rows: -1 the line itself, else its answer's row); the filters, the selection, the command being typed
+    // and those run (Up and Down go through them).
+    struct ConsoleEntry {
+        EditorConsole::Line line;
+        std::vector<std::string> answer;
+        std::string answerSeverity;
+        std::string answerText;
+    };
+    struct ConsoleRow {
+        uint32_t entry = 0;
+        int32_t answerRow = -1;
+    };
+    std::vector<ConsoleEntry> consoleEntries;
+    std::vector<ConsoleRow> consoleRows;
     uint64_t consoleSeq = 0;
-    bool consoleShowEditor = true;
-    bool consoleShowView = true;
-    bool consoleShowAsset = true;
-    int consoleSeverity = 0;
+    size_t consoleTypeWidth = 12;
+    std::string consoleCopied;
     std::array<char, 128> consoleFilter = {};
+    uiwidgets::TextView consoleView;
+    uiwidgets::TextSelection consoleSelection;
+    uint64_t consoleClears = 0;
+    uint64_t consoleTrimmed = 0;
+    float consoleScrollY = 0.0f;
+    size_t consoleRowsWhenLeft = 0;
     std::array<char, 1024> consoleInput = {};
     std::vector<std::string> consoleHistory;
     int consoleHistoryAt = -1;

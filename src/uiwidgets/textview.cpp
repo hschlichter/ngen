@@ -7,9 +7,9 @@
 
 namespace uiwidgets {
 
-auto TextView::begin(const char* id) -> bool {
+auto TextView::begin(const char* id, ImVec2 size) -> bool {
     ImGui::PushFont(uistyle::monoFont(), 0.0f);
-    open = ImGui::BeginChild(id, ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+    open = ImGui::BeginChild(id, size, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
     if (open) {
         // Rows with no spacing between them, so each is exactly the height the clipper is given: a row taller than that makes the content's
         // height depend on the rows drawn, and the view jumps when scrolled at its end.
@@ -47,7 +47,7 @@ auto TextView::rows(uint32_t count, const TextSelection& selection, const DrawRo
     }
 }
 
-auto TextView::select(TextSelection& selection, std::string_view rowsKey) -> CopyRequest {
+auto TextView::select(TextSelection& selection, std::string_view rowsKey, const CopyMenu& menu) -> CopyRequest {
     if (rowsKey != selection.rowsKey) {
         selection.rowsKey = std::string(rowsKey);
         selection.first = 0;
@@ -110,10 +110,10 @@ auto TextView::select(TextSelection& selection, std::string_view rowsKey) -> Cop
     }
     if (ImGui::BeginPopup("##copylines")) {
         ImGui::PushFont(nullptr, 0.0f);
-        if (ImGui::MenuItem("Copy with location", "Ctrl+C")) {
+        if (ImGui::MenuItem(menu.withLocation, "Ctrl+C")) {
             request = CopyRequest::WithLocation;
         }
-        if (ImGui::MenuItem("Copy location")) {
+        if (ImGui::MenuItem(menu.location)) {
             request = CopyRequest::Location;
         }
         ImGui::PopFont();

@@ -37,6 +37,11 @@ enum class Icon {
     Save,       // a floppy disk: save
     Target,     // a ring round a dot: the edit target
     Stale,      // a chain link broken in two: an opinion whose prim is gone
+    // A log's list.
+    Follow,  // an arrow down onto a line: keep to the newest
+    Clear,   // a circle with a line across it: empty the list
+    Details, // a window with a panel along its bottom: the details under a list
+    Close,   // a cross: close what it sits on
 };
 
 // Draws the icon in the square at `min`, `size` pixels a side.

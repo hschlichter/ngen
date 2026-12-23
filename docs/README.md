@@ -108,6 +108,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_view_editor_link_removal.md](plan_view_editor_link_removal.md) — the view loses its editor link (`--editor`, `view.editor.*`): the editor finds the view it hosts by pid, subscribes to its selection changes and gizmo releases (`rpc.subscribe`, a generic subscription on every endpoint) and drives it with the view's own methods (landed on the branch `editor-tools`)
 - [plan_editor_edits_layer.md](plan_editor_edits_layer.md) — edits go to a small edits layer over the scene, in `.ngen-editor/edits/`; Save applies its opinions to the scene's layers, undoable; the asset server hashes a changed file once (landed)
 - [plan_editor_changes_layers_panes.md](plan_editor_changes_layers_panes.md) — the editor's Changes and Layers panes made easier to read: opinions grouped by prim with before → after, dropping one opinion (`scene.discard {prim, field}`), the layer stack nested with chips and a pending count per layer (landed)
+- [plan_editor_console_pane.md](plan_editor_console_pane.md) — the editor's Console pane made easier to read: process and severity chips with counts, the connection churn hidden, aligned monospace lines with selection and copy, a selected line's fields, commands and answers as pairs, Tab completion (landed)
 
 ## Infrastructure
 

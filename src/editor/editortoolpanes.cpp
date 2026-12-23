@@ -483,16 +483,256 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
     ImGui::EndTabBar();
 }
 
-// The log as one list, newest at the bottom, followed while scrolled to the bottom; filtered by process, severity and text. Under it, a line
-// that runs one of the editor's console commands (Up and Down go through the ones run).
-auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) -> void {
-    consoleSeq = console.linesAfter(consoleSeq, consoleLines);
-    if (consoleLines.size() > EditorConsole::kept) {
-        consoleLines.erase(consoleLines.begin(), consoleLines.begin() + (std::ptrdiff_t) (consoleLines.size() - EditorConsole::kept));
+namespace {
+
+const ImVec4 warningText = ImVec4(1.0f, 0.78f, 0.35f, 1.0f);
+
+// The colour a process's lines and its chip are in: the editor's neutral, the hosted view's teal (the colour the 3D View frames it in), the
+// asset server's violet.
+auto processColor(const std::string& source) -> ImVec4 {
+    if (source == "view") {
+        return uistyle::hostedAccent();
     }
-    // A source's checkbox names its process, or says it isn't subscribed; hovering says how many lines came, or why not.
+    if (source == "asset") {
+        return uistyle::instancerColor;
+    }
+    return uistyle::groupColor;
+}
+
+auto severityRank(const std::string& severity) -> int {
+    if (severity == "error") {
+        return 2;
+    }
+    if (severity == "warning") {
+        return 1;
+    }
+    return 0;
+}
+
+// A connection opened or closed to a process's endpoint: a pair of lines for every call an agent makes.
+auto isConnectionEvent(const EditorConsole::Line& line) -> bool {
+    return line.category == "Engine" && (line.type == "RpcConnected" || line.type == "RpcDisconnected");
+}
+
+auto lowered(std::string_view text) -> std::string {
+    std::string out(text);
+    for (auto& c : out) {
+        c = (char) std::tolower((unsigned char) c);
+    }
+    return out;
+}
+
+// Whether `text` holds `needle` (already lower case), case ignored.
+auto holds(std::string_view text, std::string_view needle) -> bool {
+    auto found = std::search(text.begin(), text.end(), needle.begin(), needle.end(), [](char a, char b) {
+        return std::tolower((unsigned char) a) == b;
+    });
+    return found != text.end();
+}
+
+// A command's answer as rows under it: a short JSON object or array on one row as it is, a longer one indented over as many rows as it
+// takes; other text broken at spaces into rows of about 100 characters. The first 20 rows, then how many more there are.
+auto answerRows(const std::string& text) -> std::vector<std::string> {
+    constexpr size_t width = 100;
+    constexpr size_t jsonWidth = 60;
+    constexpr size_t most = 20;
+    std::vector<std::string> rows;
+    auto parsed = nlohmann::json::parse(text, nullptr, false);
+    if (!parsed.is_discarded() && (parsed.is_object() || parsed.is_array()) && text.size() > jsonWidth) {
+        auto pretty = parsed.dump(2);
+        size_t start = 0;
+        while (start < pretty.size()) {
+            auto end = pretty.find('\n', start);
+            if (end == std::string::npos) {
+                end = pretty.size();
+            }
+            rows.push_back(pretty.substr(start, end - start));
+            start = end + 1;
+        }
+    } else {
+        std::string row;
+        size_t start = 0;
+        while (start < text.size()) {
+            auto end = text.find(' ', start);
+            if (end == std::string::npos) {
+                end = text.size();
+            }
+            auto word = text.substr(start, end - start);
+            if (!row.empty() && row.size() + 1 + word.size() > width) {
+                rows.push_back(row);
+                row.clear();
+            }
+            if (!row.empty()) {
+                row += ' ';
+            }
+            row += word;
+            start = end + 1;
+        }
+        if (!row.empty() || rows.empty()) {
+            rows.push_back(row);
+        }
+    }
+    if (rows.size() > most) {
+        auto more = rows.size() - most;
+        rows.resize(most);
+        rows.push_back(std::format("... {} more rows", more));
+    }
+    return rows;
+}
+
+// A log event's time on the wall clock with its date.
+auto eventDateText(uint64_t tsNs) -> std::string {
+    auto wallNs = (uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    auto monotonicNs = logging::now();
+    auto ago = monotonicNs > tsNs ? monotonicNs - tsNs : 0;
+    auto eventNs = wallNs - ago;
+    auto seconds = (std::time_t) (eventNs / 1000000000ull);
+    std::tm local{};
+    localtime_r(&seconds, &local);
+    return std::format("{:04}-{:02}-{:02} {}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, clockText(eventNs));
+}
+
+// A chip that switches what a list shows: in its colour while on, dim while off. True when clicked.
+auto toggleChip(const char* text, ImVec4 color, bool on, std::string_view tooltip) -> bool {
+    uistyle::chip(text, on ? color : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), tooltip);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    }
+    return ImGui::IsItemClicked();
+}
+
+// The console command names the typed word starts, `help` among them.
+auto commandMatches(const std::vector<std::string>& names, std::string_view word) -> std::vector<const std::string*> {
+    std::vector<const std::string*> matches;
+    for (const auto& name : names) {
+        if (name.starts_with(word)) {
+            matches.push_back(&name);
+        }
+    }
+    return matches;
+}
+
+} // namespace
+
+// The log as one list, newest at the bottom, followed while scrolled to the bottom: a toolbar of chips that choose the processes, severities
+// and connection events shown, with their counts, and a text filter; the lines in the monospace font with aligned columns, a command with its
+// answer under it; the selected line's details; and a line that runs one of the editor's console commands (Tab completes its name, Up and
+// Down go through the ones run).
+auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) -> void {
+    std::vector<EditorConsole::Line> fresh;
+    consoleSeq = console.linesAfter(consoleSeq, fresh);
+    // The entries in time order, which every process's clock shares: a process subscribed to late sends its earlier lines then, and they go
+    // in among the others. An answer joins its command, searched for from the newest.
+    for (auto& line : fresh) {
+        if (line.answerTo != 0) {
+            auto found = std::find_if(consoleEntries.rbegin(), consoleEntries.rend(), [&](const ConsoleEntry& entry) {
+                return entry.line.seq == line.answerTo;
+            });
+            if (found != consoleEntries.rend()) {
+                found->answerText = line.text;
+                found->answerSeverity = line.severity;
+                found->answer = answerRows(line.text);
+                continue;
+            }
+        }
+        consoleTypeWidth = std::max(consoleTypeWidth, std::min<size_t>(line.type.size(), 22));
+        if (consoleEntries.empty() || consoleEntries.back().line.tsNs <= line.tsNs) {
+            consoleEntries.push_back({.line = std::move(line)});
+        } else {
+            auto at = std::upper_bound(consoleEntries.begin(), consoleEntries.end(), line.tsNs, [](uint64_t tsNs, const ConsoleEntry& entry) {
+                return tsNs < entry.line.tsNs;
+            });
+            consoleEntries.insert(at, {.line = std::move(line)});
+        }
+    }
+    if (consoleEntries.size() > EditorConsole::kept) {
+        consoleTrimmed += consoleEntries.size() - EditorConsole::kept;
+        consoleEntries.erase(consoleEntries.begin(), consoleEntries.begin() + (std::ptrdiff_t) (consoleEntries.size() - EditorConsole::kept));
+    }
+
+    // The rows the filters let through, and the counts the chips show: of the lines of the processes shown.
+    // What the pane shows, which console.view may have changed since the last frame.
+    auto shown = console.shownNow();
+    auto request = console.takeRequest();
+    if (request.scrollDown) {
+        consoleScrollDown = true;
+    }
+    if (shown.text != consoleFilter.data()) {
+        auto length = std::min(shown.text.size(), consoleFilter.size() - 1);
+        std::memcpy(consoleFilter.data(), shown.text.data(), length);
+        consoleFilter[length] = '\0';
+    }
+    auto filter = lowered(consoleFilter.data());
+    std::array<uint64_t, 3> severities = {0, 0, 0};
+    uint64_t connections = 0;
+    consoleRows.clear();
+    for (uint32_t i = 0; i < (uint32_t) consoleEntries.size(); i++) {
+        const auto& entry = consoleEntries[i];
+        const auto& line = entry.line;
+        bool processShown = line.source == "view" ? shown.view : (line.source == "asset" ? shown.asset : shown.editor);
+        if (!processShown) {
+            continue;
+        }
+        if (isConnectionEvent(line)) {
+            connections++;
+            if (!shown.connections) {
+                continue;
+            }
+        }
+        auto rank = std::max(severityRank(line.severity), severityRank(entry.answerSeverity));
+        severities[(size_t) rank]++;
+        bool severityShown = rank == 2 ? shown.errors : (rank == 1 ? shown.warnings : shown.info);
+        if (!severityShown) {
+            continue;
+        }
+        if (!filter.empty() && !holds(line.text, filter) && !holds(line.type, filter) && !holds(line.name, filter) && !holds(line.category, filter) && !holds(entry.answerText, filter)) {
+            continue;
+        }
+        consoleRows.push_back({.entry = i});
+        for (int32_t row = 0; row < (int32_t) entry.answer.size(); row++) {
+            consoleRows.push_back({.entry = i, .answerRow = row});
+        }
+    }
+
+    auto rowsKey = std::format("{}{}{}{}{}{}{} {} {} {}", shown.editor, shown.view, shown.asset, shown.info, shown.warnings, shown.errors, shown.connections, filter, consoleTrimmed, consoleClears);
+    // A selection asked for over RPC is scrolled to, and the list stops following.
+    bool scrollToSelection = false;
+    if (request.select) {
+        auto count = (int64_t) consoleRows.size();
+        auto row = [&](int64_t at) {
+            return std::clamp(at < 0 ? count + 1 + at : at, (int64_t) 1, std::max(count, (int64_t) 1));
+        };
+        consoleSelection.rowsKey = rowsKey;
+        if (request.select->first == 0 || count == 0) {
+            consoleSelection.clear();
+        } else {
+            consoleSelection.select((int32_t) row(request.select->first), (int32_t) row(request.select->second));
+            consoleSelection.anchor = (int32_t) consoleSelection.first;
+            scrollToSelection = true;
+        }
+    }
+
+    // The toolbar: the chips flow onto a second line when the pane is narrow; Follow and Clear at the right.
+    float frameHeight = ImGui::GetFrameHeight();
+    float spacing = ImGui::GetStyle().ItemSpacing.x;
+    float buttons = 3.0f * frameHeight + 2.0f * spacing;
+    float toolbarLeft = ImGui::GetCursorPosX();
+    float toolbarRight = toolbarLeft + ImGui::GetContentRegionAvail().x - buttons - spacing;
+    bool firstOnLine = true;
+    auto place = [&](float width, bool isChip) {
+        if (!firstOnLine) {
+            ImGui::SameLine();
+            if (ImGui::GetCursorPosX() + width > toolbarRight) {
+                ImGui::NewLine();
+            }
+        }
+        firstOnLine = false;
+        if (isChip) {
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y);
+        }
+    };
     auto sources = console.sources();
-    auto sourceBox = [&](const char* label, const char* kind, bool& shown) {
+    auto processChip = [&](const char* kind, const char* label, bool& on) {
         const EditorConsole::Source* source = nullptr;
         for (const auto& candidate : sources) {
             if (candidate.kind == kind) {
@@ -500,110 +740,409 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
             }
         }
         std::string text = label;
-        if (source != nullptr) {
-            text = source->subscribed ? std::format("{} {}##{}", label, source->pid, kind) : std::format("{} (not connected)##{}", label, kind);
+        std::string tooltip = std::format("The {}'s lines: a click hides them, or shows them again", label);
+        if (source != nullptr && source->subscribed) {
+            text = std::format("{} {}", label, source->pid);
+            tooltip = std::format("{} lines received from pid {}, port {}. A click hides them, or shows them again", source->lines, source->pid, source->port);
+        } else if (source != nullptr) {
+            text = std::format("{} (not connected)", label);
+            tooltip = source->error.empty() ? std::string("connecting") : source->error;
         }
-        ImGui::Checkbox(text.c_str(), &shown);
-        if (ImGui::IsItemHovered() && source != nullptr) {
-            if (source->subscribed) {
-                ImGui::SetTooltip("%llu lines received from pid %d, port %u", (unsigned long long) source->lines, source->pid, (unsigned) source->port);
-            } else {
-                ImGui::SetTooltip("%s", source->error.empty() ? "connecting" : source->error.c_str());
-            }
+        place(uistyle::chipWidth(text.c_str()), true);
+        auto color = processColor(kind);
+        if (source != nullptr && !source->subscribed) {
+            color = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
         }
-        ImGui::SameLine();
+        if (toggleChip(text.c_str(), color, on, tooltip)) {
+            on = !on;
+        }
     };
-    sourceBox("editor", "editor", consoleShowEditor);
-    sourceBox("view", "view", consoleShowView);
-    sourceBox("asset server", "asset", consoleShowAsset);
-    ImGui::SetNextItemWidth(170.0f);
-    const char* severities[] = {"everything", "warnings and errors", "errors"};
-    ImGui::Combo("##severity", &consoleSeverity, severities, IM_ARRAYSIZE(severities));
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(220.0f);
-    ImGui::InputTextWithHint("##consolefilter", "filter text, type or name", consoleFilter.data(), consoleFilter.size());
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Clear")) {
-        consoleLines.clear();
+    processChip("editor", "editor", shown.editor);
+    processChip("view", "view", shown.view);
+    processChip("asset", "asset server", shown.asset);
+    auto severityChip = [&](uint64_t count, const char* one, const char* many, ImVec4 color, bool& on, const char* what) {
+        auto text = std::format("{} {}", count, count == 1 ? one : many);
+        place(uistyle::chipWidth(text.c_str()), true);
+        if (toggleChip(text.c_str(), color, on, std::format("{} of the processes shown: a click hides them, or shows them again", what))) {
+            on = !on;
+        }
+    };
+    severityChip(severities[0], "info", "info", ImGui::GetStyleColorVec4(ImGuiCol_Text), shown.info, "Lines that narrate the flow");
+    severityChip(severities[1], "warning", "warnings", warningText, shown.warnings, "Something that went wrong and was worked around");
+    severityChip(severities[2], "error", "errors", errorText, shown.errors, "Something that failed");
+    {
+        auto text = std::format("{} {}", connections, connections == 1 ? "connection" : "connections");
+        place(uistyle::chipWidth(text.c_str()), true);
+        if (toggleChip(text.c_str(), uistyle::lodColor, shown.connections, "RpcConnected and RpcDisconnected: a line each time a connection to one of these processes opens or closes, as every call an agent makes does. Hidden unless on; the rpc record lists the connections")) {
+            shown.connections = !shown.connections;
+        }
     }
+    float filterWidth = ImGui::GetFontSize() * 9.0f;
+    place(filterWidth, false);
+    ImGui::SetNextItemWidth(filterWidth);
+    ImGui::InputTextWithHint("##consolefilter", "filter: text, type, name", consoleFilter.data(), consoleFilter.size());
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Clears the lines shown here; the processes' logs keep theirs");
+        ImGui::SetTooltip("Shows the lines whose text, category, type, name or answer holds this, case ignored");
+    }
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), toolbarRight + spacing));
+    if (uiwidgets::iconButton("##details", uiwidgets::Icon::Details, shown.details ? "Close the details under the list" : "Show the selected line's details under the list", shown.details)) {
+        shown.details = !shown.details;
+    }
+    ImGui::SameLine();
+    if (uiwidgets::iconButton("##follow", uiwidgets::Icon::Follow, shown.follow ? "Following the newest line: scroll up to stop" : "Go to the newest line and follow it", shown.follow)) {
+        consoleScrollDown = true;
+    }
+    ImGui::SameLine();
+    if (uiwidgets::iconButton("##clear", uiwidgets::Icon::Clear, "Clear the lines shown here; the processes' logs keep theirs")) {
+        consoleEntries.clear();
+        consoleRows.clear();
+        consoleClears++;
     }
 
-    std::string_view filter(consoleFilter.data());
-    auto shown = [&](const EditorConsole::Line& line) -> bool {
-        if (line.source == "editor" && !consoleShowEditor) {
-            return false;
-        }
-        if (line.source == "view" && !consoleShowView) {
-            return false;
-        }
-        if (line.source == "asset" && !consoleShowAsset) {
-            return false;
-        }
-        if (consoleSeverity == 1 && line.severity == "info") {
-            return false;
-        }
-        if (consoleSeverity == 2 && line.severity != "error") {
-            return false;
-        }
-        if (!filter.empty() && line.text.find(filter) == std::string::npos && line.type.find(filter) == std::string::npos && line.name.find(filter) == std::string::npos) {
-            return false;
-        }
-        return true;
-    };
-    std::vector<const EditorConsole::Line*> rows;
-    rows.reserve(consoleLines.size());
-    for (const auto& line : consoleLines) {
-        if (shown(line)) {
-            rows.push_back(&line);
+    // The selected rows' entries: one entry's details show under the list.
+    std::vector<uint32_t> selectedEntries;
+    for (auto row = consoleSelection.first; row != 0 && row <= consoleSelection.last && row <= consoleRows.size(); row++) {
+        auto entry = consoleRows[row - 1].entry;
+        if (selectedEntries.empty() || selectedEntries.back() != entry) {
+            selectedEntries.push_back(entry);
         }
     }
-
+    const ConsoleEntry* details = selectedEntries.size() == 1 ? &consoleEntries[selectedEntries.front()] : nullptr;
+    // Under the list while open, whether lines are selected or not, so a click never moves the list under the mouse: a splitter, then the
+    // details in a framed panel, as tall as the splitter was dragged to, or its header and three fields until it is; the list keeps at least
+    // four rows.
+    constexpr size_t fieldRowsShown = 3;
+    size_t fieldCount = details != nullptr ? details->line.fields.size() : 0;
+    float fieldRow = ImGui::GetTextLineHeight() + 2.0f * ImGui::GetStyle().CellPadding.y;
+    float itemSpacing = ImGui::GetStyle().ItemSpacing.y;
+    float panelPadding = ImGui::GetStyle().WindowPadding.y;
     float inputHeight = ImGui::GetFrameHeightWithSpacing();
-    if (ImGui::BeginChild("##consolelines", ImVec2(0.0f, -inputHeight), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
-        bool atBottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 2.0f;
-        ImGuiListClipper clipper;
-        clipper.Begin((int) rows.size());
-        while (clipper.Step()) {
-            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
-                const auto& line = *rows[(size_t) i];
-                ImGui::TextDisabled("%s", eventClockText(line.tsNs).c_str());
-                ImGui::SameLine();
-                auto from = line.pid != 0 ? std::format("{} {}", line.source, line.pid) : line.source;
-                ImGui::TextColored(line.source == "view" ? ImVec4(0.25f, 0.67f, 0.78f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "%-13s", from.c_str());
-                ImGui::SameLine();
-                ImGui::TextDisabled("%s/%s", line.category.c_str(), line.type.c_str());
-                ImGui::SameLine();
-                const auto& text = line.text.empty() ? line.name : line.text;
-                if (line.severity == "error") {
-                    ImGui::TextColored(errorText, "%s", text.c_str());
-                } else if (line.severity == "warning") {
-                    ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "%s", text.c_str());
-                } else if (line.type == "ConsoleCommand") {
-                    ImGui::TextColored(ImVec4(0.55f, 0.85f, 0.55f, 1.0f), "%s", text.c_str());
-                } else {
-                    ImGui::TextUnformatted(text.c_str());
-                }
-                if (ImGui::IsItemHovered() && !line.name.empty()) {
-                    ImGui::SetTooltip("%s %s/%s %s", line.severity.c_str(), line.category.c_str(), line.type.c_str(), line.name.c_str());
-                }
-            }
+    float splitterHeight = std::floor(ImGui::GetFontSize() * 0.5f);
+    float detailsMin = ImGui::GetFrameHeight() + 2.0f * panelPadding;
+    float detailsFit = detailsMin + itemSpacing + (float) fieldRowsShown * fieldRow + 2.0f;
+    float listMin = 4.0f * ImGui::GetTextLineHeight() + ImGui::GetStyle().ScrollbarSize;
+    float below = ImGui::GetContentRegionAvail().y - inputHeight;
+    bool detailsShown = shown.details;
+    float detailsHeight = 0.0f;
+    float listHeight = below;
+    if (detailsShown) {
+        float wanted = shown.detailsHeight > 0.0f ? shown.detailsHeight : detailsFit;
+        detailsHeight = std::max(detailsMin, std::min(wanted, below - listMin - splitterHeight - 2.0f * itemSpacing));
+        listHeight = below - detailsHeight - splitterHeight - 2.0f * itemSpacing;
+    }
+
+    // A row as text, its columns padded as drawn, for a copy.
+    auto rowText = [&](const ConsoleRow& row) -> std::string {
+        const auto& entry = consoleEntries[row.entry];
+        const auto& line = entry.line;
+        auto textColumn = 23 + consoleTypeWidth + 2;
+        if (row.answerRow >= 0) {
+            return std::string(textColumn + 2, ' ') + entry.answer[(size_t) row.answerRow];
         }
-        if (atBottom || consoleScrollDown) {
+        auto rank = std::max(severityRank(line.severity), severityRank(entry.answerSeverity));
+        auto mark = rank == 2 ? "E" : (rank == 1 ? "W" : " ");
+        return std::format("{}  {:<6} {} {:<{}}  {}", eventClockText(line.tsNs), line.source, mark, line.type, consoleTypeWidth, line.text.empty() ? line.name : line.text);
+    };
+    auto entryJson = [&](const ConsoleEntry& entry) -> nlohmann::json {
+        const auto& line = entry.line;
+        nlohmann::json out = {
+            {"ts_ns", line.tsNs},
+            {"process", line.source},
+            {"pid", line.pid},
+            {"severity", line.severity},
+            {"category", line.category},
+            {"type", line.type},
+            {"name", line.name},
+            {"text", line.text},
+            {"fields", line.fields},
+        };
+        if (!entry.answerText.empty()) {
+            out["answer"] = entry.answerText;
+            out["answerSeverity"] = entry.answerSeverity;
+        }
+        return out;
+    };
+    auto copied = [&](const std::string& text) {
+        ImGui::SetClipboardText(text.c_str());
+        consoleCopied = text.substr(0, 4000);
+    };
+    auto copyRows = [&]() {
+        std::string text;
+        for (auto row = consoleSelection.first; row != 0 && row <= consoleSelection.last && row <= consoleRows.size(); row++) {
+            text += rowText(consoleRows[row - 1]);
+            text += '\n';
+        }
+        copied(text);
+    };
+    auto copyJson = [&]() {
+        std::string text;
+        for (auto entry : selectedEntries) {
+            text += entryJson(consoleEntries[entry]).dump();
+            text += '\n';
+        }
+        copied(text);
+    };
+    if (request.copy == "lines") {
+        copyRows();
+    } else if (request.copy == "json") {
+        copyJson();
+    }
+
+    if (consoleView.begin("##consolelines", ImVec2(0.0f, std::max(listHeight, 1.0f)))) {
+        bool atBottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 2.0f;
+        if (scrollToSelection) {
+            consoleView.scrollToRow((float) consoleSelection.first - 3.0f);
+            shown.follow = false;
+            consoleRowsWhenLeft = consoleRows.size();
+        } else if (consoleScrollDown) {
+            shown.follow = true;
+        } else if (shown.follow && !atBottom) {
+            shown.follow = false;
+            consoleRowsWhenLeft = consoleRows.size();
+        } else if (!shown.follow && atBottom && ImGui::GetScrollY() != consoleScrollY) {
+            // Scrolled back down to the newest: follow again. Only a scroll does: a list that stopped following stays put though it is at
+            // its bottom.
+            shown.follow = true;
+        }
+        consoleScrollY = ImGui::GetScrollY();
+        // Columns in characters: the time, the process, the severity's mark, the type, the text.
+        float charWidth = ImGui::CalcTextSize("0").x;
+        float processColumn = 14.0f;
+        float markColumn = 21.0f;
+        float typeColumn = 23.0f;
+        float textColumn = typeColumn + (float) consoleTypeWidth + 2.0f;
+        auto accent = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+        auto background = [](uint32_t, ImVec2, ImVec2) {
+        };
+        auto foreground = [&](uint32_t index, ImVec2 min, ImVec2) {
+            const auto& row = consoleRows[index];
+            const auto& entry = consoleEntries[row.entry];
+            const auto& line = entry.line;
+            auto at = [&](float column) {
+                ImGui::SetCursorScreenPos(ImVec2(min.x + column * charWidth, min.y));
+            };
+            if (row.answerRow >= 0) {
+                at(textColumn + 2.0f);
+                auto color = entry.answerSeverity == "error" ? errorText : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+                ImGui::TextColored(color, "%s", entry.answer[(size_t) row.answerRow].c_str());
+                return;
+            }
+            auto* drawList = ImGui::GetWindowDrawList();
+            float lineHeight = ImGui::GetTextLineHeight();
+            auto markCentre = ImVec2(min.x + (markColumn + 0.5f) * charWidth, min.y + lineHeight * 0.5f);
+            float markSize = std::min(charWidth, lineHeight) * 0.45f;
+            // A command is marked as its answer is.
+            auto rank = std::max(severityRank(line.severity), severityRank(entry.answerSeverity));
+            if (rank == 2) {
+                drawList->AddCircleFilled(markCentre, markSize, ImGui::GetColorU32(errorText));
+            } else if (rank == 1) {
+                drawList->AddTriangleFilled(ImVec2(markCentre.x, markCentre.y - markSize), ImVec2(markCentre.x + markSize, markCentre.y + markSize * 0.8f), ImVec2(markCentre.x - markSize, markCentre.y + markSize * 0.8f), ImGui::GetColorU32(warningText));
+            }
+            ImGui::TextDisabled("%s", eventClockText(line.tsNs).c_str());
+            at(processColumn);
+            ImGui::TextColored(processColor(line.source), "%s", line.source.c_str());
+            at(typeColumn);
+            // The type alone: the category is in the details, and the filter matches it.
+            auto type = line.type;
+            if (type.size() > consoleTypeWidth) {
+                type = type.substr(0, consoleTypeWidth - 2) + "..";
+            }
+            ImGui::TextDisabled("%s", type.c_str());
+            at(textColumn);
+            const auto& text = line.text.empty() ? line.name : line.text;
+            auto color = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+            if (line.severity == "error") {
+                color = errorText;
+            } else if (line.severity == "warning") {
+                color = warningText;
+            } else if (line.type == "ConsoleCommand") {
+                color = accent;
+            }
+            ImGui::TextColored(color, "%s", text.c_str());
+        };
+        consoleView.rows((uint32_t) consoleRows.size(), consoleSelection, background, foreground);
+        if (shown.follow) {
             ImGui::SetScrollHereY(1.0f);
             consoleScrollDown = false;
         }
+        auto copyRequest = consoleView.select(consoleSelection, rowsKey, {.withLocation = "Copy lines", .location = "Copy as JSON"});
+        // A click on a row stops following, so new lines don't scroll the list under the mouse while a selection is dragged.
+        if (consoleSelection.dragging && shown.follow) {
+            shown.follow = false;
+            consoleRowsWhenLeft = consoleRows.size();
+        }
+        if (copyRequest == uiwidgets::CopyRequest::WithLocation) {
+            copyRows();
+        } else if (copyRequest == uiwidgets::CopyRequest::Location) {
+            copyJson();
+        }
+        // Scrolled up: how many rows came since, over the list's bottom edge; a click goes down to them.
+        if (!shown.follow && consoleRows.size() > consoleRowsWhenLeft) {
+            auto label = std::format("{} new lines##consolenew", consoleRows.size() - consoleRowsWhenLeft);
+            auto size = ImGui::CalcTextSize(label.c_str(), nullptr, true);
+            auto padding = ImGui::GetStyle().FramePadding;
+            auto windowPos = ImGui::GetWindowPos();
+            float width = size.x + 2.0f * padding.x;
+            float height = size.y + 2.0f * padding.y;
+            ImGui::SetCursorScreenPos(ImVec2(windowPos.x + (ImGui::GetWindowWidth() - width) * 0.5f, windowPos.y + ImGui::GetWindowHeight() - height - 2.0f * padding.y - ImGui::GetStyle().ScrollbarSize));
+            if (ImGui::Button(label.c_str())) {
+                consoleScrollDown = true;
+            }
+        }
     }
-    ImGui::EndChild();
+    consoleView.end();
 
-    struct History {
+    if (detailsShown) {
+        // The splitter: a line across, brighter while hovered or dragged; dragging it up makes the details taller. A double click gives them
+        // their first height again.
+        auto splitterMin = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##consolesplitter", ImVec2(ImGui::GetContentRegionAvail().x, splitterHeight));
+        bool splitterHovered = ImGui::IsItemHovered();
+        bool splitterActive = ImGui::IsItemActive();
+        if (splitterHovered || splitterActive) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+        }
+        if (splitterHovered && !splitterActive) {
+            ImGui::SetTooltip("Drag to resize the details; a double click gives them their first height");
+        }
+        if (splitterActive && ImGui::GetIO().MouseDelta.y != 0.0f) {
+            shown.detailsHeight = std::max(detailsMin, detailsHeight - ImGui::GetIO().MouseDelta.y);
+        }
+        if (splitterHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            shown.detailsHeight = 0.0f;
+        }
+        auto splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive : (splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator));
+        float splitterY = std::floor(splitterMin.y + splitterHeight * 0.5f);
+        float splitterWidth = ImGui::GetItemRectSize().x;
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(splitterMin.x, splitterY), ImVec2(splitterMin.x + splitterWidth, splitterY), splitterColor, splitterHovered || splitterActive ? 2.0f : 1.0f);
+        // A grip in the middle, in the dim text's colour until hovered: three short pairs of lines.
+        auto gripColor = splitterHovered || splitterActive ? splitterColor : ImGui::GetColorU32(ImGuiCol_TextDisabled);
+        float gripX = splitterMin.x + splitterWidth * 0.5f;
+        for (int i = -1; i <= 1; i++) {
+            float x = gripX + (float) i * ImGui::GetFontSize() * 0.35f;
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(x - 4.0f, splitterY - 2.0f), ImVec2(x + 4.0f, splitterY - 2.0f), gripColor, 1.0f);
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(x - 4.0f, splitterY + 2.0f), ImVec2(x + 4.0f, splitterY + 2.0f), gripColor, 1.0f);
+        }
+
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImGui::GetStyleColorVec4(ImGuiCol_Separator));
+        ImGui::BeginChild("##consoledetails", ImVec2(0.0f, detailsHeight), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
+        ImGui::PopStyleColor(2);
+        float detailsLeft = ImGui::GetCursorPosX();
+        if (details != nullptr) {
+            const auto& line = details->line;
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("%s", eventDateText(line.tsNs).c_str());
+            ImGui::SameLine();
+            auto from = line.pid != 0 ? std::format("{} {}", line.source, line.pid) : line.source;
+            ImGui::TextColored(processColor(line.source), "%s", from.c_str());
+            ImGui::SameLine();
+            auto severityColor = line.severity == "error" ? errorText : (line.severity == "warning" ? warningText : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextColored(severityColor, "%s", line.severity.c_str());
+            ImGui::SameLine();
+            ImGui::Text("%s/%s", line.category.c_str(), line.type.c_str());
+            if (!line.name.empty()) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", line.name.c_str());
+            }
+            if (fieldCount == 0) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("· no fields");
+            }
+        } else if (selectedEntries.empty()) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("Select a line for its time, process, type and fields; drag or Shift-click for several, Ctrl+C copies them");
+        } else {
+            ImGui::AlignTextToFramePadding();
+            if (consoleSelection.count() == selectedEntries.size()) {
+                ImGui::TextDisabled("%zu lines selected", selectedEntries.size());
+            } else {
+                ImGui::TextDisabled("%u rows of %zu lines selected", consoleSelection.count(), selectedEntries.size());
+            }
+        }
+        // At the right: the copies while lines are selected, and the close button.
+        float closeWidth = ImGui::GetTextLineHeight();
+        float copyButtons = selectedEntries.empty() ? 0.0f : ImGui::CalcTextSize("Copy lines").x + ImGui::CalcTextSize("Copy as JSON").x + 4.0f * ImGui::GetStyle().FramePadding.x + 2.0f * spacing;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX(), detailsLeft + ImGui::GetContentRegionAvail().x - copyButtons - closeWidth));
+        if (!selectedEntries.empty()) {
+            if (ImGui::SmallButton("Copy lines")) {
+                copyRows();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("The selected rows as the list shows them (Ctrl+C)");
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Copy as JSON")) {
+                copyJson();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("The selected events, one JSON object a line, as the log streams them, a command's answer with it");
+            }
+            ImGui::SameLine();
+        }
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y);
+        if (uiwidgets::smallIconButton("##detailsclose", uiwidgets::Icon::Close, ImGui::GetColorU32(ImGuiCol_TextDisabled), "Close the details; the toolbar's details button opens them again")) {
+            shown.details = false;
+        }
+        if (details != nullptr && fieldCount > 0) {
+            if (ImGui::BeginChild("##consolefields", ImVec2(0.0f, 0.0f))) {
+                if (ImGui::BeginTable("##fields", 2, ImGuiTableFlags_SizingFixedFit)) {
+                    ImGui::TableSetupColumn("field", ImGuiTableColumnFlags_WidthFixed);
+                    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+                    for (const auto& [key, value] : details->line.fields.items()) {
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::TextDisabled("%s", key.c_str());
+                        ImGui::TableNextColumn();
+                        auto text = value.is_string() ? value.get<std::string>() : value.dump();
+                        ImGui::TextUnformatted(text.c_str());
+                    }
+                    ImGui::EndTable();
+                }
+            }
+            ImGui::EndChild();
+        }
+        ImGui::EndChild();
+    }
+
+    // The command line: a prompt, Tab completing a command's name, Up and Down going through the commands run, Escape clearing it.
+    auto names = shell.console().names();
+    names.push_back("help");
+    std::sort(names.begin(), names.end());
+    struct Prompt {
         std::vector<std::string>* commands;
         int* at;
+        const std::vector<std::string>* names;
     };
-    History history{&consoleHistory, &consoleHistoryAt};
+    Prompt prompt{&consoleHistory, &consoleHistoryAt, &names};
     auto onKey = [](ImGuiInputTextCallbackData* data) -> int {
-        auto* from = static_cast<History*>(data->UserData);
+        auto* from = static_cast<Prompt*>(data->UserData);
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
+            std::string_view text(data->Buf, (size_t) data->BufTextLen);
+            auto space = text.find(' ');
+            if (space != std::string_view::npos && (int) space < data->CursorPos) {
+                return 0;
+            }
+            auto word = text.substr(0, space == std::string_view::npos ? text.size() : space);
+            auto matches = commandMatches(*from->names, word);
+            if (matches.empty()) {
+                return 0;
+            }
+            std::string completed = *matches.front();
+            for (const auto* match : matches) {
+                size_t common = 0;
+                while (common < completed.size() && common < match->size() && completed[common] == (*match)[common]) {
+                    common++;
+                }
+                completed.resize(common);
+            }
+            if (matches.size() == 1 && space == std::string_view::npos) {
+                completed += ' ';
+            }
+            data->DeleteChars(0, (int) word.size());
+            data->InsertChars(0, completed.c_str());
+            return 0;
+        }
         if (data->EventFlag != ImGuiInputTextFlags_CallbackHistory || from->commands->empty()) {
             return 0;
         }
@@ -619,8 +1158,15 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
         }
         return 0;
     };
+    auto accent = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(accent, ">");
+    ImGui::SameLine();
     ImGui::SetNextItemWidth(-1.0f);
-    bool entered = ImGui::InputTextWithHint("##consoleinput", "a console command, as in a --script line: help lists them", consoleInput.data(), consoleInput.size(), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory, onKey, &history);
+    auto flags = ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_EscapeClearsAll;
+    bool entered = ImGui::InputTextWithHint("##consoleinput", "a console command, as in a --script line: Tab completes its name, help lists them", consoleInput.data(), consoleInput.size(), flags, onKey, &prompt);
+    bool typing = ImGui::IsItemActive();
+    auto inputMin = ImGui::GetItemRectMin();
     if (entered) {
         std::string line(consoleInput.data());
         if (!line.empty()) {
@@ -634,6 +1180,45 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
         }
         ImGui::SetKeyboardFocusHere(-1);
     }
+    // While the command's name is typed, the names it may be with what each does, over the line.
+    std::string_view typed(consoleInput.data());
+    if (typing && !entered && !typed.empty() && typed.find(' ') == std::string_view::npos) {
+        auto matches = commandMatches(names, typed);
+        bool exact = matches.size() == 1 && *matches.front() == typed;
+        if (!matches.empty() && !exact) {
+            constexpr size_t listed = 12;
+            ImGui::SetNextWindowPos(ImVec2(inputMin.x, inputMin.y - ImGui::GetStyle().ItemSpacing.y), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+            if (ImGui::BeginTooltip()) {
+                for (size_t i = 0; i < matches.size() && i < listed; i++) {
+                    const auto& name = *matches[i];
+                    ImGui::TextColored(accent, "%s", name.c_str());
+                    std::string summary = name == "help" ? std::string("lists the console commands") : std::string();
+                    if (const auto* method = shell.registry().find(shell.console().method(name)); method != nullptr) {
+                        summary = std::format("{}: {}", method->name, method->summary);
+                    }
+                    if (!summary.empty()) {
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("%s", summary.c_str());
+                    }
+                }
+                if (matches.size() > listed) {
+                    ImGui::TextDisabled("and %zu more", matches.size() - listed);
+                }
+                ImGui::TextDisabled("Tab completes");
+                ImGui::EndTooltip();
+            }
+        }
+    }
+
+    shown.text = consoleFilter.data();
+    shown.lines = consoleRows.size();
+    shown.selected = consoleSelection.count();
+    shown.selectedEvents = nlohmann::json::array();
+    for (size_t i = 0; i < selectedEntries.size() && i < 10; i++) {
+        shown.selectedEvents.push_back(entryJson(consoleEntries[selectedEntries[i]]));
+    }
+    shown.copied = consoleCopied;
+    console.setShown(shown);
 }
 
 namespace {

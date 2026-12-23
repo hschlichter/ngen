@@ -325,6 +325,31 @@ auto drawStale(ImDrawList* drawList, const Square& square, ImU32 colour, float t
     drawList->AddLine(square.at(0.56f, 0.90f), square.at(0.50f, 0.74f), colour, thickness);
 }
 
+auto drawFollow(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A shaft, its head, and the line it points at.
+    drawList->AddLine(square.at(0.50f, 0.08f), square.at(0.50f, 0.62f), colour, thickness);
+    drawList->AddTriangleFilled(square.at(0.24f, 0.48f), square.at(0.76f, 0.48f), square.at(0.50f, 0.76f), colour);
+    drawList->AddLine(square.at(0.14f, 0.90f), square.at(0.86f, 0.90f), colour, thickness);
+}
+
+auto drawClear(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    auto centre = square.at(0.5f, 0.5f);
+    float radius = 0.38f * square.size;
+    drawList->AddCircle(centre, radius, colour, 0, thickness);
+    float corner = radius * 0.7071f;
+    drawList->AddLine(ImVec2(centre.x - corner, centre.y + corner), ImVec2(centre.x + corner, centre.y - corner), colour, thickness);
+}
+
+auto drawDetails(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    drawList->AddRect(square.at(0.10f, 0.14f), square.at(0.90f, 0.86f), colour, 0.08f * square.size, ImDrawFlags_None, thickness);
+    drawList->AddRectFilled(square.at(0.10f, 0.58f), square.at(0.90f, 0.86f), colour, 0.08f * square.size, ImDrawFlags_RoundCornersBottom);
+}
+
+auto drawClose(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    drawList->AddLine(square.at(0.24f, 0.24f), square.at(0.76f, 0.76f), colour, thickness);
+    drawList->AddLine(square.at(0.76f, 0.24f), square.at(0.24f, 0.76f), colour, thickness);
+}
+
 } // namespace
 
 auto drawIcon(ImDrawList* drawList, ImVec2 min, float size, Icon icon, ImU32 colour) -> void {
@@ -414,6 +439,18 @@ auto drawIcon(ImDrawList* drawList, ImVec2 min, float size, Icon icon, ImU32 col
             break;
         case Icon::Stale:
             drawStale(drawList, square, colour, thickness);
+            break;
+        case Icon::Follow:
+            drawFollow(drawList, square, colour, thickness);
+            break;
+        case Icon::Clear:
+            drawClear(drawList, square, colour, thickness);
+            break;
+        case Icon::Details:
+            drawDetails(drawList, square, colour, thickness);
+            break;
+        case Icon::Close:
+            drawClose(drawList, square, colour, thickness);
             break;
     }
 }

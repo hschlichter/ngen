@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <format>
 #include <sstream>
 
 using rpc::Json;
@@ -53,6 +54,43 @@ auto parseTool(const std::string& args) -> std::expected<Json, std::string> {
         return Json::object();
     }
     return Json{{"tool", args}};
+}
+
+// `key=value` items: on|off for the filters, follow and details, text=, detailsHeight=<pixels> (0 the first), select=first:last (or one
+// row; none clears),
+// copy=lines|json.
+auto parseConsoleView(const std::string& args) -> std::expected<Json, std::string> {
+    auto params = Json::object();
+    for (const auto& [key, value] : ConsoleCommands::items(args)) {
+        if (key == "text") {
+            params["text"] = value;
+        } else if (key == "detailsHeight") {
+            try {
+                params["detailsHeight"] = std::stof(value);
+            } catch (const std::exception&) {
+                return std::unexpected(std::format("detailsHeight={}: a height in pixels, 0 for the first", value));
+            }
+        } else if (key == "copy") {
+            params["copy"] = value;
+        } else if (key == "select") {
+            auto rows = Json::array();
+            if (value != "none") {
+                auto colon = value.find(':');
+                try {
+                    rows.push_back(std::stoll(value.substr(0, colon)));
+                    rows.push_back(std::stoll(colon == std::string::npos ? value : value.substr(colon + 1)));
+                } catch (const std::exception&) {
+                    return std::unexpected(std::format("select={}: rows are numbers, first:last", value));
+                }
+            }
+            params["select"] = rows;
+        } else if (value == "on" || value == "off") {
+            params[key] = value == "on";
+        } else {
+            return std::unexpected(std::format("{}={}: on or off", key, value));
+        }
+    }
+    return params;
 }
 
 auto parseAssets(const std::string& args) -> std::expected<Json, std::string> {
@@ -139,6 +177,30 @@ auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console,
         });
     console.add("tool", "editor.tool", parseTool);
     console.add("repack", "assets.repack", parseAssets);
+    registry.add(
+        {
+            .name = "console.view",
+            .summary = "Set what the Console pane shows, as its chips and filter do, select rows of it and copy them",
+            .params = {optionalField("editor", RpcType::Bool, "show the editor's lines"),
+                       optionalField("view", RpcType::Bool, "show the hosted view's lines"),
+                       optionalField("asset", RpcType::Bool, "show the asset server's lines"),
+                       optionalField("info", RpcType::Bool, "show info lines"),
+                       optionalField("warnings", RpcType::Bool, "show warnings"),
+                       optionalField("errors", RpcType::Bool, "show errors"),
+                       optionalField("connections", RpcType::Bool, "show RpcConnected and RpcDisconnected"),
+                       optionalField("text", RpcType::String, "the text filter, case ignored; empty shows every line"),
+                       optionalField("follow", RpcType::Bool, "follow the newest line"),
+                       optionalField("details", RpcType::Bool, "open the details under the list, or close them"),
+                       optionalField("detailsHeight", RpcType::Float, "the height of the details under the list, in pixels, as dragging their splitter sets it; 0 is their first height"),
+                       optionalField("select", RpcType::Array, "[first, last] rows of the list as shown, from 1, or counted back from the last when negative (-1 the last); [] clears"),
+                       {.name = "copy", .type = RpcType::Enum, .required = false, .description = "copy the selected rows: as the list shows them, or the events as JSON", .enumValues = {"lines", "json"}}},
+            .result = "the console record as it was before the change; the pane makes it at its next frame",
+        },
+        [&logConsole](const Json& params, RpcResponder responder) {
+            logConsole.requestView(params);
+            responder.respond(logConsole.record());
+        });
+    console.add("console-view", "console.view", parseConsoleView);
 
     records.add("hostedview", "what the editor sets and reads of the 3D View's ngen-view: its pid, the gizmo tool and whether the view draws it, its windows open, its status line, the calls sent and failed", [&controls](RpcResponder responder) {
         responder.respond(controls.record());
@@ -146,7 +208,7 @@ auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console,
     records.add("assetserver", "the editor's link to the asset server: connected, its pid and port, tasks running and queued, packer runs, packed, failed and answered from the cache, repacks asked for", [&assets](RpcResponder responder) {
         responder.respond(assets.record());
     });
-    records.add("console", "the Console pane's log: the lines kept and the newest's seq, the editor's events let go before it read them, the console commands run from it, and the hosted view's and the asset server's subscriptions (pid, port, lines received, why not subscribed)", [&logConsole](RpcResponder responder) {
+    records.add("console", "the Console pane's log: the lines kept and the newest's seq, the editor's events let go before it read them, the console commands run from it, the hosted view's and the asset server's subscriptions (pid, port, lines received, why not subscribed), and what the pane shows (`pane`: the processes, severities and connection events shown, the text filter, whether it follows the newest line, the lines shown and selected)", [&logConsole](RpcResponder responder) {
         responder.respond(logConsole.record());
     });
     records.add("heuristics", "the scene's LOD heuristics in what is loaded, one per place it is authored: its first path, the root naming it, type, domain, placements, where it is authored, its values; and how long the last full read took (on the stage's thread after an open or a load)", [&session](RpcResponder responder) {

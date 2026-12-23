@@ -28,6 +28,8 @@ public:
     auto run(const RpcRegistry& registry, const std::string& name, const std::string& args, std::function<void(const RpcReply& reply)> answered, std::string& error) const -> bool;
     // Every console command's name, in order.
     auto names() const -> std::vector<std::string>;
+    // The method a console command calls; empty when there is no such command.
+    auto method(std::string_view name) const -> std::string;
 
     // `key=value,key=value` items, as several console commands take their arguments.
     static auto items(const std::string& args) -> std::vector<std::pair<std::string, std::string>>;
