@@ -28,6 +28,9 @@ auto describe(const EditorEdit& edit) -> std::string {
         case EditorEdit::Kind::Apply:
             return std::format("apply {} opinion{}", edit.opinions, edit.opinions == 1 ? "" : "s");
         case EditorEdit::Kind::Discard:
+            if (edit.path != "/") {
+                return edit.name.empty() ? std::format("discard the edits on {}", edit.path) : std::format("discard the edit of {}.{}", edit.path, edit.name);
+            }
             return std::format("discard {} opinion{}", edit.opinions, edit.opinions == 1 ? "" : "s");
         case EditorEdit::Kind::Transform:
             break;
@@ -299,14 +302,15 @@ auto EditorSession::applyEdits() -> std::optional<std::string> {
     return record({.kind = EditorEdit::Kind::Apply, .path = "/", .layer = edits, .specPath = "/"});
 }
 
-auto EditorSession::discardEdits() -> std::optional<std::string> {
-    if (deferred("/", "discard", [this] { return discardEdits(); })) {
+auto EditorSession::discardEdits(const std::string& prim, const std::string& field) -> std::optional<std::string> {
+    if (deferred(prim.empty() ? "/" : prim, "discard", [this, prim, field] { return discardEdits(prim, field); })) {
         return std::nullopt;
     }
     if (edits.empty()) {
         return "the scene was opened without an edits layer";
     }
-    return record({.kind = EditorEdit::Kind::Discard, .path = "/", .layer = edits, .specPath = "/"});
+    // A discard of everything is at "/"; of a prim's opinions at the prim, of one field with its name.
+    return record({.kind = EditorEdit::Kind::Discard, .path = prim.empty() ? "/" : prim, .layer = edits, .specPath = prim.empty() ? "/" : prim, .name = field});
 }
 
 auto EditorSession::record(EditorEdit edit) -> std::optional<std::string> {
@@ -364,7 +368,11 @@ auto EditorSession::apply(EditorEdit& edit, bool forward, const char* event) -> 
         // Forward applies or discards what the edits layer holds now (the same as the first time, after an undo); back puts it all back.
         if (forward) {
             EditorApplied applied;
-            error = edit.kind == EditorEdit::Kind::Apply ? editorStage.applyEdits(applied) : editorStage.discardEdits(applied);
+            if (edit.kind == EditorEdit::Kind::Apply) {
+                error = editorStage.applyEdits(applied);
+            } else {
+                error = editorStage.discardEdits(applied, edit.path == "/" ? std::string() : edit.path, edit.name);
+            }
             if (!error) {
                 edit.applied = applied.snapshot;
                 edit.opinions = applied.opinions;

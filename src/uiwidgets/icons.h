@@ -31,6 +31,12 @@ enum class Icon {
     EyeClosed, // a closed eye: hidden
     Payload,   // a box with an arrow into it: payloads, loaded or not
     Revert,    // a curved arrow back to the left: remove what was authored
+    // Layers and their changes, in the editor's Layers and Changes panes.
+    Layer,      // a sheet with a folded corner: a layer
+    EditsLayer, // a sheet with a pencil over it: the editor's edits layer
+    Save,       // a floppy disk: save
+    Target,     // a ring round a dot: the edit target
+    Stale,      // a chain link broken in two: an opinion whose prim is gone
 };
 
 // Draws the icon in the square at `min`, `size` pixels a side.

@@ -129,11 +129,12 @@ the scene's layer stack that holds the strongest opinion below the edits layer, 
 scene's root layer. It creates the `over`s the destination lacks, keeps the destination's specifiers, removes what it moved, and then checks
 that every field it moved composes to the value it had: if one doesn't, nothing is kept (`ApplyFailed`). Apply is one edit in the history:
 undo puts every layer it wrote back as it was (byte for byte once saved) and the opinions back in the edits layer; redo applies again.
-Discard (`scene.discard`) drops every opinion in the edits layer, also as one undoable edit. "Saved" therefore means *in the scene's layers*:
+Discard (`scene.discard`) drops every opinion in the edits layer, or a prim's, or one field's, also as one undoable edit. "Saved" therefore means *in the scene's layers*:
 until then the views show an edit (the edits layer is saved with autosave) and the toolbar counts it as not applied.
 
 `scene.pending` lists the edits layer's opinions as Apply would move them: the prim, the field (an attribute, `visibility`,
-`variantSelection:<set>`, a prim's metadata), the value, whether it is a clear, and its destination. An opinion on a path the scene no longer
+`variantSelection:<set>`, a prim's metadata), the value and the one it hides (`before`: the next weaker opinion's, or the schema's
+fallback), whether it is a clear, and its destination. An opinion on a path the scene no longer
 has a prim at (the scene changed on disk) is **stale**: Apply leaves it in the edits layer, listed, and Discard drops it.
 
 An opinion whose strongest layer is a referenced asset's file isn't in the layer stack: its edit goes to that file directly, as before, and
@@ -216,8 +217,8 @@ command:
 | `prim.load {prim, load}` | `load <prim> on\|off` | load or unload the payloads at and under a prim, on the stage's thread |
 | `scene.save` | `save` | apply the edits layer, then save every dirty layer on the stage's thread; answers the layers being saved |
 | `scene.apply` | `apply` | move the edits layer's opinions into the scene's layers, one undoable edit; answers it with its opinions and the layers written |
-| `scene.discard` | `discard` | drop the edits layer's opinions, one undoable edit |
-| `scene.pending` | `pending` | the edits layer's opinions: prim, field, value, clear, destination layer, stale |
+| `scene.discard {prim?, field?}` | `discard [<prim> [<field>]]` | drop the edits layer's opinions, a prim's, or one of its fields; one undoable edit |
+| `scene.pending` | `pending` | the edits layer's opinions: prim, field, value and the value before, clear, destination layer, stale |
 | `scene.autosave {on}` | `autosave on\|off` | save on every edit, or not |
 | `layer.setEditTarget {layer}` | `edit-target <layer>` | the layer edits go into, by name or identifier |
 | `prim.get {prim}`, `prim.children {prim}` | | a prim (type, visibility, instance, its children's count, whether it has payloads and they are loaded, references, variant sets, an over in the edit target, local transform, the engine's attributes with where an edit of each goes, their role and allowed tokens, its variant sets, the layers holding an opinion on it strongest first), the prims under one (`/` for the root's, prims whose payloads aren't loaded among them) |
@@ -245,7 +246,8 @@ The shell adds `app.window`, `app.pane`, `app.layout.reset`, `app.screenshot`, `
 
 Records: `editor` (scene, its edits layer and the scene the views open (`editsLayer`, `viewScene`), the opinions not applied (`pending`) and
 stale (`stale`), open, what runs on the stage's thread and for how long (`busy`, `busyMs`), the calls queued, layers with dirty, edit
-target, whether each is in the layer stack and which is the edits layer (`edits`), autosave, selection, history depth, saves, views attached with the selections and previews
+target, whether each is in the layer stack and which is the edits layer (`edits`), its nesting (`depth`, `parent`) and the opinions Apply
+moves into it (`pending`), autosave, selection, history depth, saves, views attached with the selections and previews
 sent and the selections and gizmo releases received), `history` (each entry's kind, prim, layer and path in it, the attribute or variant set, before and after; an apply's or a discard's opinions and layers written), and `viewpane`: the pane's view (state, pid, how the last one ended, its last line if it never
 attached, the starts, its log), the shared frames (generation, bytes, largest size), the frame shown (its seq, frame, size, camera, the input
 it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown and skipped, input events sent, the pane's size
@@ -318,11 +320,19 @@ the shortcuts. The view keeps what acts on the picture: flying, picking, the giz
   goes there); a button removes the opinion (`prim.clearAttribute`). Numbers and vectors
   are drag fields, a colour a swatch with its numbers, a token with allowed values a list, a bool a checkbox, anything else text (JSON; a
   string bare) authored on Enter; a long array is shown by its length. A drag or a pick is authored once it is let go, as one edit.
-- **Changes**: the edits not applied, the edits layer's opinions, each with its prim, field and value and the layer Apply moves it to
-  (stale ones marked; a click selects the prim), with *Apply* and *Discard*. They stay across runs: the edits layer is a file, so an editor
-  that quit before saving opens with them, though its history starts empty. A tab beside Layers.
-- **Layers**: the layer stack (the edits layer first, marked `(edits)`), the edit target, what is edited and not saved, Save; and the assets
-  outside the stack an attribute edit wrote to. Composition names the edits layer *edits layer*.
+- **Changes**: the edits not applied. A header with their count, *Apply* (in the accent) and *Discard*, and the files Apply writes; then a
+  row per prim, its kind's icon, its name (a click selects it, right-click for Select, Discard its changes, Copy path), and under it a row
+  per change: the field as Properties names it (`variant shape`), and under that the value it hides, an arrow and the new value, formatted
+  as Properties shows values; a `cleared` chip for a clear, the destination file as a chip, and a button discarding the change (the prim's
+  row has one for all of its). Changes on prims the scene no longer has are in a folded *Stale* section with a broken-link icon. Empty, the
+  pane says where edits land. They stay across runs: the edits layer is a file, so an editor that quit before saving opens with them,
+  though its history starts empty. A tab beside Layers.
+- **Layers**: the layer stack strongest first, nested as the layers sublayer each other (a guide to the parent; the scene's root at the
+  edits layer's depth), a row per layer: its icon (the edits layer's a sheet with a pencil, in the changed colour), its file name, a dot
+  while unsaved, chips `scene` (the scene's root) and `N pending` (the changes Apply moves into it; a click shows only those in Changes),
+  the edit target's icon, and a save button on an unsaved layer that saves that file only. The row's tooltip has its identifier, its parent
+  and what it is; right-click for Set as edit target, Save, Show its changes and Copy path. Files outside the stack an attribute edit wrote
+  to are under *Referenced files edited*. Composition names the edits layer *edits layer*.
 - **History**: the edits, oldest first; undone ones greyed until a new edit drops them.
 
 ### The tools

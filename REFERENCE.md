@@ -403,8 +403,8 @@ its 3D View's ngen-view on the edits layer (`--host`), which needs the asset ser
 | `load <prim> on\|off` | `prim.load {prim, load}` | Load or unload the payloads at and under a prim, on the stage's thread. |
 | `save` | `scene.save` | Apply the edits layer, then save every dirty layer on the stage's thread. |
 | `apply` | `scene.apply` | Move the edits layer's opinions into the scene's layers (one undoable edit). |
-| `discard` | `scene.discard` | Drop the edits layer's opinions (one undoable edit). |
-| `pending` | `scene.pending` | The edits layer's opinions, their destinations and which are stale. |
+| `discard [<prim> [<field>]]` | `scene.discard {prim?, field?}` | Drop the edits layer's opinions, a prim's, or one field's (one undoable edit). |
+| `pending` | `scene.pending` | The edits layer's opinions, the values they hide, their destinations and which are stale. |
 | `autosave on\|off` | `scene.autosave {on}` | Save on every edit (on at the start), or not. |
 | `edit-target <layer>` | `layer.setEditTarget {layer}` | The layer edits go into. |
 | | `prim.get {prim}`, `prim.children {prim}` | A prim (its composition, attributes and the layers holding an opinion on it); the prims under one (`/` for the root's). |

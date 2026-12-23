@@ -93,8 +93,12 @@ public:
     // Moves the edits layer's opinions into the scene's layers (EditorStage::applyEdits), as one edit; with autosave, saves what it wrote on
     // the stage's thread.
     auto applyEdits() -> std::optional<std::string>;
-    // Drops the edits layer's opinions, as one edit.
-    auto discardEdits() -> std::optional<std::string>;
+    // Drops the edits layer's opinions, as one edit: every one, or a prim's (`prim`), or one of its fields (`field` too).
+    auto discardEdits(const std::string& prim = "", const std::string& field = "") -> std::optional<std::string>;
+    // Saves the layers, by name, on the stage's thread, as they are: no apply.
+    auto saveLayers(const std::vector<std::string>& layers) -> void {
+        saveOnThread(layers);
+    }
     // The edits layer's opinions, read again when the stage changed and is idle; stale ones are counted too.
     auto pending() const -> const std::vector<EditorPending>& { return pendingFound; }
     auto pendingStale() const -> size_t { return pendingStaleCount; }

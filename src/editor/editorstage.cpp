@@ -848,7 +848,54 @@ struct EditorStage::Impl {
         for (const auto& root : edits->GetRootPrims()) {
             visit(root);
         }
+        for (auto& entry : out) {
+            if (!entry.out.stale) {
+                entry.out.before = valueBelow(entry, edits);
+            }
+        }
         return out;
+    }
+
+    // What an opinion of the edits layer hides: the value of the strongest opinion below it, in the layer stack or across an arc; for an
+    // attribute no layer below authors, the schema's fallback. Null when there is neither, or for a relationship.
+    auto valueBelow(const PendingEntry& entry, const SdfLayerHandle& edits) const -> Json {
+        auto prim = stage->GetPrimAtPath(entry.prim);
+        if (!prim) {
+            return nullptr;
+        }
+        if (entry.out.property) {
+            auto attribute = prim.GetAttribute(entry.name);
+            if (!attribute) {
+                return nullptr;
+            }
+            for (const auto& spec : attribute.GetPropertyStack(UsdTimeCode::Default())) {
+                if (spec->GetLayer() != edits && spec->HasDefaultValue()) {
+                    return anyJson(spec->GetDefaultValue());
+                }
+            }
+            VtValue fallback;
+            if (prim.GetPrimDefinition().GetAttributeFallbackValue(entry.name, &fallback)) {
+                return anyJson(fallback);
+            }
+            return nullptr;
+        }
+        for (const auto& spec : prim.GetPrimStack()) {
+            if (spec->GetLayer() == edits) {
+                continue;
+            }
+            if (!entry.variantSet.empty()) {
+                auto selections = spec->GetVariantSelections();
+                auto found = selections.find(entry.variantSet);
+                if (found != selections.end()) {
+                    return found->second;
+                }
+                continue;
+            }
+            if (spec->HasField(entry.name)) {
+                return anyJson(spec->GetField(entry.name));
+            }
+        }
+        return nullptr;
     }
 
     // What the stage composes for an opinion's field, at the default time.
@@ -1274,6 +1321,28 @@ auto EditorStage::layers() const -> std::vector<EditorLayer> {
         return out;
     }
     auto target = impl->stage->GetEditTarget().GetLayer();
+    // The nesting, walked from the root through each layer's sublayers: the depth and the parent of each layer reached.
+    struct Place {
+        int depth = 0;
+        std::string parent;
+    };
+    std::map<std::string, Place> places;
+    auto root = impl->stage->GetRootLayer();
+    bool editsRoot = impl->editsHandle() == root;
+    std::function<void(const SdfLayerHandle&, int)> walk = [&](const SdfLayerHandle& layer, int depth) {
+        for (const auto& path : layer->GetSubLayerPaths()) {
+            auto sublayer = SdfLayer::FindRelativeToLayer(layer, path);
+            if (!sublayer || places.contains(sublayer->GetIdentifier())) {
+                continue;
+            }
+            // The scene under its edits layer stays at the root's depth: the edits layer is the editor's, over the scene.
+            int below = editsRoot && layer == root ? depth : depth + 1;
+            places[sublayer->GetIdentifier()] = {.depth = below, .parent = layerName(layer->GetIdentifier())};
+            walk(sublayer, below);
+        }
+    };
+    places[root->GetIdentifier()] = {};
+    walk(root, 0);
     for (const auto& layer : impl->layerStack()) {
         EditorLayer entry;
         entry.identifier = layer->GetIdentifier();
@@ -1283,6 +1352,10 @@ auto EditorStage::layers() const -> std::vector<EditorLayer> {
         entry.dirty = layer->IsDirty();
         entry.editTarget = layer == target;
         entry.edits = !impl->editsName.empty() && layer == impl->stage->GetRootLayer() && entry.name == impl->editsName;
+        if (auto place = places.find(entry.identifier); place != places.end()) {
+            entry.depth = place->second.depth;
+            entry.parent = place->second.parent;
+        }
         out.push_back(std::move(entry));
     }
     for (const auto& [identifier, layer] : impl->outside) {
@@ -1781,13 +1854,21 @@ auto EditorStage::applyEdits(EditorApplied& applied) -> std::optional<std::strin
     return std::nullopt;
 }
 
-auto EditorStage::discardEdits(EditorApplied& discarded) -> std::optional<std::string> {
+auto EditorStage::discardEdits(EditorApplied& discarded, const std::string& prim, const std::string& field) -> std::optional<std::string> {
     auto edits = impl->editsHandle();
     if (!edits) {
         return "the scene was opened without an edits layer";
     }
+    bool all = prim.empty();
     auto entries = impl->pending();
-    if (entries.empty() && edits->GetRootPrims().empty()) {
+    if (!all) {
+        std::erase_if(entries, [&prim, &field](const PendingEntry& entry) {
+            return entry.out.path != prim || (!field.empty() && entry.out.field != field);
+        });
+        if (entries.empty()) {
+            return field.empty() ? std::format("the edits layer holds nothing on {}", prim) : std::format("the edits layer holds no {} on {}", field, prim);
+        }
+    } else if (entries.empty() && edits->GetRootPrims().empty()) {
         return "the edits layer holds nothing to discard";
     }
     auto state = std::make_shared<EditorApplyState>();
@@ -1819,12 +1900,15 @@ auto EditorStage::discardEdits(EditorApplied& discarded) -> std::optional<std::s
         for (const auto& root : roots) {
             pruneEmptyOvers(edits, root);
         }
-        roots.clear();
-        for (const auto& root : edits->GetRootPrims()) {
-            roots.push_back(root);
-        }
-        for (const auto& root : roots) {
-            edits->RemoveRootPrim(root);
+        // Emptied: what is left (a prim the edits layer defines) goes too.
+        if (all) {
+            roots.clear();
+            for (const auto& root : edits->GetRootPrims()) {
+                roots.push_back(root);
+            }
+            for (const auto& root : roots) {
+                edits->RemoveRootPrim(root);
+            }
         }
     }
     discarded = EditorApplied();

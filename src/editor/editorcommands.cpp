@@ -116,6 +116,7 @@ auto editJson(const EditorEdit& edit) -> Json {
         case EditorEdit::Kind::Apply:
         case EditorEdit::Kind::Discard:
             out["kind"] = edit.kind == EditorEdit::Kind::Apply ? "apply" : "discard";
+            out["field"] = edit.name;
             out["opinions"] = edit.opinions;
             out["layersWritten"] = edit.layersWritten;
             break;
@@ -176,12 +177,20 @@ auto registerScene(RpcRegistry& registry, EditorSession& session) -> void {
     registry.add(
         {
             .name = "scene.discard",
-            .summary = "Drop every opinion in the edits layer; one edit, undoable.",
-            .params = {},
+            .summary = "Drop opinions from the edits layer: every one, a prim's (prim), or one of its fields (prim and field, as scene.pending names "
+                       "it); one edit, undoable.",
+            .params = {optionalField("prim", RpcType::String, "only this prim's opinions"),
+                       optionalField("field", RpcType::String, "only this field of the prim: an attribute's name, visibility, variantSelection:<set>")},
             .result = "{edit}; {queued, loading} while the stage is busy",
         },
-        [&session](const Json&, RpcResponder responder) {
-            answerQueued(responder, session, session.discardEdits(), [&session] {
+        [&session](const Json& p, RpcResponder responder) {
+            auto prim = p.value("prim", std::string());
+            auto field = p.value("field", std::string());
+            if (prim.empty() && !field.empty()) {
+                responder.fail(rpc::invalidParams, "a field needs its prim");
+                return;
+            }
+            answerQueued(responder, session, session.discardEdits(prim, field), [&session] {
                 return Json{{"edit", editJson(session.undoEntries().back())}};
             });
         });
@@ -191,7 +200,8 @@ auto registerScene(RpcRegistry& registry, EditorSession& session) -> void {
             .summary = "The opinions in the edits layer, as scene.apply would move them: per opinion its prim, field, value, whether it is a clear "
                        "or stale, and the layer it goes to.",
             .params = {},
-            .result = "{editsLayer, pending: [{prim, field, property, value, clear, layer, stale, error}], stale}",
+            .result = "{editsLayer, pending: [{prim, field, property, value, before, clear, layer, stale, error}], stale}: before is what composes "
+                      "without the opinion (the next weaker value, or the fallback)",
         },
         [&session](const Json&, RpcResponder responder) {
             auto out = Json::array();
@@ -201,6 +211,7 @@ auto registerScene(RpcRegistry& registry, EditorSession& session) -> void {
                     {"field", entry.field},
                     {"property", entry.property},
                     {"value", entry.value},
+                    {"before", entry.before},
                     {"clear", entry.clear},
                     {"layer", entry.layer},
                     {"stale", entry.stale},
@@ -564,6 +575,21 @@ auto parseLoad(const std::string& args) -> std::expected<Json, std::string> {
     return Json{{"prim", prim}, {"load", on == "on"}};
 }
 
+// `[<prim> [<field>]]`.
+auto parseDiscard(const std::string& args) -> std::expected<Json, std::string> {
+    std::istringstream in(args);
+    std::string prim;
+    std::string field;
+    Json out = Json::object();
+    if (in >> prim) {
+        out["prim"] = prim;
+    }
+    if (in >> field) {
+        out["field"] = field;
+    }
+    return out;
+}
+
 // `<prim> <name>`.
 auto parseClear(const std::string& args) -> std::expected<Json, std::string> {
     std::istringstream in(args);
@@ -603,7 +629,7 @@ auto registerEditorConsoleCommands(ConsoleCommands& console) -> void {
     console.add("open", "scene.open", parsePath);
     console.add("save", "scene.save", ConsoleCommands::none);
     console.add("apply", "scene.apply", ConsoleCommands::none);
-    console.add("discard", "scene.discard", ConsoleCommands::none);
+    console.add("discard", "scene.discard", parseDiscard);
     console.add("pending", "scene.pending", ConsoleCommands::none);
     console.add("autosave", "scene.autosave", parseOn);
     console.add("edit-target", "layer.setEditTarget", parseLayer);
@@ -624,7 +650,20 @@ auto registerEditorRecords(RpcRecords& records, const EditorSession& session, co
     records.add("editor", "the editor: its scene, its edits layer and what the views open, the opinions in the edits layer not applied (pending) and those on prims the scene no longer has (stale), whether it is open, what runs on the stage's thread (busy: opening or loading, for how long) and the calls queued for it, its layers (dirty, edit target, in the layer stack or an asset an attribute edit wrote to), autosave, the selection, the Scene pane's filter and its number of matches, the history's depth, saves, and the views attached", [&session, &views](RpcResponder responder) {
         auto layers = Json::array();
         for (const auto& layer : session.stage().layers()) {
-            layers.push_back({{"name", layer.name}, {"identifier", layer.identifier}, {"dirty", layer.dirty}, {"editTarget", layer.editTarget}, {"inLayerStack", layer.inLayerStack}, {"edits", layer.edits}});
+            auto pending = std::ranges::count_if(session.pending(), [&layer](const EditorPending& entry) {
+                return !entry.stale && entry.layer == layer.name;
+            });
+            layers.push_back({
+                {"name", layer.name},
+                {"identifier", layer.identifier},
+                {"dirty", layer.dirty},
+                {"editTarget", layer.editTarget},
+                {"inLayerStack", layer.inLayerStack},
+                {"edits", layer.edits},
+                {"depth", layer.depth},
+                {"parent", layer.parent},
+                {"pending", pending},
+            });
         }
         auto attached = Json::array();
         for (const auto& view : views.views()) {

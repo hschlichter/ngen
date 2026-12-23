@@ -30,6 +30,10 @@ struct EditorLayer {
     bool editTarget = false;
     bool inLayerStack = true; // false: a layer the stage reaches through an arc (a referenced asset) that an attribute edit wrote to
     bool edits = false;       // the editor's edits layer over the scene
+    // Its place in the layer stack's nesting: 0 for the root and, when the root is the edits layer, for the scene it sublayers; one more
+    // for each sublayer below. `parent` names the layer whose sublayer it is (empty for the root and for a layer outside the stack).
+    int depth = 0;
+    std::string parent;
 };
 
 // An attribute of a prim as the editor shows and edits it. Where an edit of it goes: the edits layer, when its strongest opinion is in the
@@ -107,6 +111,7 @@ struct EditorPending {
     std::string field;     // an attribute's name, or a prim's field: "variantSelection:<set>", "active", ...
     bool property = false; // an attribute or a relationship
     nlohmann::json value;  // null when the editor doesn't read its type
+    nlohmann::json before; // what composes without it: the next weaker opinion's value, else the schema's fallback; null when neither
     bool clear = false;    // a clear: Apply removes the opinion from `layer` instead of writing one
     std::string layer;     // where Apply puts it: the layer holding the strongest opinion below the edits layer, or the scene's root
     bool stale = false;    // no prim is on the stage at its path, nor inside a payload not loaded: Apply leaves it in the edits layer
@@ -194,8 +199,9 @@ public:
     // the value it had. An error, with nothing changed, when an opinion can't be moved or a field composes differently. (This header builds
     // as C++20 too, so no std::expected.)
     auto applyEdits(EditorApplied& applied) -> std::optional<std::string>;
-    // Empties the edits layer (its sublayers kept): its opinions are dropped.
-    auto discardEdits(EditorApplied& discarded) -> std::optional<std::string>;
+    // Drops opinions from the edits layer: every one when `prim` is empty (the edits layer is emptied, its sublayers kept), else the prim's,
+    // or only its `field` when one is named.
+    auto discardEdits(EditorApplied& discarded, const std::string& prim = "", const std::string& field = "") -> std::optional<std::string>;
     // Puts back what an apply or a discard changed.
     auto restoreApplied(const EditorApplySnapshot& snapshot) -> std::optional<std::string>;
     // Saves every dirty layer layers() lists; the names of those saved.

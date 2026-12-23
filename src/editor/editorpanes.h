@@ -122,6 +122,12 @@ private:
     std::vector<EditorLayer> layersCache;
     std::string editTargetCache;
     std::string editsLayerCache;
+    // The Changes pane: the prims its changes are on, read at changesRevision (their kind, for the icon); the layer it shows only the changes
+    // going to (empty: all); and whether it is asked for, opened or brought to the front at the next frame.
+    uint64_t changesRevision = std::numeric_limits<uint64_t>::max();
+    std::map<std::string, std::optional<EditorPrim>> changesPrims;
+    std::string changesLayer;
+    bool changesWanted = false;
     struct Properties {
         bool read = false;
         std::string path;

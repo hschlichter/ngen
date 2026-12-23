@@ -42,6 +42,90 @@ auto describe(const EditorEdit& edit) -> std::string {
     return std::format("Transform {}", edit.path);
 }
 
+// A value as a list shows it, short: a string bare, a number to 3 places, a vector as (x, y, z), a long array by its length, none as "none".
+auto displayValue(const nlohmann::json& value) -> std::string {
+    auto number = [](const nlohmann::json& element) -> std::string {
+        if (element.is_number_integer()) {
+            return std::to_string(element.get<int64_t>());
+        }
+        // -0 reads as 0: a rotation authored as -0 is no rotation.
+        auto text = std::format("{:.3f}", element.get<double>() + 0.0);
+        while (text.ends_with('0')) {
+            text.pop_back();
+        }
+        if (text.ends_with('.')) {
+            text.pop_back();
+        }
+        if (text == "-0") {
+            text = "0";
+        }
+        return text;
+    };
+    if (value.is_null()) {
+        return "none";
+    }
+    if (value.is_string()) {
+        return value.get<std::string>();
+    }
+    if (value.is_number()) {
+        return number(value);
+    }
+    if (value.is_array()) {
+        bool numbers = std::ranges::all_of(value, [](const nlohmann::json& element) {
+            return element.is_number();
+        });
+        if (numbers && value.size() <= 4) {
+            std::string text = "(";
+            for (size_t i = 0; i < value.size(); i++) {
+                text += (i > 0 ? ", " : "") + number(value[i]);
+            }
+            return text + ")";
+        }
+        bool strings = std::ranges::all_of(value, [](const nlohmann::json& element) {
+            return element.is_string();
+        });
+        if (strings) {
+            std::string text;
+            for (const auto& element : value) {
+                text += (text.empty() ? "" : ", ") + element.get<std::string>();
+            }
+            if (text.size() <= 28) {
+                return text;
+            }
+        }
+        if (value.size() > 1) {
+            return std::format("{} values", value.size());
+        }
+    }
+    auto text = value.dump();
+    if (text.size() > 32) {
+        text = text.substr(0, 29) + "...";
+    }
+    return text;
+}
+
+// An arrow from a value to the one replacing it, `width` pixels wide, in the dim text colour.
+auto valueArrow(float width) -> void {
+    auto at = ImGui::GetCursorScreenPos();
+    float height = ImGui::GetTextLineHeight();
+    ImGui::Dummy(ImVec2(width, height));
+    auto colour = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    float y = at.y + height * 0.5f;
+    float head = width * 0.3f;
+    auto* drawList = ImGui::GetWindowDrawList();
+    drawList->AddLine(ImVec2(at.x + width * 0.1f, y), ImVec2(at.x + width * 0.9f - head * 0.5f, y), colour, std::max(1.0f, height * 0.08f));
+    drawList->AddTriangleFilled(ImVec2(at.x + width * 0.9f, y), ImVec2(at.x + width * 0.9f - head, y - head * 0.55f), ImVec2(at.x + width * 0.9f - head, y + head * 0.55f), colour);
+}
+
+// An opinion's field as the Properties pane names it: a variant selection by its set.
+auto fieldLabel(const EditorPending& entry) -> std::string {
+    constexpr std::string_view variant = "variantSelection:";
+    if (entry.field.starts_with(variant)) {
+        return std::format("variant {}", entry.field.substr(variant.size()));
+    }
+    return entry.field;
+}
+
 // An attribute's value as its field shows it: a string bare, anything else as JSON.
 auto valueText(const nlohmann::json& value) -> std::string {
     if (value.is_string()) {
@@ -198,6 +282,15 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
     drawMenuBar(shell, session, controls);
     appshell::beginMainWindow("ngen-editor");
     drawToolbar(shell, session, views, controls);
+    // The Changes pane asked for (the toolbar's count, a layer's pending changes): opened, or brought to the front of its tabs.
+    if (changesWanted) {
+        changesWanted = false;
+        if (panes.isOpen("Changes")) {
+            ImGui::SetWindowFocus("Changes");
+        } else {
+            panes.setOpen("Changes", true);
+        }
+    }
     auto avail = ImGui::GetContentRegionAvail();
     float statusHeight = ImGui::GetFrameHeightWithSpacing();
     panes.dockspace(ImVec2(avail.x, std::max(1.0f, avail.y - statusHeight)));
@@ -460,12 +553,7 @@ auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, co
         auto text = std::format("{} edit{} not applied", unapplied, unapplied == 1 ? "" : "s");
         uistyle::chip(text.c_str(), uistyle::changedColor, "In the edits layer, shown by the views: Save, or Apply in Changes, moves them into the scene's layers. Click to open Changes");
         if (ImGui::IsItemClicked()) {
-            // Opened, or brought to the front of its tabs when it is open.
-            if (shell.panes().isOpen("Changes")) {
-                ImGui::SetWindowFocus("Changes");
-            } else {
-                shell.panes().setOpen("Changes", true);
-            }
+            changesWanted = true;
         }
     }
     ImGui::SameLine();
@@ -597,8 +685,7 @@ auto compositionChips(const EditorPrim& prim, bool payload) -> bool {
     return any;
 }
 
-// The last part of a layer's name, for a chip.
-// A layer's file name; the edits layer, named as its scene is, by what it is.
+// A layer's file name, for a chip; the edits layer, named as its scene is, by what it is.
 auto layerShortName(const std::string& layer) -> std::string {
     if (layer.find(".ngen-editor/edits/") != std::string::npos) {
         return "edits layer";
@@ -1154,37 +1241,126 @@ auto EditorPanes::drawLayers(EditorSession& session) -> void {
         ImGui::TextDisabled("No scene open.");
         return;
     }
-    if (ImGui::BeginTable("layers", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("Edit target", ImGuiTableColumnFlags_WidthFixed);
-        ImGui::TableSetupColumn("Layer");
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
-        ImGui::TableHeadersRow();
+    auto pendingFor = [&session](const std::string& layer) {
+        return std::ranges::count_if(session.pending(), [&layer](const EditorPending& entry) {
+            return !entry.stale && entry.layer == layer;
+        });
+    };
+    size_t inStack = std::ranges::count_if(layersCache, [](const EditorLayer& layer) {
+        return layer.inLayerStack;
+    });
+    ImGui::TextDisabled("%zu layers, strongest first", inStack);
+    ImGui::SetItemTooltip("The layer stack: what each layer says about a prim overrides what the layers below it say. Saves this run: %llu", (unsigned long long) session.saves());
+    auto drawRows = [&](bool stack) {
+        if (!ImGui::BeginTable(stack ? "##stack" : "##outside", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            return;
+        }
+        ImGui::TableSetupColumn("Layer", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Target", ImGuiTableColumnFlags_WidthFixed, ImGui::GetTextLineHeight());
+        ImGui::TableSetupColumn("Save", ImGuiTableColumnFlags_WidthFixed, ImGui::GetTextLineHeight());
+        float indent = ImGui::GetStyle().IndentSpacing;
         for (const auto& layer : layersCache) {
+            if (layer.inLayerStack != stack) {
+                continue;
+            }
             ImGui::PushID(layer.identifier.c_str());
             ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            if (layer.inLayerStack && uistyle::radioButton("##target", layer.editTarget)) {
-                lastError = session.stage().setEditTarget(layer.identifier).value_or("");
+            ImGui::TableSetColumnIndex(0);
+            // Indented by its depth, with a guide from its parent's column.
+            if (layer.depth > 0) {
+                auto at = ImGui::GetCursorScreenPos();
+                float x = at.x + indent * ((float) layer.depth - 0.5f);
+                float y = at.y + ImGui::GetTextLineHeight() * 0.5f;
+                auto guide = ImGui::GetColorU32(ImGuiCol_TreeLines);
+                ImGui::GetWindowDrawList()->AddLine(ImVec2(x, at.y - ImGui::GetStyle().CellPadding.y), ImVec2(x, y), guide);
+                ImGui::GetWindowDrawList()->AddLine(ImVec2(x, y), ImVec2(x + indent * 0.4f, y), guide);
+                ImGui::Indent(indent * (float) layer.depth);
             }
-            ImGui::TableNextColumn();
-            ImGui::Text("%s%s%s%s", layer.name.c_str(), layer.edits ? "  (edits)" : "", layer.inLayerStack ? "" : "  (asset)", layer.dirty ? "  (edited, not saved)" : "");
-            if (layer.edits && ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("The edits layer: the strongest layer, over the scene, where edits land until Save applies them; the views open it");
+            bool selected = ImGui::Selectable("##row", false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap);
+            (void) selected;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+                std::string text = layer.identifier;
+                if (!layer.parent.empty()) {
+                    text += std::format("\nA sublayer of {}", layer.parent);
+                }
+                if (layer.edits) {
+                    text += "\nThe edits layer: the editor's, over the scene. Edits land here until Save applies them; the views open it";
+                } else if (!layer.inLayerStack) {
+                    text += "\nNot in the layer stack: a file the scene references, which an attribute edit wrote to; every scene using it sees the edit";
+                } else if (layer.name == session.sceneId()) {
+                    text += "\nThe scene's own root layer: a new opinion goes here on Apply";
+                }
+                if (layer.dirty) {
+                    text += "\nEdited and not saved";
+                }
+                ImGui::SetTooltip("%s", text.c_str());
             }
-            if (!layer.inLayerStack && ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Not in the layer stack: a file the scene references, which an attribute edit wrote to. Every scene using it sees the edit.");
+            if (ImGui::BeginPopupContextItem("##menu")) {
+                if (ImGui::MenuItem("Set as edit target", nullptr, false, layer.inLayerStack && !layer.editTarget)) {
+                    lastError = session.stage().setEditTarget(layer.identifier).value_or("");
+                }
+                if (ImGui::MenuItem("Save", nullptr, false, layer.dirty)) {
+                    session.saveLayers({layer.name});
+                }
+                if (ImGui::MenuItem("Show its changes", nullptr, false, pendingFor(layer.name) > 0)) {
+                    changesLayer = layer.name;
+                    changesWanted = true;
+                }
+                if (ImGui::MenuItem("Copy path")) {
+                    ImGui::SetClipboardText(layer.name.c_str());
+                }
+                ImGui::EndPopup();
             }
-            ImGui::TableNextColumn();
-            ImGui::BeginDisabled(!layer.dirty);
-            if (ImGui::SmallButton("Save")) {
-                session.save();
+            ImGui::SameLine(0.0f, 0.0f);
+            auto icon = layer.edits ? uiwidgets::Icon::EditsLayer : uiwidgets::Icon::Layer;
+            auto colour = layer.edits ? uistyle::changedColor : (layer.inLayerStack ? uistyle::groupColor : uistyle::lodColor);
+            uiwidgets::icon(icon, ImGui::GetColorU32(colour));
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+            ImGui::TextUnformatted(layer.edits ? "edits layer" : layerShortName(layer.name).c_str());
+            if (layer.dirty) {
+                ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+                auto at = ImGui::GetCursorScreenPos();
+                float radius = ImGui::GetTextLineHeight() * 0.18f;
+                ImGui::Dummy(ImVec2(radius * 2.0f, ImGui::GetTextLineHeight()));
+                ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(at.x + radius, at.y + ImGui::GetTextLineHeight() * 0.5f), radius, ImGui::GetColorU32(uistyle::changedColor));
             }
-            ImGui::EndDisabled();
+            if (layer.name == session.sceneId()) {
+                ImGui::SameLine();
+                uistyle::chip("scene", uistyle::groupColor, "The scene's root layer");
+            }
+            if (auto count = pendingFor(layer.name); count > 0) {
+                ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+                auto text = std::format("{} pending", count);
+                uistyle::chip(text.c_str(), uistyle::changedColor, "Changes Apply moves into this layer: click to show them");
+                if (ImGui::IsItemClicked()) {
+                    changesLayer = layer.name;
+                    changesWanted = true;
+                }
+            }
+            if (layer.depth > 0) {
+                ImGui::Unindent(indent * (float) layer.depth);
+            }
+            ImGui::TableSetColumnIndex(1);
+            if (layer.editTarget) {
+                uiwidgets::icon(uiwidgets::Icon::Target, ImGui::GetColorU32(ImGuiCol_CheckMark));
+                ImGui::SetItemTooltip("The edit target: edits are authored here (right-click a layer to set another)");
+            }
+            ImGui::TableSetColumnIndex(2);
+            if (layer.dirty && uiwidgets::smallIconButton("##save", uiwidgets::Icon::Save, ImGui::GetColorU32(ImGuiCol_Text), "Save this layer's file")) {
+                session.saveLayers({layer.name});
+            }
             ImGui::PopID();
         }
         ImGui::EndTable();
+    };
+    drawRows(true);
+    bool outside = std::ranges::any_of(layersCache, [](const EditorLayer& layer) {
+        return !layer.inLayerStack;
+    });
+    if (outside) {
+        ImGui::SeparatorText("Referenced files edited");
+        drawRows(false);
     }
-    ImGui::TextDisabled("Saves: %llu", (unsigned long long) session.saves());
 }
 
 auto EditorPanes::drawChanges(EditorSession& session) -> void {
@@ -1193,63 +1369,223 @@ auto EditorPanes::drawChanges(EditorSession& session) -> void {
         return;
     }
     const auto& pending = session.pending();
+    // The prims the opinions are on, read again when the stage changed: their kind, for the icon.
+    if (!busy && session.stage().revision() != changesRevision) {
+        changesRevision = session.stage().revision();
+        changesPrims.clear();
+        for (const auto& entry : pending) {
+            if (!entry.stale && !changesPrims.contains(entry.path)) {
+                changesPrims[entry.path] = session.stage().prim(entry.path);
+            }
+        }
+    }
     auto stale = session.pendingStale();
     auto unapplied = pending.size() - stale;
+    // The header: the count large, Apply and Discard at the right.
+    float big = ImGui::GetFontSize() * 1.3f;
+    ImGui::PushFont(nullptr, big);
     ImGui::AlignTextToFramePadding();
-    if (unapplied == 0 && stale == 0) {
-        ImGui::TextDisabled("No edits to apply");
+    if (unapplied == 0) {
+        ImGui::TextDisabled("No changes");
     } else {
-        ImGui::Text("%zu edit%s not applied%s", unapplied, unapplied == 1 ? "" : "s", stale > 0 ? std::format(", {} stale", stale).c_str() : "");
+        ImGui::Text("%zu change%s", unapplied, unapplied == 1 ? "" : "s");
     }
-    ImGui::SameLine();
+    ImGui::PopFont();
+    auto& style = ImGui::GetStyle();
+    float buttons = ImGui::CalcTextSize("Apply").x + ImGui::CalcTextSize("Discard").x + style.FramePadding.x * 4.0f + style.ItemSpacing.x;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttons));
     ImGui::BeginDisabled(unapplied == 0);
+    auto accent = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+    ImGui::PushStyleColor(ImGuiCol_Button, accent);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(accent.x * 1.15f, accent.y * 1.15f, accent.z * 1.15f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(accent.x * 0.85f, accent.y * 0.85f, accent.z * 0.85f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
     if (ImGui::Button("Apply")) {
         lastError = session.applyEdits().value_or("");
     }
-    ImGui::SetItemTooltip("Move each opinion into the layer holding the strongest one below it (the scene's root for a new one); undoable");
+    ImGui::PopStyleColor(4);
+    ImGui::SetItemTooltip("Move each change into the layer holding the strongest opinion below it (the scene's root for a new one), checked to "
+                          "compose the same; undoable. Save applies too");
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(pending.empty());
     if (ImGui::Button("Discard")) {
         lastError = session.discardEdits().value_or("");
     }
-    ImGui::SetItemTooltip("Drop every opinion in the edits layer; undoable");
+    ImGui::SetItemTooltip("Drop every change in the edits layer, stale ones too; undoable");
     ImGui::EndDisabled();
     if (pending.empty()) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("Edits land in the edits layer and wait here until Save applies them to the scene's layers.");
+        ImGui::TextDisabled("%s", session.editsLayer().c_str());
+        ImGui::PopTextWrapPos();
         return;
     }
-    if (ImGui::BeginTable("##pending", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("Prim");
-        ImGui::TableSetupColumn("Opinion");
-        ImGui::TableSetupColumn("Goes to");
-        ImGui::TableHeadersRow();
+    // What Apply writes: the files the changes go to.
+    std::vector<std::string> files;
+    for (const auto& entry : pending) {
+        if (!entry.stale && std::ranges::find(files, entry.layer) == files.end()) {
+            files.push_back(entry.layer);
+        }
+    }
+    if (!files.empty()) {
+        std::string names;
+        for (const auto& file : files) {
+            names += (names.empty() ? "" : ", ") + layerShortName(file);
+        }
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("Apply writes %s", names.c_str());
+        ImGui::PopTextWrapPos();
+    }
+    if (!changesLayer.empty()) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Only those going to %s", layerShortName(changesLayer).c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Show all")) {
+            changesLayer.clear();
+        }
+    }
+    auto drawOpinion = [&](const EditorPending& entry) {
+        ImGui::PushID(entry.field.c_str());
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        auto rowMin = ImGui::GetCursorScreenPos();
+        float cellWidth = ImGui::GetContentRegionAvail().x;
+        ImGui::Indent();
+        auto label = fieldLabel(entry);
+        if (!entry.error.empty()) {
+            ImGui::TextColored(errorText, "%s", label.c_str());
+        } else {
+            ImGui::TextUnformatted(label.c_str());
+        }
+        auto before = displayValue(entry.before);
+        auto after = displayValue(entry.value);
+        // Before -> after on a line of its own under the field, so every change reads the same however long its values are.
+        float inner = ImGui::GetStyle().ItemInnerSpacing.x;
+        float arrow = ImGui::GetTextLineHeight();
+        ImGui::Indent();
+        ImGui::TextDisabled("%s", before.c_str());
+        ImGui::SameLine(0.0f, inner);
+        valueArrow(arrow);
+        ImGui::SameLine(0.0f, inner);
+        ImGui::TextUnformatted(after.c_str());
+        if (entry.clear) {
+            ImGui::SameLine();
+            uistyle::chip("cleared", uistyle::removedColor, "A clear: Apply removes the opinion from its layer, so what is weaker shows");
+        }
+        ImGui::Unindent();
+        ImGui::Unindent();
+        // The tooltip over the whole cell, not only its last item.
+        auto rowMax = ImVec2(rowMin.x + cellWidth, ImGui::GetItemRectMax().y);
+        if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(rowMin, rowMax)) {
+            ImGui::SetTooltip("%s on %s\nbefore: %s\nafter: %s%s", entry.field.c_str(), entry.path.c_str(), entry.before.dump().c_str(), entry.value.dump().c_str(), entry.error.empty() ? "" : ("\n" + entry.error).c_str());
+        }
+        ImGui::TableSetColumnIndex(1);
+        if (entry.stale) {
+            uiwidgets::icon(uiwidgets::Icon::Stale, ImGui::GetColorU32(dimText()));
+            ImGui::SetItemTooltip("Stale: the scene has no prim at %s. Apply leaves it; Discard drops it", entry.path.c_str());
+        } else if (!entry.layer.empty()) {
+            auto file = layerShortName(entry.layer);
+            uistyle::chip(file.c_str(), dimText(), std::format("Apply moves it into {}", entry.layer));
+        }
+        ImGui::TableSetColumnIndex(2);
+        if (uiwidgets::smallIconButton("##discard", uiwidgets::Icon::Revert, ImGui::GetColorU32(ImGuiCol_Text), "Discard this change: what is below it shows again")) {
+            lastError = session.discardEdits(entry.path, entry.field).value_or("");
+        }
+        ImGui::PopID();
+    };
+    auto drawGroup = [&](bool staleOnes) {
+        if (!ImGui::BeginTable(staleOnes ? "##stale" : "##changes", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            return;
+        }
+        // Not clipped: a change's values, on the line under its field, may run on under the empty part of the next column.
+        ImGui::TableSetupColumn("Change", ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoClip);
+        ImGui::TableSetupColumn("Goes to", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("Discard", ImGuiTableColumnFlags_WidthFixed, ImGui::GetTextLineHeight());
+        // A row per prim, in the order the edits layer holds them, its changes under it.
+        std::vector<std::string> prims;
         for (const auto& entry : pending) {
-            ImGui::PushID(&entry);
+            if (entry.stale != staleOnes || (!changesLayer.empty() && entry.layer != changesLayer)) {
+                continue;
+            }
+            if (std::ranges::find(prims, entry.path) == prims.end()) {
+                prims.push_back(entry.path);
+            }
+        }
+        for (const auto& path : prims) {
+            ImGui::PushID(path.c_str());
             ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            if (ImGui::Selectable(entry.path.c_str(), entry.path == session.selection(), ImGuiSelectableFlags_SpanAllColumns)) {
-                lastError = session.select(entry.path).value_or("");
+            ImGui::TableSetColumnIndex(0);
+            auto found = changesPrims.find(path);
+            const EditorPrim* prim = found != changesPrims.end() && found->second ? &*found->second : nullptr;
+            auto flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+            if (path == session.selection()) {
+                flags |= ImGuiTreeNodeFlags_Selected;
             }
-            ImGui::TableNextColumn();
-            auto value = entry.value.is_null() ? std::string() : entry.value.dump();
-            if (value.size() > 48) {
-                value = value.substr(0, 45) + "...";
+            bool open = ImGui::TreeNodeEx("##prim", flags, "%s", "");
+            if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen() && !staleOnes) {
+                lastError = session.select(path).value_or("");
             }
-            ImGui::Text("%s%s %s", entry.field.c_str(), entry.clear ? " (clear)" : "", value.c_str());
-            ImGui::TableNextColumn();
-            if (!entry.error.empty()) {
-                ImGui::TextColored(errorText, "%s", entry.error.c_str());
-            } else if (entry.stale) {
-                ImGui::TextDisabled("stale: the scene has no such prim");
+            size_t count = std::ranges::count_if(pending, [&path, staleOnes](const EditorPending& entry) {
+                return entry.path == path && entry.stale == staleOnes;
+            });
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+                ImGui::SetTooltip("%s\n%s, %zu change%s", path.c_str(), prim != nullptr && !prim->type.empty() ? prim->type.c_str() : (staleOnes ? "not on the stage" : "no type"), count, count == 1 ? "" : "s");
+            }
+            if (ImGui::BeginPopupContextItem("##menu")) {
+                if (ImGui::MenuItem("Select", nullptr, false, !staleOnes)) {
+                    lastError = session.select(path).value_or("");
+                }
+                if (ImGui::MenuItem("Discard its changes")) {
+                    lastError = session.discardEdits(path).value_or("");
+                }
+                if (ImGui::MenuItem("Copy path")) {
+                    ImGui::SetClipboardText(path.c_str());
+                }
+                ImGui::EndPopup();
+            }
+            ImGui::SameLine(0.0f, 0.0f);
+            if (staleOnes) {
+                uiwidgets::icon(uiwidgets::Icon::Stale, ImGui::GetColorU32(dimText()));
             } else {
-                ImGui::TextUnformatted(layerShortName(entry.layer).c_str());
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("%s", entry.layer.c_str());
+                auto kind = primKind(prim != nullptr ? prim->type : std::string());
+                uiwidgets::icon(kind.icon, ImGui::GetColorU32(kind.color));
+            }
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+            auto name = path.substr(path.find_last_of('/') + 1);
+            if (staleOnes) {
+                ImGui::TextDisabled("%s", path.c_str());
+            } else {
+                ImGui::TextUnformatted(name.c_str());
+            }
+            if (!open) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("%zu", count);
+            }
+            ImGui::TableSetColumnIndex(2);
+            if (uiwidgets::smallIconButton("##discardprim", uiwidgets::Icon::Revert, ImGui::GetColorU32(dimText()), "Discard every change on this prim")) {
+                lastError = session.discardEdits(path).value_or("");
+            }
+            if (open) {
+                for (const auto& entry : pending) {
+                    if (entry.path == path && entry.stale == staleOnes && (changesLayer.empty() || entry.layer == changesLayer)) {
+                        drawOpinion(entry);
+                    }
                 }
             }
             ImGui::PopID();
         }
         ImGui::EndTable();
+    };
+    drawGroup(false);
+    if (stale > 0) {
+        auto title = std::format("Stale ({})###stale", stale);
+        if (ImGui::CollapsingHeader(title.c_str())) {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("On prims the scene no longer has (it changed on disk): Apply leaves them, Discard drops them.");
+            ImGui::PopTextWrapPos();
+            drawGroup(true);
+        }
     }
 }
 

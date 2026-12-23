@@ -271,6 +271,60 @@ auto drawRevert(ImDrawList* drawList, const Square& square, ImU32 colour, float 
     arrowhead(drawList, tip, ImVec2(0.0f, 1.0f), 0.28f * square.size, colour);
 }
 
+// A sheet of paper with its top right corner folded, in the box from (left, top) to (right, bottom) of the unit square.
+auto sheet(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness, float left, float top, float right, float bottom) -> void {
+    float fold = (right - left) * 0.34f;
+    std::array<ImVec2, 5> outline = {square.at(left, top), square.at(right - fold, top), square.at(right, top + fold), square.at(right, bottom), square.at(left, bottom)};
+    drawList->AddPolyline(outline.data(), (int) outline.size(), colour, ImDrawFlags_Closed, thickness);
+    std::array<ImVec2, 3> corner = {square.at(right - fold, top), square.at(right - fold, top + fold), square.at(right, top + fold)};
+    drawList->AddPolyline(corner.data(), (int) corner.size(), colour, ImDrawFlags_None, thickness);
+}
+
+auto drawLayer(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // The sheet and two lines of text on it.
+    sheet(drawList, square, colour, thickness, 0.16f, 0.06f, 0.84f, 0.94f);
+    drawList->AddLine(square.at(0.30f, 0.52f), square.at(0.70f, 0.52f), colour, thickness);
+    drawList->AddLine(square.at(0.30f, 0.72f), square.at(0.70f, 0.72f), colour, thickness);
+}
+
+auto drawEditsLayer(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A smaller sheet to the left, and a pencil across its lower right corner, its point down and to the left.
+    sheet(drawList, square, colour, thickness, 0.08f, 0.06f, 0.66f, 0.84f);
+    auto back = square.at(0.94f, 0.36f);
+    auto front = square.at(0.56f, 0.74f);
+    float half = 0.08f * square.size;
+    // Across the pencil: a unit vector at right angles to it, scaled to half its width.
+    float dx = front.x - back.x;
+    float dy = front.y - back.y;
+    float length = std::sqrt(dx * dx + dy * dy);
+    auto across = ImVec2(-dy / length * half, dx / length * half);
+    drawList->AddQuadFilled(ImVec2(back.x + across.x, back.y + across.y), ImVec2(front.x + across.x, front.y + across.y), ImVec2(front.x - across.x, front.y - across.y), ImVec2(back.x - across.x, back.y - across.y), colour);
+    auto tip = square.at(0.46f, 0.84f);
+    drawList->AddTriangleFilled(ImVec2(front.x + across.x, front.y + across.y), tip, ImVec2(front.x - across.x, front.y - across.y), colour);
+}
+
+auto drawSave(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // A floppy disk: its outline, the shutter at the top and the label at the bottom.
+    drawList->AddRect(square.at(0.10f, 0.10f), square.at(0.90f, 0.90f), colour, 0.10f * square.size, ImDrawFlags_None, thickness);
+    drawList->AddRectFilled(square.at(0.30f, 0.10f), square.at(0.66f, 0.36f), colour);
+    drawList->AddRect(square.at(0.26f, 0.56f), square.at(0.74f, 0.90f), colour, 0.0f, ImDrawFlags_None, thickness);
+}
+
+auto drawTarget(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    auto centre = square.at(0.5f, 0.5f);
+    drawList->AddCircle(centre, 0.40f * square.size, colour, 0, thickness);
+    drawList->AddCircleFilled(centre, 0.16f * square.size, colour);
+}
+
+auto drawStale(ImDrawList* drawList, const Square& square, ImU32 colour, float thickness) -> void {
+    // Two halves of a chain link with a gap between them, and a spark above and below the gap.
+    float rounding = 0.14f * square.size;
+    drawList->AddRect(square.at(0.06f, 0.36f), square.at(0.42f, 0.64f), colour, rounding, ImDrawFlags_None, thickness);
+    drawList->AddRect(square.at(0.58f, 0.36f), square.at(0.94f, 0.64f), colour, rounding, ImDrawFlags_None, thickness);
+    drawList->AddLine(square.at(0.44f, 0.10f), square.at(0.50f, 0.26f), colour, thickness);
+    drawList->AddLine(square.at(0.56f, 0.90f), square.at(0.50f, 0.74f), colour, thickness);
+}
+
 } // namespace
 
 auto drawIcon(ImDrawList* drawList, ImVec2 min, float size, Icon icon, ImU32 colour) -> void {
@@ -345,6 +399,21 @@ auto drawIcon(ImDrawList* drawList, ImVec2 min, float size, Icon icon, ImU32 col
             break;
         case Icon::Revert:
             drawRevert(drawList, square, colour, thickness);
+            break;
+        case Icon::Layer:
+            drawLayer(drawList, square, colour, thickness);
+            break;
+        case Icon::EditsLayer:
+            drawEditsLayer(drawList, square, colour, thickness);
+            break;
+        case Icon::Save:
+            drawSave(drawList, square, colour, thickness);
+            break;
+        case Icon::Target:
+            drawTarget(drawList, square, colour, thickness);
+            break;
+        case Icon::Stale:
+            drawStale(drawList, square, colour, thickness);
             break;
     }
 }

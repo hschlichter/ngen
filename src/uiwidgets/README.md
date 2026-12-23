@@ -62,7 +62,8 @@ gizmo tools': `Select` (a mouse pointer), `Move` (arrows to the four sides), `Ro
 box in a large one, an arrow between their corners). A prim's kind: `Xform` (three axes), `Scope` (a folder), `Prim` (a hollow diamond, no
 type), `Mesh` (a cube), `Subset` (a square a quarter filled), `Instancer` (four small squares), `Material` (a sphere), `Shader` (a node),
 `Light` (a sun), `Camera` (a film camera), `Lod` (three bars, each shorter). States and actions: `Eye`, `EyeClosed`, `Payload` (a box with an
-arrow into it) and `Revert` (a curved arrow back).
+arrow into it) and `Revert` (a curved arrow back). Layers and their changes: `Layer` (a sheet with a folded corner), `EditsLayer` (a sheet
+with a pencil), `Save` (a floppy disk), `Target` (a ring round a dot) and `Stale` (a chain link broken in two).
 `drawIcon` draws one in a square; `iconButton(id, icon, tooltip, on)` is a square button the frame's height with the icon in it, drawn pressed
 when `on`; `icon(icon, colour)` is the icon as an item in a row of text; `smallIconButton(id, icon, colour, tooltip)` a button with no frame
 the text line's height, for a row of a list or a tree. ngen-editor's toolbar uses them for the gizmo tools, its 3D View pane for the view's
