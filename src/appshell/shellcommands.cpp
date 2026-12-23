@@ -78,6 +78,10 @@ auto Shell::windowJson() const -> rpc::Json {
         {"size", Json::array({windowWidth, windowHeight})},
         {"frames_drawn", framesDrawn},
         {"frame_ms", round1(frameMs)},
+        // The window as the OS has it: whether it has the keyboard, and whether it is minimized or hidden behind others.
+        {"focused", windowFocused},
+        {"minimized", windowMinimized},
+        {"occluded", windowOccluded},
         {"ready", toolReady},
         // The script's clock: frames counted since the tool was ready, and whether it runs (it waits while the tool's data is made).
         {"script", Json{{"file", opts.script.empty() ? Json(nullptr) : Json(opts.script)}, {"frame", readyFrame}, {"clock_runs", clockRunning}}},

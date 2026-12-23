@@ -65,7 +65,8 @@ shared, so the editor draws with SDL's renderer and has no Vulkan device.
    its texture (`Shell::updateTexture`). The view keeps its own rate, paced as any view (`src/view/README.md`, "Pacing"): the editor shows the
    newest frame and skips those it didn't take.
 4. The mouse over the image and the keys while the pane has focus go to the view as `view.host.input`, in the frame's pixels, and so do the
-   pane's focus and the mouse over the image (`focus`, `blur`, `enter`, `leave`), which keep the view active; with neither and nothing
+   pane's focus (while the editor's window has the keyboard: ImGui keeps a pane focused when the window loses it) and the mouse over the
+   image (`focus`, `blur`, `enter`, `leave`), which keep the view active; with neither and nothing
    changing, it idles at a frame a second, and the pane's line says `idle`. Each frame says
    the mouse cursor the view's ImGui asks for and whether it wants typed text, and the pane follows.
 5. The view ends: `ChildProcess` sees it through its pidfd, and the pane shows the last frame it took, dimmed, with the exit status or signal.
@@ -357,8 +358,9 @@ Every tool that changes the scene or manages the project is a pane of the editor
 
 - **LOD** and **Streaming**: the scene's LOD heuristics in what is loaded (`EditorStage::heuristics`), the streaming domain's in Streaming,
   the rest in LOD. One row per place a heuristic is authored, however many placements reach it (an instanced asset's is one row, `xN`): the
-  root naming it (a click selects it), its type, its values (thresholds, blend thresholds, a streaming heuristic's load and unload radii, the
-  projection) and the file it is authored in. A value is authored on Enter, where the heuristic is authored, as `prim.setAttribute`: one edit
+  root naming it (a click selects it), its type, its values side by side (thresholds, blend thresholds, a streaming heuristic's load and
+  unload radii, the projection) and the file it is authored in. Only the rows in sight are drawn (`ImGuiListClipper`, rows of one line), so
+  a world's thousands cost what a screenful does. A value is authored on Enter, where the heuristic is authored, as `prim.setAttribute`: one edit
   in the history, and every placement of the asset takes it once the layer is repacked (no preview). Heuristics inside payloads not loaded
   are listed once the Scene pane loads them. The list is read on the stage's thread after an open or a load (250 ms on the stream world, so
   the main thread never reads every prim); an edit reads again only the values at or under its prim, and a variant selection, which may change

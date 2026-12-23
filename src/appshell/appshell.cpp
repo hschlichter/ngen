@@ -211,6 +211,10 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
         toolReady = ready;
         clockRunning = ready && tool.clockRuns();
         SDL_GetWindowSizeInPixels(window, &windowWidth, &windowHeight);
+        auto windowFlags = SDL_GetWindowFlags(window);
+        windowFocused = SDL_GetKeyboardFocus() == window;
+        windowMinimized = (windowFlags & SDL_WINDOW_MINIMIZED) != 0;
+        windowOccluded = (windowFlags & SDL_WINDOW_OCCLUDED) != 0;
         // A tool that cannot start: the window stays for a person; a scripted run stops.
         if (state == ToolState::Failed && scripted()) {
             status = 1;

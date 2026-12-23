@@ -107,12 +107,13 @@ auto EditorPanes::drawHeuristics(EditorSession& session, bool streaming) -> void
     }
     const auto& heuristicsCache = session.stage().heuristics();
     auto heuristicsMs = session.stage().heuristicsMs();
-    size_t shownRows = 0;
-    for (const auto& heuristic : heuristicsCache) {
-        if ((heuristic.domain == "streaming") == streaming) {
-            shownRows++;
+    std::vector<uint32_t> rows;
+    for (uint32_t i = 0; i < (uint32_t) heuristicsCache.size(); i++) {
+        if ((heuristicsCache[i].domain == "streaming") == streaming) {
+            rows.push_back(i);
         }
     }
+    auto shownRows = rows.size();
     ImGui::TextDisabled("%zu %s heuristics in what is loaded, read on the stage's thread in %.1f ms. Heuristics inside payloads not loaded show once the Scene pane loads them.", shownRows, streaming ? "streaming" : "LOD", heuristicsMs);
     ImGui::TextDisabled("Enter authors a value where the heuristic is authored: every placement of the asset takes it. The 3D View shows it once the layer is repacked.");
     if (shownRows == 0) {
@@ -129,75 +130,100 @@ auto EditorPanes::drawHeuristics(EditorSession& session, bool streaming) -> void
     ImGui::TableSetupColumn("Values", ImGuiTableColumnFlags_WidthStretch, 2.0f);
     ImGui::TableSetupColumn("Authored in", ImGuiTableColumnFlags_WidthStretch, 1.0f);
     ImGui::TableHeadersRow();
+    // Only the rows in sight are drawn (a world has thousands); a row is one line, its values side by side, so every row has one height.
     std::string typing;
-    for (const auto& heuristic : heuristicsCache) {
-        if ((heuristic.domain == "streaming") != streaming) {
-            continue;
-        }
-        ImGui::PushID(heuristic.path.c_str());
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        const auto& root = heuristic.root.empty() ? heuristic.path : heuristic.root;
-        bool selected = session.selection() == root || session.selection() == heuristic.path;
-        if (ImGui::Selectable(root.c_str(), selected, ImGuiSelectableFlags_AllowOverlap)) {
-            lastError = session.select(root).value_or("");
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s\nnamed by %s\nClick to select the root.", heuristic.path.c_str(), heuristic.root.empty() ? "no LOD root" : heuristic.root.c_str());
-        }
-        if (heuristic.placements > 1) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("x%u", heuristic.placements);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%u placements of one authored heuristic: an edit changes them all", heuristic.placements);
-            }
-        }
-        ImGui::TableNextColumn();
-        auto type = heuristic.type == "LODDistanceHeuristic" ? "distance" : "screen size";
-        ImGui::Text("%s", type);
-        if (!streaming && !heuristic.domain.empty() && heuristic.domain != "imaging") {
-            ImGui::SameLine();
-            ImGui::TextDisabled("(%s)", heuristic.domain.c_str());
-        }
-        ImGui::TableNextColumn();
-        for (const auto& value : heuristic.values) {
-            ImGui::PushID(value.name.c_str());
+    ImGuiListClipper clipper;
+    clipper.Begin((int) rows.size(), ImGui::GetFrameHeightWithSpacing());
+    // The value being typed into stays drawn when it scrolls out of sight, so it keeps its text.
+    auto typingRow = std::find_if(rows.begin(), rows.end(), [&](uint32_t index) {
+        return heuristicTyping.starts_with(heuristicsCache[index].path + " ");
+    });
+    if (typingRow != rows.end()) {
+        clipper.IncludeItemByIndex((int) (typingRow - rows.begin()));
+    }
+    while (clipper.Step()) {
+        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++) {
+            const auto& heuristic = heuristicsCache[rows[row]];
+            ImGui::PushID(heuristic.path.c_str());
+            ImGui::TableNextRow(ImGuiTableRowFlags_None, ImGui::GetFrameHeight());
+            ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("%s", valueLabel(value.name, streaming));
-            ImGui::SameLine();
-            if (!value.editable) {
-                ImGui::TextDisabled("%zu values", value.count);
-                ImGui::PopID();
-                continue;
+            const auto& root = heuristic.root.empty() ? heuristic.path : heuristic.root;
+            bool selected = session.selection() == root || session.selection() == heuristic.path;
+            if (ImGui::Selectable(root.c_str(), selected, ImGuiSelectableFlags_AllowOverlap)) {
+                lastError = session.select(root).value_or("");
             }
-            auto key = heuristic.path + " " + value.name;
-            auto& text = heuristicText[key];
-            if (heuristicTyping != key) {
-                copyText(valueText(value.value), text.data(), text.size());
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s\nnamed by %s\nClick to select the root.", heuristic.path.c_str(), heuristic.root.empty() ? "no LOD root" : heuristic.root.c_str());
             }
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::InputText("##value", text.data(), text.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
-                auto parsed = value.value.is_string() ? nlohmann::json(std::string(text.data())) : nlohmann::json::parse(text.data(), nullptr, false);
-                if (parsed.is_discarded()) {
-                    lastError = std::format("{}: not JSON", value.name);
-                } else {
-                    lastError = session.setAttribute(heuristic.path, value.name, parsed).value_or("");
+            if (heuristic.placements > 1) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("x%u", heuristic.placements);
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("%u placements of one authored heuristic: an edit changes them all", heuristic.placements);
                 }
             }
-            if (ImGui::IsItemActive()) {
-                typing = key;
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            auto type = heuristic.type == "LODDistanceHeuristic" ? "distance" : "screen size";
+            ImGui::Text("%s", type);
+            if (!streaming && !heuristic.domain.empty() && heuristic.domain != "imaging") {
+                ImGui::SameLine();
+                ImGui::TextDisabled("(%s)", heuristic.domain.c_str());
             }
+            ImGui::TableNextColumn();
+            // The column's width shared by the values, after their labels.
+            auto spacing = ImGui::GetStyle().ItemSpacing.x;
+            auto labelsWidth = 0.0f;
+            for (const auto& value : heuristic.values) {
+                labelsWidth += ImGui::CalcTextSize(valueLabel(value.name, streaming)).x + spacing * 2.0f;
+            }
+            auto valueWidth = heuristic.values.empty() ? 0.0f : std::max(40.0f, (ImGui::GetContentRegionAvail().x - labelsWidth) / (float) heuristic.values.size());
+            bool first = true;
+            for (const auto& value : heuristic.values) {
+                ImGui::PushID(value.name.c_str());
+                if (!first) {
+                    ImGui::SameLine();
+                }
+                first = false;
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextDisabled("%s", valueLabel(value.name, streaming));
+                ImGui::SameLine();
+                if (!value.editable) {
+                    ImGui::TextDisabled("%zu values", value.count);
+                    ImGui::PopID();
+                    continue;
+                }
+                auto key = heuristic.path + " " + value.name;
+                auto& text = heuristicText[key];
+                if (heuristicTyping != key) {
+                    copyText(valueText(value.value), text.data(), text.size());
+                }
+                ImGui::SetNextItemWidth(valueWidth);
+                if (ImGui::InputText("##value", text.data(), text.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
+                    auto parsed = value.value.is_string() ? nlohmann::json(std::string(text.data())) : nlohmann::json::parse(text.data(), nullptr, false);
+                    if (parsed.is_discarded()) {
+                        lastError = std::format("{}: not JSON", value.name);
+                    } else {
+                        lastError = session.setAttribute(heuristic.path, value.name, parsed).value_or("");
+                    }
+                }
+                if (ImGui::IsItemActive()) {
+                    typing = key;
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("%s, %s\nEnter authors it in %s at %s", value.name.c_str(), value.type.c_str(), value.layer.c_str(), value.specPath.c_str());
+                }
+                ImGui::PopID();
+            }
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(heuristic.layer.c_str());
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s, %s\nEnter authors it in %s at %s", value.name.c_str(), value.type.c_str(), value.layer.c_str(), value.specPath.c_str());
+                ImGui::SetTooltip("%s at %s", heuristic.layer.c_str(), heuristic.specPath.c_str());
             }
             ImGui::PopID();
         }
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted(heuristic.layer.c_str());
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s at %s", heuristic.layer.c_str(), heuristic.specPath.c_str());
-        }
-        ImGui::PopID();
     }
     heuristicTyping = typing;
     ImGui::EndTable();

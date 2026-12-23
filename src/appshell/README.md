@@ -98,7 +98,7 @@ Every tool in the shell answers these, beside `rpc.describe`, `rpc.ping`, `rpc.v
 
 | Method | Console | What it does |
 |---|---|---|
-| record `app.window` | | the tool, the window's size, frames drawn and the last frame's time, whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
+| record `app.window` | | the tool, the window's size, frames drawn and the last frame's time, the window as the OS has it (`focused`: it has the keyboard; `minimized`; `occluded`: hidden behind others), whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
 | `app.pane {name, open?}` | `pane <name> [open\|close]` | shows or hides a pane; without `open`, toggles it. An unknown name fails and lists the panes |
 | `app.layout.reset` | `layout-reset` | builds the starting layout again |
 | `app.screenshot {path}` | `screenshot <path>` | writes the next frame as a PNG |

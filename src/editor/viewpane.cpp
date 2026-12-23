@@ -423,7 +423,8 @@ auto ViewPane::draw(appshell::Shell& appShell, const std::function<void()>& tool
 
     auto paneMin = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##view", avail, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
-    bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    // Focused only while the editor's window has the keyboard too: ImGui keeps its focused pane when the window loses focus.
+    bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && SDL_GetKeyboardFocus() != nullptr;
     auto paneMax = ImVec2(paneMin.x + avail.x, paneMin.y + avail.y);
     auto* drawList = ImGui::GetWindowDrawList();
     drawList->AddRectFilled(paneMin, paneMax, IM_COL32(12, 12, 14, 255));

@@ -181,6 +181,10 @@ private:
     // For app.window: the window's size in pixels, the frames drawn and the last frame's time, whether the tool is ready, the clock runs.
     int windowWidth = 0;
     int windowHeight = 0;
+    // The window as the OS has it, read each frame: it has the keyboard; it is minimized; it is hidden behind other windows.
+    bool windowFocused = false;
+    bool windowMinimized = false;
+    bool windowOccluded = false;
     uint64_t framesDrawn = 0;
     double frameMs = 0.0;
     bool toolReady = false;
