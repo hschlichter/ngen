@@ -35,6 +35,9 @@ public:
     // releases the kept contents the change reaches: those that read the layer at or above a prim whose spec changed (src/world/README.md,
     // "A pack that changes").
     auto addPack(const std::string& assetId, std::span<const std::byte> bytes) -> std::optional<std::string>;
+    // What the last addPack changed, when it replaced a pack held: the prim paths (in the layer's namespace) whose specs differ, sorted, with
+    // the parents of specs added or removed. nullopt when the layer's own fields changed (every prim may read them), or the pack wasn't held.
+    auto lastChange() const -> const std::optional<std::vector<std::string>>&;
     // An asset the asset server couldn't provide: arcs to it compose as if they weren't authored.
     auto markFailed(const std::string& assetId) -> void;
 

@@ -55,7 +55,8 @@ process is gone, so a crashed process leaves nothing behind after the next listi
   Every call `RpcRegistry::invoke` runs is a detail profiler zone named after its method (group Io). `drain()` says how many calls it ran and
   how many were to methods not marked `reads` (`RpcDrained`), and `setOnQueued` gives a callback the I/O thread calls as it queues each: an
   idle ngen-view sleeps between frames, and wakes for a call, answers it at once, and renders only when it wasn't a read
-  (`src/view/README.md`, "Pacing").
+  (`src/view/README.md`, "Pacing"). A woken thread drains with `drainWoken()`, which goes past the budget while the calls are reads: their
+  wake was taken with the first, so a call left queued would wait for the next one (`RpcDrained::left`).
 - **Responders.** A handler gets an `RpcResponder`. It either answers at once, or keeps a copy and completes it later: a screenshot after its
   fence, a capture when its result arrives, a dump when its data is in. The first answer wins. Replies go straight to the I/O thread.
 

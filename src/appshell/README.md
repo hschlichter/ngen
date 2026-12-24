@@ -105,7 +105,7 @@ seconds (1) after the last; `call` (a call to a method not marked `reads` ran) a
 from its view, its stage at work) hold only the next frame. With none, the shell is *idle*: it waits on SDL's queue and draws `idleFps`
 frames a second (10), so live data (a console's lines, a process's graph) still moves. Input ends the wait at once. A call the endpoint
 queues wakes it too (`RpcEndpoint::setOnQueued` pushes an event of the pacing's own, which the frame's events leave out); the wait answers
-the call, and draws a frame only when it wasn't a read, so an agent reading records costs no frames. `Shell::wake` ends the wait from any
+the calls queued (`RpcEndpoint::drainWoken`), and draws a frame only when one wasn't a read, so an agent reading records costs no frames. `Shell::wake` ends the wait from any
 thread. A scripted run (`--script`, `--frames`) isn't paced: its frames are its clock.
 
 `app.pacing {idleFps?, idleAfter?}` (console `pacing [<idle fps> [<idle after seconds>]]`) sets both; 0 frames a second never idles.

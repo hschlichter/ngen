@@ -20,6 +20,7 @@ constexpr uint32_t slotMask = 0x7f;
 constexpr uint64_t pageBytes = 4096;
 
 static_assert(std::atomic<uint32_t>::is_always_lock_free, "the header's atomics are shared between processes");
+static_assert(std::atomic<uint64_t>::is_always_lock_free, "the header's atomics are shared between processes");
 
 auto roundUp(uint64_t value, uint64_t to) -> uint64_t {
     return (value + to - 1) / to * to;
@@ -136,8 +137,9 @@ auto Memory::pixels(uint32_t slot) const -> std::byte* {
 
 auto Writer::wanted() const -> std::array<uint32_t, 2> {
     const auto& header = memory.header();
-    auto width = std::min(header.wantedWidth.load(std::memory_order_relaxed), header.maxWidth);
-    auto height = std::min(header.wantedHeight.load(std::memory_order_relaxed), header.maxHeight);
+    auto size = header.wantedSize.load(std::memory_order_relaxed);
+    auto width = std::min((uint32_t) (size & 0xffffffffu), header.maxWidth);
+    auto height = std::min((uint32_t) (size >> 32), header.maxHeight);
     return {width, height};
 }
 
@@ -163,8 +165,7 @@ auto Writer::taken() const -> uint32_t {
 
 auto Reader::setWanted(uint32_t width, uint32_t height) -> void {
     auto& header = memory.header();
-    header.wantedWidth.store(width, std::memory_order_relaxed);
-    header.wantedHeight.store(height, std::memory_order_relaxed);
+    header.wantedSize.store((uint64_t) width | ((uint64_t) height << 32), std::memory_order_relaxed);
 }
 
 auto Reader::take() -> std::optional<Frame> {

@@ -39,6 +39,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -250,6 +251,17 @@ auto main(int argc, char* argv[]) -> int {
     auto flagValue = [](std::string_view arg, std::string_view flag) -> std::string {
         return std::string(arg.substr(flag.size()));
     };
+    // A flag's whole value as a number; nullopt, said on stderr, when it isn't one.
+    auto numberValue = [](std::string_view arg, std::string_view flag) -> std::optional<uint64_t> {
+        auto text = arg.substr(flag.size());
+        uint64_t value = 0;
+        auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (error != std::errc() || end != text.data() + text.size()) {
+            std::println(stderr, "ngen-view: {} takes a number, not '{}'", flag, text);
+            return std::nullopt;
+        }
+        return value;
+    };
     positional.push_back(argv[0]);
     for (int i = 1; i < argc; ++i) {
         std::string_view arg = argv[i];
@@ -271,9 +283,17 @@ auto main(int argc, char* argv[]) -> int {
             failOnValidation = true;
             enableValidation = true;
         } else if (arg.starts_with("--geometry-limit=")) {
-            (void) rendercvars::geometryLimitMiB.set((int64_t) std::stoull(flagValue(arg, "--geometry-limit=")));
+            auto mib = numberValue(arg, "--geometry-limit=");
+            if (!mib) {
+                return 1;
+            }
+            (void) rendercvars::geometryLimitMiB.set((int64_t) *mib);
         } else if (arg.starts_with("--frames=")) {
-            maxFrames = std::stoull(flagValue(arg, "--frames="));
+            auto frames = numberValue(arg, "--frames=");
+            if (!frames) {
+                return 1;
+            }
+            maxFrames = *frames;
         } else if (arg.starts_with("--camera=")) {
             // A pose, or the path of a camera the scene authors; either before the scene loads, outside the script's clock.
             startCamera = flagValue(arg, "--camera=");
@@ -292,7 +312,15 @@ auto main(int argc, char* argv[]) -> int {
         } else if (arg == "--headless") {
             headless = true;
         } else if (arg.starts_with("--host=")) {
-            hostFd = std::stoi(flagValue(arg, "--host="));
+            auto fd = numberValue(arg, "--host=");
+            if (!fd) {
+                return 1;
+            }
+            if (*fd > (uint64_t) std::numeric_limits<int>::max()) {
+                std::println(stderr, "ngen-view: --host= takes a file descriptor, not {}", *fd);
+                return 1;
+            }
+            hostFd = (int) *fd;
         } else if (arg.starts_with("--bookmarks=")) {
             bookmarksFile = flagValue(arg, "--bookmarks=");
         } else if (arg.starts_with("--script=")) {
@@ -659,7 +687,7 @@ auto main(int argc, char* argv[]) -> int {
         // or when input, a call that changes something or the scene wakes it. A hosted view ends with its editor.
         bool idled = pacing.waitForFrame(
             [&endpoint] {
-                return endpoint.drain().changes;
+                return endpoint.drainWoken().changes;
             },
             [&] {
                 return !readyWaiters.empty() || !lodGroupRequests.empty() || dumps.pending();

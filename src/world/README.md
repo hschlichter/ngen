@@ -185,10 +185,13 @@ view places nothing again that didn't change.
   instanceable flag) changes the nodes the content is found by, its key, so the stage, composed every time, finds a new content.
 - An instance's opinions its prototype doesn't keep are inert nodes and add no site, so editing one instance doesn't compose its prototype
   again.
+- A reference or payload whose target prim isn't in its layer stack yet adds the target's site too (`Node::missed`): the content read it and
+  found nothing, so adding the prim there later reaches the content and the arc composes.
 - A change to a layer's own fields (sublayers, default prim, up axis, meters per unit) drops every kept content, as any content may read them
   (`stats().allDropped`).
 
-`stats().invalidated` counts what changed packs released before a compose; ngen-view's `PacksComposed` and `scenethread` record show it.
+`lastChange()` gives the changed paths of the last `addPack` that replaced a pack, for a caller with its own state by prim: ngen-view drops
+its local opinions on those prims. `stats().invalidated` counts what changed packs released before a compose; ngen-view's `PacksComposed` and `scenethread` record show it.
 `ngen-worldcheck --swap` checks it against a fresh compose ("Checking a World against USD", below). In the profiler: `AddLayerPack`, with
 `Invalidate` under it.
 

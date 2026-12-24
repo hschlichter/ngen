@@ -31,6 +31,9 @@ struct RpcDrained {
     size_t calls = 0;
     // Calls to methods not marked `reads`, unknown ones included: what may have changed something.
     size_t changes = 0;
+    // Calls still queued when the budget ran out: their wake was taken with this drain's, so a caller that sleeps until woken runs them
+    // first.
+    size_t left = 0;
 };
 
 class RpcEndpoint {
@@ -47,6 +50,9 @@ public:
     // Runs queued calls, in arrival order, for at most drainBudgetNs (at least one call); the
     // rest wait for the next drain, so a flood of calls can't starve the frame. Main thread only.
     auto drain() -> RpcDrained;
+    // For a main thread woken from sleep by a queued call: drains until a call may have changed something (the frame that follows runs
+    // the rest) or none is left, past drain()'s budget, so calls queued behind reads don't wait for the next wake. Main thread only.
+    auto drainWoken() -> RpcDrained;
     // Called on the I/O thread each time a call is queued for drain(), to wake a main thread that sleeps between frames. Set before start().
     auto setOnQueued(std::function<void()> callback) -> void;
     static constexpr int64_t drainBudgetNs = 2'000'000;

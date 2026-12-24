@@ -161,7 +161,22 @@ auto RpcEndpoint::drain() -> RpcDrained {
         }
         registry->invoke(method, params, responder);
         if (nowNs() - drainStart > drainBudgetNs) {
+            std::lock_guard lock(queueMutex);
+            drained.left = queue.size();
             return drained;
+        }
+    }
+}
+
+auto RpcEndpoint::drainWoken() -> RpcDrained {
+    RpcDrained total;
+    while (true) {
+        auto drained = drain();
+        total.calls += drained.calls;
+        total.changes += drained.changes;
+        total.left = drained.left;
+        if (total.changes > 0 || drained.left == 0) {
+            return total;
         }
     }
 }

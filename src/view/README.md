@@ -80,8 +80,9 @@ will be one more reason.
 **The idle wait** sleeps on SDL's event queue (`SDL_WaitEventTimeout`) until the next idle frame is due. Input ends it. Other threads end it
 by pushing an event of the pacing's own (`FramePacing::wake`), which the frame's input drops:
 
-- the RPC endpoint, when it queues a call (`RpcEndpoint::setOnQueued`). The wait drains the calls at once, so a call never waits for an idle
-  frame; it ends only when a drained call wasn't a read, or one waits on frames. The editor's reads twice a second (`cvar.get`,
+- the RPC endpoint, when it queues a call (`RpcEndpoint::setOnQueued`). The wait drains the calls at once (`RpcEndpoint::drainWoken`, past
+  one drain's 2 ms while they are reads), so a call never waits for an idle frame; it ends only when a drained call wasn't a read, or one
+  waits on frames. The editor's reads twice a second (`cvar.get`,
   `view.status`) and an agent's records render nothing;
 - the scene thread, when it publishes a snapshot (`ViewScene::setPublishedCallback`);
 - the asset client, when the asset server says assets changed (`AssetClient::setChangedCallback`).
@@ -552,9 +553,12 @@ The `translate` console command and `view.translate` offset a local position the
 world transforms.
 
 Each opinion carries a sequence number. A refresh of a layer pack (a change notice, or Repack) notes the sequence when it is asked for; when
-that layer pack arrives changed, the opinions at or below the noted sequence are dropped in the same pass that composes the new pack
-(`LocalOpinionsDropped`), so the layer's value shows. An opinion set since, a drag still under way, stays. So an opinion lasts until a layer of
-the scene changes at its source, or until the view closes.
+that layer pack arrives changed, the opinions at or below the noted sequence on the prims whose specs it changed (`WorldComposer::lastChange`)
+are dropped in the same pass that composes the new pack (`LocalOpinionsDropped`), so the layer's value shows. The prim's path in the layer is
+its composed path, since an editor authors into a layer of the root layer stack. When the layer's own fields changed, every opinion at or
+below the sequence goes. An opinion set since, a drag still under way, stays, and so does one on a prim the layer didn't change: its edit is
+in another layer, or still on the way. So an opinion lasts until a layer of the scene changes its prim, until another scene opens, or until
+the view closes.
 
 ### Notices: what the view changed by its own hand
 

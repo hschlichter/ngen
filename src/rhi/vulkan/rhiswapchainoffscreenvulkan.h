@@ -48,6 +48,6 @@ private:
     std::vector<Image> images;
     RhiExtent2D ext = {};
     uint32_t next = 0;
-    std::atomic<uint32_t> wantedWidth = 0;
-    std::atomic<uint32_t> wantedHeight = 0;
+    // The extent resize asked for, the width in the low 32 bits and the height in the high: one value, so acquire never sees half a resize.
+    std::atomic<uint64_t> wanted = 0;
 };

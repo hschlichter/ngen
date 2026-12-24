@@ -510,15 +510,19 @@ auto ViewScene::applyOpen(const std::string& sceneId) -> void {
     PROFILE_ZONE_DETAIL("OpenScene", Scene);
     // The counters are per scene.
     stats = {};
-    stats.localOpinions = (uint32_t) localOverrides.size();
     // Every placement of the scene before goes: its slots die and are reused, lowest first, so a scene opened draws in tree order.
     resetPlacements = true;
     walks.clear();
-    // Session opinions name prims of a scene: they hold while the same scene opens again, the open policy across every open.
+    // Session opinions name prims of a scene: they hold while the same scene opens again, the open policy across every open. The local
+    // opinions (gizmo moves) are of a scene's prims too.
     if (sceneId != id) {
         sessionVariantsNow.clear();
         loadRulesNow.rules.clear();
+        localOverrides.clear();
+        overrideSequence.clear();
+        refreshSequence.clear();
     }
+    stats.localOpinions = (uint32_t) localOverrides.size();
     id = sceneId;
     composer = std::make_unique<WorldComposer>(sceneId);
     for (const auto& [path, sets] : sessionVariantsNow) {
@@ -666,7 +670,7 @@ auto ViewScene::receive(const std::string& assetId) -> void {
         composeNeeded = true;
         composeReported = false;
         if (refreshed && !unchanged && !noted.empty()) {
-            dropLocalOpinions(noted.mapped(), assetId);
+            dropLocalOpinions(noted.mapped(), assetId, composer->lastChange());
         }
         if (refreshed && !unchanged) {
             // The file's meshes and materials, which the file's job packed with it, are fetched again too.
@@ -835,13 +839,19 @@ auto ViewScene::applyTransform(const std::string& path, const glm::mat4& local) 
     placeNeeded = true;
 }
 
-// A layer pack asked for again arrived changed: the local opinions set before it was asked for go, so the layer's values show. It is composed
-// in this update, so the image goes from the opinion to the layer's value in one pass; when the layer holds what the opinion did (an editor
-// saved the gizmo's edit), nothing moves. An opinion set since (a drag still under way) stays.
-auto ViewScene::dropLocalOpinions(uint64_t upTo, const std::string& layer) -> void {
+// A layer pack asked for again arrived changed: the local opinions set before it was asked for, on the prims whose specs it changed, go, so
+// the layer's values show. The path is the prim's in the layer: an editor authors into a layer of the root layer stack, whose namespace is
+// the composed one. When the layer's own fields changed (no paths), every opinion set before goes. It is composed in this update, so the
+// image goes from the opinion to the layer's value in one pass; when the layer holds what the opinion did (an editor saved the gizmo's edit),
+// nothing moves. An opinion set since (a drag still under way), or on a prim another layer will author (its pack still on the way), stays.
+auto ViewScene::dropLocalOpinions(uint64_t upTo, const std::string& layer, const std::optional<std::vector<std::string>>& changed) -> void {
     uint32_t dropped = 0;
     for (auto it = localOverrides.begin(); it != localOverrides.end();) {
         if (overrideSequence[it->first] > upTo) {
+            ++it;
+            continue;
+        }
+        if (changed && !std::ranges::binary_search(*changed, it->first)) {
             ++it;
             continue;
         }

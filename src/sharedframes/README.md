@@ -33,6 +33,7 @@ last input it took, the mouse cursor the writer's ImGui asks for and whether it 
 Each side holds one slot; the third is in the middle (`Header::middle`, with a bit that says it holds a frame the reader hasn't taken).
 
 1. The reader writes the size it shows frames at (`Reader::setWanted`); the writer reads it (`Writer::wanted`), within the largest size.
+   Width and height are one 64-bit atomic (`Header::wantedSize`), so the writer never pairs a new width with an old height.
 2. The writer fills the slot it holds (`Writer::pixels`), then publishes it (`Writer::publish`): the slot's info is written, the slot swapped
    with the middle one, marked fresh, and `published` counts it. The writer holds the slot that was in the middle.
 3. The reader takes the frame when the middle one is fresh (`Reader::take`): it swaps the middle slot for its own and stores the frame's seq

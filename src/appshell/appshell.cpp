@@ -205,7 +205,7 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     while (!quit) {
         // Waits while nothing holds the shell active, answering the calls that come meanwhile.
         pacing.waitForFrame([this] {
-            return endpoint.drain().changes;
+            return endpoint.drainWoken().changes;
         });
         // The frame's steps are profiler zones (a tool's own inside them), so where a tool's time goes can be read while it runs.
         PROFILE_FRAME_MARK();

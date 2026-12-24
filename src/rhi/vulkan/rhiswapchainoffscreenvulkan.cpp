@@ -7,9 +7,16 @@
 
 #include <format>
 
+namespace {
+
+auto packExtent(RhiExtent2D extent) -> uint64_t {
+    return (uint64_t) extent.width | ((uint64_t) extent.height << 32);
+}
+
+} // namespace
+
 auto RhiSwapchainOffscreenVulkan::init(RhiExtent2D extent) -> bool {
-    wantedWidth.store(extent.width, std::memory_order_relaxed);
-    wantedHeight.store(extent.height, std::memory_order_relaxed);
+    wanted.store(packExtent(extent), std::memory_order_relaxed);
     return createImages(extent);
 }
 
@@ -27,6 +34,7 @@ auto RhiSwapchainOffscreenVulkan::createImages(RhiExtent2D extent) -> bool {
             .debugName = name.c_str(),
         });
         if (created.texture == nullptr) {
+            destroyImages();
             return false;
         }
         VkFenceCreateInfo fenceInfo = {
@@ -37,6 +45,7 @@ auto RhiSwapchainOffscreenVulkan::createImages(RhiExtent2D extent) -> bool {
         if (result != VK_SUCCESS) {
             owner.destroyTexture(created.texture);
             owner.report(RhiMessageSeverity::Error, std::format("vkCreateFence failed: {}({})", string_VkResult(result), (int) result));
+            destroyImages();
             return false;
         }
         images.push_back(created);
@@ -79,12 +88,15 @@ auto RhiSwapchainOffscreenVulkan::recreate(RhiExtent2D extent) -> std::expected<
 }
 
 auto RhiSwapchainOffscreenVulkan::resize(RhiExtent2D extent) -> void {
-    wantedWidth.store(extent.width, std::memory_order_relaxed);
-    wantedHeight.store(extent.height, std::memory_order_relaxed);
+    wanted.store(packExtent(extent), std::memory_order_relaxed);
 }
 
 auto RhiSwapchainOffscreenVulkan::acquireNextImage(RhiSemaphore* signalSemaphore) -> std::expected<uint32_t, RhiError> {
-    if (wantedWidth.load(std::memory_order_relaxed) != ext.width || wantedHeight.load(std::memory_order_relaxed) != ext.height) {
+    // A recreate that failed left no images: out of date, so the next frame tries again.
+    if (images.empty()) {
+        return std::unexpected(RhiError::OutOfDate);
+    }
+    if (wanted.load(std::memory_order_relaxed) != packExtent(ext)) {
         return std::unexpected(RhiError::OutOfDate);
     }
     auto index = next;

@@ -185,7 +185,7 @@ only shows and debugs: it draws no gizmo and nothing it does is authored.
   selection with the next frame.
 - **Gizmos.** A drag in the view moves the prim at once, as the view's local opinion; on release the view tells `view.gizmo.released {prim,
   matrix}`, and the editor authors it as any edit (`EditorSession::setTransform`). When the saved layer arrives in the view, the local opinion
-  is dropped in the same pass that composes the layer: the prim doesn't move, as the layer now holds what the opinion did (`src/view/README.md`,
+  on that prim is dropped in the same pass that composes the layer: the prim doesn't move, as the layer now holds what the opinion did (`src/view/README.md`,
   "Selection, picking and gizmos"). The view's `view.translate` takes the same path.
 - **Previews.** The other way round: every transform the editor edits, undoes or redoes, and a Properties field while it is dragged, goes to
   the view as `view.setLocalTransform {prim, matrix}`, which the view holds as the same local opinion. The prim moves in the view at once

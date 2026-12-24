@@ -790,7 +790,7 @@ private:
     std::map<std::string, uint64_t> overrideSequence;
     std::map<std::string, uint64_t> refreshSequence;
     uint64_t overrideCounter = 0;
-    auto dropLocalOpinions(uint64_t upTo, const std::string& layer) -> void;
+    auto dropLocalOpinions(uint64_t upTo, const std::string& layer, const std::optional<std::vector<std::string>>& changed) -> void;
     glm::mat4 unitScale = glm::mat4(1.0f);
     uint64_t inputsRevision = 0;
 

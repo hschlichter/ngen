@@ -237,6 +237,9 @@ struct Node {
     bool direct = false; // the arc was authored at this prim's path, not inherited from an ancestor's index
     bool hasSpecs = false;
     std::vector<Node> children; // strongest first
+    // The sites this node's arcs named and found no prim at: a content composed with the node read them, so a spec added there later
+    // reaches it as a changed site does.
+    std::vector<std::pair<const LayerStack*, std::string>> missed;
 };
 
 auto strongerSibling(const Node& a, const Node& b) -> bool {
@@ -539,6 +542,8 @@ struct WorldComposer::Impl {
     // Released by changed packs since the last compose, for its Stats.
     uint32_t invalidated = 0;
     bool allDropped = false;
+    // What the last addPack changed in the pack it replaced (WorldComposer::lastChange).
+    std::optional<std::vector<std::string>> lastChanged;
 
     // One compose's state.
     std::set<std::string> missing;
@@ -745,6 +750,7 @@ struct WorldComposer::Impl {
             }
             if (!hasSpecsAt(*target, targetPath)) {
                 message(std::format("{}: {} target {} isn't in @{}@", composedPath, kind == ArcKind::Payload ? "payload" : "reference", targetPath, target->id));
+                node->missed.emplace_back(target, targetPath);
                 continue;
             }
             auto key = memoKey(*target, targetPath, loadPayloads);
@@ -1921,14 +1927,22 @@ struct WorldComposer::Impl {
         info.sites.clear();
     }
 
-    // A node's site and those of the nodes under it, where they aren't covered already; inert nodes (an instance's opinions its prototype
+    // A site a content read, where one it read already doesn't cover it.
+    static auto noteSite(ContentInfo& info, const LayerStack& stack, const std::string& path) -> void {
+        auto& prefixes = info.sites[stack.id];
+        bool covered = std::ranges::any_of(prefixes, [&path](const std::string& prefix) { return siteCovers(prefix, path); });
+        if (!covered) {
+            prefixes.push_back(path);
+        }
+    }
+
+    // A node's site, the sites its arcs found empty, and those of the nodes under it, where they aren't covered already; inert nodes (an instance's opinions its prototype
     // doesn't keep) add none.
     static auto noteSites(ContentInfo& info, const Node& node) -> void {
         if (!node.inert && node.stack != nullptr) {
-            auto& prefixes = info.sites[node.stack->id];
-            bool covered = std::ranges::any_of(prefixes, [&node](const std::string& prefix) { return siteCovers(prefix, node.path); });
-            if (!covered) {
-                prefixes.push_back(node.path);
+            noteSite(info, *node.stack, node.path);
+            for (const auto& [stack, path] : node.missed) {
+                noteSite(info, *stack, path);
             }
         }
         for (const auto& child : node.children) {
@@ -2250,9 +2264,11 @@ auto WorldComposer::addPack(const std::string& assetId, std::span<const std::byt
         m_impl->failed.insert(assetId);
         return std::format("{}: {}", assetId, pack.error());
     }
+    m_impl->lastChanged.reset();
     if (auto held = m_impl->layers.find(assetId); held != m_impl->layers.end()) {
         // A pack that changed: the contents that read what changed go; a change to the layer's own fields reaches every content.
         auto changed = changedPaths(held->second.pack, *pack);
+        m_impl->lastChanged = changed;
         if (changed) {
             m_impl->invalidated += m_impl->invalidate(assetId, *changed);
         } else {
@@ -2264,6 +2280,10 @@ auto WorldComposer::addPack(const std::string& assetId, std::span<const std::byt
     }
     m_impl->layers.insert_or_assign(assetId, layerData(assetId, std::move(*pack)));
     return std::nullopt;
+}
+
+auto WorldComposer::lastChange() const -> const std::optional<std::vector<std::string>>& {
+    return m_impl->lastChanged;
 }
 
 auto WorldComposer::markFailed(const std::string& assetId) -> void {

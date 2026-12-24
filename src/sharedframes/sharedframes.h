@@ -16,7 +16,7 @@
 namespace sharedframes {
 
 inline constexpr uint32_t slotCount = 3;
-inline constexpr uint32_t version = 1;
+inline constexpr uint32_t version = 2;
 
 // What a frame says besides its pixels. The pixels are BGRA, 8 bits a channel, sRGB-encoded, rows of width * 4 bytes, top row first.
 struct FrameInfo {
@@ -39,8 +39,9 @@ struct Header {
     uint64_t slotBytes = 0;
     uint64_t pixelsOffset = 0;
     std::array<FrameInfo, slotCount> slots = {};
-    std::atomic<uint32_t> wantedWidth = 0; // the reader's: the size it shows the frames at, in pixels
-    std::atomic<uint32_t> wantedHeight = 0;
+    // The reader's: the size it shows the frames at, in pixels, the width in the low 32 bits and the height in the high, so the writer never
+    // reads one side's new value with the other's old.
+    std::atomic<uint64_t> wantedSize = 0;
     std::atomic<uint32_t> middle = 0;    // the slot between the two sides; freshBit when the writer put it there and the reader hasn't taken it
     std::atomic<uint32_t> published = 0; // the writer's: the last seq published
     std::atomic<uint32_t> taken = 0;     // the reader's: the seq of the frame it took last
