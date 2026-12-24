@@ -28,6 +28,16 @@ Don't change the set variant unless asked; it is shared with the human's session
 
 ## Run headless
 
+Every run happens in the repository root: the view, the editor, the asset server and `introspect` alike. Assets the run needs that the test
+didn't name (the shaders, a scene's textures) are only there. Use the asset server already running there for the variant
+(`./ngen-cli introspect list`); start one only when none is, and never a second one for the same variant. If the running one is out of
+date, restart it, the user's included: stop it by pid and start it again in the root with the same command. It is out of date when the
+change is to `pack.cpp` or anything under `src/asset/`, or when its binary was rebuilt since it started (`ls -l /proc/<pid>/exe` ends in
+`(deleted)`) and the run depends on what changed. What a run writes that isn't the
+engine's (logs, screenshots, scripts, layouts) goes to `/tmp` or the session scratchpad. An editor run writes its edits layer in the root
+(`.ngen-editor/edits/<scene>`): edit only the test scenes below, never a scene the user has open, and discard the edits at the end
+(`scene.discard`).
+
 ngen-view needs its variant's asset server running in the same working directory (they find each other through `.ngen-discovery/` there, and
 asset ids are relative to it); without one it exits at start-up. Start it once in the background from the repository root and leave it running
 across runs (it packs only what a view requests, and caches the result in `.ngen-assets/`):
@@ -43,7 +53,7 @@ wait $log                                                     # the log file is 
 window's size, 2560x1440, byte-identical to a window's. It needs no SDL video driver. `SDL_VIDEODRIVER=offscreen` is for the tools that draw
 with SDL (ngen-editor, ngen-code, ngen-introspect) and the RHI examples.
 
-Rebuild and restart the asset server after changing `pack.cpp` or anything under `src/asset/server/`. `./ngen-cli introspect get asset status`
+Rebuild and restart the asset server after changing `pack.cpp` or anything under `src/asset/` (above). `./ngen-cli introspect get asset status`
 shows what it is doing (also `rules`, `cache`, `requests`, `clients`); with servers for several variants running, name one by pid (`asset:<pid>`,
 from `./ngen-cli introspect list`).
 

@@ -221,7 +221,7 @@ adding platforms/configurations).
 Verification runs headless — build, start `./ngen-cli introspect log --until-exit=view --output=…`, run the view with a `--script` that
 records the values the change is about (`120 record render /tmp/records.jsonl`), then read both: the records for the numbers, the log for the
 flow and for warnings and errors (none on a clean run). ngen-view needs its variant's asset server running (`./ngen-cli asset-server &` for the set variant,
-`./_out/<platform>/<config>/ngen-asset-server &` for another), started in the same directory as the view; without one it exits at start-up.
+`./_out/<platform>/<config>/ngen-asset-server &` for another), started in the same directory as the view, the repository root, where every run happens, and restarted when out of date (the `run-headless` skill says when); without one it exits at start-up.
 Scenes and textures are assets too: a scene argument is an asset id, a path relative to that directory. The `run-headless` skill
 (`.claude/skills/run-headless/SKILL.md`) has the full procedure, test scenes, and machine constraints; `src/log/README.md` documents the
 event conventions: the log is flow and messages, data is a record. Events added for a change stay in the code — there is no "remove when done" step.
