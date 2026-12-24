@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rpcprotocol.h"
+#include "rpcresponder.h"
 
 #include <expected>
 #include <functional>
@@ -22,6 +23,13 @@ public:
     // Parses a console command's text and calls its method. Failures (an unknown console command, text that doesn't parse, the method's error) are
     // ScriptCommandFailed log errors, `<command>: <message>`.
     auto run(const RpcRegistry& registry, const std::string& name, const std::string& args) const -> void;
+    // As run, and `answered` gets the method's answer, or the failure, on whatever thread the method answers on. False when the command is
+    // unknown or its text doesn't parse; then `error` says why and `answered` is not called.
+    auto run(const RpcRegistry& registry, const std::string& name, const std::string& args, std::function<void(const RpcReply& reply)> answered, std::string& error) const -> bool;
+    // Every console command's name, in order.
+    auto names() const -> std::vector<std::string>;
+    // The method a console command calls; empty when there is no such command.
+    auto method(std::string_view name) const -> std::string;
 
     // `key=value,key=value` items, as several console commands take their arguments.
     static auto items(const std::string& args) -> std::vector<std::pair<std::string, std::string>>;

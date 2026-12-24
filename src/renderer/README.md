@@ -111,7 +111,8 @@ the task shader culls meshlets and the mesh shader emits their triangles. The se
 `Renderer` owns the device-facing state: the swapchain, the depth texture, the per-frame-context UBOs and sync objects, `GpuScene`, `DrawLists`, the passes,
 `FrameGraph`, `ResourcePool`, `DeletionQueue`, `GpuUploader` and the texture cache. Its entry points:
 
-- `init`: swapchain, samplers, fallback texture, every pass's pipelines, `GpuScene` and `DrawLists` (the instance buffer exists from here on), frame
+- `init`: takes the swapchain its caller made (a window's, or an offscreen one for a view the editor hosts, `src/view/README.md`) and owns it from then
+  on; samplers, fallback texture, every pass's pipelines, `GpuScene` and `DrawLists` (the instance buffer exists from here on), frame
   sync, the capture service, then each extension (`addExtension(extension, name)`, before `init`; the name labels the extension's hook
   zones in the profiler, `RenderTools.beginFrame` and so on, one detail zone per hook call).
 - `applySceneChanges`: what changed in the scene (`SceneChanges`, the render thread's `submitSceneChanges`) applied to the GPU scene piece by
@@ -129,7 +130,8 @@ image, because present consumes it per image.
 
 1. Wait for the slot's fence. Drain the deletion queue up to that slot's last frame, read its GPU zones (profiler track) and its culling
    readback.
-2. Acquire a swapchain image; on `OutOfDate` recreate the swapchain and depth texture and skip the frame.
+2. Acquire a swapchain image; on `OutOfDate` recreate the swapchain and depth texture and skip the frame. The frame graph doesn't know which
+   swapchain it draws to: a hosted view's offscreen image is the standalone view's.
 3. Write the slot's view UBO. Pick the shadow light and the cascades (from the snapshot, or one fitted here if the snapshot has none).
 4. Build the frame graph: import backbuffer and depth, add the instance upload, the culling passes, the draw passes, the readback, lighting, AA,
    overlays, UI and present.

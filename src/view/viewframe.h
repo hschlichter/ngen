@@ -10,6 +10,7 @@
 #include "ground.h"
 #include "rendersnapshot.h"
 #include "shadowcascades.h"
+#include "viewnotices.h"
 #include "viewpicking.h"
 
 #include <glm/glm.hpp>
@@ -70,6 +71,10 @@ public:
     auto updateScene() -> void;
     // The frame's time, the loading frames, the flight. A camera the commands moved since the scene update ends the following.
     auto advanceTime(uint64_t nowNs) -> void;
+    // The next frame's time step starts at its own start (dt 0): after the view idled, so nothing driven by time jumps by the idle wait.
+    auto restartTime() -> void {
+        lastTicks = 0;
+    }
     // Every camera the main camera, before the hooks take any over.
     auto resetCameras() -> void;
     // The framebuffer's size: the projection and the aspect the LOD heuristic measures with.
@@ -93,7 +98,7 @@ public:
     auto deselect() -> void;
     auto selectParent() -> void;
     auto frameSelected() -> void;
-    // Frames what is drawn at and under these prims together (the Hierarchy window's selection); nothing when none draws anything.
+    // Frames what is drawn at and under these prims together (the World window's selection); nothing when none draws anything.
     auto framePaths(const std::vector<std::string>& paths) -> void;
     // Frames every instance of the scene.
     auto frameScene() -> void;
@@ -141,14 +146,18 @@ public:
     // the whole scene.
     std::string frameTarget;
     CameraModesState cameraModes;
+    // The camera bookmarks (`<scene>.cameras.txt`): the Camera window and view.camera.bookmark* use them.
+    CameraBookmarks bookmarks;
     CameraFlight flight;
     AssetGoToState goTo;
 
     // The selected prim, by full path (instances expanded); empty for none. A click picks it on the GPU.
     std::string selectedPath;
-    // Prims selected together with it (the Hierarchy window's multi-selection, which holds selectedPath); frameSelected frames them all.
+    // Prims selected together with it (the World window's multi-selection, which holds selectedPath); frameSelected frames them all.
     std::vector<std::string> selectionGroup;
     ViewPicking picking;
+    // The changes the view made by its own hand (its selection, a gizmo released), told to those subscribed to its topics.
+    ViewNotices notices;
 
     SceneReadiness readiness;
 

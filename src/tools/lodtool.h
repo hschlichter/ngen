@@ -52,8 +52,7 @@ struct LodRow {
     std::vector<std::string> levels;
     std::vector<std::vector<std::string>> levelPayloads; // per level, its payloads' asset ids
     std::string heuristic;                               // every heuristic it names, the one used marked: "distance [49.3, 70.8]* | screen [0.25]"
-    std::string key;                                     // its authored root, which threshold overrides name
-    bool overridden = false;                             // the view's thresholds replace the authored ones for its authored root
+    std::string key;                                     // its authored root (lodRootKey)
     uint32_t defaultIndex = 0;
     uint32_t desired = 0;
     int32_t drawn = -1;
@@ -79,11 +78,8 @@ struct LodInspection {
         std::string path; // its prim's path in the root's content
         bool used = false;
         std::string why;                    // why it is or isn't the one used
-        std::vector<float> authored;        // thresholds as authored
-        std::vector<float> authoredBlends;  // blend thresholds as authored
-        std::vector<float> thresholds;      // in force: the override's, else the authored (before the bias)
+        std::vector<float> thresholds;      // as authored (before the bias); the editor edits them
         std::vector<float> blendThresholds; // likewise
-        bool overridden = false;            // an override of this heuristic is in force
         float measure = -1.0f;              // from the camera now, in its unit (the stage's units for a distance); -1 when it can't measure
         int32_t picks = -1;                 // the level it would want from the camera now, under the tuning (from the finest level)
         float blend = 0.0f;                 // and the next level's share inside a band
@@ -155,18 +151,9 @@ struct LodToolState {
     float bias = 1.0f;
     float hysteresis = 0.2f;
     bool blending = true;
-    uint32_t overrides = 0; // authored roots with overridden thresholds
     std::optional<float> biasRequested;
     std::optional<float> hysteresisRequested;
     std::optional<bool> blendingRequested;
-    struct OverrideRequest {
-        std::string root;
-        uint32_t heuristic = 0;
-        std::optional<std::vector<float>> thresholds;
-        std::optional<std::vector<float>> blendThresholds;
-    };
-    std::vector<OverrideRequest> overrideRequests;
-    std::vector<std::string> overrideResets; // a root's overrides dropped; an empty path drops every one
     // The viewport's layers: the LOD Level view (the view mode the application sets), labels over the roots, the heuristic gizmo of the
     // selected root or of every root the list shows, and the pop flash.
     bool levelView = false; // set by the application

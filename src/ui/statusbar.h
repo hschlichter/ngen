@@ -4,6 +4,7 @@
 #include "rhitypes.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 class AssetClient;
@@ -39,6 +40,8 @@ struct StatusBarLink {
 // window that shows it in full (the timings Performance, the triangles Culling, the camera's speed Camera, the memory Memory, the asset
 // counts Assets): highlighted while hovered, it returns that window's link when clicked; null otherwise. The caller opens the window.
 auto drawStatusBar(const StatusBarData& data) -> const StatusBarLink*;
+// What the status bar shows, as one line of text: the timings, triangles, camera speed, memory and asset counts (view.status).
+auto statusBarText(const StatusBarData& data) -> std::string;
 
 // Gathers the status bar's numbers each frame: timings from the profiler's frame history, memory from the process and the device (sampled
 // four times a second), asset counts from the asset client.

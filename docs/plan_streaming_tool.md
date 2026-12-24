@@ -27,7 +27,7 @@ what it costs, and what doesn't hold.
 **Out**
 - What residency and budgets do: the other two plans. This plan adds no rule, only shows and sets.
 - Editing the authored radii in USD: the tuning is view-local, as the LOD tool's ([plan_lod_tool.md](plan_lod_tool.md)); writing it back is
-  the editor's.
+  the editor's ([plan_editor_tuning.md](plan_editor_tuning.md), *Author* in the inspector).
 
 ## Decisions
 

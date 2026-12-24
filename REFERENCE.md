@@ -18,7 +18,7 @@ mkdir -p _out && c++ -std=c++23 -O0 -g -pthread -o _out/ngen-build src/build/boo
 
 # Headless verification run
 ./ngen-cli introspect log --until-exit=view --output=/tmp/log.jsonl & log=$!
-SDL_VIDEODRIVER=offscreen ./ngen-cli view assets/three_cubes.usda --frames=200 --script=/tmp/script.txt
+./ngen-cli view --headless assets/three_cubes.usda --frames=200 --script=/tmp/script.txt
 wait $log
 jq -c 'select(.severity != "info") | {process, severity, type, text}' /tmp/log.jsonl   # empty on a clean run
 ```
@@ -41,6 +41,7 @@ The entry point for humans and agents. Runs the set variant's binaries.
 | `ngen-cli view [args]` | Run `ngen-view` (replaces the process, so signals and exit codes are the view's). |
 | `ngen-cli asset-server [args]` | Run `ngen-asset-server` in the foreground. |
 | `ngen-cli code [args]` | Run `ngen-code`: no arguments opens the window; `index`, `find`, `node`, `edges`, `source`, `layout` for the command line. |
+| `ngen-cli editor [scene] [args]` | Run `ngen-editor`, the USD editor, on a scene. |
 | `ngen-cli introspect [args]` | Run `ngen-introspect`: no arguments opens the window; `list`, `get`, `describe`, `call`, `log` for the command line. |
 | `ngen-cli pack <scene>...` | Run `ngen-pack`: pack everything a scene can reach, so the view opens it from the cache. |
 | `ngen-cli help` | Usage, the set variant and which tools are built. |
@@ -73,6 +74,7 @@ substring of a library, program, tool or alias name.
 |---|---|
 | `ngen-view`, `ngen-asset-server`, `ngen-introspect`, `ngen-cli` | The main programs. |
 | `ngen-code` | The code browser. |
+| `ngen-editor` | The USD editor. |
 | `ngen-pack`, `ngen-packdump`, `ngen-worldcheck`, `ngen-usdcheck` | Asset and scene check tools. |
 | `ngen-packer-usd`, `-texture`, `-exr`, `-shader`, `-copy` | Packers, run by the asset server. |
 | `examples` | Every RHI example (`ngen-example-triangle` … `ngen-example-mipchain`). |
@@ -102,8 +104,9 @@ substring of a library, program, tool or alias name.
 | `--render-debug` | Keep the render debug snapshot and draw log on without the window. |
 | `--renderdoc` | Load RenderDoc before the device so `renderdoc-capture` works. |
 | `--no-rpc` | No RPC endpoint and no discovery file. |
-
-Headless: set `SDL_VIDEODRIVER=offscreen`.
+| `--headless` | No window: render into images of the view's own (an offscreen swapchain) at 2560x1440, byte-identical to a window's. No SDL video driver is needed. |
+| `--host=<fd>` | A hosted view, the editor's 3D View: headless, copying each frame into the shared frames behind this inherited fd, at the size the editor asks; input from the editor; quit when the editor ends. The editor passes it. |
+| `--bookmarks=<file>` | The file the camera bookmarks are kept in; `<scene>.cameras.txt` by default. The editor passes the scene's own, as its view opens the edits layer. |
 
 ### Keys
 
@@ -118,8 +121,9 @@ Headless: set `SDL_VIDEODRIVER=offscreen`.
 | G | Camera follow (keep the eye a height above the ground) on or off. |
 | C | With the debug camera on: hand the controls between debug and main camera. |
 | Ctrl+D | Debug camera on or off. |
-| Ctrl+P / C / S / L / A | Performance / Camera / Streaming / LOD / Assets window. |
+| Ctrl+P / C / S / L / A / H | Performance / Camera / Streaming / LOD / Assets / World window. |
 | Ctrl+W | Close the focused window. |
+| | A hosted view (the editor's 3D View) keeps the camera keys, picking, gizmo drags and 1 to 5; the Ctrl chords are the editor's. |
 | 1 to 5 | Debug view: wireframe, triangle size, overdraw, instance, streaming. Press again for off. |
 | Ctrl+1 / Ctrl+2 | Buffer overlay / shadow overlay. |
 | Ctrl+3 / Ctrl+4 | Mip level view / LOD level view. |
@@ -135,15 +139,16 @@ live.
 
 | Console command | Method | Does |
 |---|---|---|
-| `select /prim` | `view.select` | Select a prim; an empty path deselects. |
+| `select /prim` | `view.select {prim, ifDrawn?}` | Select a prim; an empty path deselects, and with `ifDrawn` so does a prim with nothing drawn. Not told to subscribers. |
 | `pick <x> <y>` | `view.pick` | Select what is drawn at a framebuffer pixel (GPU readback; the `Picked` event names it). |
-| `translate /prim dx,dy,dz` | `view.translate` | Offset a prim's local position: a session opinion of the view, never saved. |
+| `translate /prim dx,dy,dz` | `view.translate` | Offset a prim's local position, as a gizmo release does: a local opinion of the view, told as `view.gizmo.released`. |
 | `purposes guide=on\|off,proxy=on\|off` | `view.purposes` | Draw guide and proxy prims. Holds the script until drawn. |
 | `repack <id>...\|scene` | `view.repack` | Force the asset server to repack, and rebuild the scene. Holds the script until ready. |
 | `goto-asset <id> [all]` | `view.gotoAsset` | Move the camera to the next prim using an asset (nearest first) and select it; `all` frames every such prim. |
 | `assets-of [/prim]` | `view.assetsOf` | The assets drawn at or under a prim, or the selection. |
 | `wait-ready` | `view.waitReady` | Hold the script until the scene is ready. |
 | `quit` | `view.quit` | Stop the view after this frame. |
+| | `view.host.input {events, seq}` | A hosted view's input, as the editor's pane sends it, in the frame's pixels: `{k: move\|down\|up\|wheel\|keydown\|keyup\|text, x, y, dx, dy, button, key, scancode, mod, repeat, text}`. |
 
 ### Camera
 
@@ -160,6 +165,10 @@ live.
 | `debug-camera control main\|debug` | `view.camera.debug` | Which camera the controls move. |
 | `debug-camera lod\|cull\|shadows main\|debug` | `view.camera.debug` | Which camera drives LOD, culling or shadow cascades. |
 | `debug-camera trail on\|off\|clear` | `view.camera.debug` | The main camera's trail. |
+| `bookmark-add <name>` | `view.camera.bookmark.add` | Bookmark the main camera's pose under a name (spaces become `_`), in `<scene>.cameras.txt`. |
+| `bookmark-go <name>` | `view.camera.bookmark.go` | Move the main camera to a bookmark. |
+| `bookmark-remove <name>` | `view.camera.bookmark.remove` | Drop a bookmark. |
+| | `view.camera.bookmarks` | Every bookmark: `{bookmarks: [{name, x, y, z, yaw, pitch}], file}`. |
 
 ### LOD and streaming
 
@@ -169,10 +178,6 @@ live.
 | `lod-reset <root>` | `view.lod.reset` | Back to the default level. |
 | `lod-heuristic on\|off` | `view.lod.heuristic` | The LOD heuristic (on by default). |
 | `lod-prefer distance\|screen\|authored` | `view.lod.heuristic` | Which heuristic a root with several measures by. |
-| `lod-thresholds <root> [h=<i>] <t>...` | `view.lod.override` | Override one heuristic's thresholds for every placement of that authored root. Without `h=`, the heuristic in use; no values clears. Distances ascend, screen sizes descend. |
-| `lod-blend-thresholds <root> [h=<i>] <t>...` | `view.lod.override` | Override blend thresholds, same form. |
-| `lod-unload-thresholds <root> [h=<i>] <t>...` | `view.lod.override` | Override a streaming heuristic's unload radii, one per load threshold. Without `h=`, the streaming heuristic. |
-| `lod-override-reset [<root>]` | `view.lod.override.reset` | Drop overrides for one root, or all. |
 | `lod-bias <f>` | `view.lod.tuning` | Pick every root as if this many times closer. |
 | `lod-hysteresis <fraction>` | `view.lod.tuning` | Hysteresis at a boundary without a blend band. |
 | `lod-blending on\|off` | `view.lod.tuning` | LOD blending. |
@@ -216,7 +221,10 @@ These set cvars. `cvar <name> <value>` sets any value; `cvar-reset [<name or pre
 | `dump-gpuscene <dir>` | `introspect.gpuscene` | GPU scene tables, culling buffers and `instances_joined.json`. |
 | `dump-profile <path>` | `introspect.profile` | Profiler history as a Chrome trace (Perfetto). |
 | `renderdoc-capture` | `renderdoc.capture` | RenderDoc capture of the next frame (needs `--renderdoc`). |
-| `window <name> on\|off` | `view.window` | Open or close a window: `memory`, `capture`, `framedebugger`, `gpuscene`, `counters`, `shaders`, `culling`, `assets`, `lod`, `streaming`, `camera`, `renderdebug`, `framegraph`, `performance`, `cvars`. |
+| `window <name> on\|off` | `view.window` | Open or close a window: `memory`, `capture`, `framedebugger`, `gpuscene`, `counters`, `shaders`, `culling`, `assets`, `lod`, `streaming`, `camera`, `renderdebug`, `framegraph`, `performance`, `cvars`, `world`. |
+| `world-inspect <prim>` | `view.world.inspect` | Open the World window at a prim. |
+| `world-select <prim>...` | `view.world.select` | Select several prims there, as Ctrl+click does. |
+| `gizmo-tool select\|translate\|rotate\|scale` | `view.gizmo.tool` | The gizmo tool, which the editor hosting the view sets; a view starts on Select, with no gizmo. Answers `{tool}`. |
 
 ## RPC methods without a console command
 
@@ -230,7 +238,7 @@ The asset server serves only its own methods (next section), and no `rpc.*`.
 | `rpc.version` | Protocol version and endpoint kind. |
 | `introspect.list` | The records this endpoint gives. |
 | `introspect.get` | One record as JSON. |
-| `cvar.get` | One value by name, or every one under a prefix. |
+| `cvar.get` | One value by name, or every one under a prefix; an enum's `choices` and their display `labels`. |
 | `cvar.set` | One value, or several as `{values: {name: value}}`; nothing is set when one fails. |
 | `cvar.reset` | Reset a value, a prefix, or all. |
 | `view.camera.get` | A camera's position and yaw/pitch. |
@@ -239,7 +247,12 @@ The asset server serves only its own methods (next section), and no `rpc.*`.
 | `view.lod.inspect` | One LOD root as the LOD window's inspector shows it. |
 | `view.streaming.inspect` | One streaming root as the Streaming window shows it. |
 | `view.lodgroups` | LOD groups under a path, with what the GPU wants and draws (answers frames later). |
+| `view.setLocalTransform {prim, matrix}` | A prim's local transform as the view's own opinion until a changed layer arrives: the editor's previews of the transforms it edits. |
+| `view.ui.windows` | Every window the menu bar opens: `{windows: [{name, title, menu, open}], hosted}`. A hosted view's editor lists them under its 3D View's Windows button. |
+| `view.ui.window {name, open}` | Open or close one of them; answers `{name, open}`. |
+| `view.status` | What the status bar shows: `{frameMs, fps, gpuMs, trianglesDrawn, trianglesScene, cameraSpeed, cpuMemoryBytes, gpuMemoryBytes, assets {connected, requested, packed, cached, failed, inFlight, bytes}, scene, ready, text}`. |
 | `log.subscribe`, `log.unsubscribe` | Log stream (answered by the endpoint itself; not in `rpc.describe`). |
+| `rpc.subscribe {topics}`, `rpc.unsubscribe {topics?}`, `rpc.subscriptions` | Topics: notifications of what the process changed by its own hand, sent to the connections subscribed (answered by the endpoint itself; not in `rpc.describe`). ngen-view's are `view.selection.changed {prim}` and `view.gizmo.released {prim, matrix}`. |
 
 Errors: `-32601` unknown method, `-32602` invalid params (names the field), `-32603` internal, `-32000` engine failure with a message.
 
@@ -261,7 +274,7 @@ or `src/asset/server/`.
 | `asset.changed` (notification) | Sent by the server when the sources of held assets change. |
 | `introspect.list`, `introspect.get` | Its records. |
 
-Records: `status` (pid, variant, clients, pack tasks, packer runs), `rules` (pack rules from `pack.cpp`), `cache` (every packed asset),
+Records: `status` (pid, variant, clients, pack tasks, packer runs and their CPU time, the packer processes running now), `rules` (pack rules from `pack.cpp`), `cache` (every packed asset),
 `requests` (in flight and recent), `clients` (bytes queued, assets waiting).
 
 ## ngen-introspect
@@ -307,7 +320,7 @@ frames later; record them at steady state (frame 120 or later).
 
 | Record | Holds |
 |---|---|
-| `status` | Frame counter, scene, selection, main camera, camera modes. |
+| `status` | Frame counter, scene, selection, main camera, camera modes, the hosted view's side (`host`), the frame pacing (`pacing`: active or idle, the reasons, frames and wakes counted). |
 | `cvars` | Every cvar: type, value, default, description, range or choices. |
 | `scene` | Layer stack, up axis and units, prims, prototypes, instances, lights, LOD levels set. |
 | `environment` | The dome light, its image and the light it casts. |
@@ -331,6 +344,8 @@ frames later; record them at steady state (frame 120 or later).
 | `streamingtool` | The Streaming tool's inspection of the root at or above the selection, totals, map view. |
 | `debugcamera` | Debug camera position, yaw, pitch and the main camera's trail. |
 | `windows` | The UI's windows and whether each is open. |
+| `worldwindow` | The World window: open, selected and inspected prims, rows open, keyboard pane. |
+| `notices` | What the view tells its subscribers: selections and gizmo releases published, selections set by `view.select`, notifications delivered, local opinions held and dropped. |
 
 ```sh
 jq 'select(.record == "render") | .value.passes' /tmp/records.jsonl
@@ -351,6 +366,7 @@ Set with `cvar <name> <value>` or `cvar.set`; list with the `cvars` record or `c
 | `render` (other) | `antialiasing`, `prepass`, `sky.on`, `upload.budgetMiB`, `geometry.limitMiB` |
 | `scene.purposes` | `guide`, `proxy` |
 | `view.camera` | `follow`, `followHeight` |
+| `view.fps` | `max` (frames a second while active, 0 no cap), `idle` (frames a second while idle, 0 never idles), `idleAfter` (seconds without a reason before idling) |
 | `tools.debugcamera` | `on`, `controlMain`, `lod`, `cull`, `shadows`, `trail` |
 | `tools.overlay` | `grid`, `origin`, `gizmos`, `aabbs`, `selectedAabb`, `culled`, `culledView`, `lightGizmos`, `cascadeFrusta` |
 | `tools.lod` | `labels`, `gizmo`, `gizmoAll`, `popFlash`, `colorByDepth` |
@@ -375,13 +391,62 @@ Options: `--json`, `--targets=FILE`, `--only=TEXT`, `--platform=`, `--config=`, 
 `--script=FILE` (frames counted from when the index is ready), `--select=NAME`, `--layout=PATH`. Records `code.index`, `code.canvas`, `code.selection`;
 methods and console commands in `src/code/README.md`.
 
-## Every tool in the app shell
+## ngen-editor
 
-`ngen-code` and `ngen-introspect` answer these beside their own (`src/appshell/README.md`).
+`ngen-editor [scene] [--validation] [--frames=N] [--screenshot=PATH] [--script=FILE] [--layout=PATH]`, run in the scene's directory: the scene
+is a USD file relative to it, opened through its edits layer, `.ngen-editor/edits/<scene>`, which Save applies to the scene's layers. It starts
+its 3D View's ngen-view on the edits layer (`--host`), which needs the asset server running there. The layout is kept in
+`.ngen-editor/layout.ini`, the view's output in `.ngen-editor/view.log`. `--validation` turns on the Vulkan validation layer in its view.
 
 | Console | Method | Does |
 |---|---|---|
-| | record `app.window` | The window: size, frames, panes (open, docked, size), the layout file and whether it was restored, the history. |
+| `open <path>` | `scene.open {path}` | Open a USD file with no payload loaded, on the stage's thread; answers at once. |
+| `load <prim> on\|off` | `prim.load {prim, load}` | Load or unload the payloads at and under a prim, on the stage's thread. |
+| `save` | `scene.save` | Apply the edits layer, then save every dirty layer on the stage's thread. |
+| `apply` | `scene.apply` | Move the edits layer's opinions into the scene's layers (one undoable edit). |
+| `discard [<prim> [<field>]]` | `scene.discard {prim?, field?}` | Drop the edits layer's opinions, a prim's, or one field's (one undoable edit). |
+| `pending` | `scene.pending` | The edits layer's opinions, the values they hide, their destinations and which are stale. |
+| `autosave on\|off` | `scene.autosave {on}` | Save on every edit (on at the start), or not. |
+| `edit-target <layer>` | `layer.setEditTarget {layer}` | The layer edits go into. |
+| | `prim.get {prim}`, `prim.children {prim}` | A prim (its composition, attributes and the layers holding an opinion on it); the prims under one (`/` for the root's). |
+| `transform <prim> <x> <y> <z>` | `prim.setTransform {prim, translate?, rotate?, scale?, matrix?}` | Author a local transform. |
+| `visible <prim> on\|off` | `prim.setVisible {prim, visible}` | Author visibility. |
+| `attr <prim> <name> <value>` | `prim.setAttribute {prim, name, value}` | Author an attribute the engine reads: in a referenced asset's file when its strongest opinion is there, else in the edits layer; the value as JSON, or a string. |
+| `clear <prim> <name>` | `prim.clearAttribute {prim, name}` | Remove an attribute's strongest opinion, so the next weaker one or the fallback shows; one below the edits layer as a clear there, carried out by Apply. |
+| `variant <prim> <set> <variant>` | `prim.setVariant {prim, set, variant}` | Select a variant, in the edit target. |
+| `find <text>` | `scene.find {text, limit?}` | The loaded prims whose name or type holds the text. |
+| `filter <text>` | `scene.filter {text}` | The Scene pane's filter; empty shows the whole tree. |
+| `select <prim>` | `selection.set {prim}` | Select, in the editor and the views it hosts. |
+| `undo`, `redo` | `edit.undo`, `edit.redo` | Undo or redo the last edit. |
+| `view-reconnect` | `viewpane.reconnect` | Start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame. |
+| `view-disconnect` | `viewpane.disconnect` | Stop the 3D View pane's view and start none until `view-reconnect`. |
+| `view-resize <w> <h>` | `viewpane.resize {width, height}` | The size the view renders at, in pixels; `0 0` follows the pane. |
+| `tool [select\|translate\|rotate\|scale]` | `editor.tool {tool?}` | The gizmo tool the 3D View draws on the selection (the toolbar's). |
+| | `editor.debugWindow {name, open}` | Open or close one of the 3D View's debugging windows (its Windows button). |
+| `repack <asset>...` | `assets.repack {ids}` | Have the asset server pack the assets again (the Assets pane's Repack). |
+| `assets-view key=value,...` | `assets.view` | Set the Assets pane's kinds and filter (`failed=off`, `text=textures`), the tab (`tab=cache`), the details (`details=off`, `detailsHeight=120`) and the asset whose steps they show (`select=assets/layered/rock.usda`, `select=none`). |
+| `help` (Console only) | `editor.console {line}` | Run a console line as the Console pane's command line does; the answer is logged (`ConsoleAnswered`). |
+| `console-view key=value,...` | `console.view` | Set the Console pane's chips and filter (`connections=on`, `text=Edits`), the details (`details=off`, `detailsHeight=120`, 0 the first height), select rows (`select=-3:-1`, `select=none`) and copy them (`copy=lines\|json`). |
+
+Records: `editor`, `history`, `viewpane`, `hostedview` (the 3D View's view as the editor drives it), `assetserver` (the link to the asset
+server), `console` (the Console pane's lines and subscriptions), `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them)
+and `processes` (the editor, its view, the asset server and its packers, and the directory's other tools: state, CPU, memory, GPU and GPU
+memory, as the Processes pane lists them). The asset server's `assets` record has
+each asset's steps (queued, checking, packing, packed or up to date or failed, streaming, sent, held, changed) and its topic `asset.activity`
+carries them as they happen; its `packs` record lists its pack tasks: running, queued and the last 200 packed or failed.
+
+Records `editor`, `history`, `viewpane` (the pane's view, the shared frames, the frame shown, frames shown and skipped), and the profiler's
+`zones` and `plots` (the pane's upload, `3D View frame interval ms`, `3D View input to frame ms`). The view's side is its `notices` record,
+`rpc.subscriptions` and, hosted, `status.host` (`src/editor/README.md`, `src/view/README.md`).
+
+## Every tool in the app shell
+
+`ngen-code`, `ngen-editor` and `ngen-introspect` answer these beside their own (`src/appshell/README.md`).
+
+| Console | Method | Does |
+|---|---|---|
+| | record `app.window` | The window: size, frames, the window as the OS has it, its pacing (idle or active and why), panes (open, docked, size), the layout file and whether it was restored, the history. |
+| `pacing [<idle fps> [<idle after s>]]` | `app.pacing {idleFps?, idleAfter?}` | How the tool idles: frames a second with no input, typing, changing call or tool reason (10; 0 never idles), and seconds after the last input (1). |
 | `pane <name> [open\|close]` | `app.pane {name, open?}` | Show or hide a pane; without `open`, toggle it. |
 | `layout-reset` | `app.layout.reset` | Put every pane back where it starts. |
 | `screenshot <path>` | `app.screenshot {path}` | Write the next frame as a PNG. |
@@ -396,7 +461,7 @@ Run from the asset server's directory; most fetch from the set variant's server.
 |---|---|---|
 | `ngen-pack` | `ngen-pack <scene>...` | Pack every asset a scene can reach (every LOD level and variant), so the cache is full. |
 | `ngen-packdump` | `ngen-packdump [--vertices] <file>...` or `[--vertices] --id <id>...` | Print a scene pack as JSON, from a file or from the server. |
-| `ngen-worldcheck` | `[--lod <root>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring] [--output <file>] <scene id>` | Compose the World from packs and print its fingerprint. |
+| `ngen-worldcheck` | `[--lod <root>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring] [--replace <id>=<other>]... [--swap <id>=<other>]... [--output <file>] <scene id>` | Compose the World from packs and print its fingerprint; `--swap` adds the other pack as the id's after composing and composes again, to compare with `--replace`. |
 | `ngen-usdcheck` | `[--lod <root>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-picks <file>] [--output <file>] <scene file>` | Open the scene with OpenUSD and print its fingerprint, to compare with `ngen-worldcheck`. |
 | `ngen-packer-*` | Run by the asset server | `usd` (layer packs), `texture` (PNG/JPG to mipped RGBA8), `exr` (sky HDR + irradiance), `shader` (GLSL to SPIR-V), `copy` (bytes unchanged). |
 | `ngen-example-*` | `--frames=N --check --validation [--size=WxH] [--screenshot=PATH] [--resize-at=N]` | RHI examples; nonzero exit on a pixel mismatch or validation error. |

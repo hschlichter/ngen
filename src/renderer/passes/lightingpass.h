@@ -73,6 +73,8 @@ struct LightingInputs {
 
 // The view modes by name, in ViewMode's order: the `render.view.mode` cvar's choices.
 inline constexpr std::array<const char*, 12> viewModeNames = {"lit", "albedo", "normals", "depth", "shadowfactor", "shadowmap", "shadowuv", "worldpos", "miplevel", "cascades", "lodlevel", "hzb"};
+// What a menu shows for each, in the same order.
+inline constexpr std::array<const char*, 12> viewModeLabels = {"Lit", "Albedo", "Normals", "Depth", "Shadow Factor", "Shadow Map", "Shadow UV", "World Pos", "Mip Level", "Cascades", "LOD Level", "Depth Pyramid (occlusion)"};
 
 enum class ViewMode : int {
     Lit = 0,

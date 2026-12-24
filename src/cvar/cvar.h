@@ -121,10 +121,14 @@ private:
 class Enum : public Value {
 public:
     Enum(std::string name, std::vector<std::string> choices, size_t defaultIndex, std::string description);
+    // With a label per choice, what a menu shows for it ("Shadow Factor" for shadowfactor); the name is still what is set and read.
+    Enum(std::string name, std::vector<std::string> choices, std::vector<std::string> choiceLabels, size_t defaultIndex, std::string description);
     auto get() const -> size_t;
     auto choice() const -> const std::string&;
     auto set(size_t index) -> std::expected<void, std::string>;
     auto choices() const -> const std::vector<std::string>& { return names; }
+    // A choice's label, its name when it has none.
+    auto label(size_t index) const -> const std::string&;
 
     auto type() const -> Type override { return Type::Enum; }
     auto text() const -> std::string override { return choice(); }
@@ -134,6 +138,7 @@ public:
 
 private:
     std::vector<std::string> names;
+    std::vector<std::string> labels; // empty, or one per choice
     size_t value;
     size_t defaultValue;
 };

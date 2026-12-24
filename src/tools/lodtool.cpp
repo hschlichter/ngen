@@ -22,18 +22,15 @@ auto kindName(const LodHeuristic& heuristic) -> std::string {
     return heuristic.type;
 }
 
-// Every heuristic a root names, the one used marked: "distance [49.3, 70.8]* | screen [0.25]"; the thresholds as the view picks with them,
-// before the bias.
-auto heuristicText(const std::vector<LodHeuristic>& heuristics, int32_t used, const std::string& key, const LodTuning& tuning) -> std::string {
+// Every heuristic a root names, the one used marked: "distance [49.3, 70.8]* | screen [0.25]"; the thresholds as authored, before the bias.
+auto heuristicText(const std::vector<LodHeuristic>& heuristics, int32_t used) -> std::string {
     std::string text;
     for (size_t h = 0; h < heuristics.size(); h++) {
-        const auto* override = lodOverrideOf(tuning, key, (uint32_t) h);
-        const auto& thresholds = override != nullptr && override->thresholds ? *override->thresholds : heuristics[h].thresholds;
         std::string list;
-        for (float threshold : thresholds) {
+        for (float threshold : heuristics[h].thresholds) {
             list += std::format("{}{:g}", list.empty() ? "" : ", ", threshold);
         }
-        text += std::format("{}{} [{}]{}{}", text.empty() ? "" : " | ", kindName(heuristics[h]), list, override != nullptr ? " tuned" : "", (int32_t) h == used ? "*" : "");
+        text += std::format("{}{} [{}]{}", text.empty() ? "" : " | ", kindName(heuristics[h]), list, (int32_t) h == used ? "*" : "");
     }
     return text;
 }
@@ -263,7 +260,7 @@ auto buildLodRows(const ViewScene& scene, LodToolState& state) -> void {
         LodShape shape;
         shape.toWorld = root.worldTransform;
         if (used >= 0) {
-            auto tuned = tunedLodHeuristic(root.heuristics[(size_t) used], lodOverrideOf(tuning, root.key, (uint32_t) used), tuning);
+            auto tuned = tunedLodHeuristic(root.heuristics[(size_t) used], tuning);
             shape = shapeOf(tuned, root.worldTransform, metersPerUnit);
         }
         rows.push_back({
@@ -271,9 +268,8 @@ auto buildLodRows(const ViewScene& scene, LodToolState& state) -> void {
             .depth = root.depth,
             .levels = root.levels,
             .levelPayloads = root.levelPayloads,
-            .heuristic = heuristicText(root.heuristics, used, root.key, tuning),
+            .heuristic = heuristicText(root.heuristics, used),
             .key = root.key,
-            .overridden = tuning.overrides.contains(root.key),
             .defaultIndex = root.defaultIndex,
             .desired = root.desired,
             .drawn = root.drawn ? (int32_t) *root.drawn : -1,
@@ -310,9 +306,8 @@ auto buildLodRows(const ViewScene& scene, LodToolState& state) -> void {
             .group = (int32_t) g,
             .depth = source.depth,
             .levels = source.levels,
-            .heuristic = heuristicText(source.heuristics, used, source.key, tuning),
+            .heuristic = heuristicText(source.heuristics, used),
             .key = source.key,
-            .overridden = tuning.overrides.contains(source.key),
             .defaultIndex = group.defaultLevel,
             .desired = group.forcedLevel >= 0 ? (uint32_t) group.forcedLevel : group.defaultLevel,
             .drawn = -1,
@@ -421,16 +416,12 @@ auto inspectLodRoot(const ViewScene& scene, const CullResult& cull, const std::s
     auto levelCount = (uint32_t) levelNames.size();
     for (size_t h = 0; h < heuristics->size(); h++) {
         const auto& authored = (*heuristics)[h];
-        const auto* override = lodOverrideOf(tuning, out.key, (uint32_t) h);
         LodInspection::Heuristic entry;
         entry.kind = kindName(authored);
         entry.path = authored.path;
         entry.used = (int32_t) h == used;
-        entry.authored = authored.thresholds;
-        entry.authoredBlends = authored.blendThresholds;
-        entry.thresholds = override != nullptr && override->thresholds ? *override->thresholds : authored.thresholds;
-        entry.blendThresholds = override != nullptr && override->blendThresholds ? *override->blendThresholds : authored.blendThresholds;
-        entry.overridden = override != nullptr;
+        entry.thresholds = authored.thresholds;
+        entry.blendThresholds = authored.blendThresholds;
         if (!authored.usable()) {
             entry.why = std::format("unusable: {}", authored.unusable);
         } else if (entry.used) {
@@ -440,7 +431,7 @@ auto inspectLodRoot(const ViewScene& scene, const CullResult& cull, const std::s
         }
         if (authored.usable() && levelCount > 0) {
             entry.measure = lodMeasure(authored, toWorld, metersPerUnit, camera.eye, windowArea);
-            auto tuned = tunedLodHeuristic(authored, override, tuning);
+            auto tuned = tunedLodHeuristic(authored, tuning);
             auto pick = pickLodLevel(tuned.kind, tuned.thresholds, tuned.blendThresholds, entry.measure, levelCount, 0, tuning.hysteresis);
             entry.picks = (int32_t) pick.level;
             entry.blend = pick.blend;

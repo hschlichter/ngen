@@ -88,7 +88,8 @@ public:
     auto setPreviewTextures(PreviewTextures* previews) -> void { previewTextures = previews; }
     // Creates the passes, which register their pipelines, then inits the extensions; no pipeline exists yet. `shaders` is where they
     // come from.
-    auto init(RhiDevice* rhiDevice, AssetClient* shaders, RhiExtent2D windowExtent) -> std::expected<void, int>;
+    // Draws to the swapchain given (a window's, or an offscreen one: RhiDevice::createOffscreenSwapchain), which it owns from here.
+    auto init(RhiDevice* rhiDevice, AssetClient* shaders, RhiSwapchain* givenSwapchain) -> std::expected<void, int>;
     // Sends one request for the at-start pipelines' shaders; returns how many shaders it names. The pipelines are created as they arrive.
     auto requestShaders() -> size_t;
     // Whether a pipeline failed (its shader didn't pack, or the device couldn't create it).

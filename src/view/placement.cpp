@@ -676,7 +676,7 @@ auto ViewScene::lodGroupOf(const LodGroupInfo& info) const -> RenderLodGroup {
         return group;
     }
     // The thresholds as the view's tuning has them: an override of the authored root's, the bias, the bands dropped with blending off.
-    auto heuristic = tunedLodHeuristic(info.heuristics[(size_t) chosen], lodOverrideOf(*tuning, info.key, (uint32_t) chosen), *tuning);
+    auto heuristic = tunedLodHeuristic(info.heuristics[(size_t) chosen], *tuning);
     // A distance is measured in metres on the GPU: its thresholds and bands too.
     float scale = 1.0f;
     if (heuristic.kind == LodHeuristicKind::Distance) {

@@ -48,11 +48,14 @@ if (fence.ready()) {
 
 ## Where it sits
 
-`JobSystem::init` starts the workers in `ngen-view`'s `main` (`src/apps/view.cpp`), one fewer than the hardware threads; `JobSystemStarted` in the
+`JobSystem::init` starts the workers in `ngen-view`'s `main` (`src/apps/view.cpp`), one fewer than the hardware threads, and two in `ngen-editor`'s
+(`src/apps/editor.cpp`), whose frame runs no jobs of its own; `JobSystemStarted` in the
 log says how many. Each worker has a track in the profiler (`Worker N`), where its jobs show as zones in the Jobs group under their names, and
 an idle worker shows `Idle` slices. A thread waiting in `wait` has a `JobWait` zone, in the Jobs group too: it waits for its own frame jobs
 and runs them, which is its frame's work (the profiler's frames over budget count it; `src/profile/README.md`). The main, render and scene threads submit; nothing else in the frame changes. The users:
 
+- `ProcessSample` (`src/editor/editorprocesses.*`): the editor's Processes pane's sample of every process it lists, read from `/proc`, as a
+  background job twice a second (`src/editor/README.md`, "The tools").
 - `BufferGrowth` (`src/renderer/buffergrowth.*`): the GPU tables' next, larger buffers, as background jobs named `BufferGrowth`
   (`src/renderer/README.md`, "Growth").
 - The render thread's per-slot loops, as `parallelFor`: packing the changed instance records (`PackInstanceRange`), writing a change

@@ -9,6 +9,9 @@
 #include "rpcprotocol.h"
 #include "rpcrecords.h"
 #include "rpcserver.h"
+#include "rpctopics.h"
+
+#include <nlohmann/json.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -66,7 +69,38 @@ private:
         double ms = 0.0;     // the server's time for it: the cache check, and packing when it ran (waiting for the file's job included)
         uint64_t hash = 0;
         std::string path;
+        std::string packer; // the rule's packer, once a rule was found
         std::vector<std::string> errors;
+        // When this task ran the packer: its CPU time and peak resident memory.
+        bool ranPacker = false;
+        double cpuMs = 0.0;
+        uint64_t maxRssBytes = 0;
+    };
+
+    // A packer process running now, for the status record.
+    struct RunningPacker {
+        int pid = 0;
+        std::string asset;
+        std::string packer;
+        std::chrono::steady_clock::time_point started;
+    };
+
+    // A pack task for the packs record: one per asset id in flight (subscribe), from queued to finished.
+    struct PackTask {
+        std::string id;
+        int64_t request = 0;
+        bool forced = false;
+        // queued (waiting for a worker), checking (the cache, or the file's job held by another task), packing (its packer runs).
+        std::string state = "queued";
+        std::string packer;
+        std::chrono::system_clock::time_point queuedAt;
+        std::chrono::steady_clock::time_point startedAt;
+        double waitedMs = 0.0;
+        double ms = 0.0;
+        bool ok = false;
+        bool packed = false;
+        std::string error;
+        uint64_t hash = 0;
     };
 
     struct Subscriber {
@@ -102,6 +136,37 @@ private:
         size_t peakQueued = 0;
     };
 
+    // One step of an asset on its way through the server: queued, waiting (on the same id packing for another request), checking (a
+    // worker checks its cache), packing, up to date, packed, failed, delayed (the test aid holds its answer), streaming, sent, held (the
+    // client had it), changed (its sources changed on disk). The assets record keeps the last of them; asset.activity carries each.
+    struct ActivityStep {
+        int64_t seq = 0;
+        int64_t unixMs = 0;
+        std::string state;
+        RpcServer::ConnectionId connection = 0;
+        int64_t request = 0;
+        rpc::Json detail;
+        // The client's name when the step was taken: a client that has gone keeps it.
+        std::string client;
+        int pid = 0;
+    };
+    // An asset id asked for since the server started: its last step, what its last pack said, and its last steps, oldest first.
+    struct AssetActivity {
+        std::string state;
+        std::string outcome; // up to date, packed or failed: its last pack's
+        std::string packer;
+        uint64_t bytes = 0;                     // its packed file's, from its last answer
+        RpcServer::ConnectionId connection = 0; // the client of its last request
+        int64_t request = 0;
+        int64_t seq = 0;
+        std::deque<ActivityStep> steps;
+    };
+    // A client by the name it gave (asset.hello), or "client <connection>".
+    struct ClientName {
+        std::string process;
+        int pid = 0;
+    };
+
     auto onMessage(RpcServer::ConnectionId connection, const rpc::Json& message) -> void;
     auto onAssetRequest(RpcServer::ConnectionId connection, const rpc::Json& id, const rpc::Json& params) -> void;
     auto addRecords() -> void;
@@ -111,6 +176,15 @@ private:
     auto requestsRecord() -> rpc::Json;
     auto cacheRecord() -> rpc::Json;
     auto rulesRecord() const -> rpc::Json;
+    auto packsRecord() -> rpc::Json;
+    auto assetsRecord() -> rpc::Json;
+    // An asset took a step: kept for the assets record and published on asset.activity. With no connection the step is for the asset's
+    // last request (a worker's steps, for the request that queued the task).
+    auto activityStep(const std::string& id, const std::string& state, rpc::Json detail, RpcServer::ConnectionId connection = 0, int64_t request = 0) -> void;
+    // The JSON of a step, as the record and the topic give it.
+    static auto stepJson(const ActivityStep& step) -> rpc::Json;
+    // The pack task of an id moved on: a worker took it, or its packer started.
+    auto taskState(const std::string& id, const std::string& state, const std::string& packer) -> void;
 
     // `forceRequest` is the request that forces a repack of the asset, 0 for none.
     auto subscribe(const std::string& id, Subscriber subscriber, int64_t forceRequest) -> void;
@@ -156,6 +230,9 @@ private:
     std::filesystem::path discoveryFile;
     std::atomic<int64_t> nextRequest{1};
     std::atomic<uint64_t> packerRuns{0};
+    std::atomic<uint64_t> packerCpuUs{0}; // every packer run's CPU time
+    std::mutex packersMutex;
+    std::vector<RunningPacker> runningPackers;
 
     std::mutex inFlightMutex;
     std::unordered_map<std::string, std::vector<Subscriber>> inFlight;
@@ -179,6 +256,16 @@ private:
     std::deque<FinishedRequest> finishedRequests;
     static constexpr size_t finishedRequestsKept = 64;
 
+    // The pack tasks in flight by asset id, and the last finished ones that ran a packer or failed, oldest first; the tasks the cache answered
+    // are only counted.
+    std::mutex packsMutex;
+    std::unordered_map<std::string, PackTask> activePacks;
+    std::deque<PackTask> finishedPacks;
+    uint64_t upToDateTasks = 0;
+    uint64_t packedTasks = 0;
+    uint64_t failedTasks = 0;
+    static constexpr size_t finishedPacksKept = 200;
+
     // What each connection received, and the files watched for it (src/asset/README.md, "Change notices").
     FileWatcher watcher;
     std::mutex watchMutex;
@@ -188,6 +275,16 @@ private:
     std::unordered_map<std::string, std::vector<std::string>> filesOfAsset;
     std::unordered_map<std::string, std::unordered_set<std::string>> assetsOfFile;
     std::atomic<uint64_t> noticesSent{0};
+
+    // Each asset's steps, the clients' names; guarded by activityMutex, taken after any other lock and never before one.
+    std::mutex activityMutex;
+    std::unordered_map<std::string, AssetActivity> activity;
+    std::unordered_map<RpcServer::ConnectionId, ClientName> clientNames;
+    int64_t activitySeq = 0;
+    static constexpr size_t activityStepsKept = 32;
+    static constexpr size_t activityAssetsKept = 20000;
+    // Answers rpc.subscribe for asset.activity; created in start(), reset in stop() after rpc has stopped.
+    std::unique_ptr<RpcTopics> topics;
 
     std::mutex streamMutex;
     // The test aid's delays: options.delays at start, changed by asset.delay.set while running.

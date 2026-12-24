@@ -1,5 +1,7 @@
 #include "usdpacker.h"
 
+#include "engineattributes.h"
+
 #include "assetid.h"
 #include "meshletbuild.h"
 #include "primshapemesh.h"
@@ -77,31 +79,6 @@ auto isGeometryAttribute(const std::string& name) -> bool {
                                                 "height",
                                                 "axis"};
     return names.contains(name) || name.starts_with("primvars:");
-}
-
-// The attributes the layer pack keeps (src/asset/README.md, "The USD packer").
-auto isEngineAttribute(const std::string& name) -> bool {
-    static const std::set<std::string> names = {
-        "xformOpOrder",
-        "visibility",
-        "purpose",
-        "extentsHint",
-        "extent",
-        "thresholds",
-        "blendThresholds",
-        "projectionMethod",
-        "center", // a LODDistanceHeuristic's
-        // UsdGeomPointInstancer's per-point arrays.
-        "positions",
-        "orientations",
-        "orientationsf",
-        "scales",
-        "protoIndices",
-        "ids",
-        "invisibleIds",
-        "poleAxis", // a DomeLight_1's: which axis its lat-long image's pole is on
-    };
-    return names.contains(name) || name.starts_with("xformOp:") || name.starts_with("lod:") || name.starts_with("streaming:") || name.starts_with("inputs:");
 }
 
 auto isEngineRelationship(const std::string& name) -> bool {

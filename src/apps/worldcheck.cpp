@@ -3,7 +3,7 @@
 //
 //   ngen-worldcheck [--lod <root path>=<level>]... [--variant <prim path>:<set>=<variant>]... [--load <path>]... [--load-only <path>]...
 //                   [--unload <path>]... [--unloaded] [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring]
-//                   [--output <file>] <scene id>
+//                   [--replace <id>=<other id>]... [--swap <id>=<other id>]... [--output <file>] <scene id>
 //
 // --lod sets a LOD root's desired level before composing (the path with instances expanded); --variant sets a session variant selection;
 // --load, --load-only and --unload add load rules (All, Only, None) and --unloaded opens with no payload loaded, as ngen-usdcheck's do; --transforms adds world matrices;
@@ -11,7 +11,9 @@
 // (fingerprintPointLine); --lod-heuristics prints every LOD root's heuristics instead (fingerprintHeuristicLine); --lod-authoring prints,
 // for every LOD root reached, what of the streaming authoring contract doesn't hold (checkLodAuthoring, against the LOD root nearest above
 // it), a line per finding: the root, the rule, the boundary, the heuristic and the values. Only what the composition reaches is checked:
-// --lod a root to its finer levels to reach the roots in them. A summary and what couldn't compose go to stderr.
+// --lod a root to its finer levels to reach the roots in them. --replace composes with the other asset's layer pack in place of the id's from the
+// start; --swap composes with the id's own, then adds the other's as the id's, as a repack does, and composes again: the two print the same
+// when composing after a changed pack keeps only what the change doesn't reach. A summary and what couldn't compose go to stderr.
 // Exit codes: 0 composed, 1 the server or the scene's root failed, 3 usage.
 
 #include "assetclient.h"
@@ -28,12 +30,13 @@
 #include <print>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
 
 auto usage() -> int {
-    std::println(stderr, "usage: ngen-worldcheck [--lod <root path>=<level>]... [--variant <prim path>:<set>=<variant>]... [--load <path>]... [--load-only <path>]... [--unload <path>]... [--unloaded] [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring] [--output <file>] <scene id>");
+    std::println(stderr, "usage: ngen-worldcheck [--lod <root path>=<level>]... [--variant <prim path>:<set>=<variant>]... [--load <path>]... [--load-only <path>]... [--unload <path>]... [--unloaded] [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring] [--replace <id>=<other id>]... [--swap <id>=<other id>]... [--output <file>] <scene id>");
     return 3;
 }
 
@@ -86,6 +89,8 @@ auto main(int argc, char** argv) -> int {
     std::vector<std::array<std::string, 3>> variants; // prim path, set, variant
     std::vector<std::pair<std::string, LoadRule>> rules;
     bool unloaded = false;
+    std::vector<std::pair<std::string, std::string>> replaced;
+    std::vector<std::pair<std::string, std::string>> swapped;
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
         if (arg == "--transforms") {
@@ -123,6 +128,13 @@ auto main(int argc, char** argv) -> int {
             rules.emplace_back(argv[++i], LoadRule::None);
         } else if (arg == "--unloaded") {
             unloaded = true;
+        } else if ((arg == "--replace" || arg == "--swap") && i + 1 < argc) {
+            std::string value = argv[++i];
+            auto equals = value.find('=');
+            if (equals == std::string::npos) {
+                return usage();
+            }
+            (arg == "--replace" ? replaced : swapped).emplace_back(value.substr(0, equals), value.substr(equals + 1));
         } else if (arg.starts_with("--") || !scene.empty()) {
             return usage();
         } else {
@@ -138,7 +150,7 @@ auto main(int argc, char** argv) -> int {
     auto bin = std::filesystem::canonical("/proc/self/exe", ec).parent_path();
     auto variant = bin.parent_path().filename().string() + "/" + bin.filename().string();
     AssetClient client;
-    if (auto connected = client.connect(variant); !connected) {
+    if (auto connected = client.connect(variant, "ngen-worldcheck"); !connected) {
         std::println(stderr, "ngen-worldcheck: {}", connected.error());
         return 1;
     }
@@ -160,37 +172,80 @@ auto main(int argc, char** argv) -> int {
     std::set<std::string> requested;
     size_t packs = 0;
     size_t failed = 0;
-    for (;;) {
-        std::vector<std::string> fresh;
-        for (const auto& id : composer.compose()) {
-            if (requested.insert(id).second) {
-                fresh.push_back(id);
+    // The asset fetched for an id: the other one --replace names, else the id's own.
+    auto sourceOf = [&replaced](const std::string& id) {
+        auto found = std::ranges::find_if(replaced, [&id](const auto& pair) { return pair.first == id; });
+        return found == replaced.end() ? id : found->second;
+    };
+    // Composes until nothing more is needed; false when the scene itself failed. `report`: the first compose's stats go to stderr.
+    auto composeAll = [&](bool report) -> bool {
+        for (;;) {
+            std::vector<std::string> fresh;
+            auto needed = composer.compose();
+            if (std::exchange(report, false)) {
+                const auto& stats = composer.stats();
+                std::println(stderr, "ngen-worldcheck: after the swap, {} contents released{}, {} levels and {} prototypes composed again, {} held", stats.invalidated, stats.allDropped ? " (every one: a layer's own fields changed)" : "", stats.levelsComposed, stats.prototypesComposed, stats.levelsHeld + stats.prototypesHeld);
+            }
+            for (const auto& id : needed) {
+                if (requested.insert(id).second) {
+                    fresh.push_back(id);
+                }
+            }
+            if (fresh.empty()) {
+                return true;
+            }
+            std::vector<std::string> sources;
+            for (const auto& id : fresh) {
+                sources.push_back(sourceOf(id));
+            }
+            client.request(sources);
+            client.wait(sources);
+            for (const auto& id : fresh) {
+                auto source = sourceOf(id);
+                auto asset = client.take(source);
+                if (!asset) {
+                    failed++;
+                    std::println(stderr, "ngen-worldcheck: {} failed", source);
+                    for (const auto& line : client.errors(source)) {
+                        std::println(stderr, "  {}", line);
+                    }
+                    composer.markFailed(id);
+                    if (id == scene) {
+                        return false;
+                    }
+                    continue;
+                }
+                packs++;
+                if (auto error = composer.addPack(id, asset->bytes)) {
+                    failed++;
+                    std::println(stderr, "ngen-worldcheck: {}", *error);
+                }
             }
         }
-        if (fresh.empty()) {
-            break;
+    };
+    if (!composeAll(false)) {
+        return 1;
+    }
+    if (!swapped.empty()) {
+        std::vector<std::string> sources;
+        for (const auto& [id, other] : swapped) {
+            sources.push_back(other);
         }
-        client.request(fresh);
-        client.wait(fresh);
-        for (const auto& id : fresh) {
-            auto asset = client.take(id);
+        client.request(sources);
+        client.wait(sources);
+        for (const auto& [id, other] : swapped) {
+            auto asset = client.take(other);
             if (!asset) {
-                failed++;
-                std::println(stderr, "ngen-worldcheck: {} failed", id);
-                for (const auto& line : client.errors(id)) {
-                    std::println(stderr, "  {}", line);
-                }
-                composer.markFailed(id);
-                if (id == scene) {
-                    return 1;
-                }
-                continue;
+                std::println(stderr, "ngen-worldcheck: {} failed", other);
+                return 1;
             }
-            packs++;
             if (auto error = composer.addPack(id, asset->bytes)) {
-                failed++;
                 std::println(stderr, "ngen-worldcheck: {}", *error);
+                return 1;
             }
+        }
+        if (!composeAll(true)) {
+            return 1;
         }
     }
     auto composed = std::chrono::steady_clock::now();

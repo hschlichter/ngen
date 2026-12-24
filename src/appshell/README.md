@@ -2,10 +2,10 @@
 
 `appshell` runs a windowed tool: the window, Dear ImGui with the tools' style, the frame loop, the RPC endpoint with its console and records,
 the `--script` clock, screenshots, the panes and their layout kept between runs, and back and forward. A tool brings its data and its drawing.
-`ngen-code` and `ngen-introspect` run in it; ngen-view keeps its own loop on the renderer.
+`ngen-code`, `ngen-introspect` and `ngen-editor` run in it; ngen-view keeps its own loop on the renderer.
 
-The shell draws through a backend. `WindowBackendSdl` draws with SDL's renderer, which needs no GPU device; a Vulkan backend comes when a tool
-needs a 3D viewport. The widgets a tool draws with (a canvas, a text view) are in [`src/uiwidgets`](../uiwidgets/README.md), and the look is in
+The shell draws through a backend. `WindowBackendSdl` draws with SDL's renderer, which needs no GPU device. A tool shows pixels it got from
+elsewhere as a texture the backend makes (`Shell::createTexture`): the editor's 3D View pane shows a hosted view's frames that way. The widgets a tool draws with (a canvas, a text view) are in [`src/uiwidgets`](../uiwidgets/README.md), and the look is in
 [`src/uistyle`](../uistyle/README.md).
 
 ## Rules
@@ -21,6 +21,11 @@ needs a 3D viewport. The widgets a tool draws with (a canvas, a text view) are i
 ## One frame
 
 ![One frame of the app shell, top to bottom: SDL's events; the endpoint's drain runs the RPC calls that arrived; Tool::update polls the tool's background work and says Starting, Ready or Failed; the script's commands due at this ready frame run; the backend and ImGui begin a frame; Tool::draw draws the main window and the panes through PaneSet::drawPane; PaneSet::endFrame notes which panes were drawn and docked; ImGui renders and the backend draws it; a requested screenshot is written; the frame is presented; and the ready frame counts up when the tool is ready and its clock runs. Before the first frame the shell starts SDL, ImGui, uistyle, the backend, the shared commands, the tool, the layout file and the endpoint; after the last it saves the layout and stops.](../../screenshots/appshell_frame.svg)
+
+**In the profiler** (`src/profile/README.md`) a frame is marked at the top of the loop, and its steps are zones on the Main track:
+`ShellIdle` (group Wait: the idle wait, "Idle" below), `ShellCalls` (the drain), `ShellNewFrame`, `ImGuiRender`, `ShellRender` (the backend drawing ImGui's lists) and `ShellPresent` (group Wait:
+it waits for the display's refresh while vsync holds it), with the tool's own zones inside `Tool::update` and `Tool::draw`. A tool's `zones`
+record then says where a frame's time goes while it runs.
 
 A run starts the window and ImGui, then `Tool::start`, where the tool registers its methods, records, console commands and panes. The
 endpoint starts after that, so the first call finds everything registered. `Shell::run` returns 0, 1 when a screenshot failed or a scripted
@@ -70,17 +75,43 @@ int main(int argc, char** argv) {
 | `History` | back, forward, what each would select, the position and count | the arrows, the mouse's back and forward buttons, Alt+Left and Alt+Right, `app.history.*` |
 | `SelectionHistory<Id>` | the id of each selection | keeps the last 200; a new selection drops those ahead (`history.h`, header-only) |
 
+What the shell gives a tool beside the panes:
+
+- `Shell::createTexture`, `updateTexture`, `destroyTexture`: a texture of the backend's, filled from the CPU, that ImGui draws as an image. The
+  pixels are BGRA, 8 bits a channel, sRGB-encoded, as the backend takes them (SDL's `ARGB8888`). A texture lives until `destroyTexture`; the
+  backend frees those left when it stops.
+- `Shell::frameEvents`: the SDL events of this frame, for a tool that forwards input (the 3D View pane).
+- `Shell::rpcPort`: the endpoint's port, for a tool that tells a child process where it is.
+
 ## Panes
 
 A pane is one of the tool's docked windows. `PaneDock` says where it docks when a layout is built: `Left` or `Right` (beside the centre, by its
-`extent` in pixels), `Centre`, or `Below` the first open pane named in `under`. Panes on the same side share a node as tabs; the first open one
+`extent` in pixels), `Centre`, or `Below` the first open pane named in `under`. Panes on the same side share a node as tabs, and so do Below
+panes with the same `under` (ngen-editor's LOD, Streaming and Assets under its 3D View); the first open one
 is in front, and `bringToFront` picks another. A pane closed and opened again docks where it was when it was closed docked. A pane with no open
 flag has no close button (ngen-code's canvas).
 
 **The layout is kept between runs** in Dear ImGui's ini file: the windows and dock nodes as ImGui writes them, and a section of the shell's own,
 `[Ngen<Name>][Panes]`, with which panes are open. A person's run keeps it in `ShellOptions::defaultLayoutFile`; a scripted run keeps none
 unless `--layout` names one. When the ini file holds the dockspace's node, the panes open where they were and the shell logs `LayoutRestored`;
-otherwise it builds the layout from the descriptions. *Reset* (`app.layout.reset`) builds it again. The shell logs `LayoutSaved` at the end.
+a pane the file has no window for (one newer than the file) docks where it starts, as a pane opened again does. Otherwise the shell builds
+the layout from the descriptions. *Reset* (`app.layout.reset`) builds it again. The shell logs `LayoutSaved` at the end.
+
+## Idle
+
+A tool nobody touches doesn't draw at the display's rate. `ShellPacing` (`shellpacing.*`), at the top of the loop, keeps the shell *active*
+while a reason holds: `input` (an event, or a mouse button held) and `typing` (a text field has the keyboard) hold it for `idleAfter`
+seconds (1) after the last; `call` (a call to a method not marked `reads` ran) and `tool` (`Tool::wantsFrame`: the editor's new frame
+from its view, its stage at work) hold only the next frame. With none, the shell is *idle*: it waits on SDL's queue and draws `idleFps`
+frames a second (10), so live data (a console's lines, a process's graph) still moves. Input ends the wait at once. A call the endpoint
+queues wakes it too (`RpcEndpoint::setOnQueued` pushes an event of the pacing's own, which the frame's events leave out); the wait answers
+the calls queued (`RpcEndpoint::drainWoken`), and draws a frame only when one wasn't a read, so an agent reading records costs no frames. `Shell::wake` ends the wait from any
+thread. A scripted run (`--script`, `--frames`) isn't paced: its frames are its clock.
+
+`app.pacing {idleFps?, idleAfter?}` (console `pacing [<idle fps> [<idle after seconds>]]`) sets both; 0 frames a second never idles.
+`app.window`'s `pacing` has the state (`active`, `idle`, `unpaced`), the last frame's reasons, the rates, the time since the last input, the
+frames active and idle, the frames each reason held, the waits' ends (input, call, tick) and the calls answered while idle with how many drew a
+frame. The wait is the `ShellIdle` zone (group Wait).
 
 ## Records, methods and console commands
 
@@ -88,9 +119,10 @@ Every tool in the shell answers these, beside `rpc.describe`, `rpc.ping`, `rpc.v
 
 | Method | Console | What it does |
 |---|---|---|
-| record `app.window` | | the tool, the window's size, frames drawn and the last frame's time, whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
+| record `app.window` | | the tool, the window's size, frames drawn and the last frame's time, the window as the OS has it (`focused`: it has the keyboard; `minimized`; `occluded`: hidden behind others), its `pacing` ("Idle", above), whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
 | `app.pane {name, open?}` | `pane <name> [open\|close]` | shows or hides a pane; without `open`, toggles it. An unknown name fails and lists the panes |
 | `app.layout.reset` | `layout-reset` | builds the starting layout again |
+| `app.pacing {idleFps?, idleAfter?}` | `pacing [<idle fps> [<idle after seconds>]]` | sets how the shell idles ("Idle", above); answers `app.window`'s `pacing` |
 | `app.screenshot {path}` | `screenshot <path>` | writes the next frame as a PNG |
 | `app.history.back`, `app.history.forward` | `go-back`, `go-forward` | goes back or forward; fails when the tool keeps no history or there is nothing to go to |
 | `introspect.record {name, path?}` | `record <record> [path]` | appends `{record, frame, value}` to a file as one JSON line, or logs it |
@@ -107,7 +139,7 @@ Every tool in the shell answers these, beside `rpc.describe`, `rpc.ping`, `rpc.v
 | File | What it holds |
 |---|---|
 | `appshell.*` | `ShellOptions`, `takeShellFlag`, `Tool`, `ToolState`, `History`, `drawHistoryArrows`, `beginMainWindow`, `Shell` and its loop |
-| `windowbackend.h`, `windowbackendsdl.*` | the backend interface; SDL's renderer, its ImGui backends and the PNG writer |
+| `windowbackend.h`, `windowbackendsdl.*` | the backend interface; SDL's renderer, its ImGui backends, the textures a tool fills, and the PNG writer |
 | `panes.*` | `PaneDesc`, `PaneDock`, `PaneSet`: the dock layout, the buttons, the ini section, the panes' record |
 | `history.h` | `SelectionHistory<Id>`, header-only and without ImGui, so a tool's state without ImGui keeps it |
 | `shellcommands.cpp` | `app.window`, `app.*`, `introspect.record` and their console words |

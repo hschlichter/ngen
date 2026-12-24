@@ -6,6 +6,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <optional>
+#include <string>
+#include <vector>
 
 // The view's vertical field of view; the projection is the renderer's (projection.h).
 inline constexpr float cameraFovDegrees = 45.0f;
@@ -52,4 +54,39 @@ struct Camera {
     auto orbit(glm::vec3 pivot, float yawDegrees, float pitchDegrees) -> void;
     // Move toward the pivot (positive steps) or away from it, each step 15% of the distance, never through it.
     auto dolly(glm::vec3 pivot, float steps) -> void;
+};
+
+// A named camera pose: position x, y, z (world units), yaw and pitch (degrees), as the --camera flag gives them.
+struct CameraBookmark {
+    std::string name;
+    float pose[5] = {};
+};
+
+// The view's camera bookmarks, kept in a text file next to the scene (`<scene>.cameras.txt`, one "name x y z yaw pitch" per line): read when
+// the path is set, written on every change. The Camera window and view.camera.bookmark* use them. Without a path they last as long as the
+// view.
+class CameraBookmarks {
+public:
+    // Reads the bookmarks of this file; an empty path keeps them in memory only.
+    auto setPath(std::string path) -> void;
+    auto path() const -> const std::string& {
+        return file;
+    }
+    auto list() const -> const std::vector<CameraBookmark>& {
+        return bookmarks;
+    }
+    // Adds the camera's pose under a name (spaces become underscores); a bookmark of the same name is replaced. Returns what was added.
+    auto add(const std::string& name, const Camera& camera) -> CameraBookmark;
+    // Removes the bookmark of this name; false when there is none.
+    auto remove(const std::string& name) -> bool;
+    // The bookmark of this name; null when there is none.
+    auto find(const std::string& name) const -> const CameraBookmark*;
+    // Moves the camera to a bookmark's pose.
+    static auto apply(Camera& camera, const CameraBookmark& bookmark) -> void;
+
+private:
+    auto save() const -> void;
+
+    std::string file;
+    std::vector<CameraBookmark> bookmarks;
 };

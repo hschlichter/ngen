@@ -6,11 +6,15 @@
 #include "rpcrecords.h"
 #include "rpcregistry.h"
 #include "sessionscript.h"
+#include "shellpacing.h"
 #include "windowbackend.h"
+
+#include <SDL3/SDL_events.h>
 
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -91,6 +95,9 @@ public:
     virtual auto clockRuns() const -> bool;
     // Between ImGui::NewFrame and ImGui::Render.
     virtual auto draw(Shell& shell) -> void = 0;
+    // After update: true when the next frame should come at the display's rate though nothing else holds the shell active (a new frame
+    // from a process the tool shows, work in progress). Holds that one frame; the shell idles otherwise (src/appshell/README.md, "Idle").
+    virtual auto wantsFrame() const -> bool;
 };
 
 class Shell {
@@ -130,6 +137,30 @@ public:
     auto runCommand(const std::string& name, const std::string& args) -> void;
     // Writes the frame being drawn as a PNG once it is rendered.
     auto requestScreenshot(std::string path) -> void;
+    // Ends the run after this frame, as closing the window does (a tool's Quit).
+    auto requestQuit() -> void {
+        quitRequested = true;
+    }
+    // This frame's SDL events, as ImGui got them, for a pane that passes them on (the editor's 3D View to the view it hosts).
+    auto frameEvents() const -> std::span<const SDL_Event> {
+        return events;
+    }
+    // The port the shell's RPC endpoint listens on; 0 before it started.
+    auto rpcPort() const -> uint16_t {
+        return endpoint.port();
+    }
+    // Textures a tool fills from the CPU (WindowBackend::createTexture), while the window runs; the backend frees those left when it stops.
+    auto createTexture(uint32_t width, uint32_t height) -> ImTextureID;
+    auto updateTexture(ImTextureID texture, const void* pixels, uint32_t pitch) -> bool;
+    auto destroyTexture(ImTextureID texture) -> void;
+    // Whether the shell idles: nothing held it active, so it draws its idle frames a second.
+    auto idle() const -> bool {
+        return pacing.idle();
+    }
+    // Any thread: ends the shell's idle wait, so a frame comes now rather than at the next idle frame.
+    auto wake() -> void {
+        pacing.wake();
+    }
     // Frames counted since the tool was ready, as the script's clock counts them.
     auto readyFrames() const -> uint64_t {
         return readyFrame;
@@ -151,14 +182,22 @@ private:
     ConsoleCommands consoleCommands;
     RpcRecords rpcRecords;
     RpcEndpoint endpoint;
+    ShellPacing pacing;
     SessionScript script;
     std::vector<std::string> screenshots;
     uint64_t readyFrame = 0;
     PaneSet paneSet;
     History* selections = nullptr;
+    bool quitRequested = false;
+    std::vector<SDL_Event> events;
+    WindowBackend* activeBackend = nullptr;
     // For app.window: the window's size in pixels, the frames drawn and the last frame's time, whether the tool is ready, the clock runs.
     int windowWidth = 0;
     int windowHeight = 0;
+    // The window as the OS has it, read each frame: it has the keyboard; it is minimized; it is hidden behind other windows.
+    bool windowFocused = false;
+    bool windowMinimized = false;
+    bool windowOccluded = false;
     uint64_t framesDrawn = 0;
     double frameMs = 0.0;
     bool toolReady = false;

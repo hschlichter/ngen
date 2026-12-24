@@ -71,6 +71,7 @@ assets/streamtest-world
 .ngen-assets/
 .ngen-discovery/
 .ngen-code/
+.ngen-editor/
 .ngen-introspect/
 
 # The local OpenUSD build, made from the external/openusd submodule

@@ -28,6 +28,16 @@ Don't change the set variant unless asked; it is shared with the human's session
 
 ## Run headless
 
+Every run happens in the repository root: the view, the editor, the asset server and `introspect` alike. Assets the run needs that the test
+didn't name (the shaders, a scene's textures) are only there. Use the asset server already running there for the variant
+(`./ngen-cli introspect list`); start one only when none is, and never a second one for the same variant. If the running one is out of
+date, restart it, the user's included: stop it by pid and start it again in the root with the same command. It is out of date when the
+change is to `pack.cpp` or anything under `src/asset/`, or when its binary was rebuilt since it started (`ls -l /proc/<pid>/exe` ends in
+`(deleted)`) and the run depends on what changed. What a run writes that isn't the
+engine's (logs, screenshots, scripts, layouts) goes to `/tmp` or the session scratchpad. An editor run writes its edits layer in the root
+(`.ngen-editor/edits/<scene>`): edit only the test scenes below, never a scene the user has open, and discard the edits at the end
+(`scene.discard`).
+
 ngen-view needs its variant's asset server running in the same working directory (they find each other through `.ngen-discovery/` there, and
 asset ids are relative to it); without one it exits at start-up. Start it once in the background from the repository root and leave it running
 across runs (it packs only what a view requests, and caches the result in `.ngen-assets/`):
@@ -35,11 +45,15 @@ across runs (it packs only what a view requests, and caches the result in `.ngen
 ```sh
 ./ngen-cli asset-server > /tmp/asset-server.log 2>&1 &        # the set variant's server; leave it running
 ./ngen-cli introspect log --until-exit=view --output=/tmp/log.jsonl & log=$!   # first; records until the view has exited
-SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> --frames=200
+./ngen-cli view --headless <scene> --frames=200
 wait $log                                                     # the log file is written when the view has gone
 ```
 
-Rebuild and restart the asset server after changing `pack.cpp` or anything under `src/asset/server/`. `./ngen-cli introspect get asset status`
+`--headless` renders with no window: the device has no surface, and the frames go to images the view owns (an offscreen swapchain) at the
+window's size, 2560x1440, byte-identical to a window's. It needs no SDL video driver. `SDL_VIDEODRIVER=offscreen` is for the tools that draw
+with SDL (ngen-editor, ngen-code, ngen-introspect) and the RHI examples.
+
+Rebuild and restart the asset server after changing `pack.cpp` or anything under `src/asset/` (above). `./ngen-cli introspect get asset status`
 shows what it is doing (also `rules`, `cache`, `requests`, `clients`); with servers for several variants running, name one by pid (`asset:<pid>`,
 from `./ngen-cli introspect list`).
 
@@ -64,7 +78,7 @@ from `./ngen-cli introspect list`).
 `ngen-view` takes session flags so a run can be looked at, not only grepped:
 
 ```sh
-SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> --frames=30 \
+./ngen-cli view --headless <scene> --frames=30 \
   --camera=2,1.5,2,-135,-20 --view=normals --overlay=grid=off \
   --screenshot=/tmp/shot.png --script=/tmp/records.txt --fail-on-validation
 ```
@@ -95,9 +109,9 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> --frames=30 \
   and a page of its children, logged as `PrimQueried`; `view.prims.get/children` answer with them), `variant <path> <set> <variant>` and
   `variant-reset [<path> <set>]` (a session variant selection), `load <path> [only]`, `unload <path>`, `load-reset [<path>]` and
   `load-policy all|none` (payload load rules, as `UsdStageLoadRules`; `--unloaded` opens with none loaded; `view.payload.*` and `view.variant.*` also take `paths`; `view.prims.*` give each payload's `payloadState`; `view.prims.get` also transforms, visibility and purpose in force, binding, material and light inputs, LOD state, instancer prototypes and `drawn`),
-  `hierarchy-inspect <path>` (the Hierarchy window at a prim; `window hierarchy` opens it), `hierarchy-select <path>...` (several selected
-  there, as Ctrl-click does); the `sessionopinions` and `hierarchywindow` records,
-  `lod <LOD root path> <level>` (the level a LOD root wants; loads it), `lod-reset <LOD root path>` (back to its default), `lod-heuristic on|off` (the LOD heuristic; on by default), `lod-prefer distance|screen|authored` (which heuristic a LOD root naming several measures by; distance first by default), the LOD tuning (session opinions, never saved: `lod-thresholds <root> [h=<i>] <t>…` and `lod-blend-thresholds …` for every placement of that authored root, `lod-override-reset [<root>]`, `lod-bias <f>`, `lod-hysteresis <fraction>`, `lod-blending on|off`), `lod-show labels|gizmo|gizmo-all|flash on|off`, `lod-show color level|depth` (the LOD tool's layers; `view lodlevel` is the level view; the `lodtool` record inspects the root at or above the selection, `view.lod.inspect {root}` any root), `fly <camera path prefix> <speed m/s>` (fly the camera through the scene's cameras with that prefix, in path order: `fly /cameras/flight_ 30` on the streaming test world; the script holds while it flies; a measurement, its numbers depend on build, cache and machine), `fly-stop`, the debug camera (`debug-camera on|off|place`, `debug-camera control main|debug`, `debug-camera lod|cull|shadows main|debug`, `debug-camera trail on|off|clear`: the view renders from it while the main camera, which `camera`, `camera-use` and `fly` move, drives LOD and streaming, culling and the shadow cascades, each switchable to the debug camera; `camera x,y,z,yaw,pitch debug` places it; the `status` record's `debugCamera`), the camera modes (`camera-follow on|off`, `camera-follow height <m>`: the eye kept that height above the highest drawn surface under it; `camera-orbit x,y,z yaw pitch [debug]`; the `status` record's `cameraModes`), `streaming-reset` (zero the `streaming` record's measured totals), the Streaming tool (`window streaming`, `streaming-show bounds|rings|rings-all|labels on|off`, `debugview streaming`, `lod-unload-thresholds <root> [h=<i>] <t>…`; the `streamingtool` record inspects the streaming root at or above the selection, `view.streaming.inspect {root}` any root; `--show-ui` puts the windows in screenshots) and `cull on|off|freeze|unfreeze|show|hide`
+  `world-inspect <path>` (the World window at a prim; `window world` opens it), `world-select <path>...` (several selected
+  there, as Ctrl-click does); the `sessionopinions` and `worldwindow` records,
+  `lod <LOD root path> <level>` (the level a LOD root wants; loads it), `lod-reset <LOD root path>` (back to its default), `lod-heuristic on|off` (the LOD heuristic; on by default), `lod-prefer distance|screen|authored` (which heuristic a LOD root naming several measures by; distance first by default), the LOD debug settings (session opinions, never saved: `lod-bias <f>`, `lod-hysteresis <fraction>`, `lod-blending on|off`; thresholds and radii are edited in ngen-editor's LOD and Streaming panes, `attr <prim> thresholds <json>` in an editor script), `lod-show labels|gizmo|gizmo-all|flash on|off`, `lod-show color level|depth` (the LOD tool's layers; `view lodlevel` is the level view; the `lodtool` record inspects the root at or above the selection, `view.lod.inspect {root}` any root), `fly <camera path prefix> <speed m/s>` (fly the camera through the scene's cameras with that prefix, in path order: `fly /cameras/flight_ 30` on the streaming test world; the script holds while it flies; a measurement, its numbers depend on build, cache and machine), `fly-stop`, the debug camera (`debug-camera on|off|place`, `debug-camera control main|debug`, `debug-camera lod|cull|shadows main|debug`, `debug-camera trail on|off|clear`: the view renders from it while the main camera, which `camera`, `camera-use` and `fly` move, drives LOD and streaming, culling and the shadow cascades, each switchable to the debug camera; `camera x,y,z,yaw,pitch debug` places it; the `status` record's `debugCamera`), the camera modes (`camera-follow on|off`, `camera-follow height <m>`: the eye kept that height above the highest drawn surface under it; `camera-orbit x,y,z yaw pitch [debug]`; the `status` record's `cameraModes`), `streaming-reset` (zero the `streaming` record's measured totals), the Streaming tool (`window streaming`, `streaming-show bounds|rings|rings-all|labels on|off`, `debugview streaming`; the `streamingtool` record inspects the streaming root at or above the selection, `view.streaming.inspect {root}` any root; `--show-ui` puts the windows in screenshots) and `cull on|off|freeze|unfreeze|show|hide`
   (frustum culling toggle, frozen frustum, red/green AABB overlay), `prepass on|off` (depth prepass), `occlusion on|off` (two-phase occlusion culling, on by default; runs the prepass, from the culling camera into its own depth while a debug camera renders or the frustum is frozen), `aa on|off` (anti-aliasing; off to compare images pixel for pixel, a LOD fade's dither unblurred) and
   `ambient sky=r,g,b ground=r,g,b|reset` (hemisphere ambient), `gpuscene budget=<MiB>,limit=<MiB>` (upload budget, geometry pool limit),
   `sampler aniso=8,bias=0,minlod=0,mip=linear|nearest` (material sampler), `shadow cascades=3,tile=1024,lambda=0.5,pcf=on|off,distance=200`
@@ -134,7 +148,7 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> --frames=30 \
 A running ngen-view answers RPC calls (`src/rpc/README.md`). Every console command is also a method, and records return their JSON directly:
 
 ```sh
-SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> &          # keeps running; no --frames
+./ngen-cli view --headless <scene> &          # keeps running; no --frames
 ./ngen-cli introspect list                                     # wait until it's listed; every process and its records
 ./ngen-cli introspect get view status                          # frame, scene, selection, camera, purposes
 ./ngen-cli introspect get view culling                         # also scene, assets, profile, render, memory, counters
@@ -149,6 +163,43 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli view <scene> &          # keeps running; no
 - Offline `--script` runs stay the default for reproducible verification; live calls are for investigating interactively.
 - With several views running, `view` is ambiguous: use `view:<pid>` from `ngen-cli introspect list`.
 - Exit codes: 0 ok, 1 the call returned an error (printed as JSON), 2 no endpoint.
+
+## Editing the scene
+
+Scene edits go through `ngen-editor` (`src/editor/README.md`), never by writing the scene's files: every edit is a method, with undo. Autosave
+writes the edit target layer at once, so edit a copy of a tracked test scene, or a layer that sublayers it.
+
+```sh
+SDL_VIDEODRIVER=offscreen ./ngen-cli editor assets/three_cubes.usda &                  # starts its hosted view; its port: .ngen-discovery/editor-<pid>.json
+./ngen-cli introspect call editor prim.setTransform '{"prim":"/World/Cube","translate":[0,3,0]}'
+./ngen-cli introspect call view view.transform '{"prim":"/World/Cube"}'                # the hosted view's value, once the layer is repacked
+./ngen-cli introspect call view view.translate '{"prim":"/World/Cube","offset":[1,0,0]}'  # as a gizmo release: the editor authors it
+./ngen-cli introspect get view notices                                                  # releases and selections published, local opinions held and dropped
+./ngen-cli introspect call editor edit.undo
+```
+
+A script drives the editor alone: `ngen-editor <scene> --script=FILE` with `select`, `transform <prim> x y z`, `visible <prim> on|off`, `undo`,
+`redo`, `save`, `record editor <file>` and `screenshot <file>` lines.
+
+The editor starts its own 3D view, a hosted ngen-view (`--host`, `src/editor/README.md` "The 3D View"); like any view, it needs the asset
+server running in the directory. The view needs a Vulkan device; the editor doesn't. The hosted view is a view like any other to `introspect`
+(`view:<pid>`; its pid is in the editor's `viewpane` record), so it is driven by its own methods. Offscreen, give the editor SDL's software
+renderer: SDL's GPU renderer has no vsync there, so the editor's loop spins and takes the GPU from the view (frames of 215 ms where 60 is
+normal). Use a fresh `--layout` so the 3D View pane has its starting size.
+
+```sh
+SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=software ./ngen-cli editor assets/three_cubes.usda --layout=/tmp/x.ini --validation &
+./ngen-cli introspect get editor viewpane                                               # state, pid, the frame shown, frames shown and skipped
+./ngen-cli introspect get editor plots                                                  # "3D View frame interval ms", "3D View input to frame ms"
+./ngen-cli introspect call editor viewpane.resize '{"width":2560,"height":1440}'        # the standalone window's size, to compare pictures
+./ngen-cli introspect call view:<pid> view.camera.set '{"x":8,"y":4,"z":6,"yaw":-140,"pitch":-20}'
+./ngen-cli introspect call view:<pid> view.screenshot '{"path":"/tmp/hosted.png"}'      # byte-identical to a standalone --screenshot
+./ngen-cli introspect call view:<pid> view.host.input '{"events":[{"k":"down","x":300,"y":200,"button":1},{"k":"up","x":300,"y":200,"button":1}]}'
+kill -SEGV <pid>                                                                        # the editor stands; viewpane says signal 11
+./ngen-cli introspect call editor viewpane.reconnect                                    # a new view, at the camera of the last frame
+```
+
+The editor's stage loads every payload: don't open the streaming test world in it on this machine while a view holds it too.
 
 ## Inspect
 

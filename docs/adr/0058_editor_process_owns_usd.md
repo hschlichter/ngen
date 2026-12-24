@@ -4,7 +4,8 @@ Date: 2026-10-13
 
 ## Status
 
-Proposed
+Proposed; the editor owning USD and the selection, and gizmo edits as local opinions, accepted in [ADR 98](0098_editor_owns_the_stage_edits_reach_views_as_saved_layers.md),
+where edits reach views as saved layers. The deltas stay proposed.
 
 From [plan_editor_split.md](../plan_editor_split.md), still a draft. Only its precondition holds: the editor code sits unchanged and unbuilt in
 `src/editor/`. The roadmap (2026-10-14/15) narrowed the first step to a minimal editor without deltas; see Verification.

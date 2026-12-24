@@ -1,6 +1,7 @@
 # Widgets
 
-`uiwidgets` holds the widgets a tool draws with: a canvas the mouse zooms and drags, and a text view whose rows the mouse selects. Each draws
+`uiwidgets` holds the widgets a tool draws with: a canvas the mouse zooms and drags, a text view whose rows the mouse selects, and icon
+buttons. Each draws
 with Dear ImGui into the window a tool is in, so ngen-view's windows can use them as well as the tools in the
 [app shell](../appshell/README.md). `ngen-code` draws its graph on the canvas and its code pane in the text view.
 
@@ -49,9 +50,26 @@ the height the clipper is given. A drag or a Shift-click selects rows, Escape cl
 drag past the view's top or bottom scrolls a line a frame. `TextSelection` keeps the first and last row (from 1; 0 is none), the anchor, and a
 key naming what the rows are: a new key clears the selection.
 
-One frame: `begin(id)`, `scrollToRow` when the tool moves the view, `rows(count, selection, background, foreground)` (the selection's fill
-between the two), `select(selection, key)`, which returns the `CopyRequest`, then `end()`. `drawSelectionBar` draws the count of rows selected and
+One frame: `begin(id, size)`, `scrollToRow` when the tool moves the view, `rows(count, selection, background, foreground)` (the selection's fill
+between the two), `select(selection, key, menu)`, which returns the `CopyRequest`, then `end()`. A tool whose rows have no location names the
+right click's two copies itself (`CopyMenu`: the editor's Console copies the lines as shown, or the events as JSON). `drawSelectionBar` draws the count of rows selected and
 a Copy button for the tool's toolbar.
+
+## Icons
+
+`Icon` names an icon drawn as lines and shapes into the draw list, in the text colour, at any size, so no font or image file holds it:
+`Windows` (two windows), `Overlays` (three stacked layers), `ViewMode` (a sphere half in shadow), `Reconnect` (a circular arrow), `Disconnect` (a plug pulled from its socket), and the
+gizmo tools': `Select` (a mouse pointer), `Move` (arrows to the four sides), `Rotate` (an orbit round an upright axis) and `Scale` (a small
+box in a large one, an arrow between their corners). A prim's kind: `Xform` (three axes), `Scope` (a folder), `Prim` (a hollow diamond, no
+type), `Mesh` (a cube), `Subset` (a square a quarter filled), `Instancer` (four small squares), `Material` (a sphere), `Shader` (a node),
+`Light` (a sun), `Camera` (a film camera), `Lod` (three bars, each shorter). States and actions: `Eye`, `EyeClosed`, `Payload` (a box with an
+arrow into it) and `Revert` (a curved arrow back). Layers and their changes: `Layer` (a sheet with a folded corner), `EditsLayer` (a sheet
+with a pencil), `Save` (a floppy disk), `Target` (a ring round a dot) and `Stale` (a chain link broken in two). A log's list: `Follow` (an arrow down onto a line), `Clear` (a
+circle with a line across it), `Details` (a window with a panel along its bottom) and `Close` (a cross).
+`drawIcon` draws one in a square; `iconButton(id, icon, tooltip, on)` is a square button the frame's height with the icon in it, drawn pressed
+when `on`; `icon(icon, colour)` is the icon as an item in a row of text; `smallIconButton(id, icon, colour, tooltip)` a button with no frame
+the text line's height, for a row of a list or a tree. ngen-editor's toolbar uses them for the gizmo tools, its 3D View pane for the view's
+toolbar, and its Scene and Properties panes for the prims' kinds, visibility, payloads and removing an opinion. A new icon is a case in `drawIcon`, drawn in the unit square.
 
 ## Files
 
@@ -63,4 +81,5 @@ a Copy button for the tool's toolbar.
 | `labelplacer.*` | `LabelPlacer` |
 | `canvas.*` | `Canvas`, `CanvasInput`, `MinimapDesc`, `MinimapItem` |
 | `textselection.h` | `TextSelection`; no ImGui |
-| `textview.*` | `TextView`, `CopyRequest`, `drawSelectionBar` |
+| `textview.*` | `TextView`, `CopyRequest`, `CopyMenu`, `drawSelectionBar` |
+| `icons.*` | `Icon`, `drawIcon`, `iconButton` |

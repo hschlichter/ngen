@@ -286,6 +286,7 @@ auto toArray(const glm::vec3& value) -> std::array<float, 3> {
 
 cvar::Enum viewMode{"render.view.mode",
                     std::vector<std::string>(viewModeNames.begin(), viewModeNames.end()),
+                    std::vector<std::string>(viewModeLabels.begin(), viewModeLabels.end()),
                     0,
                     "What the lighting pass shows: the lit image, a G-buffer target, or a view of one of its inputs (shadows, mips, cascades, LOD levels)."};
 cvar::Int hzbLevel{"render.view.hzblevel", 0, "The level of the depth pyramid the hzb view mode shows: 0 the finest; past the last, the last.", {.min = 0, .max = 15}};

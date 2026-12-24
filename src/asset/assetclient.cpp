@@ -13,6 +13,7 @@
 #include <format>
 #include <mutex>
 #include <set>
+#include <unistd.h>
 #include <unordered_map>
 #include <utility>
 
@@ -31,6 +32,7 @@ struct AssetClient::State {
     std::set<std::string> changedPending;
     std::vector<std::string> answeredIds; // arrived or failed, not taken yet
     std::function<void()> answeredCallback;
+    std::function<void()> changedCallback;
     AssetClientStats stats;
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     std::vector<AssetLogEntry> logEntries;
@@ -91,6 +93,9 @@ struct AssetClient::State {
                 if (changedPending.insert(name).second) {
                     changedIds.push_back(name);
                 }
+            }
+            if (changedCallback) {
+                changedCallback();
             }
         } else if (method == "asset.data") {
             auto& asset = partial[id];
@@ -161,7 +166,7 @@ AssetClient::~AssetClient() {
     state->rpc.stop();
 }
 
-auto AssetClient::connect(const std::string& variant) -> std::expected<RpcEndpointInfo, std::string> {
+auto AssetClient::connect(const std::string& variant, const std::string& process) -> std::expected<RpcEndpointInfo, std::string> {
     const RpcEndpointInfo* server = nullptr;
     auto endpoints = listRpcEndpoints();
     for (const auto& endpoint : endpoints) {
@@ -195,6 +200,8 @@ auto AssetClient::connect(const std::string& variant) -> std::expected<RpcEndpoi
         state->rpc.stop();
         return std::unexpected(std::format("cannot reach the asset server on port {}: {}", server->port, connection.error()));
     }
+    // First on the connection, so the server knows the client by name before its first request.
+    state->rpc.call(*connection, "asset.hello", {{"process", process}, {"pid", (int64_t) getpid()}}, [](const rpc::Json&, std::vector<std::byte>) {});
     std::lock_guard lock(state->mutex);
     state->connection = *connection;
     state->connected = true;
@@ -316,6 +323,11 @@ auto AssetClient::takeAnswered() -> std::vector<std::string> {
 auto AssetClient::setAnsweredCallback(std::function<void()> callback) -> void {
     std::lock_guard lock(state->mutex);
     state->answeredCallback = std::move(callback);
+}
+
+auto AssetClient::setChangedCallback(std::function<void()> callback) -> void {
+    std::lock_guard lock(state->mutex);
+    state->changedCallback = std::move(callback);
 }
 
 auto AssetClient::takeChanged() -> std::vector<std::string> {

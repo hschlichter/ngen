@@ -34,18 +34,28 @@ auto RpcEndpoint::start(const RpcRegistry* methods, std::string endpointKind, st
     kind = std::move(endpointKind);
     server = std::make_unique<RpcServer>();
     logStream = std::make_unique<logging::LogStream>(*server, std::format("{}:{}", kind, getpid()));
+    topics = std::make_unique<RpcTopics>(*server);
     server->setRequestHandler([this](RpcServer::ConnectionId connection, const rpc::Json& message, std::vector<std::byte> attachment) {
         if (logStream->handle(connection, message)) {
             return;
         }
-        std::lock_guard lock(queueMutex);
-        queue.push_back(std::make_unique<Queued>(Queued{.connection = connection, .message = message, .attachment = std::move(attachment)}));
+        if (topics->handle(connection, message)) {
+            return;
+        }
+        {
+            std::lock_guard lock(queueMutex);
+            queue.push_back(std::make_unique<Queued>(Queued{.connection = connection, .message = message, .attachment = std::move(attachment)}));
+        }
+        if (onQueued) {
+            onQueued();
+        }
     });
     server->setConnectionHandler([this](RpcServer::ConnectionId connection, bool connected) {
         if (connected) {
             LOG_EVENT("Engine", "RpcConnected", kind).text(std::format("rpc: connection {} opened", connection)).field("connection", (int64_t) connection);
         } else {
             logStream->disconnected(connection);
+            topics->disconnected(connection);
             LOG_EVENT("Engine", "RpcDisconnected", kind).text(std::format("rpc: connection {} closed", connection)).field("connection", (int64_t) connection);
         }
     });
@@ -53,6 +63,7 @@ auto RpcEndpoint::start(const RpcRegistry* methods, std::string endpointKind, st
     if (!port) {
         LOG_ERROR("Engine", "RpcListenFailed", kind).text(std::format("rpc: cannot listen: {}", port.error()));
         logStream.reset();
+        topics.reset();
         server.reset();
         return false;
     }
@@ -84,13 +95,21 @@ auto RpcEndpoint::finishLog(std::chrono::milliseconds timeout) -> void {
     }
 }
 
+auto RpcEndpoint::publish(const std::string& topic, const rpc::Json& params) -> size_t {
+    if (!topics) {
+        return 0;
+    }
+    return topics->publish(topic, params);
+}
+
 auto RpcEndpoint::stop() -> void {
-    // The server stops first (its connection handler still reaches the log stream as connections close); the
-    // stream goes before the server object it sends on.
+    // The server stops first (its connection handler still reaches the log stream and the topics as connections close); they go before
+    // the server object they send on.
     if (server) {
         server->stop();
     }
     logStream.reset();
+    topics.reset();
     server.reset();
     if (!discoveryFile.empty()) {
         removeRpcEndpoint(discoveryFile);
@@ -98,14 +117,19 @@ auto RpcEndpoint::stop() -> void {
     }
 }
 
-auto RpcEndpoint::drain() -> void {
+auto RpcEndpoint::setOnQueued(std::function<void()> callback) -> void {
+    onQueued = std::move(callback);
+}
+
+auto RpcEndpoint::drain() -> RpcDrained {
     auto drainStart = nowNs();
+    RpcDrained drained;
     while (true) {
         std::unique_ptr<Queued> queued;
         {
             std::lock_guard lock(queueMutex);
             if (queue.empty()) {
-                return;
+                return drained;
             }
             queued = std::move(queue.front());
             queue.pop_front();
@@ -130,9 +154,29 @@ auto RpcEndpoint::drain() -> void {
                 srv->send(connection, rpc::makeError(id, reply.code, reply.message));
             }
         });
+        drained.calls++;
+        const auto* desc = registry->find(method);
+        if (desc == nullptr || !desc->reads) {
+            drained.changes++;
+        }
         registry->invoke(method, params, responder);
         if (nowNs() - drainStart > drainBudgetNs) {
-            return;
+            std::lock_guard lock(queueMutex);
+            drained.left = queue.size();
+            return drained;
+        }
+    }
+}
+
+auto RpcEndpoint::drainWoken() -> RpcDrained {
+    RpcDrained total;
+    while (true) {
+        auto drained = drain();
+        total.calls += drained.calls;
+        total.changes += drained.changes;
+        total.left = drained.left;
+        if (total.changes > 0 || drained.left == 0) {
+            return total;
         }
     }
 }

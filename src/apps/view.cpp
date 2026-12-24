@@ -1,8 +1,10 @@
 #include "assetclient.h"
 #include "assetid.h"
 #include "consolecommands.h"
+#include "framepacing.h"
 #include "gizmorender.h"
 #include "ground.h"
+#include "hostedview.h"
 #include "imguibackendvulkan.h"
 #include "jobsystem.h"
 #include "log.h"
@@ -22,6 +24,7 @@
 #include "uicommands.h"
 #include "uihooks.h"
 #include "uirender.h"
+#include "uistyle.h"
 #include "viewcommands.h"
 #include "viewdumps.h"
 #include "viewframe.h"
@@ -33,8 +36,10 @@
 #include <SDL3/SDL_vulkan.h>
 
 #include <glm/glm.hpp>
+#include <imgui.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -42,6 +47,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <optional>
 #include <print>
 #include <sstream>
 #include <string>
@@ -81,26 +87,50 @@ struct WindowInput {
     bool mouseLook = false;
     CameraMove move;
     bool orbitHeld = false;
+    // With no window SDL keeps no keyboard or mouse state, so the view keeps it from the events (a hosted view's come from the editor).
+    std::array<bool, SDL_SCANCODE_COUNT> keysHeld = {};
+    glm::vec2 mouse = {0.0f, 0.0f};
 };
 
-// SDL's events this frame: quitting and resizing; then the hooks (the UI's ImGui and shortcuts, the tools' gizmos and keys), which may take
-// an event; then the view's controls. Z deselects, R selects the parent, F frames the selection, G toggles following the ground, Left Alt
-// starts orbiting, the right button looks, the wheel sets the fly speed, a left click picks. Then the keys held, as a camera move.
-auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInput& input) -> void {
+// SDL's events this frame (a hosted view's are the editor's): quitting and resizing; then the hooks (the UI's ImGui and shortcuts, the tools'
+// gizmos and keys), which may take an event; then the view's controls. Z deselects, R selects the parent, F frames the selection, G toggles
+// following the ground, Left Alt starts orbiting, the right button looks, the wheel sets the fly speed, a left click picks. Then the keys
+// held, as a camera move. With no window, points are pixels.
+auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInput& input, FramePacing& pacing) -> void {
     static const uint32_t pollZoneId = profile::registerSourceLocation("PollEvents", profile::Group::Frame);
     profile::beginZone(pollZoneId);
     uint64_t polledEvents = 0;
     // A framebuffer pixel from a point in the window (they differ on high-density displays).
     auto toPixel = [&](float pointX, float pointY) -> glm::uvec2 {
-        int pointsW = 0;
-        int pointsH = 0;
-        SDL_GetWindowSize(window, &pointsW, &pointsH);
+        int pointsW = (int) frame.width;
+        int pointsH = (int) frame.height;
+        if (window != nullptr) {
+            SDL_GetWindowSize(window, &pointsW, &pointsH);
+        }
         return {(uint32_t) std::max(0.0f, pointX * (float) frame.width / (float) std::max(pointsW, 1)),
                 (uint32_t) std::max(0.0f, pointY * (float) frame.height / (float) std::max(pointsH, 1))};
     };
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
+        // The frame pacing's wakes are its own; the frame is what they woke.
+        if (pacing.isWake(ev.type)) {
+            continue;
+        }
         polledEvents++;
+        // Focus and hover are the window's, or the host's pane's (view.host.input's focus, blur, enter and leave); every other event is input.
+        if (ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED || ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+            pacing.setFocused(ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED);
+        } else if (ev.type == SDL_EVENT_WINDOW_MOUSE_ENTER || ev.type == SDL_EVENT_WINDOW_MOUSE_LEAVE) {
+            pacing.setHovered(ev.type == SDL_EVENT_WINDOW_MOUSE_ENTER);
+        } else {
+            pacing.hold(PacingReason::Input);
+        }
+        if (window == nullptr && (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) && ev.key.scancode < SDL_SCANCODE_COUNT) {
+            input.keysHeld[ev.key.scancode] = ev.key.down;
+        }
+        if (window == nullptr && ev.type == SDL_EVENT_MOUSE_MOTION) {
+            input.mouse = {ev.motion.x, ev.motion.y};
+        }
         if (ev.type == SDL_EVENT_QUIT) {
             LOG_EVENT("Engine", "QuitRequested", "view").text("quitting");
             frame.quit = true;
@@ -138,10 +168,11 @@ auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInp
             continue;
         }
         if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_LALT && !ev.key.repeat) {
-            float pointX = 0.0f;
-            float pointY = 0.0f;
-            SDL_GetMouseState(&pointX, &pointY);
-            frame.startOrbit(toPixel(pointX, pointY));
+            glm::vec2 point = input.mouse;
+            if (window != nullptr) {
+                SDL_GetMouseState(&point.x, &point.y);
+            }
+            frame.startOrbit(toPixel(point.x, point.y));
             continue;
         }
 
@@ -166,7 +197,7 @@ auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInp
     profile::endZone();
 
     // The keys as a camera move: WASD across, E/Q up and down, Shift fast; none while Ctrl is held, which the shortcuts use.
-    const auto* keys = SDL_GetKeyboardState(nullptr);
+    const auto* keys = window != nullptr ? SDL_GetKeyboardState(nullptr) : input.keysHeld.data();
     input.move = {};
     if (!keys[SDL_SCANCODE_LCTRL] && !keys[SDL_SCANCODE_RCTRL]) {
         input.move = {
@@ -177,7 +208,15 @@ auto pollInput(SDL_Window* window, ViewFrame& frame, ViewHooks& hooks, WindowInp
         };
     }
     input.orbitHeld = keys[SDL_SCANCODE_LALT];
-    SDL_GetMouseState(&frame.mouse.x, &frame.mouse.y);
+    // A key held moves the camera with no new event.
+    if (input.move.forward != 0.0f || input.move.right != 0.0f || input.move.up != 0.0f || input.orbitHeld) {
+        pacing.hold(PacingReason::Input);
+    }
+    if (window != nullptr) {
+        SDL_GetMouseState(&frame.mouse.x, &frame.mouse.y);
+    } else {
+        frame.mouse = input.mouse;
+    }
 }
 
 } // namespace
@@ -203,8 +242,25 @@ auto main(int argc, char* argv[]) -> int {
     std::string sessionError;
     std::string startCamera;
     std::string startFrameTarget;
+    // --headless: no window; the view renders into images of its own (RhiDevice::createOffscreenSwapchain), at the window's size.
+    bool headless = false;
+    // --host=<fd>: the editor that started this view hosts it; the fd is the frames they share. Headless.
+    int hostFd = -1;
+    // --bookmarks=<file>: where the camera bookmarks are kept; <scene>.cameras.txt by default.
+    std::string bookmarksFile;
     auto flagValue = [](std::string_view arg, std::string_view flag) -> std::string {
         return std::string(arg.substr(flag.size()));
+    };
+    // A flag's whole value as a number; nullopt, said on stderr, when it isn't one.
+    auto numberValue = [](std::string_view arg, std::string_view flag) -> std::optional<uint64_t> {
+        auto text = arg.substr(flag.size());
+        uint64_t value = 0;
+        auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (error != std::errc() || end != text.data() + text.size()) {
+            std::println(stderr, "ngen-view: {} takes a number, not '{}'", flag, text);
+            return std::nullopt;
+        }
+        return value;
     };
     positional.push_back(argv[0]);
     for (int i = 1; i < argc; ++i) {
@@ -227,9 +283,17 @@ auto main(int argc, char* argv[]) -> int {
             failOnValidation = true;
             enableValidation = true;
         } else if (arg.starts_with("--geometry-limit=")) {
-            (void) rendercvars::geometryLimitMiB.set((int64_t) std::stoull(flagValue(arg, "--geometry-limit=")));
+            auto mib = numberValue(arg, "--geometry-limit=");
+            if (!mib) {
+                return 1;
+            }
+            (void) rendercvars::geometryLimitMiB.set((int64_t) *mib);
         } else if (arg.starts_with("--frames=")) {
-            maxFrames = std::stoull(flagValue(arg, "--frames="));
+            auto frames = numberValue(arg, "--frames=");
+            if (!frames) {
+                return 1;
+            }
+            maxFrames = *frames;
         } else if (arg.starts_with("--camera=")) {
             // A pose, or the path of a camera the scene authors; either before the scene loads, outside the script's clock.
             startCamera = flagValue(arg, "--camera=");
@@ -245,6 +309,20 @@ auto main(int argc, char* argv[]) -> int {
         } else if (arg.starts_with("--screenshot=")) {
             // Taken on the last frame of --frames, or frame 3 when unbounded; resolved below.
             session.add(UINT64_MAX, "screenshot", flagValue(arg, "--screenshot="));
+        } else if (arg == "--headless") {
+            headless = true;
+        } else if (arg.starts_with("--host=")) {
+            auto fd = numberValue(arg, "--host=");
+            if (!fd) {
+                return 1;
+            }
+            if (*fd > (uint64_t) std::numeric_limits<int>::max()) {
+                std::println(stderr, "ngen-view: --host= takes a file descriptor, not {}", *fd);
+                return 1;
+            }
+            hostFd = (int) *fd;
+        } else if (arg.starts_with("--bookmarks=")) {
+            bookmarksFile = flagValue(arg, "--bookmarks=");
         } else if (arg.starts_with("--script=")) {
             if (!session.loadFile(flagValue(arg, "--script=").c_str(), sessionError)) {
                 std::println(stderr, "--script: {}", sessionError);
@@ -281,6 +359,9 @@ auto main(int argc, char* argv[]) -> int {
             .field("last_frame", (int64_t) session.lastFrame());
     }
 
+    // The frame limiter (src/view/README.md, "Pacing"): before the asset client and the scene, whose threads wake it, so it outlives them.
+    FramePacing pacing;
+
     // Every asset comes streamed from this variant's asset server, running in the same working directory (asset ids are
     // relative to it); the view doesn't start without one. The variant is
     // the directory the binary lives in, _out/<platform>/<config>/. The shader request goes out now and is waited for
@@ -291,7 +372,7 @@ auto main(int argc, char* argv[]) -> int {
     auto binDirectory = std::filesystem::canonical("/proc/self/exe", binError).parent_path();
     {
         auto variant = binDirectory.parent_path().filename().string() + "/" + binDirectory.filename().string();
-        auto connected = assetClient.connect(variant);
+        auto connected = assetClient.connect(variant, "ngen-view");
         if (!connected) {
             std::println(stderr, "ngen-view: {}", connected.error());
             return 1;
@@ -310,28 +391,49 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
-    // SDL init and window
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    // A hosted view (src/view/hostedview.h): the frames it shares with the editor that started it. Headless; the editor's 3D View pane shows
+    // the frames and gives the input.
+    bool hosted = hostFd >= 0;
+    if (hosted) {
+        headless = true;
+    }
+    HostedView hostedView;
+    if (hosted) {
+        auto opened = hostedView.open(hostFd);
+        if (!opened) {
+            LOG_ERROR("Engine", "HostFramesFailed", "hostedview").text(std::format("--host={}: {}", hostFd, opened.error()));
+            return 1;
+        }
+    }
+
+    // SDL and the window. A headless view has SDL's events and no video: its input (a hosted view's) and SIGTERM's quit come as events.
+    SDL_Window* window = nullptr;
+    // The size the log last reported; SDL also sends a size event for the size the window starts with.
+    int loggedWindowWidth = 2560;
+    int loggedWindowHeight = 1440;
+    if (!SDL_Init(headless ? SDL_INIT_EVENTS : SDL_INIT_VIDEO)) {
         LOG_ERROR("Engine", "SdlInitFailed", "window").text(std::format("SDL_Init failed: {}", SDL_GetError()));
         return 1;
     }
-
-    auto windowProps = SDL_CreateProperties();
-    SDL_SetStringProperty(windowProps, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "ngen");
-    SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, 2560);
-    SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, 1440);
-    SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, 1);
-    SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, 1);
-    auto* window = SDL_CreateWindowWithProperties(windowProps);
-    if (window == nullptr) {
-        LOG_ERROR("Engine", "WindowCreateFailed", "window").text(std::format("SDL_CreateWindowWithProperties failed: {}", SDL_GetError()));
-        return 1;
+    if (hosted) {
+        loggedWindowWidth = (int) hostedView.size().width;
+        loggedWindowHeight = (int) hostedView.size().height;
     }
-    SDL_DestroyProperties(windowProps);
-    // The size the log last reported; SDL also sends a size event for the size the window starts with.
-    int loggedWindowWidth = 0;
-    int loggedWindowHeight = 0;
-    {
+    if (!headless) {
+        auto windowProps = SDL_CreateProperties();
+        SDL_SetStringProperty(windowProps, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "ngen");
+        SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, 2560);
+        SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, 1440);
+        SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, 1);
+        SDL_SetNumberProperty(windowProps, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, 1);
+        window = SDL_CreateWindowWithProperties(windowProps);
+        if (window == nullptr) {
+            LOG_ERROR("Engine", "WindowCreateFailed", "window").text(std::format("SDL_CreateWindowWithProperties failed: {}", SDL_GetError()));
+            return 1;
+        }
+        SDL_DestroyProperties(windowProps);
+    }
+    if (window != nullptr) {
         SDL_GetWindowSizeInPixels(window, &loggedWindowWidth, &loggedWindowHeight);
         const char* driver = SDL_GetCurrentVideoDriver();
         LOG_EVENT("Engine", "WindowCreated", "window")
@@ -356,7 +458,9 @@ auto main(int argc, char* argv[]) -> int {
     auto failAfterInit = [&] -> int {
         profile::stopStallWatch();
         JobSystem::shutdown();
-        SDL_DestroyWindow(window);
+        if (window != nullptr) {
+            SDL_DestroyWindow(window);
+        }
         SDL_Quit();
         return 1;
     };
@@ -384,18 +488,13 @@ auto main(int argc, char* argv[]) -> int {
                 }
             },
     };
-    if (!rhiDevice.init(makeRhiWindowSdl(window), deviceOptions)) {
+    // A headless view's device has no window: it renders into images of its own.
+    if (!rhiDevice.init(headless ? RhiWindow{} : makeRhiWindowSdl(window), deviceOptions)) {
         return failAfterInit();
     }
 
     // Renderer
-    RhiExtent2D initialExtent = {};
-    {
-        int w = 0;
-        int h = 0;
-        SDL_GetWindowSizeInPixels(window, &w, &h);
-        initialExtent = {.width = (uint32_t) w, .height = (uint32_t) h};
-    }
+    RhiExtent2D initialExtent = {.width = (uint32_t) loggedWindowWidth, .height = (uint32_t) loggedWindowHeight};
     ImGuiBackendVulkan imguiBackend(window);
     Renderer renderer;
     // What joins the renderer's frame from outside its core, in order: the instrumentation, the tools' gizmos, the UI (last on the
@@ -407,11 +506,18 @@ auto main(int argc, char* argv[]) -> int {
     renderer.addExtension(gizmoRender, "Gizmos");
     renderer.addExtension(uiRender, "Ui");
     renderer.setPreviewTextures(&imguiBackend);
+    // A hosted view's frames, the UI in them, go to the editor.
+    if (hosted) {
+        renderer.addExtension(hostedView.publisher(), "HostedView");
+    }
     renderTools.setValidationEnabled(enableValidation);
     renderTools.setScreenshotsShowUi(screenshotsShowUi);
     StatusBarGatherer statusBar;
     auto rendererInitStart = std::chrono::steady_clock::now();
-    if (!renderer.init(&rhiDevice, &assetClient, initialExtent)) {
+    // A window's swapchain, or a headless view's images of its own.
+    RhiOffscreenSwapchain* offscreen = headless ? rhiDevice.createOffscreenSwapchain(initialExtent) : nullptr;
+    RhiSwapchain* swapchain = headless ? offscreen : rhiDevice.createSwapchain(initialExtent);
+    if (!renderer.init(&rhiDevice, &assetClient, swapchain)) {
         LOG_ERROR("Render", "RendererInitFailed", "renderer").text("renderer init failed");
         rhiDevice.waitIdle();
         return failAfterInit();
@@ -428,8 +534,15 @@ auto main(int argc, char* argv[]) -> int {
     // Nothing waits for them: the frame is the clear colour and the UI until the lit path's pipelines are there.
     renderer.requestShaders();
 
-    // The scene, composed from its packs as they arrive; no scene argument is an empty scene.
+    // The scene, composed from its packs as they arrive; no scene argument is an empty scene. What it publishes, and what the asset server
+    // says changed, wakes an idle view.
     ViewScene scene(assetClient);
+    scene.setPublishedCallback([&pacing] {
+        pacing.wake(PacingWake::Scene);
+    });
+    assetClient.setChangedCallback([&pacing] {
+        pacing.wake(PacingWake::Assets);
+    });
     if (unloaded) {
         scene.setLoadPolicy(LoadPolicy::LoadNone);
     }
@@ -445,13 +558,22 @@ auto main(int argc, char* argv[]) -> int {
     // The tools and the UI join the frame through their hooks; the UI's windows draw and edit the tools' state and the camera modes'.
     ToolsState tools;
     ViewUI viewUI;
-    if (positional.size() > 1) {
-        viewUI.setBookmarkPath(std::string(positional[1]) + ".cameras.txt");
+    if (!bookmarksFile.empty()) {
+        frame.bookmarks.setPath(bookmarksFile);
+    } else if (positional.size() > 1) {
+        frame.bookmarks.setPath(std::string(positional[1]) + ".cameras.txt");
     }
     viewUI.setAssetPrimCount([&scene](const std::string& assetId) { return scene.primCountUsing(assetId); });
-    viewUI.bindTools(tools, frame.cameraModes);
+    viewUI.bindTools(tools, frame.cameraModes, frame.bookmarks);
+    // Hosted, the view's UI is the engine's debugging over the editor's picture: no menu or status bar, the hosted style, and the editor's
+    // shortcuts (src/view/README.md, "Hosted by the editor").
+    if (hosted) {
+        viewUI.setHosted(true);
+        uistyle::applyHosted();
+    }
     ToolsHooks toolsHooks(tools, gizmoRender);
-    UiHooks uiHooks({
+    // The UI's hooks wrap the tools': ImGui takes the events it wants first, hosted or not.
+    UiHooks uiHooks(UiHooks::Parts{
         .ui = viewUI,
         .tools = toolsHooks,
         .imgui = imguiBackend,
@@ -501,22 +623,40 @@ auto main(int argc, char* argv[]) -> int {
         .lodPops = frame.lodPops,
         .flight = frame.flight,
         .cameraModes = frame.cameraModes,
+        .bookmarks = frame.bookmarks,
         .startCamera = frame.startCamera,
         .autoFrame = frame.autoFrame,
+        .notices = frame.notices,
         .sceneLabel = positional.size() >= 2 ? std::string(positional[1]) : std::string("(new scene)"),
     };
+    if (hosted) {
+        viewContext.hosted = &hostedView;
+    }
+    viewContext.pacing = &pacing;
+    viewUI.setPacing(&pacing);
     // Each layer adds its methods, console commands and records: the engine's, the tools', the UI's.
     ConsoleCommands console;
     RpcRecords records;
     registerViewCommands(registry, console, records, viewContext);
+    if (hosted) {
+        registerHostCommands(registry, hostedView);
+    }
     registerToolCommands(registry, console, records, viewContext, tools);
-    registerUiCommands(registry, console, records, viewUI);
+    registerUiCommands(registry, console, records, viewUI, viewContext);
     registerRpcRecords(registry, records);
     // The endpoint is tooling: debug and release only (NGEN_INTROSPECTION), off with --no-rpc.
     RpcEndpoint endpoint;
+    // A call queued wakes an idle view, which answers it at once.
+    endpoint.setOnQueued([&pacing] {
+        pacing.wake(PacingWake::Call);
+    });
 #ifdef NGEN_INTROSPECTION
     if (rpcEnabled) {
-        endpoint.start(&registry, "view", viewContext.sceneLabel);
+        if (endpoint.start(&registry, "view", viewContext.sceneLabel)) {
+            frame.notices.setPublish([&endpoint](const std::string& topic, const nlohmann::json& params) {
+                return endpoint.publish(topic, params);
+            });
+        }
     }
 #else
     (void) rpcEnabled;
@@ -536,27 +676,74 @@ auto main(int argc, char* argv[]) -> int {
 
     // Main loop: the engine's steps in order, the commands after the scene update, the hooks between the steps.
     profile::registerThread("Main");
+    // A view with a window or a host is paced; a headless one runs as fast as it can, for its script.
+    pacing.start(window != nullptr || hosted);
     WindowInput input = {.loggedWidth = loggedWindowWidth, .loggedHeight = loggedWindowHeight};
     LOG_EVENT("Engine", "MainLoopStarted", "view").text(std::format("main loop started, {:.0f} ms after start", logging::msSinceStart())).field("since_start_ms", logging::msSinceStart());
     while (!frame.quit) {
         PROFILE_FRAME_MARK();
         PROFILE_ZONE("MainFrame", Frame);
+        // The frame starts when it is due: at once while something holds the view active, up to view.fps.max; once a second while idle,
+        // or when input, a call that changes something or the scene wakes it. A hosted view ends with its editor.
+        bool idled = pacing.waitForFrame(
+            [&endpoint] {
+                return endpoint.drainWoken().changes;
+            },
+            [&] {
+                return !readyWaiters.empty() || !lodGroupRequests.empty() || dumps.pending();
+            });
+        if (idled) {
+            frame.restartTime();
+        }
+        if (hosted) {
+            if (hostedView.editorGone()) {
+                LOG_EVENT("Engine", "HostClosed", "hostedview").text("the editor that hosted the view is gone; quitting");
+                frame.quit = true;
+                break;
+            }
+        }
         frame.updateScene();
         {
             PROFILE_ZONE_DETAIL("Hooks.afterScene", Frame);
             hooks.afterScene(frame);
         }
-        runFrameCommands(viewContext, session, registry, console, endpoint);
+        if (!scene.idle() || !frame.readiness.ready) {
+            pacing.hold(PacingReason::Scene);
+        }
+        auto drained = runFrameCommands(viewContext, session, registry, console, endpoint);
+        if (drained.changes > 0) {
+            pacing.hold(PacingReason::Call);
+        }
+        if (!session.empty() || script.lastFrame > 0) {
+            pacing.hold(PacingReason::Script);
+        }
+        if (!readyWaiters.empty() || !lodGroupRequests.empty() || dumps.pending()) {
+            pacing.hold(PacingReason::Waiting);
+        }
+        // The selection, when the view changed it by its own hand, to those subscribed (the editor hosting the view).
+        frame.notices.update(frame.selectedPath);
         frame.advanceTime(SDL_GetTicksNS());
+        if (frame.flight.flying()) {
+            pacing.hold(PacingReason::Flight);
+        }
         frame.resetCameras();
         {
             PROFILE_ZONE_DETAIL("Hooks.cameras", Frame);
             hooks.cameras(frame);
         }
 
-        int width = 0;
-        int height = 0;
-        SDL_GetWindowSizeInPixels(window, &width, &height);
+        int width = (int) initialExtent.width;
+        int height = (int) initialExtent.height;
+        if (hosted) {
+            auto size = hostedView.followSize(*offscreen);
+            width = (int) size.width;
+            height = (int) size.height;
+        }
+        if (window != nullptr) {
+            SDL_GetWindowSizeInPixels(window, &width, &height);
+        } else {
+            imguiBackend.setDisplaySize((uint32_t) width, (uint32_t) height);
+        }
         frame.setViewport(width, height);
         frame.sendSceneInputs();
         frame.updateReadiness();
@@ -565,7 +752,7 @@ auto main(int argc, char* argv[]) -> int {
             answerReadyWaiters(viewContext);
         }
 
-        pollInput(window, frame, hooks, input);
+        pollInput(window, frame, hooks, input, pacing);
         frame.moveCamera(input.move, input.orbitHeld);
         frame.cull();
         // LOD-group records answer once a readback carries every group's state; while one waits, the frames read them back.
@@ -607,6 +794,10 @@ auto main(int argc, char* argv[]) -> int {
             renderTools.fillSnapshot(snapshot);
             hooks.fillSnapshot(frame, snapshot);
         }
+        if (hosted) {
+            std::array<float, 5> camera = {frame.cam.position.x, frame.cam.position.y, frame.cam.position.z, frame.cam.yaw, frame.cam.pitch};
+            hostedView.fillSnapshot(snapshot, frame.frameCounter, camera, (int) ImGui::GetMouseCursor(), ImGui::GetIO().WantTextInput);
+        }
         {
             PROFILE_ZONE("SubmitSnapshot", Wait);
             renderThread.submitSnapshot(std::move(snapshot));
@@ -622,7 +813,9 @@ auto main(int argc, char* argv[]) -> int {
     bool pipelinesFailed = renderer.pipelinesFailed();
     renderer.destroy();
     rhiDevice.destroy();
-    SDL_DestroyWindow(window);
+    if (window != nullptr) {
+        SDL_DestroyWindow(window);
+    }
     SDL_Quit();
 
     // The endpoint goes last, so subscribers get the log up to here: the last events are sent before the

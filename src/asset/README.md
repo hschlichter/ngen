@@ -89,6 +89,9 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
     failed, or a `<file>#<fragment>` id the file's job didn't write
 - **`asset.changed`** `{ids: [...]}`, a notification the server sends by itself: the sources of these assets, which the connection received,
   changed (below, "Change notices").
+- **`asset.hello`** `{process, pid}` answers `{connection}`: a client names itself, first on its connection (`AssetClient::connect` takes the
+  program's name). The `clients` record, the steps below and the log (`client 4 is ngen-view 3195136`) say it in place of the connection's
+  number; a client that doesn't is `client <connection>`.
 - **Sub-assets.** An id with a `#` is served by its file's job: the rule is the file's, and the file is packed (once, for every id of it in
   flight) when it is out of date. One file is packed by one job at a time.
 - **Bulk and shared.** A request's assets are packed in parallel on one worker per hardware thread. An id already being packed, for any client, is
@@ -102,12 +105,33 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
   the record's packer and inputs, the source and its depfile's files. It watches their directories (`server/filewatcher.h`, inotify on Linux),
   so a save through a rename is seen; a directory inotify can't watch (out of watches) is polled once a second, and `--watch=poll` polls them
   all. Changes are gathered for 100 ms and checked with the cache's up-to-date test, so a touch or a save of the same bytes says nothing.
+  A changed file is hashed once per notice (`AssetCache::FileHashes`), however many asset ids were made from it: a USD file's 145 on Sponza
+  took 92 s hashed once each, and takes 0.5 s.
   Each connection holding an asset that is out of date gets one `asset.changed` with those ids, every id of the file it holds (a USD file's
   layer pack, meshes and materials together). A connection whose last answer for an id was a failure is also told when the source goes back to
   what the cache holds (a broken edit undone). The server packs nothing for a notice: a client that still wants the asset requests it. A
-  connection is watched until it closes. The log has `AssetChanged` (files, assets, clients told) and a line for changes that tell nobody.
+  connection is watched until it closes. The log has `AssetChanged` (files, assets, clients told, files hashed and the check's time, `ms`) and a
+  line for changes that tell nobody.
+- **Each asset's steps.** The server keeps, for every asset id asked for since it started (up to 20,000, the longest unasked going first),
+  the steps it took, in the order the server took them, each numbered (`seq`, one count for the server) with its time, the client and request it
+  was for, and what it says:
+  - `queued` for a worker (`forced` for a repack), or `waiting` on the same id already queued for another request;
+  - `checking` (a worker checks the cache, or waits for its file's job), then `packing` (`packer`) when it runs one;
+  - `up to date`, `packed` (`ms`, `hash`, `packer`) or `failed` (the last error); when a packer ran, its CPU time (`cpuMs`, user and system,
+    from `wait4`) and peak resident memory (`maxRssBytes`);
+  - `delayed` (`ms`) while the test aid holds its answer;
+  - per client: `streaming` (`bytes`, as it is queued to the connection), then `sent`; `held` when the client had that hash; `failed` when its
+    packed file can't be read;
+  - `changed` (`files`) when its sources changed on disk after a client received it.
+
+  The `assets` record gives each asset's state (its last step), its last pack's `outcome`, packer and size, and its last 32 steps, newest
+  asset first, with the newest `seq` and the clients' names. The topic **`asset.activity`** carries each step as the server takes it
+  (`{seq, unixMs, id, state, connection, request, client, pid, detail}`), in `seq` order; a client subscribes with `rpc.subscribe`
+  (`src/rpc/README.md`, "Topics"), then reads the record, and drops the steps the record already had. A request's flow in steps is the server's
+  flow: `onAssetRequest` and `subscribe` (queued, waiting), a pack worker (checking, packing, the outcome, delayed), `deliver` and `pump` (streaming,
+  sent, held), the file watcher (changed). ngen-editor's Assets pane shows them as they happen.
 - **The log.** The server's log is its log (`server/assetlog.h`), printed one timestamped line per event like every process's: its
-  rules and cache at start-up, clients connecting and leaving, each request with its asset count, per asset whether it was up to date, packed (time, size, inputs, hash) or failed
+  rules and cache at start-up, clients connecting and leaving, each request with its asset count, per asset whether it was up to date, packed (time, the packer's CPU time and peak memory, size, inputs, hash) or failed
   (with the packer's output), and per request a summary when it is done (time, assets sent and bytes, held, failed). Redirect it to a file to keep
   it: `./ngen-cli asset-server > /tmp/asset-server.log 2>&1 &`. Every line is a log event (category `Asset`, type `Message`, the line in
   `text`), streamed like any process's log (`src/log/README.md`), so `ngen-introspect` shows it next to the view's events. A request
@@ -119,10 +143,17 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
   write, the USD packer's specs, meshes, materials and meshlets), but runs for milliseconds and starts Tracy only when `NGEN_TRACY=1` is set
   in the server's environment, which its packers inherit; its zones reach nothing else.
 - **Records** (`introspect.list`, `introspect.get`; [`src/introspect/README.md`](../introspect/README.md)): `status` (pid, variant, clients,
-  tasks running and queued, `packerRuns`, the number of packer processes run so far, `watchedDirectories` and `polledDirectories`, and
-  `changeNotices` sent), `rules`, `cache` (every packed asset with its inputs), `requests` (in flight and recently finished) and `clients` (bytes
-  queued and peak queued, assets waiting to stream, and `received`, the assets it is watched for). For example
-  `./ngen-cli introspect get asset status`.
+  tasks running and queued, `packerRuns`, the number of packer processes run so far, and `packerCpuMs`, their CPU time; `packers`, the packer
+  processes running now (`pid`, `asset`, `packer`, `ms` so far), each listed from its spawn until `wait4` reaps it; `watchedDirectories` and
+  `polledDirectories`, and `changeNotices` sent), `rules`, `cache` (every packed asset with its inputs), `requests` (in flight and recently finished) and `clients` (bytes
+  queued and peak queued, assets waiting to stream, `received`, the assets it is watched for, and the `process` and `pid` it named), `assets`
+  (each asset's steps, above), and `packs`: the pack tasks, one per asset
+  id in flight, running (`checking` the cache or waiting for its file's job, `packing` while its packer runs) and `queued` for a worker, each
+  with its request, whether it is forced, its packer, when it was queued (`queuedUnixMs`), how long it waited and has run; the last 200 that ran a packer or
+  failed (`ms`, `packed` with the content hash, or the failure's last message); and how many were `packed`, `failed` and answered `upToDate`
+  from the cache since the server started. ngen-editor's Assets pane shows the steps and the cache, its Processes pane the server and its
+  running packers with what each costs (`src/editor/README.md`, "The tools"). For example
+  `./ngen-cli introspect get asset packs`.
 
 ## The cache
 
@@ -186,7 +217,8 @@ file alone, so editing one file of a scene repacks that file only. A file's outp
   `boundingVolume`, `prototypes`), its references and payloads (asset id and prim path; an empty id is a reference inside the file), the number of
   `points` it authors, and the mesh and material assets it defines. Asset paths are resolved to asset ids, against the file's folder. Each prim's
   `variantSetNames` and `variants` selections are kept, and a spec inside a variant is a prim spec of its own at its variant path (`/asset{shape=a}`,
-  `/asset{shape=a}Geom`), nested variants included.
+  `/asset{shape=a}Geom`), nested variants included. The attribute names are `isEngineAttribute` (`pack/usd/engineattributes.h`), which
+  ngen-editor shares: the attributes a layer pack keeps are the ones it edits (`src/editor/README.md`).
 - **A mesh pack per prim the file defines with geometry** (`def` of `Mesh`, `Cube`, `Sphere`, `Cylinder`, `Cone`): triangles with position,
   normal, display colour and texture coordinate (44-byte vertices), 32-bit indices, one submesh per `GeomSubset` (named by its path) and one for
   the faces no subset holds, the display colour, and the bounds. Then its meshlets (`pack/meshletbuild.cpp`, meshoptimizer, vendored): vertices

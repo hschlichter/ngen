@@ -1,6 +1,7 @@
 #include "appshell.h"
 
 #include "log.h"
+#include "profile.h"
 #include "uistyle.h"
 
 #include <SDL3/SDL.h>
@@ -45,6 +46,24 @@ auto takeShellFlag(std::string_view arg, ShellOptions& options) -> std::expected
 
 auto Tool::clockRuns() const -> bool {
     return true;
+}
+
+auto Tool::wantsFrame() const -> bool {
+    return false;
+}
+
+auto Shell::createTexture(uint32_t width, uint32_t height) -> ImTextureID {
+    return activeBackend != nullptr ? activeBackend->createTexture(width, height) : ImTextureID_Invalid;
+}
+
+auto Shell::updateTexture(ImTextureID texture, const void* pixels, uint32_t pitch) -> bool {
+    return activeBackend != nullptr && activeBackend->updateTexture(texture, pixels, pitch);
+}
+
+auto Shell::destroyTexture(ImTextureID texture) -> void {
+    if (activeBackend != nullptr) {
+        activeBackend->destroyTexture(texture);
+    }
 }
 
 auto beginMainWindow(const char* name) -> void {
@@ -151,6 +170,7 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
         SDL_Quit();
         return 1;
     }
+    activeBackend = backend.get();
     int pixelWidth = 0;
     int pixelHeight = 0;
     SDL_GetWindowSizeInPixels(window, &pixelWidth, &pixelHeight);
@@ -167,6 +187,11 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
         paneSet.keepInLayoutFile(section);
     }
     registerRpcRecords(rpcRegistry, rpcRecords);
+    // A scripted run isn't paced: its frames are its clock. A call queued while the shell idles wakes it.
+    pacing.start(!scripted());
+    endpoint.setOnQueued([this] {
+        pacing.wake();
+    });
 #ifdef NGEN_INTROSPECTION
     endpoint.start(&rpcRegistry, name, "ngen");
 #endif
@@ -178,9 +203,21 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     LOG_EVENT("Engine", "MainLoopStarted", name).text(std::format("main loop started, {:.0f} ms after start", logging::msSinceStart()));
     auto frameStart = std::chrono::steady_clock::now();
     while (!quit) {
+        // Waits while nothing holds the shell active, answering the calls that come meanwhile.
+        pacing.waitForFrame([this] {
+            return endpoint.drainWoken().changes;
+        });
+        // The frame's steps are profiler zones (a tool's own inside them), so where a tool's time goes can be read while it runs.
+        PROFILE_FRAME_MARK();
         SDL_Event event;
+        events.clear();
         while (SDL_PollEvent(&event)) {
+            if (pacing.isWake(event.type)) {
+                continue;
+            }
+            pacing.hold(ShellReason::Input);
             ImGui_ImplSDL3_ProcessEvent(&event);
+            events.push_back(event);
             if (event.type == SDL_EVENT_QUIT) {
                 quit = true;
             }
@@ -188,12 +225,24 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
                 quit = true;
             }
         }
-        endpoint.drain();
+        {
+            PROFILE_ZONE("ShellCalls", Io);
+            if (endpoint.drain().changes > 0) {
+                pacing.hold(ShellReason::Call);
+            }
+        }
         auto state = tool.update(*this);
+        if (tool.wantsFrame()) {
+            pacing.hold(ShellReason::Tool);
+        }
         ready = state == ToolState::Ready;
         toolReady = ready;
         clockRunning = ready && tool.clockRuns();
         SDL_GetWindowSizeInPixels(window, &windowWidth, &windowHeight);
+        auto windowFlags = SDL_GetWindowFlags(window);
+        windowFocused = SDL_GetKeyboardFocus() == window;
+        windowMinimized = (windowFlags & SDL_WINDOW_MINIMIZED) != 0;
+        windowOccluded = (windowFlags & SDL_WINDOW_OCCLUDED) != 0;
         // A tool that cannot start: the window stays for a person; a scripted run stops.
         if (state == ToolState::Failed && scripted()) {
             status = 1;
@@ -213,12 +262,28 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
             }
         }
 
-        backend->beginFrame();
-        ImGui::NewFrame();
+        {
+            PROFILE_ZONE("ShellNewFrame", Ui);
+            backend->beginFrame();
+            ImGui::NewFrame();
+        }
         tool.draw(*this);
         paneSet.endFrame();
-        ImGui::Render();
-        backend->render();
+        // A text field's cursor blinks, and a held button drags or repeats: both want frames though no event comes.
+        if (io.WantTextInput) {
+            pacing.hold(ShellReason::Typing);
+        }
+        if (ImGui::IsAnyMouseDown()) {
+            pacing.hold(ShellReason::Input);
+        }
+        {
+            PROFILE_ZONE("ImGuiRender", Ui);
+            ImGui::Render();
+        }
+        {
+            PROFILE_ZONE("ShellRender", Ui);
+            backend->render();
+        }
 
         bool last = ready && opts.frames > 0 && readyFrame + 1 >= opts.frames;
         if (last && !opts.screenshot.empty()) {
@@ -234,7 +299,14 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
             }
         }
         screenshots.clear();
-        backend->present();
+        {
+            // Waits for the display's refresh while vsync holds it: a Wait zone, not the tool's work.
+            PROFILE_ZONE("ShellPresent", Wait);
+            backend->present();
+        }
+        if (quitRequested) {
+            quit = true;
+        }
         if (ready && tool.clockRuns()) {
             readyFrame++;
         }
@@ -256,6 +328,7 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     endpoint.stop();
 
     backend->stop();
+    activeBackend = nullptr;
     ImGui::DestroyContext();
     SDL_DestroyWindow(window);
     SDL_Quit();

@@ -1,4 +1,6 @@
+#include "framepacing.h"
 #include "viewcommands.h"
+#include "viewnotices.h"
 
 #include "assetclient.h"
 #include "camera.h"
@@ -101,7 +103,7 @@ auto cameraModesJson(const CameraModesState& modes) -> Json {
 }
 
 auto statusRecord(const ViewContext& view) -> Json {
-    return {
+    Json status = {
         {"frame", view.frameCounter},
         {"scene", view.sceneLabel},
         {"selected", view.selectedPath},
@@ -110,6 +112,9 @@ auto statusRecord(const ViewContext& view) -> Json {
         {"framing", view.autoFrame},
         {"startCamera", view.startCamera},
     };
+    status["host"] = view.hosted != nullptr ? hostStatusJson(*view.hosted) : Json(nullptr);
+    status["pacing"] = view.pacing != nullptr ? view.pacing->record(false) : Json(nullptr);
+    return status;
 }
 
 auto sceneThreadRecord(const ViewContext& view) -> Json {
@@ -130,7 +135,9 @@ auto sceneThreadRecord(const ViewContext& view) -> Json {
             {"finishMs", t.composeFinishMs},
             {"prototypesComposed", t.prototypesComposed},
             {"levelsComposed", t.levelsComposed},
-            {"contentsReached", t.contentsReached}}},
+            {"contentsReached", t.contentsReached},
+            {"invalidated", t.contentsInvalidated},
+            {"allDropped", t.allDropped}}},
           {"held", {{"prototypes", t.prototypesHeld}, {"levels", t.levelsHeld}}}}},
         {"placement",
          {{"passes", t.places},
@@ -406,18 +413,25 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     registry.add(
         {
             .name = "view.select",
-            .summary = "Select a prim by its full path (instances expanded), as clicking it does or the Hierarchy window: a drawn prim, or one with something drawn under it. An empty path deselects.",
-            .params = {requiredField("prim", RpcType::String, "prim path, or empty")},
-            .result = "{}",
+            .summary = "Select a prim by its full path (instances expanded), as clicking it does or the World window: a drawn prim, or one with something drawn under it. An empty path deselects. The selection isn't told to those subscribed to view.selection.changed: the caller set it.",
+            .params = {
+                requiredField("prim", RpcType::String, "prim path, or empty"),
+                optionalField("ifDrawn", RpcType::Bool, "a prim with nothing drawn at or under it deselects instead of failing"),
+            },
+            .result = "{prim}: what the view selected",
         },
         [&view](const Json& p, RpcResponder responder) {
             auto path = p["prim"].get<std::string>();
             if (!path.empty() && !view.scene.transform(path) && !view.scene.bounds(path).valid()) {
-                responder.fail(rpc::appError, std::format("nothing is drawn at or under '{}'", path));
-                return;
+                if (!p.value("ifDrawn", false)) {
+                    responder.fail(rpc::appError, std::format("nothing is drawn at or under '{}'", path));
+                    return;
+                }
+                path.clear();
             }
             view.selectedPath = path;
-            responder.respond(Json::object());
+            view.notices.selectedByCall(path);
+            responder.respond({{"prim", path}});
         });
     registry.add(
         {
@@ -442,7 +456,8 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     registry.add(
         {
             .name = "view.translate",
-            .summary = "Offset a prim's local position, as a gizmo drag does: the view's own opinion until it closes, never saved.",
+            .summary = "Offset a prim's local position, as a gizmo drag and release do: the view's own opinion until a changed layer of the "
+                       "scene arrives, told to those subscribed to view.gizmo.released.",
             .params = {
                 requiredField("prim", RpcType::String, "prim path"),
                 requiredField("offset", RpcType::Vec3, "added to the local position"),
@@ -460,6 +475,31 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
             auto local = decomposeTransform(xf->local);
             local.position += glm::vec3(o[0].get<float>(), o[1].get<float>(), o[2].get<float>());
             view.scene.setLocalTransform(path, local.toMat4());
+            view.notices.transformReleased(path, local.toMat4());
+            responder.respond(Json::object());
+        });
+    registry.add(
+        {
+            .name = "view.setLocalTransform",
+            .summary = "A prim's local transform, shown at once as the view's own opinion, as a gizmo drag's, until a changed layer of the scene "
+                       "arrives: what the editor hosting the view sends for an edit, an undo or a Properties field dragged. Not told to subscribers.",
+            .params = {
+                requiredField("prim", RpcType::String, "prim path"),
+                requiredField("matrix", RpcType::Array, "16 numbers, column-major (the translation is 12 to 14)"),
+            },
+            .result = "{}",
+        },
+        [&view](const Json& p, RpcResponder responder) {
+            const auto& m = p["matrix"];
+            if (m.size() != 16) {
+                responder.fail(rpc::invalidParams, "matrix needs 16 numbers");
+                return;
+            }
+            glm::mat4 local(1.0f);
+            for (int i = 0; i < 16; i++) {
+                local[i / 4][i % 4] = m[i].get<float>();
+            }
+            view.scene.setLocalTransform(p["prim"].get<std::string>(), local);
             responder.respond(Json::object());
         });
     registry.add(
@@ -564,6 +604,7 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
             .summary = "The assets used by what is drawn at or under a prim: meshes, the USD files defining them, materials and their textures.",
             .params = {optionalField("prim", RpcType::String, "prim path; the selection when left out")},
             .result = "{prim, assets}",
+            .reads = true,
         },
         [&view](const Json& p, RpcResponder responder) {
             auto path = p.value("prim", std::string());
@@ -593,7 +634,19 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     console.add("wait-ready", "view.waitReady", ConsoleCommands::none);
     console.add("quit", "view.quit", ConsoleCommands::none);
 
-    records.add("status", "frame counter, scene, selection, the main camera and the camera modes; the render settings are the cvars record's, the debug camera's the debugcamera record", [&view](RpcResponder responder) {
+    records.add("notices", "what the view tells those subscribed to its topics: selections and gizmo releases published, selections set by view.select (not published), notifications delivered, and the view's local opinions (gizmo moves, view.setLocalTransform) held and dropped", [&view](RpcResponder responder) {
+        auto notices = view.notices.stats();
+        const auto& t = view.scene.threadStats();
+        responder.respond({
+            {"selectionsPublished", notices.selectionsPublished},
+            {"releasesPublished", notices.releasesPublished},
+            {"selectionsByCall", notices.selectionsByCall},
+            {"delivered", notices.delivered},
+            {"localOpinions", t.localOpinions},
+            {"localOpinionsDropped", t.localOpinionsDropped},
+        });
+    });
+    records.add("status", "frame counter, scene, selection, the main camera and the camera modes, the hosted view's side (host), the frame pacing (pacing: active or idle, the reasons holding it active, the fps cvars, frames and wakes counted); the render settings are the cvars record's, the debug camera's the debugcamera record", [&view](RpcResponder responder) {
         responder.respond(statusRecord(view));
     });
     records.add("scene", "the open scene: its layer stack, up axis and units, prims (instances expanded), prototypes, instances, lights and LOD levels set", [&view](RpcResponder responder) {

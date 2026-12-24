@@ -40,10 +40,28 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **ngen-worldcheck** / **ngen-usdcheck** — print a scene's *fingerprint* from the engine's World and from OpenUSD, to compare as files.
 - **ngen-packer-\*** — one packer program per asset type: `usd`, `texture`, `exr`, `shader`, `copy`. Run by the asset server, never by hand.
 - **ngen-example-\*** — the RHI example programs, one feature each, with `--check --validation`.
-- **ngen-editor** — the USD editor process; its code is in `src/editor/`, unbuilt until the editor is built from it.
+- **ngen-editor** — the USD editor process (`src/editor/`): the stage, edits with undo, saving. Its 3D View pane shows a *hosted view*, which
+  it drives through the view's methods and *topics*; the view knows nothing of an editor.
+- **Headless view** — `ngen-view --headless`: no window and no SDL video, rendering into an *offscreen swapchain*; how agents and scripts
+  run the view (`src/view/README.md`).
+- **Hosted view** — an ngen-view started by the editor with `--host=<fd>`: headless, copying each frame, its own ImGui UI drawn in, into the
+  *shared frames* the editor shows in its 3D View pane; input from the pane over RPC (`view.host.input`), as SDL events. A crash in it leaves
+  the editor standing (`HostedView`, `src/view/README.md`). Its UI has no menu or status bar and the darker hosted style
+  (`uistyle::applyHosted`); the editor's 3D View pane opens its windows (`view.ui.windows`, `view.ui.window`) and sets its overlays and
+  view mode (`cvar.set`) from its line, and the editor shows its status on that line (`view.status`). Inside its frame is the running engine, for
+  debugging; outside it, the editor.
+- **Pacing**, **idle** (ngen-view) — when the next frame starts (`FramePacing`). A view is *active* while a *pacing reason* holds (focus,
+  hover, input, a call that isn't a read, the scene's work, a flight, a call waiting on frames, a script) and for `view.fps.idleAfter`
+  after; otherwise it is *idle* and renders `view.fps.idle` frames a second, woken at once by input, a changing call or the scene. A
+  headless view isn't paced. Not the scene thread's `Idle` zone, nor `ViewScene::idle()` (nothing left to compose), nor a job worker's
+  `Idle` slices (`src/view/README.md`, "Pacing"). A tool in the app shell idles the same way (`ShellPacing`): with no input, typing,
+  changing call or tool reason it draws `idleFps` frames a second (10), set by `app.pacing` (`src/appshell/README.md`, "Idle").
+- **Shared frames** (`src/sharedframes`) — the memory a hosted view and the editor share: a memfd with three slots of pixels that go round as a
+  triple buffer. The view's `Writer` publishes, the editor's `Reader` takes the newest.
 - **App shell** (`src/appshell`) — what a windowed tool runs in: the window and its backend, the frame loop, the RPC endpoint, `--script`,
   screenshots, the *panes* and their layout kept between runs, back and forward, and the methods every tool answers (`app.*`, the record
-  `app.window`). `ngen-code` and `ngen-introspect` run in it; ngen-view keeps its own loop.
+  `app.window`). `ngen-code`, `ngen-introspect` and `ngen-editor` run in it; ngen-view keeps its own loop. Its backend draws with SDL's
+  renderer; a tool shows pixels from elsewhere as a texture it fills (`Shell::createTexture`).
 - **Widgets** (`src/uiwidgets`) — what a tool draws with: the canvas (zoomed and dragged, with a minimap and *canvas lines*) and the text view
   (rows selected and copied). Dear ImGui only.
 
@@ -82,6 +100,10 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   elsewhere or floats; a closable one closes, and opens again where it was. Open until closed, empty or not; where they are is kept between
   runs in the tool's layout file (`.ngen-code/layout.ini`, `.ngen-introspect/layout.ini`). `ngen-code`'s are Outline, Changes, Canvas, Flow
   (the flow pane), Code (the code drawer) and Inspector, all but the canvas closable; `ngen-introspect`'s are Processes, Record and Log.
+- **Processes** — two panes by that name. `ngen-introspect`'s lists the processes with an endpoint, to read their records and logs.
+  ngen-editor's lists the processes of its directory (its view, the asset server and its running packers, the other tools) and those it
+  expects that don't run, with what each costs as the OS counts it (CPU %, memory, GPU %, GPU memory; `src/procstat`). *GTT* there is
+  system memory the GPU has mapped; on an APU, *VRAM* is system memory set aside for the GPU.
 - **Hand-off** (ngen-code) — work passed from one thread to another through a member: written in a function only one thread runs, read or
   taken in one only the other runs, under a common lock or atomically. Inferred from the code, not proven.
 - **Edge** — one command in the IR: a compile, archive, link, tool run or phony.
@@ -113,6 +135,9 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Asset** — engine-ready data the asset server serves: a shader, a texture, a layer pack, a mesh, a material.
 - **Asset id** — the source path relative to the asset server's working directory, forward slashes (`shaders/gbuffer.mesh`,
   `assets/textures/brick.png`). Never changes when the content does. A scene argument to the view is an asset id.
+- **Asset step** — one thing the asset server did with an asset id, numbered in the server's order: queued, waiting, checking, packing, up
+  to date, packed, failed, delayed, streaming, sent, held, changed. The server's `assets` record keeps each asset's last 32; `asset.activity`
+  carries each as it happens; ngen-editor's Assets pane lists them.
 - **AssetClient** — the engine side of the stream: `request`, `find`, `take`, `takeChanged`, `log`. The rest of the engine uses it directly.
 - **Cache** — `.ngen-assets/<platform>/<config>/` in the server's directory: packed files by asset id, and `.ngen-assetcache` recording what
   each was packed from.
@@ -136,7 +161,7 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Packer** — a standalone program for one asset type, run with a fixed argument contract (`--source`, `--out`, `--depfile`, `--param`).
 - **Pack rule** — an entry in the root `pack.cpp`: extensions, packer, parameters and a version to bump on a format change. Compiled into the
   asset server.
-- **Repack** — ask the server to pack assets again even when its cache is up to date (`force`); the view's Assets window and `repack` console command.
+- **Repack** — ask the server to pack assets again even when its cache is up to date (`force`); the view's Assets window, the editor's Assets pane and `repack` console command.
 - **Scene pack** — the binary `NGPK` format for layer, mesh and material packs: a header, a string table and typed sections.
 - **Sub-asset** — an asset a file's job writes besides the file itself, with the id `<file>#<fragment>`: a USD file's meshes and materials
   are `<file>#<prim path>`.
@@ -145,13 +170,24 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 
 `src/world/README.md` for the World and how it composes; the USD terms are OpenUSD's.
 
+- **Apply** (ngen-editor) — moving the *edits layer*'s opinions into the scene's layers, each into the layer holding the strongest opinion
+  below it (the root for a new one), checked to compose the same; one undoable edit. Saving applies; autosave doesn't.
 - **Arc** — a composition arc: a sublayer, reference, payload, variant (and in USD inherits, specializes, relocates, which the engine doesn't
   compose).
 - **Compose round** — one `WorldComposer::compose()`: compose from the packs held, return the packs named and not held. The caller fetches them,
   `addPack`s them and composes again until nothing is needed; each round goes one level of arcs deeper.
 - **Content** (`WorldContent`) — a separately composed, immutable piece of the World: the stage, a prototype, or a LOD level. Kept across
-  composes at a stable index, with a `version` that changes each time it is composed.
+  composes at a stable index, with a `version` that changes each time it is composed. A changed layer pack releases only the contents
+  whose *sites* it changed at or under (`src/world/README.md`, "A pack that changes").
 - **Default prim** — the prim a reference or payload naming no prim targets.
+- **Edit target** (ngen-editor) — the layer the editor authors edits into: the *edits layer* unless another of the layer stack is set. With
+  *autosave* (on by default) each edit, undo and redo saves it at once, so the asset server repacks it and every view shows the edit. An
+  attribute edit whose *strongest opinion* is in a referenced asset's file goes to that file instead.
+- **Edits layer** (ngen-editor) — `.ngen-editor/edits/<scene id>`: a small layer the editor makes over every scene it opens, sublayering it;
+  the edit target and what the hosted view opens. Its opinions are *pending* (the Changes pane lists them) until *Apply* moves them into the scene's layers; one on a path
+  the scene no longer has a prim at is *stale*. Not the same as the edit target, which can be set to another layer.
+- **Fallback** — the value a schema gives an attribute no layer authors. ngen-editor's Properties pane draws it dim with a `fallback` chip;
+  `prim.clearAttribute` removing the last opinion brings it back.
 - **Fingerprint** — one line per prim (path, type, point count, optionally its world matrix) printed by `ngen-worldcheck` and `ngen-usdcheck`.
 - **Gap** — an arc to a pack not held yet, composed as nothing for now; the content is composed again once the pack arrives.
 - **Instance / instanceable** — an instanceable prim with arcs that bring specs; it names a shared *prototype* and has no children of its own.
@@ -161,7 +197,11 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Material instance** — a material pack with one set of values for its inputs; one pack used with different inputs is one material
   instance per set of values. Its **key** (`materialInstanceKey`) is the pack's asset id plus the values (`<asset>?<input>=<value>&…`), and is
   what a binding names.
-- **Opinion** — a value a layer authors for an attribute or metadata; the strongest wins.
+- **Opinion** — a value a layer authors for an attribute or metadata; the strongest wins. ngen-editor's Properties pane lists the layers
+  holding one on the selected prim (Composition, `prim.get`'s `opinions`) and removes an attribute's strongest (`prim.clearAttribute`).
+- **Over** — a prim spec that adds opinions to a prim without defining it (USD's `over` specifier, beside `def` and `class`). An edit in
+  ngen-editor makes one in the edit target when the prim is defined elsewhere; the Scene pane marks such a prim with an `over` chip
+  (`EditorPrim::over`).
 - **Payload** — an arc whose target loads separately; in the engine, payloads under LOD levels are what streams.
 - **Pcp** — OpenUSD's prim cache population, the composition engine `WorldComposer` follows.
 - **PointInstancer / point** — a prim that draws prototypes at per-point transforms; each visible point draws its prototype.
@@ -175,13 +215,16 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   (`WorldComposer::relink`).
 - **Release** — a kept content the resolution no longer reaches is emptied in place at once.
 - **Session opinion** — a value the view holds over the scene for this run only: a gizmo drag, `translate`, the LOD tuning, a variant
-  selection or a payload load rule (composed as a session layer's would be). Never saved.
+  selection or a payload load rule (composed as a session layer's would be). Never saved. A gizmo drag, `translate` or an editor's *preview*
+  (a *local opinion*) lasts until a changed layer pack of the scene arrives, which holds the edit once an editor saved it.
+- **Preview** (ngen-editor) — a transform the editor edited, sent to the views it hosts (`view.setLocalTransform`) as a local opinion, so they
+  show it before its layer is saved, repacked and composed.
+- **Queued call** (ngen-editor) — an edit, selection or load made while the editor's stage is busy on its own thread (opening, loading
+  payloads) or aimed inside a payload not loaded: made once the stage is back; its RPC answers `{queued: true, loading}`.
 - **Load rule** — which payloads outside LOD levels load, by prim path: `All` (the prim and its descendants), `Only` (the prim alone),
   `None`; the most specific at or above a prim decides, as `UsdStageLoadRules` (`src/world/loadrules.h`). A session opinion of the view.
 - **Open policy** — whether a payload no load rule covers loads (load all, the default) or not (load none, `--unloaded`).
-- **Hierarchy window** — the UI window that browses the World's prims (instances expanded), inspects one, and sets variant selections and
-  load rules on it (`src/ui/hierarchywindow.*`).
-- **Payload state** — a payload as the Hierarchy window and `view.prims.*` show it: loaded, loading, unloading, unloaded or failed; the World's
+- **Payload state** — a payload as the World window and `view.prims.*` show it: loaded, loading, unloading, unloaded or failed; the World's
   composition against the load rules in force (`payloadState`, `src/view/primquery.h`). Not the residency of a streaming LOD level.
   What USD keeps in a stage's session layer; the view holds no layer for it.
 - **Spec** — a prim's opinions in one layer (`def`, `over`, `class`).
@@ -189,12 +232,15 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Stand-in** — the prim in a LOD root's content for one of its levels, linked to the level's own content.
 - **Table** (World) — data beside the prims, per content: lights, LOD roots, point instancers, payload placements. Other engines would
   not call these components: a component is a gameplay object's part, and that framework is a roadmap step.
-- **USD / OpenUSD** — the scene format the worlds are authored in; OpenUSD (`pxr`) is linked only by the USD packer, `ngen-usdcheck` and the
-  editor code.
+- **USD / OpenUSD** — the scene format the worlds are authored in; OpenUSD (`pxr`) is linked only by the USD packer, `ngen-usdcheck` and
+  `ngen-editor`.
 - **Variant set / variant / selection** — named alternatives on a prim; the strongest `variants` opinion selects one. A set with no selection
   composes no variant.
 - **World** — the runtime scene: every prim composed from layer packs, with no USD in it. `World::visit` walks it with full paths.
 - **WorldComposer** — composes layer packs into a World as Pcp composes a stage.
+- **World window** — ngen-view's UI window that browses the World's prims (instances expanded), inspects one, and sets load rules on it; it
+  shows variant selections, which the editor authors (`src/ui/worldwindow.*`, `view.world.*`, the `worldwindow` record). Was the
+  *Hierarchy window*.
 
 ## LOD and streaming
 
@@ -235,7 +281,8 @@ sense of a map; that is a scene.
 - **LOD root** — a prim with `LODRootAPI`; its levels are its defined, active children. Either a *streaming root* or a *LOD-group root*,
   decided by whether its levels have payloads.
 - **LOD tag** — the drawn level plus flags written to the normal target's alpha, which the LOD Level view colours.
-- **LOD tuning** — session opinions: threshold overrides, bias, hysteresis and blending (`view.lod.tuning`); kept until the view closes.
+- **LOD tuning** — the view's debug settings over every LOD root, session opinions: bias, hysteresis and blending (`view.lod.tuning`);
+  kept until the view closes. A root's own thresholds and radii are authored in USD, by the editor.
 - **Pop** — a LOD group's drawn level changing without a fade; counted and flashed white for half a second.
 - **Prefetched** — a finer level resident ahead of being drawn.
 - **Ready** — a level whose placement waits for nothing: linked, and every mesh, material and texture its prims want held or failed.
@@ -301,7 +348,7 @@ sense of a map; that is a scene.
   cascades) unless switched.
 - **Flight** — `fly <prefix> <speed>`: the camera moving through the scene's authored cameras in path order; a test driver for streaming.
 - **Frozen frustum** — culling held at one camera matrix while the camera moves on.
-- **Gizmo** — the transform handles on the selection (translate, rotate, scale) and the corner axis gizmo; drawn by `GizmoRender`.
+- **Gizmo** — the transform handles on the selection (translate, rotate, scale) and the corner axis gizmo; drawn by `GizmoRender`. The transform handles show while the tool isn't Select; the editor hosting the view picks it (`view.gizmo.tool`).
 - **LOD camera** (`lodCamera`) — the camera LOD and streaming are decided from; the main camera unless switched.
 - **LOD tool / Streaming tool** — the tools' data and state for LOD and streaming inspection, switching and tuning (`LodToolState`,
   `StreamingToolState`); their windows are the LOD and Streaming windows.
@@ -391,17 +438,22 @@ sense of a map; that is a scene.
 - **Lavapipe** — Mesa's software Vulkan driver, which CI runs the RHI examples on.
 - **RHI** — render hardware interface: a thin, header-only abstraction that executes and never schedules, waits or caches.
 - **`RhiWindow`** — the window layer's contract with the RHI (instance extensions, `createSurface`); no window system code under `src/rhi/`.
+  Without `createSurface` the device has no surface.
+- **Offscreen swapchain** (`RhiOffscreenSwapchain`) — a swapchain with no window: three images the device owns, sized by `resize`. A headless
+  view renders into one; a hosted view also reads each frame back.
 
 ## Runtime access: RPC, records, log, profile, cvars
 
 `src/rpc/README.md`, `src/introspect/README.md`, `src/log/README.md`, `src/profile/README.md`, `src/cvar/README.md`.
 
 - **Console command** — a script line's and the command line's word (`camera`, `lod`, `record`) that maps to a method; script lines and live
-  calls run the same code. The engine has no console window: a script and `ngen-cli introspect call` are the console.
+  calls run the same code. ngen-view has no console window: a script and `ngen-cli introspect call` are its console. ngen-editor's Console pane
+  shows the log of the editor, its hosted view and the asset server, and runs the editor's console commands.
 - **Cvar** — a console variable: a typed setting (`cvar::Bool`, `Int`, `Float`, `Enum`, `Vec3`) declared in code by its owner with a dotted
   name (`render.shadow.cascades`), a default and a description. Read and set through the `cvars` record, the `cvar.*` methods, the `cvar`
   console command and the Cvars window. Its *group* is the name's first two parts.
-- **Endpoint** (`RpcEndpoint`) — one per long-running process: an RPC server, a discovery file, main-thread dispatch and the log stream.
+- **Endpoint** (`RpcEndpoint`) — one per long-running process: an RPC server, a discovery file, main-thread dispatch, the log stream and
+  the *topics*.
 - **Event** (log) — `LOG_EVENT` / `LOG_WARNING` / `LOG_ERROR` with a category (`Scene`, `Render`, `Engine`, `Asset`), a CamelCase
   type, a stable name, a text and fields.
 - **Frame budget** — the frame time content is measured against (`profile.budget.frameMs`, 16.7 ms); the frame budget overlay (Ctrl+B) shows
@@ -423,6 +475,9 @@ sense of a map; that is a scene.
 - **Severity** — how much a log event matters: `info` (flow), `warning` (worked around), `error` (failed). A clean run has no warnings or
   errors.
 - **Source location** — a profiler marker: its name, file, line, function, group and level. Tracy's word.
+- **Topic** — a notification an endpoint sends to the connections subscribed to it (`rpc.subscribe {topics}`): what the process changed by
+  its own hand, such as ngen-view's `view.selection.changed` and `view.gizmo.released`. `RpcEndpoint::publish` sends it. The log is a stream of
+  its own (`log.subscribe`), not a topic.
 - **Track** — one thread's zones in the profiler (Main, Render, Scene, Worker N, RPC I/O, …), plus the GPU track.
 - **Tracy** — the external profiler, a second sink inside the collector for whole sessions; nothing in the engine reads back from it.
 - **Zone** — a timed CPU or GPU range from a marker (`PROFILE_ZONE`, `PROFILE_GPU_ZONE`); frame-graph passes, RPC calls, jobs and render
@@ -472,12 +527,12 @@ sense of a map; that is a scene.
 | residency | a LOD level's residency (asked for by the camera's position); a LOD group's residency mask (which levels' meshes are in the geometry pool) |
 | resident | a LOD level asked for by the camera's position; the process's resident memory (`profile::residentBytes`) |
 | root | a LOD root; the root layer; the asset server's working directory (asset ids are relative to it) |
-| slot | an instance slot; a texture slot; a streaming root's slot (streaming view) |
+| slot | an instance slot; a texture slot; a streaming root's slot (streaming view); one of the three frames in the shared frames |
 | snapshot | `SceneSnapshot` (scene thread → main); `RenderSnapshot` (main → render); a debug snapshot (render tools → main) |
-| state | a resource state (RHI barriers); a streaming state (finest resident level); a tool's state struct |
+| state | a resource state (RHI barriers); a streaming state (finest resident level); a tool's state struct; an asset's state in the asset server, its last step |
 | outline | ngen-code's Outline pane, the targets by row; a function's flow outline in `ngen-code`'s flow pane |
-| step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function; its calls numbered through the function) |
+| step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function; its calls numbered through the function); an asset step, what the asset server did with an asset |
 | tag | the LOD tag (normal alpha); a GPU zone's tag (its source location's id) |
 | variant | a build variant (platform/config); a USD variant (of a variant set) |
-| view | ngen-view; the `view` library; a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command); a canvas's camera for one frame (`uiwidgets::CanvasView`) |
+| view | ngen-view; the `view` library; a hosted view (the editor's 3D View); a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command); a canvas's camera for one frame (`uiwidgets::CanvasView`) |
 | version | a World content's version (each compose); a pack rule's version; the IR and scene-pack format versions |

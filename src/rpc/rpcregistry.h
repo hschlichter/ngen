@@ -43,6 +43,8 @@ struct RpcMethodDesc {
     std::string summary;
     std::vector<RpcField> params;
     std::string result; // prose: what the result holds
+    // The method only reads: it changes nothing a process shows, so one that renders on demand (ngen-view idle) needn't render for it.
+    bool reads = false;
 };
 
 using RpcHandler = std::function<void(const rpc::Json& params, RpcResponder responder)>;

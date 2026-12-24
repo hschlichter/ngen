@@ -52,7 +52,11 @@ process is gone, so a crashed process leaves nothing behind after the next listi
   thread after a write leaves a connection's queue at or below a threshold. The asset server streams packed data this way within a fixed window.
 - **Dispatch** (`RpcEndpoint`). Requests are queued by the I/O thread and run by `drain()` on the thread that owns the data. ngen-view calls it on
   the main thread, where session commands run. Each drain runs calls for at most 2 ms (and at least one call), so a flood can't starve the frame.
-  Every call `RpcRegistry::invoke` runs is a detail profiler zone named after its method (group Io).
+  Every call `RpcRegistry::invoke` runs is a detail profiler zone named after its method (group Io). `drain()` says how many calls it ran and
+  how many were to methods not marked `reads` (`RpcDrained`), and `setOnQueued` gives a callback the I/O thread calls as it queues each: an
+  idle ngen-view sleeps between frames, and wakes for a call, answers it at once, and renders only when it wasn't a read
+  (`src/view/README.md`, "Pacing"). A woken thread drains with `drainWoken()`, which goes past the budget while the calls are reads: their
+  wake was taken with the first, so a call left queued would wait for the next one (`RpcDrained::left`).
 - **Responders.** A handler gets an `RpcResponder`. It either answers at once, or keeps a copy and completes it later: a screenshot after its
   fence, a capture when its result arrives, a dump when its data is in. The first answer wins. Replies go straight to the I/O thread.
 
@@ -64,6 +68,9 @@ process is gone, so a crashed process leaves nothing behind after the next listi
    - typed parameters (`Bool`, `Int`, `Float`, `String`, `Vec3`, `Enum` with values, `Array`, `Object`, `Any` for a value the handler checks itself), each required or optional with a
      description (`requiredField`, `optionalField`)
    - a result description
+   - `.reads = true` when it only reads (`cvar.get`, `view.status`, `introspect.get`, `view.camera.get`): it changes nothing shown, so an idle
+     view answers it without rendering a frame. Unmarked, a call counts as a change and costs an idle view one frame; `rpc.describe` gives
+     the flag.
 3. Write the handler: parameters are checked before it runs, so it can read them with `get<>()`. Answer through the responder; use
    `rpc::appError` with a message for engine failures.
 4. If it should also be a console command, add it to the `ConsoleCommands` table beside the method (`console.add(name, method, parser)`), with a parser from
@@ -102,9 +109,25 @@ Engine category events: `RpcListening` (port, discovery file), `RpcConnected` an
 `RpcCallFailed` (method, message, error code) for each call that fails. Calls that work aren't logged: their result goes to the caller.
 Failing to listen or to write the discovery file are errors (`RpcListenFailed`, `RpcDiscoveryFailed`).
 
+## Topics
+
+An endpoint's process tells what it changed by its own hand to the connections that asked: a topic is a notification's method name, and a
+client subscribes to the topics it wants. `RpcEndpoint` answers these itself, on the I/O thread, as it answers the log's (`RpcTopics`,
+`rpctopics.*`); they are not registry methods, so `rpc.describe` doesn't list them:
+
+- `rpc.subscribe {topics: [string]}` answers `{topics}`, the connection's topics after it;
+- `rpc.unsubscribe {topics?}` answers the same, every topic dropped when `topics` is absent; a closed connection drops its topics;
+- `rpc.subscriptions` answers `{connections: [{connection, topics}], published: {topic: count}}`.
+
+`RpcEndpoint::publish(topic, params)` sends the notification to every connection subscribed to the topic, from any thread, and says to how
+many. The log has `RpcSubscribed` and `RpcUnsubscribed`, not each notification. ngen-view's topics (`view.selection.changed`,
+`view.gizmo.released`) are how the editor hosting it hears what changed there (`src/view/README.md`, "Notices"). The asset server answers
+the same three methods through `RpcTopics` on its own `RpcServer`; its topic `asset.activity` carries each step an asset takes there
+(`src/asset/README.md`, "Each asset's steps").
+
 ## Known gaps
 
 - Loopback only, no authentication: any local process can drive an endpoint.
-- The log is the only subscription; records are polled.
+- Records are polled: a topic tells what changed, not a record's new value.
 - Bulk results (screenshots, captures) travel as base64 or as files, not yet as attachments.
 - `--no-rpc` turns ngen-view's endpoint off. It's compiled out of `gamerelease` (`NGEN_INTROSPECTION`).

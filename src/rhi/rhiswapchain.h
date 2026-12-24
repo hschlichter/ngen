@@ -21,3 +21,13 @@ public:
     virtual auto image(uint32_t index) -> RhiTexture* = 0;
     virtual auto colorFormat() -> RhiFormat = 0;
 };
+
+// A swapchain with no window (RhiDevice::createOffscreenSwapchain): images the device owns, which a program reads back after the frame (an
+// editor's hosted view copies them into memory it shares with the editor). Acquire takes the images in turn and waits only for the image's
+// last frame to finish; present only marks the image's frame finished. Its extent is the one asked for: resize makes the next acquire
+// OutOfDate, and recreate takes the extent given.
+class RhiOffscreenSwapchain : public RhiSwapchain {
+public:
+    // Any thread.
+    virtual auto resize(RhiExtent2D extent) -> void = 0;
+};

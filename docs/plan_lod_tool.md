@@ -201,7 +201,8 @@ the base lands.
 
 ## Deferred / follow-ups
 
-- **Write tuned thresholds back to USD.** Trigger: `ngen-editor`, which owns USD edits.
+- **Write tuned thresholds back to USD.** Trigger: `ngen-editor`, which owns USD edits. Done in [plan_editor_tuning.md](plan_editor_tuning.md):
+  *Author* in the inspector, `view.lod.author`.
 - **Per-placement overrides** (decision 2 A). Trigger: a debugging case the forced level doesn't cover.
 - **The tool at scale** (thousands of groups: the list's clipping, the readback each frame, decision 4). Trigger: the test world's re-authored
   LODs land.

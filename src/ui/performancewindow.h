@@ -28,6 +28,8 @@ struct PerformanceWindowState {
     std::vector<profile::FrameInterval> frames;
     std::vector<profile::FrameStats> history;
     bool valid = false;
+    // The view's frame pacing, as a line under the header: active or idle, and why.
+    std::string pacing;
 
     // Clicked zone, shown in the detail pane. trackIndex UINT32_MAX = GPU track.
     bool hasSelection = false;

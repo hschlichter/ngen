@@ -142,6 +142,11 @@ auto ViewDumps::trackScreenshot(std::string path, RpcResponder responder, bool i
     screenshots.push_back({.path = std::move(path), .responder = std::move(responder), .inlinePng = inlinePng});
 }
 
+auto ViewDumps::pending() const -> bool {
+    return !renderDebugTargets.empty() || !memoryTargets.empty() || !counterTargets.empty() || !captureDumps.empty() || !gpuSceneGroups.empty() ||
+           !frameRequests.empty() || frameDebugPending || !screenshots.empty();
+}
+
 auto ViewDumps::wantReadbacks(FrameReadbacks& readbacks, RenderTools& renderTools) -> void {
     auto& request = renderTools.request();
     request.frameGraphDebug = request.frameGraphDebug || wantsFrameGraphDebug();

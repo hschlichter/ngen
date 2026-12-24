@@ -155,10 +155,10 @@ and a level stand-in's `linkedContent` are -1, so nothing that reads the World s
 complete yet leaves the content it is in incomplete too, so that one isn't linked either; a LOD root whose levels are all still composing
 draws nothing. A content composed while a pack it named wasn't held (a gap) is composed again, in place, the next time it is reached;
 one that had every pack is reused as it is, since a pack arriving later is one it didn't name. Layer stacks are kept too, as the kept
-contents' indexes point at them, and rebuilt in place when one missed a sublayer. A pack that changes (`addPack` of an id already held: a
-repack or an edit) drops every kept content and rebuilds every stack: contents don't record which packs they read. `stats()` says what the
-last compose composed, kept, reached, released and completed (each content with the composes it took), and how long the stage, the
-resolution and the bindings took.
+contents' indexes point at them, and rebuilt in place when one missed a sublayer or a pack changed. A pack that changes keeps every content
+the change can't reach ("A pack that changes", below). `stats()` says what the last compose composed, kept, reached, released and completed
+(each content with the composes it took), what changed packs released before it, and how long the stage, the resolution and the bindings
+took.
 
 Every content has a `version`, new each time it is composed: a reader can keep what it derived from a content by version. After each compose
 and relink, a kept content the resolution didn't reach is let go at once (`stats().released`): emptied in place (its index stays, a new
@@ -169,6 +169,31 @@ the caller's (`setResidentLevels`).
 Material bindings are resolved every compose, in their own content first and then anywhere in the World by full path, as a target may be in
 another content (a level's material outside the level). A level in a prototype names its prototype's prims at the path of the instance the
 prototype was composed for; those are looked up in the prototype, as that instance's own content may not be linked yet.
+
+## A pack that changes
+
+`addPack` of an id already held (a repack, an edit saved by ngen-editor) compares the new pack's specs with the old one's (`PackPrim`'s
+`operator==`): the changed paths are those whose spec differs, is new or is gone, with the parents of the new and gone ones, whose children
+changed. Each kept content records the sites it read while it was composed (`ContentInfo::sites`): per layer stack, the paths of the non-inert
+nodes of every prim it composed, each covering the paths under it (a variant's specs, `/asset{shape=a}Geom`, count as under its prim).
+A content is reached when a layer of one of its stacks changed at or under one of its sites; it is released in place, as an unreached one
+is, and so is every content that uses a released prototype, since only the content composing an instance composes its prototype again. A
+released level is composed again by the resolution, which links every level each compose. Everything else is kept with its version, so the
+view places nothing again that didn't change.
+
+- An ancestor's change doesn't reach a content: what an ancestor's spec can change below it (its arcs, its variant selections, its
+  instanceable flag) changes the nodes the content is found by, its key, so the stage, composed every time, finds a new content.
+- An instance's opinions its prototype doesn't keep are inert nodes and add no site, so editing one instance doesn't compose its prototype
+  again.
+- A reference or payload whose target prim isn't in its layer stack yet adds the target's site too (`Node::missed`): the content read it and
+  found nothing, so adding the prim there later reaches the content and the arc composes.
+- A change to a layer's own fields (sublayers, default prim, up axis, meters per unit) drops every kept content, as any content may read them
+  (`stats().allDropped`).
+
+`lastChange()` gives the changed paths of the last `addPack` that replaced a pack, for a caller with its own state by prim: ngen-view drops
+its local opinions on those prims. `stats().invalidated` counts what changed packs released before a compose; ngen-view's `PacksComposed` and `scenethread` record show it.
+`ngen-worldcheck --swap` checks it against a fresh compose ("Checking a World against USD", below). In the profiler: `AddLayerPack`, with
+`Invalidate` under it.
 
 ## Composing in rounds
 
@@ -194,6 +219,16 @@ prints USD's. The two are compared as files:
 ./_out/linux-vulkan/release/ngen-usdcheck --transforms --output /tmp/usd.txt assets/layered/root.usda
 ./_out/linux-vulkan/release/ngen-worldcheck --transforms --output /tmp/world.txt assets/layered/root.usda
 cmp /tmp/usd.txt /tmp/world.txt
+```
+
+`--swap <id>=<other id>` composes the scene, then adds the other asset's layer pack as the id's, as a repack does, composes again and prints
+that; `--replace <id>=<other id>` composes with the other pack in place of the id's from the start. The two print the same when the
+composer keeps only what a changed pack doesn't reach; stderr says what the swap released and composed again:
+
+```sh
+./_out/linux-vulkan/release/ngen-worldcheck --transforms --swap assets/layered/model.usda=assets/layered/model_edited.usda --output /tmp/swap.txt assets/layered/root.usda
+./_out/linux-vulkan/release/ngen-worldcheck --transforms --replace assets/layered/model.usda=assets/layered/model_edited.usda --output /tmp/fresh.txt assets/layered/root.usda
+cmp /tmp/swap.txt /tmp/fresh.txt
 ```
 
 A fingerprint (`fingerprint.h`) is one line per prim, instances expanded, sorted: its path, its type and its point count (0 unless it is

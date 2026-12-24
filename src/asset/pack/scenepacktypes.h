@@ -25,11 +25,15 @@ struct PackValue {
     std::string typeName;
     std::vector<double> numbers;
     std::vector<std::string> strings;
+
+    auto operator==(const PackValue&) const -> bool = default;
 };
 
 struct PackAttribute {
     std::string name;
     PackValue value;
+
+    auto operator==(const PackAttribute&) const -> bool = default;
 };
 
 // A relationship's targets, as authored (paths in the file's namespace), and its metadata the engine reads (`bindMaterialAs`).
@@ -37,6 +41,8 @@ struct PackRelationship {
     std::string name;
     std::vector<std::string> targets;
     std::string bindMaterialAs;
+
+    auto operator==(const PackRelationship&) const -> bool = default;
 };
 
 enum class PlacementKind : uint32_t {
@@ -50,6 +56,8 @@ struct PackPlacement {
     PlacementKind kind = PlacementKind::Reference;
     std::string assetId;
     std::string primPath;
+
+    auto operator==(const PackPlacement&) const -> bool = default;
 };
 
 enum class PrimSpecifier : uint32_t {
@@ -76,6 +84,9 @@ struct PackPrim {
     int64_t pointCount = -1;                                            // the number of `points` the spec authors (a mesh's, a point cloud's), -1 when it authors none
     std::string meshAsset;                                              // set when this spec defines geometry: "<file>#<path>"
     std::string materialAsset;                                          // set when this spec defines a material
+
+    // Whether two specs author the same: a layer pack packed again compares its specs with these to say what changed.
+    auto operator==(const PackPrim&) const -> bool = default;
 };
 
 struct PackWarning {

@@ -5,6 +5,7 @@
 //   ngen-cli build [ngen-build args]   ngen-build, with -p/-c filled in from the set variant where not given
 //   ngen-cli view [ngen-view args]     the set variant's ngen-view
 //   ngen-cli introspect [args]         the set variant's ngen-introspect (window; list, get, describe, call)
+//   ngen-cli editor [scene] [args]     the set variant's ngen-editor
 //   ngen-cli asset-server              the set variant's ngen-asset-server, in the foreground; ngen-view needs it running
 //   ngen-cli pack <scene>...           the set variant's ngen-pack: the asset server packs everything the scenes can reach
 //
@@ -57,10 +58,11 @@ struct ToolCommand {
     std::string_view summary;
 };
 
-constexpr std::array<ToolCommand, 5> toolCommands = {{
+constexpr std::array<ToolCommand, 6> toolCommands = {{
     {.command = "view", .binary = "ngen-view", .summary = "run the viewer"},
     {.command = "introspect", .binary = "ngen-introspect", .summary = "see and call running tools: records, methods (no arguments: the window)"},
     {.command = "asset-server", .binary = "ngen-asset-server", .summary = "serve assets to the viewer (run it before `view`)"},
+    {.command = "editor", .binary = "ngen-editor", .summary = "edit a USD scene: hierarchy, transforms, visibility, undo, save"},
     {.command = "code", .binary = "ngen-code", .summary = "browse the code as a graph (a query argument answers on the command line)"},
     {.command = "pack", .binary = "ngen-pack", .summary = "pack everything a scene can reach, so the viewer opens it from the cache"},
 }};

@@ -1,6 +1,7 @@
 #include "toolshooks.h"
 
 #include "gizmorender.h"
+#include "log.h"
 #include "overlays.h"
 #include "primpath.h"
 #include "profile.h"
@@ -74,7 +75,7 @@ auto ToolsHooks::event(ViewFrame& frame, const SDL_Event& event) -> bool {
         return true;
     }
 
-    // A gizmo drag in progress: the new local transform is the view's own opinion on the prim, until the view closes.
+    // A gizmo drag in progress: the new local transform is the view's own opinion on the prim.
     auto extent = RhiExtent2D{.width = (uint32_t) frame.width, .height = (uint32_t) frame.height};
     auto view = frame.cameras.view->viewMatrix();
     bool dragging = translateGizmo.isDragging() || rotateGizmo.isDragging() || scaleGizmo.isDragging();
@@ -93,9 +94,12 @@ auto ToolsHooks::event(ViewFrame& frame, const SDL_Event& event) -> bool {
         }
         return true;
     }
+    // The release: told to those subscribed (view.gizmo.released); the editor hosting the view authors the move, and its saved layer replaces
+    // the local opinion when it arrives.
     if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT && dragging) {
         if (auto local = dragTo(event.button.x, event.button.y)) {
             frame.scene.setLocalTransform(frame.selectedPath, local->toMat4());
+            frame.notices.transformReleased(frame.selectedPath, local->toMat4());
         }
         translateGizmo.release();
         rotateGizmo.release();
@@ -205,23 +209,16 @@ auto ToolsHooks::syncLodTool(ViewFrame& frame) -> void {
     lod.groupCounts.popped = cull.lodPopped;
     lod.groupCounts.pops = frame.lodPops;
     lod.groupCounts.slotsNotDrawn = cull.lodDropped;
-    // The tuning, and what the window asked to change.
+    // The tuning (bias, hysteresis, blending), and what the window asked to change.
     const auto& tuning = scene.lodTuning();
     lod.bias = tuning.bias;
     lod.hysteresis = tuning.hysteresis;
     lod.blending = tuning.blending;
-    lod.overrides = (uint32_t) tuning.overrides.size();
     auto bias = std::exchange(lod.biasRequested, std::nullopt);
     auto hysteresis = std::exchange(lod.hysteresisRequested, std::nullopt);
     auto blending = std::exchange(lod.blendingRequested, std::nullopt);
     if (bias || hysteresis || blending) {
         scene.setLodTuning(bias, hysteresis, blending);
-    }
-    for (auto& request : std::exchange(lod.overrideRequests, {})) {
-        scene.overrideLodThresholds(request.root, request.heuristic, LodOverride{.thresholds = std::move(request.thresholds), .blendThresholds = std::move(request.blendThresholds)});
-    }
-    for (const auto& root : std::exchange(lod.overrideResets, {})) {
-        scene.resetLodOverrides(root);
     }
     // The viewport's layers: the LOD Level view and the Triangle Size debug view are the view's modes.
     lod.levelView = rendercvars::viewMode.get() == (size_t) ViewMode::LodLevel && rendercvars::debugView.get() == 0;
@@ -312,12 +309,6 @@ auto ToolsHooks::syncStreamingTool(ViewFrame& frame) -> void {
     }
     if (std::exchange(streaming.flyStopRequested, false)) {
         stopFlight(frame.flight);
-    }
-    for (auto& request : std::exchange(streaming.radiiRequests, {})) {
-        scene.overrideLodThresholds(request.root, request.heuristic, LodOverride{.thresholds = std::move(request.load), .unloadThresholds = std::move(request.unload)});
-    }
-    for (const auto& root : std::exchange(streaming.radiiResets, {})) {
-        scene.resetLodOverrides(root);
     }
     if (auto path = std::exchange(streaming.selectRequested, std::nullopt)) {
         frame.selectedPath = *path;

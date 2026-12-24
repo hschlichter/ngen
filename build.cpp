@@ -154,6 +154,12 @@ auto main(int argc, char** argv) -> int {
             .public_include({"src/jobs"})
             .link(profile);
 
+    // What a process costs and the machine it runs on, read from the OS by pid (src/procstat/README.md). Standard library only.
+    auto procstat =
+        cxx::static_library("procstat")
+            .sources(glob({.include = "src/procstat/*.cpp"}))
+            .public_include({"src/procstat"});
+
     // The profiler's records and dump (src/profile/README.md) for any process with an RPC endpoint: ngen-view and the asset server.
     auto profileRpc =
         cxx::static_library("profilerpc")
@@ -272,8 +278,16 @@ auto main(int argc, char** argv) -> int {
             .link(logLib)
             .link(profile);
 
+    // Frames in memory two processes share (src/sharedframes/README.md): a hosted view writes them, the editor's 3D View pane reads the
+    // newest. No Vulkan, SDL or RPC.
+    auto sharedframes =
+        cxx::static_library("sharedframes")
+            .sources(glob({.include = "src/sharedframes/*.cpp"}))
+            .public_include({"src/sharedframes"});
+
     // The view's runtime (src/view/README.md): the scene composed from the packs and placed for the renderer, picking, the camera modes, and
-    // the frame's engine steps the main loop calls (ViewFrame) with the hooks the tools and the UI join it by.
+    // the frame's engine steps the main loop calls (ViewFrame) with the hooks the tools and the UI join it by. A view the editor hosts
+    // (HostedView) is here too.
     auto viewLib =
         cxx::static_library("view")
             .sources({
@@ -285,7 +299,10 @@ auto main(int argc, char** argv) -> int {
                 "src/view/cameraflight.cpp",
                 "src/view/assetgoto.cpp",
                 "src/view/viewframe.cpp",
+                "src/view/viewnotices.cpp",
                 "src/view/primquery.cpp",
+                "src/view/hostedview.cpp",
+                "src/view/framepacing.cpp",
             })
             .public_include({"src/view"})
             .include({
@@ -302,7 +319,8 @@ auto main(int argc, char** argv) -> int {
             .link(cvar)
             .link(logLib)
             .link(jobs)
-            .link(profile);
+            .link(profile)
+            .link(sharedframes);
 
     // The view's commands (src/view/README.md): every engine method, console command and record, by domain, and the dumps that answer frames later.
     // What an agent reaches without the tools or the UI.
@@ -317,6 +335,7 @@ auto main(int argc, char** argv) -> int {
                 "src/view/cvarcommands.cpp",
                 "src/view/displaycommands.cpp",
                 "src/view/profilecommands.cpp",
+                "src/view/hostcommands.cpp",
                 "src/view/viewdumps.cpp",
             })
             .include({
@@ -563,6 +582,7 @@ auto main(int argc, char** argv) -> int {
             })
             .link(logLib)
             .link(profileRpc)
+            .link(rpc)
             .link(rpccore)
             .link(packer)
             .link(profile)
@@ -614,6 +634,7 @@ auto main(int argc, char** argv) -> int {
             .link(toolsLib)
             .link(viewCommands)
             .link(viewLib)
+            .link(sharedframes)
             .link(rendertools)
             .link(ui)
             .link(uistyle)
@@ -638,6 +659,7 @@ auto main(int argc, char** argv) -> int {
             .link(rpc)
             .link(rpccore)
             .link(logLib)
+            .link(profile)
             .link(session)
             .link(uistyle)
             .link(freetype)
@@ -729,6 +751,71 @@ auto main(int argc, char** argv) -> int {
             .link_flags(sdl3_libs)
             .link_flag("-lclang");
 
+    // ngen-editor (src/editor/README.md): the USD stage, edits with undo, saving, the views attached to it, and its panes in the app shell.
+    // It links OpenUSD; the files that include OpenUSD build as C++20, as its headers require, and the rest as C++23.
+    auto editorLib =
+        cxx::static_library("editor")
+            .sources(glob({.include = "src/editor/*.cpp"}))
+            .public_include({
+                "src/editor",
+                "external/glm",
+            })
+            .include({"external/openusd_build/include", "src/asset/pack/usd"})
+            .warning_off("deprecated-declarations")
+            .for_source("src/editor/editorstage.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
+            .for_source("src/editor/usddiagnostics.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
+            .link(appshell)
+            .link(sharedframes)
+            .link(procstat)
+            .link(jobs)
+            .link(rpc)
+            .link(rpccore)
+            .link(logLib)
+            .link(uistyle)
+            .link(uiwidgets)
+            .link(freetype)
+            .link(imgui);
+    auto editorTool =
+        cxx::program("ngen-editor")
+            .sources({"src/apps/editor.cpp"})
+            .link(appshell)
+            .link(editorLib)
+            .link(sharedframes)
+            .link(procstat)
+            .link(jobs)
+            .link(profileRpc)
+            .link(session)
+            .link(rpc)
+            .link(rpccore)
+            .link(logLib)
+            .link(profile)
+            .link(tracy)
+            .link(cvar)
+            .link(uistyle)
+            .link(uiwidgets)
+            .link(freetype)
+            .link(imgui)
+            .link_flags(sdl3_libs)
+            .lib_search("external/openusd_build/lib")
+            .rpath((std::filesystem::current_path() / "external/openusd_build/lib").string())
+            .link_flag("-lusd_usd")
+            .link_flag("-lusd_usdGeom")
+            .link_flag("-lusd_sdf")
+            .link_flag("-lusd_pcp")
+            .link_flag("-lusd_tf")
+            .link_flag("-lusd_vt")
+            .link_flag("-lusd_gf")
+            .link_flag("-lusd_ar")
+            .link_flag("-lusd_arch")
+            .link_flag("-lusd_plug")
+            .link_flag("-lusd_js")
+            .link_flag("-lusd_work")
+            .link_flag("-lusd_trace")
+            .link_flag("-lusd_ts")
+            .link_flag("-lusd_pegtl")
+            .link_flag("-lusd_kind")
+            .link_flag("-ltbb");
+
     // ngen-cli: one front door to the tools of the set variant (src/apps/cli.cpp). Standard library only.
     auto cli = cxx::program("ngen-cli").sources({"src/apps/cli.cpp"});
 
@@ -810,6 +897,7 @@ auto main(int argc, char** argv) -> int {
     p.target(cli);
     p.target(introspectTool);
     p.target(codeTool);
+    p.target(editorTool);
     p.target(packerShader);
     p.target(packerCopy);
     p.target(packerTexture);

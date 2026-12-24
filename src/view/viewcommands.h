@@ -4,6 +4,7 @@
 #include "cameraflight.h"
 #include "consolecommands.h"
 #include "ground.h"
+#include "rpcendpoint.h"
 #include "rpcrecords.h"
 #include "rpcregistry.h"
 #include "viewframe.h"
@@ -27,6 +28,7 @@ class RenderThread;
 class RenderTools;
 class RenderDocCapture;
 class ViewDumps;
+class ViewNotices;
 class ViewPicking;
 class ViewScene;
 struct Camera;
@@ -63,6 +65,9 @@ struct LodGroupRequest {
 };
 
 // What ngen-view's commands act on. Owned by the view's main; the commands hold references.
+class FramePacing;
+class HostedView;
+
 struct ViewContext {
     Camera& cam;
     ViewScene& scene;
@@ -87,11 +92,17 @@ struct ViewContext {
     const uint64_t& lodPops; // LOD-group pops (a drawn level changed without a fade) counted over the readbacks seen
     CameraFlight& flight;
     CameraModesState& cameraModes;  // the camera modes' state (ground.h)
+    CameraBookmarks& bookmarks;     // the camera bookmarks (camera.h)
     const std::string& startCamera; // the start camera not placed yet (ViewFrame::startCamera); empty once placed
     const bool& autoFrame;          // the camera follows the scene as it arrives, until it is first ready or moved
+    ViewNotices& notices;
     std::string sceneLabel;
     // The camera a `camera: "debug"` parameter moves: the tools' debug camera while it is on; unset (or null) without one.
     std::function<Camera*()> debugCamera;
+    // A view the editor hosts (--host), for the status record; null in a window.
+    const HostedView* hosted = nullptr;
+    // The main loop's frame limiter, for the status record and view.status.
+    const FramePacing* pacing = nullptr;
 };
 
 // Registers ngen-view's engine commands, each domain's methods, console commands and records: the camera (cameracommands.cpp), the scene
@@ -107,10 +118,14 @@ auto registerLodCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRec
 auto registerCvarCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records) -> void;
 auto registerDisplayCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;
 auto registerProfileCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records) -> void;
+// A hosted view's: view.host.input (hostcommands.cpp). Its record is the status record's host field (hostStatusJson).
+auto registerHostCommands(RpcRegistry& registry, HostedView& hosted) -> void;
+auto hostStatusJson(const HostedView& hosted) -> rpc::Json;
 
 // The commands due this frame: the script's lines at its frame while nothing holds its clock, then the calls the endpoint received. Once a
 // frame, after the scene update and the tools' lists.
-auto runFrameCommands(ViewContext& view, SessionScript& session, const RpcRegistry& registry, const ConsoleCommands& console, RpcEndpoint& endpoint) -> void;
+// Returns what the endpoint's drain ran, for the frame pacing.
+auto runFrameCommands(ViewContext& view, SessionScript& session, const RpcRegistry& registry, const ConsoleCommands& console, RpcEndpoint& endpoint) -> RpcDrained;
 
 // Answers the methods waiting for the scene to be ready once it is; once a frame, after readiness is updated.
 auto answerReadyWaiters(ViewContext& view) -> void;

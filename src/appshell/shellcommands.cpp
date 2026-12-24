@@ -45,6 +45,25 @@ auto paneParser(const std::string& args) -> std::expected<Json, std::string> {
     return out;
 }
 
+// "", "<idleFps>", "<idleFps> <idleAfter>"
+auto pacingParser(const std::string& args) -> std::expected<Json, std::string> {
+    auto text = trim(args);
+    Json out = Json::object();
+    if (text.empty()) {
+        return out;
+    }
+    auto space = text.find(' ');
+    try {
+        out["idleFps"] = std::stod(text.substr(0, space));
+        if (space != std::string::npos) {
+            out["idleAfter"] = std::stod(trim(text.substr(space + 1)));
+        }
+    } catch (const std::exception&) {
+        return std::unexpected("pacing [<idle fps> [<idle after seconds>]]");
+    }
+    return out;
+}
+
 auto pathParser(const std::string& args) -> std::expected<Json, std::string> {
     auto path = trim(args);
     if (path.empty()) {
@@ -78,6 +97,12 @@ auto Shell::windowJson() const -> rpc::Json {
         {"size", Json::array({windowWidth, windowHeight})},
         {"frames_drawn", framesDrawn},
         {"frame_ms", round1(frameMs)},
+        // The window as the OS has it: whether it has the keyboard, and whether it is minimized or hidden behind others.
+        {"focused", windowFocused},
+        {"minimized", windowMinimized},
+        {"occluded", windowOccluded},
+        // Idle or active, and why: the shell draws idleFps frames a second when nothing holds it.
+        {"pacing", pacing.record()},
         {"ready", toolReady},
         // The script's clock: frames counted since the tool was ready, and whether it runs (it waits while the tool's data is made).
         {"script", Json{{"file", opts.script.empty() ? Json(nullptr) : Json(opts.script)}, {"frame", readyFrame}, {"clock_runs", clockRunning}}},
@@ -98,7 +123,7 @@ auto Shell::windowJson() const -> rpc::Json {
 
 auto Shell::registerShellCommands() -> void {
     auto& registry = rpcRegistry;
-    rpcRecords.add("app.window", "The tool's window: its size, frames and frame time, the script's clock, the panes (open, docked, size), the layout file, back and forward", [this](RpcResponder responder) {
+    rpcRecords.add("app.window", "The tool's window: its size, frames and frame time, the window as the OS has it, its pacing (idle or active and why), the script's clock, the panes (open, docked, size), the layout file, back and forward", [this](RpcResponder responder) {
         responder.respond(windowJson());
     });
     registry.add(
@@ -125,6 +150,34 @@ auto Shell::registerShellCommands() -> void {
                 return;
             }
             responder.respond(windowJson());
+        });
+    registry.add(
+        {
+            .name = "app.pacing",
+            .summary = "Set how the shell idles: the frames a second it draws when nothing holds it active (0 never idles), and the seconds after "
+                       "the last input before it does; no params answers them",
+            .params = {optionalField("idleFps", RpcType::Float, "frames a second while idle, 0 to 240; 0 never idles"),
+                       optionalField("idleAfter", RpcType::Float, "seconds after the last input or typing, 0 to 600")},
+            .result = "app.window's pacing",
+        },
+        [this](const rpc::Json& params, RpcResponder responder) {
+            if (params.contains("idleFps")) {
+                auto fps = params["idleFps"].get<double>();
+                if (fps < 0.0 || fps > 240.0) {
+                    responder.fail(rpc::invalidParams, "idleFps is 0 to 240");
+                    return;
+                }
+                pacing.setIdleFps(fps);
+            }
+            if (params.contains("idleAfter")) {
+                auto seconds = params["idleAfter"].get<double>();
+                if (seconds < 0.0 || seconds > 600.0) {
+                    responder.fail(rpc::invalidParams, "idleAfter is 0 to 600 seconds");
+                    return;
+                }
+                pacing.setIdleAfterSeconds(seconds);
+            }
+            responder.respond(pacing.record());
         });
     registry.add(
         {
@@ -222,6 +275,7 @@ auto Shell::registerShellCommands() -> void {
         });
     consoleCommands.add("pane", "app.pane", paneParser);
     consoleCommands.add("layout-reset", "app.layout.reset", ConsoleCommands::none);
+    consoleCommands.add("pacing", "app.pacing", pacingParser);
     consoleCommands.add("screenshot", "app.screenshot", pathParser);
     consoleCommands.add("go-back", "app.history.back", ConsoleCommands::none);
     consoleCommands.add("go-forward", "app.history.forward", ConsoleCommands::none);

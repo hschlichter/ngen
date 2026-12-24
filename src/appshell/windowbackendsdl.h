@@ -16,6 +16,9 @@ public:
     auto writeScreenshot(const std::string& path) -> std::expected<void, std::string> override;
     auto present() -> void override;
     auto stop() -> void override;
+    auto createTexture(uint32_t width, uint32_t height) -> ImTextureID override;
+    auto updateTexture(ImTextureID texture, const void* pixels, uint32_t pitch) -> bool override;
+    auto destroyTexture(ImTextureID texture) -> void override;
 
 private:
     SDL_Renderer* renderer = nullptr;

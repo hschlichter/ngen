@@ -8,6 +8,7 @@
 #include <vector>
 
 class RhiSwapchain;
+class RhiOffscreenSwapchain;
 class RhiCommandBuffer;
 
 // Runtime options for device creation. Validation is a runtime choice so one
@@ -34,6 +35,9 @@ public:
     virtual auto waitIdle() -> void = 0;
 
     virtual auto createSwapchain(RhiExtent2D extent) -> RhiSwapchain* = 0;
+    // A swapchain with no window: images the device owns, for a program that reads its frames back. A device made with no window
+    // (RhiWindow with no createSurface) has only this one.
+    virtual auto createOffscreenSwapchain(RhiExtent2D extent) -> RhiOffscreenSwapchain* = 0;
     virtual auto createBuffer(const RhiBufferDesc& desc) -> RhiBuffer* = 0;
     virtual auto createTexture(const RhiTextureDesc& desc) -> RhiTexture* = 0;
     virtual auto createSampler(const RhiSamplerDesc& desc) -> RhiSampler* = 0;

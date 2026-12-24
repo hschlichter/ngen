@@ -18,7 +18,7 @@
 #include <format>
 #include <sstream>
 
-// LOD and streaming's commands: the level a root wants, the heuristic and its preference, threshold overrides and the tuning; the records of
+// LOD and streaming's commands: the level a root wants, the heuristic and its preference, and the tuning (bias, hysteresis, blending); the records of
 // every LOD root, of residency per streaming root, and of LOD groups (what the GPU picked, checked against the view's heuristic).
 
 namespace {
@@ -51,53 +51,6 @@ auto parseOnOff(const std::string& args) -> std::expected<Json, std::string> {
         return std::unexpected(std::format("expected on or off, got '{}'", args));
     }
     return Json{{"on", args == "on"}};
-}
-
-// "<root> [h=<heuristic>] <t> <t> …": one heuristic's thresholds (or blend thresholds) for a LOD root's authored root, the heuristic in use
-// when none is named; no values clears the list.
-auto parseLodThresholds(const std::string& args, const char* field) -> std::expected<Json, std::string> {
-    std::istringstream in(args);
-    std::string root;
-    if (!(in >> root)) {
-        return std::unexpected("expected '<root> [h=<heuristic>] <threshold> …'");
-    }
-    Json params = {{"root", root}};
-    auto values = Json::array();
-    std::string item;
-    while (in >> item) {
-        if (item.starts_with("h=")) {
-            params["heuristic"] = std::atoi(item.c_str() + 2);
-            continue;
-        }
-        char* end = nullptr;
-        float value = std::strtof(item.c_str(), &end);
-        if (end == item.c_str() || *end != '\0') {
-            return std::unexpected(std::format("'{}' isn't a number", item));
-        }
-        values.push_back(value);
-    }
-    params[field] = values;
-    return params;
-}
-
-auto parseLodThresholdList(const std::string& args) -> std::expected<Json, std::string> {
-    return parseLodThresholds(args, "thresholds");
-}
-
-auto parseLodBlendList(const std::string& args) -> std::expected<Json, std::string> {
-    return parseLodThresholds(args, "blendThresholds");
-}
-
-auto parseLodUnloadList(const std::string& args) -> std::expected<Json, std::string> {
-    return parseLodThresholds(args, "unloadThresholds");
-}
-
-// "[<root>]": every override when empty.
-auto parseLodOverrideReset(const std::string& args) -> std::expected<Json, std::string> {
-    if (args.empty()) {
-        return Json::object();
-    }
-    return Json{{"root", args}};
 }
 
 auto parseLodNumber(const std::string& args, const char* field) -> std::expected<Json, std::string> {
@@ -220,12 +173,12 @@ auto streamingRecord(const ViewContext& view) -> Json {
         // The thresholds the pick uses: the override's, the bias applied, no bands with blending off.
         LodHeuristic tuned;
         if (used >= 0) {
-            tuned = tunedLodHeuristic(root.heuristics[(size_t) used], lodOverrideOf(tuning, root.key, (uint32_t) used), tuning);
+            tuned = tunedLodHeuristic(root.heuristics[(size_t) used], tuning);
         }
         auto streamingUsed = chooseLodHeuristic(root.heuristics, LodDomain::Streaming, view.scene.lodPreference());
         auto streamingJson = Json(nullptr);
         if (streamingUsed >= 0) {
-            auto radii = tunedLodHeuristic(root.heuristics[(size_t) streamingUsed], lodOverrideOf(tuning, root.key, (uint32_t) streamingUsed), tuning);
+            auto radii = tunedLodHeuristic(root.heuristics[(size_t) streamingUsed], tuning);
             bool measuredStreaming = evaluated && choice->second.streamingMeasure >= 0.0f;
             streamingJson = {
                 {"heuristic", streamingUsed},
@@ -256,7 +209,6 @@ auto streamingRecord(const ViewContext& view) -> Json {
             {"resident", evaluated ? Json(choice->second.resident) : Json(nullptr)},
             {"residentWhy", evaluated ? Json(choice->second.residentReason) : Json(nullptr)},
             {"key", root.key},
-            {"tuned", tuning.overrides.contains(root.key)},
             {"drawn", root.drawn ? Json(*root.drawn) : Json(nullptr)},
             {"late", measured != nullptr && measured->late},
             {"hole", measured != nullptr && measured->hole},
@@ -318,7 +270,6 @@ auto lodRecord(const ViewContext& view) -> Json {
             {"loaded", root.loaded},
             {"setByHand", root.setByHand},
             {"key", root.key},
-            {"tuned", view.scene.lodTuning().overrides.contains(root.key)},
         });
     }
     return {{"preference", lodPreferenceName(view.scene.lodPreference())}, {"tuning", lodTuningJson(view.scene.lodTuning())}, {"roots", roots}};
@@ -538,21 +489,9 @@ auto lodGroupsRecord(const ViewContext& view, const std::optional<std::string>& 
 
 } // namespace
 
-// The view's LOD tuning: bias, hysteresis, blending, and every override by authored root and heuristic.
+// The view's LOD tuning: bias, hysteresis, blending.
 auto lodTuningJson(const LodTuning& tuning) -> Json {
-    auto overrides = Json::array();
-    for (const auto& [key, heuristics] : tuning.overrides) {
-        for (const auto& [index, override] : heuristics) {
-            overrides.push_back({
-                {"root", key},
-                {"heuristic", index},
-                {"thresholds", override.thresholds ? Json(*override.thresholds) : Json(nullptr)},
-                {"blendThresholds", override.blendThresholds ? Json(*override.blendThresholds) : Json(nullptr)},
-                {"unloadThresholds", override.unloadThresholds ? Json(*override.unloadThresholds) : Json(nullptr)},
-            });
-        }
-    }
-    return {{"bias", tuning.bias}, {"hysteresis", tuning.hysteresis}, {"blending", tuning.blending}, {"overrides", overrides}};
+    return {{"bias", tuning.bias}, {"hysteresis", tuning.hysteresis}, {"blending", tuning.blending}};
 }
 
 auto serviceLodGroupRequests(ViewContext& view) -> bool {
@@ -620,46 +559,6 @@ auto registerLodCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRec
         });
     registry.add(
         {
-            .name = "view.lod.override",
-            .summary = "One heuristic's thresholds and blend thresholds in place of the authored ones, for the authored root of the LOD root at a path: every placement of it (every instance of an instanceable asset). A session opinion, never saved. Thresholds in the heuristic's unit (a distance in the stage's units, ascending; a screen size as a fraction of the view, descending). The LodTuningChanged log event says what changed; LodTuningRefused why nothing did.",
-            .params = {requiredField("root", RpcType::String, "a LOD root's full path (a streaming root or a LOD group)"),
-                       optionalField("heuristic", RpcType::Int, "which of its heuristics (an index in authored order); the one the preference uses when absent"),
-                       optionalField("thresholds", RpcType::Array, "finest first"),
-                       optionalField("blendThresholds", RpcType::Array, "where each band ends, finest first; [] for none"),
-                       optionalField("unloadThresholds", RpcType::Array, "a streaming heuristic's unload radii, one per load threshold, at or past it; the streaming heuristic when no heuristic is named; [] for the load radii")},
-            .result = "{}",
-        },
-        [&view](const Json& p, RpcResponder responder) {
-            LodOverride thresholds;
-            if (p.contains("thresholds")) {
-                thresholds.thresholds = p["thresholds"].get<std::vector<float>>();
-            }
-            if (p.contains("blendThresholds")) {
-                thresholds.blendThresholds = p["blendThresholds"].get<std::vector<float>>();
-            }
-            if (p.contains("unloadThresholds")) {
-                thresholds.unloadThresholds = p["unloadThresholds"].get<std::vector<float>>();
-            }
-            std::optional<uint32_t> heuristic;
-            if (p.contains("heuristic")) {
-                heuristic = (uint32_t) std::max(0, p["heuristic"].get<int>());
-            }
-            view.scene.overrideLodThresholds(p["root"].get<std::string>(), heuristic, std::move(thresholds));
-            responder.respond(Json::object());
-        });
-    registry.add(
-        {
-            .name = "view.lod.override.reset",
-            .summary = "Drops the threshold overrides of the authored root of the LOD root at a path, or every override when no root is given.",
-            .params = {optionalField("root", RpcType::String, "a LOD root's full path")},
-            .result = "{}",
-        },
-        [&view](const Json& p, RpcResponder responder) {
-            view.scene.resetLodOverrides(p.contains("root") ? p["root"].get<std::string>() : std::string());
-            responder.respond(Json::object());
-        });
-    registry.add(
-        {
             .name = "view.lod.tuning",
             .summary = "The view's LOD tuning, local and never saved: a bias (every root picks as if it were this many times closer), the hysteresis at a boundary without a blend band (a fraction of a screen size; a distance the same margin in size), and blending (off drops every band).",
             .params = {optionalField("bias", RpcType::Float, "1 as authored; 2 finer everywhere"),
@@ -704,10 +603,6 @@ auto registerLodCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRec
     console.add("lod-reset", "view.lod.reset", parseLodRoot);
     console.add("lod-heuristic", "view.lod.heuristic", parseOnOff);
     console.add("lod-prefer", "view.lod.heuristic", parseLodPreference);
-    console.add("lod-thresholds", "view.lod.override", parseLodThresholdList);
-    console.add("lod-blend-thresholds", "view.lod.override", parseLodBlendList);
-    console.add("lod-unload-thresholds", "view.lod.override", parseLodUnloadList);
-    console.add("lod-override-reset", "view.lod.override.reset", parseLodOverrideReset);
     console.add("lod-bias", "view.lod.tuning", parseLodBias);
     console.add("lod-hysteresis", "view.lod.tuning", parseLodHysteresis);
     console.add("lod-blending", "view.lod.tuning", parseLodBlending);

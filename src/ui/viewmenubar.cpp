@@ -29,11 +29,6 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
         if (ImGui::MenuItem("Frame Selected", "F", false, state.hasSelection)) {
             state.requestFrameSelected = true;
         }
-        ImGui::Separator();
-        uistyle::radioButton("Select", &state.tool, 0);
-        uistyle::radioButton("Translate", &state.tool, 1);
-        uistyle::radioButton("Rotate", &state.tool, 2);
-        uistyle::radioButton("Scale", &state.tool, 3);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -101,7 +96,7 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
     }
     // Every window, in the menu of what it shows: the scene and its loading, the renderer, the frame's cost, the settings.
     if (ImGui::BeginMenu("Scene")) {
-        ImGui::MenuItem("Hierarchy", "Ctrl+H", &state.showHierarchy);
+        ImGui::MenuItem("World", "Ctrl+H", &state.showWorld);
         ImGui::MenuItem("Camera", "Ctrl+C", &state.showCamera);
         ImGui::MenuItem("LOD", "Ctrl+L", &state.showLod);
         ImGui::MenuItem("Streaming", "Ctrl+S", &state.showStreaming);

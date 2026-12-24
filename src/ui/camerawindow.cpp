@@ -10,39 +10,9 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
-#include <cstring>
 #include <format>
-#include <fstream>
-#include <sstream>
 
 namespace {
-
-auto loadBookmarks(CameraWindowState& state) -> void {
-    state.loaded = true;
-    state.bookmarks.clear();
-    if (state.bookmarkPath.empty()) {
-        return;
-    }
-    std::ifstream file(state.bookmarkPath);
-    std::string line;
-    while (std::getline(file, line)) {
-        std::istringstream in(line);
-        CameraBookmark b;
-        if (in >> b.name >> b.pose[0] >> b.pose[1] >> b.pose[2] >> b.pose[3] >> b.pose[4]) {
-            state.bookmarks.push_back(b);
-        }
-    }
-}
-
-auto saveBookmarks(const CameraWindowState& state) -> void {
-    if (state.bookmarkPath.empty()) {
-        return;
-    }
-    std::ofstream file(state.bookmarkPath);
-    for (const auto& b : state.bookmarks) {
-        file << b.name << ' ' << b.pose[0] << ' ' << b.pose[1] << ' ' << b.pose[2] << ' ' << b.pose[3] << ' ' << b.pose[4] << '\n';
-    }
-}
 
 auto applyPose(Camera& camera, const float pose[5]) -> void {
     camera.position = glm::vec3(pose[0], pose[1], pose[2]);
@@ -128,12 +98,9 @@ auto drawCameraModes(CameraModesState& modes) -> void {
 
 } // namespace
 
-void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, DebugCameraState& debug, CameraModesState& modes) {
+void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, CameraBookmarks& bookmarks, DebugCameraState& debug, CameraModesState& modes) {
     if (!show) {
         return;
-    }
-    if (!state.loaded) {
-        loadBookmarks(state);
     }
     ImGui::SetNextWindowSize(ImVec2(460, 320), ImGuiCond_FirstUseEver);
     if (!uistyle::beginWindow("Camera", &show)) {
@@ -207,7 +174,7 @@ void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, Debu
 
     ImGui::Separator();
     ImGui::TextUnformatted("Bookmarks");
-    if (state.bookmarkPath.empty()) {
+    if (bookmarks.path().empty()) {
         ImGui::SameLine();
         ImGui::TextDisabled("(no scene file: not saved)");
     }
@@ -215,36 +182,26 @@ void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, Debu
     ImGui::InputText("##name", state.newName, sizeof(state.newName));
     ImGui::SameLine();
     if (ImGui::Button("Add current") && state.newName[0] != '\0') {
-        CameraBookmark b;
-        b.name = state.newName;
-        for (auto& c : b.name) {
-            if (c == ' ') {
-                c = '_';
-            }
-        }
-        std::memcpy(b.pose, pose, sizeof(pose));
-        state.bookmarks.push_back(b);
+        bookmarks.add(state.newName, camera);
         state.newName[0] = '\0';
-        saveBookmarks(state);
     }
-    int removeIndex = -1;
-    for (size_t i = 0; i < state.bookmarks.size(); i++) {
-        auto& b = state.bookmarks[i];
+    std::string removeName;
+    for (size_t i = 0; i < bookmarks.list().size(); i++) {
+        const auto& b = bookmarks.list()[i];
         ImGui::PushID((int) i);
         if (ImGui::Button("Go")) {
-            applyPose(camera, b.pose);
+            CameraBookmarks::apply(camera, b);
         }
         ImGui::SameLine();
         if (ImGui::SmallButton("x")) {
-            removeIndex = (int) i;
+            removeName = b.name;
         }
         ImGui::SameLine();
         ImGui::Text("%s  %s", b.name.c_str(), formatCameraPose(b.pose).c_str());
         ImGui::PopID();
     }
-    if (removeIndex >= 0) {
-        state.bookmarks.erase(state.bookmarks.begin() + removeIndex);
-        saveBookmarks(state);
+    if (!removeName.empty()) {
+        bookmarks.remove(removeName);
     }
     uistyle::endPanel();
     ImGui::End();

@@ -240,14 +240,15 @@ auto PaneSet::buildLayout(ImGuiID dockspace, ImVec2 size) -> void {
 }
 
 // Dear ImGui drops a dock node whose only window closes, and a window that opens again with no node floats. A pane that was docked when it
-// closed docks again where it starts: a side or centre pane as a tab beside another open pane there, or at its side; a Below pane under the
-// first pane of `under` that is open and docked. One that floated when it closed floats again.
+// closed docks again where it starts: a side or centre pane as a tab beside another open pane there, or at its side; a Below pane as a tab
+// beside another open Below pane with the same `under`, or under the first pane of `under` that is open and docked. One that floated when it
+// closed floats again.
 auto PaneSet::dockOpenedPanes(ImGuiID dockspace) -> void {
     auto* root = ImGui::DockBuilderGetNode(dockspace);
     if (root == nullptr) {
         return;
     }
-    // Restored panes are where the layout file put them.
+    // Restored panes are where the layout file put them (`restored` below).
     struct RestoreDone {
         bool& restoring;
         ~RestoreDone() {
@@ -260,7 +261,9 @@ auto PaneSet::dockOpenedPanes(ImGuiID dockspace) -> void {
         }
         const auto& name = pane.desc.name;
         bool isOpen = *pane.desc.open;
-        bool wasShown = paneShown[name] || restoring;
+        // Restored, a pane is where the layout file put it; one the file has no window for (a pane newer than the file) docks as one opened.
+        bool restored = restoring && ImGui::FindWindowSettingsByID(ImHashStr(name.c_str())) != nullptr;
+        bool wasShown = paneShown[name] || restored;
         paneShown[name] = isOpen;
         if (!isOpen || wasShown) {
             continue;
@@ -300,6 +303,25 @@ auto PaneSet::dockOpenedPanes(ImGuiID dockspace) -> void {
                     ImGui::DockBuilderDockWindow(name.c_str(), central->ID);
                     ImGui::DockBuilderFinish(dockspace);
                 }
+                continue;
+            }
+        }
+        if (pane.desc.dock == PaneDock::Below) {
+            // A tab beside another open Below pane with the same `under`: they share one node under it, as side panes share their side.
+            bool joined = false;
+            for (const auto& other : panes) {
+                if (&other == &pane || other.desc.dock != PaneDock::Below || other.desc.under != pane.desc.under || !open(other)) {
+                    continue;
+                }
+                const auto* otherWindow = ImGui::FindWindowByName(other.desc.name.c_str());
+                if (otherWindow != nullptr && otherWindow->DockNode != nullptr) {
+                    ImGui::DockBuilderDockWindow(name.c_str(), otherWindow->DockNode->ID);
+                    ImGui::DockBuilderFinish(dockspace);
+                    joined = true;
+                    break;
+                }
+            }
+            if (joined) {
                 continue;
             }
         }

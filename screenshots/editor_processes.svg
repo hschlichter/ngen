@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="610" viewBox="0 0 1100 610" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <style>
+    .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
+    .h { font-size: 15px; font-weight: 700; fill: #1f2733; }
+    .t { font-size: 12.5px; fill: #3a4452; }
+    .s { font-size: 11.5px; fill: #5a6575; }
+    .mono { font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .edge { font-size: 11.5px; fill: #334155; font-weight: 600; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1100" height="610" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="28" y="40" class="title">ngen-editor: the processes it works with</text>
+  <text x="28" y="62" class="s">The editor holds the scene as an OpenUSD stage; the view it hosts and the asset server link no OpenUSD. Solid: calls and data; dashed: notifications.</text>
+
+  <!-- Files -->
+  <rect x="28" y="96" width="214" height="190" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="44" y="122" class="h">Scene files</text>
+  <text x="44" y="146" class="t">the scene's USD layers</text>
+  <text x="44" y="164" class="s">written by Save and Apply</text>
+  <text x="44" y="196" class="t">the edits layer</text>
+  <text x="44" y="214" class="s mono">.ngen-editor/edits/&lt;scene&gt;</text>
+  <text x="44" y="232" class="s">sublayers the scene; written</text>
+  <text x="44" y="248" class="s">at each edit (autosave)</text>
+  <text x="44" y="272" class="s">the view opens it, not the scene</text>
+
+  <line x1="260" y1="170" x2="246" y2="170" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- Editor -->
+  <rect x="260" y="96" width="330" height="330" rx="10" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="278" y="122" class="h mono">ngen-editor</text>
+  <text x="384" y="122" class="s">in the app shell; no Vulkan</text>
+
+  <rect x="278" y="136" width="294" height="52" rx="7" fill="#ffffff" stroke="#ddd6fe"/>
+  <text x="292" y="157" class="t" font-weight="700">EditorStage</text>
+  <text x="292" y="177" class="s">the OpenUSD stage, opened on a thread of its own</text>
+
+  <rect x="278" y="196" width="294" height="52" rx="7" fill="#ffffff" stroke="#ddd6fe"/>
+  <text x="292" y="217" class="t" font-weight="700">EditorSession</text>
+  <text x="292" y="237" class="s">edits into the edits layer, undo, Apply and Save</text>
+
+  <rect x="278" y="256" width="294" height="52" rx="7" fill="#ffffff" stroke="#ddd6fe"/>
+  <text x="292" y="277" class="t" font-weight="700">Panes</text>
+  <text x="292" y="297" class="s">Scene, Properties, Changes, History, the tools</text>
+
+  <rect x="278" y="316" width="294" height="52" rx="7" fill="#ede9fe"/>
+  <text x="292" y="337" class="t" font-weight="700">3D View pane</text>
+  <text x="292" y="357" class="s">shows the view's newest frame; sends it input</text>
+
+  <text x="278" y="392" class="s">Assets, Console and Processes panes: the asset</text>
+  <text x="278" y="408" class="s">server's activity, every log, what each process costs</text>
+
+  <!-- editor <-> view: RPC -->
+  <line x1="590" y1="150" x2="816" y2="150" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="600" y="142" class="edge">calls</text>
+  <text x="600" y="168" class="s mono">view.select</text>
+  <text x="600" y="182" class="s mono">view.setLocalTransform</text>
+  <text x="600" y="196" class="s mono">view.host.input, cvar.set</text>
+
+  <line x1="820" y1="222" x2="594" y2="222" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
+  <text x="600" y="240" class="edge">notifications</text>
+  <text x="600" y="256" class="s mono">view.selection.changed</text>
+  <text x="600" y="270" class="s mono">view.gizmo.released</text>
+
+  <!-- Shared frames -->
+  <rect x="624" y="290" width="162" height="104" rx="8" fill="#ecfeff" stroke="#06b6d4"/>
+  <text x="638" y="313" class="t" font-weight="700">Shared frames</text>
+  <text x="638" y="333" class="s">a memfd, the view's fd 3:</text>
+  <text x="638" y="349" class="s">a header and three slots</text>
+  <text x="638" y="365" class="s">that go round as a</text>
+  <text x="638" y="381" class="s">triple buffer</text>
+  <line x1="820" y1="342" x2="790" y2="342" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="624" y1="342" x2="594" y2="342" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- View -->
+  <rect x="820" y="96" width="252" height="330" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="838" y="122" class="h mono">ngen-view --host</text>
+  <text x="838" y="142" class="s">the same program as a window's view</text>
+
+  <rect x="838" y="156" width="216" height="52" rx="7" fill="#ffffff" stroke="#bfdbfe"/>
+  <text x="852" y="177" class="t" font-weight="700">WorldComposer</text>
+  <text x="852" y="197" class="s">composes the packs</text>
+
+  <rect x="838" y="216" width="216" height="52" rx="7" fill="#ffffff" stroke="#bfdbfe"/>
+  <text x="852" y="237" class="t" font-weight="700">Local opinions</text>
+  <text x="852" y="257" class="s">previews, until the layer arrives</text>
+
+  <rect x="838" y="316" width="216" height="52" rx="7" fill="#dbeafe"/>
+  <text x="852" y="337" class="t" font-weight="700">Offscreen frame</text>
+  <text x="852" y="357" class="s">FramePublisher copies it out</text>
+
+  <text x="838" y="392" class="s">paced: idles at a frame a second</text>
+  <text x="838" y="408" class="s">quits when the editor ends</text>
+
+  <!-- Asset server -->
+  <rect x="260" y="480" width="812" height="100" rx="10" fill="#fff7ed" stroke="#fb923c" stroke-width="1.5"/>
+  <text x="278" y="506" class="h mono">ngen-asset-server</text>
+  <text x="278" y="530" class="t">packs on request, by asset id; sees a layer change on disk, repacks it and tells its clients (asset.changed)</text>
+  <text x="278" y="550" class="s">the edits layer is a small file: a hide on Sponza shows in the view about 100 ms after it is made, and the scene's own file is not repacked</text>
+  <text x="278" y="568" class="s mono">ngen-packer-usd, ngen-packer-texture, … run as processes of their own</text>
+
+  <!-- files -> asset server -->
+  <path d="M128,286 L128,530 L256,530" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
+  <text x="136" y="420" class="edge">changes seen</text>
+
+  <!-- editor <-> asset server -->
+  <line x1="360" y1="480" x2="360" y2="430" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
+  <text x="368" y="458" class="edge">each asset's steps</text>
+  <line x1="530" y1="426" x2="530" y2="476" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="538" y="458" class="edge">repack</text>
+
+  <!-- view <-> asset server -->
+  <line x1="900" y1="426" x2="900" y2="476" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="908" y="458" class="edge">requests</text>
+  <line x1="1010" y1="480" x2="1010" y2="430" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="1018" y="458" class="edge">packs</text>
+</svg>

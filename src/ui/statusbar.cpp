@@ -7,7 +7,10 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
+
 #include <cstdio>
+#include <format>
 #include <fstream>
 #include <string>
 #include <unistd.h>
@@ -148,13 +151,38 @@ auto drawStatusBar(const StatusBarData& data) -> const StatusBarLink* {
         };
 
         drawSections(left, clicked);
-        // The right-hand sections end at the bar's right edge.
-        ImGui::SameLine(ImGui::GetWindowWidth() - sectionsWidth(right) - ImGui::GetStyle().WindowPadding.x * 2.0f);
+        // The right-hand sections end at the bar's right edge, or follow the left-hand ones when the bar is too narrow for both (they're cut
+        // at the edge then, not drawn over the left).
+        float leftEnd = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+        float rightStart = ImGui::GetWindowWidth() - sectionsWidth(right) - ImGui::GetStyle().WindowPadding.x * 2.0f;
+        ImGui::SameLine(std::max(rightStart, leftEnd + ImGui::GetStyle().ItemSpacing.x * 4.0f));
         drawSections(right, clicked);
         ImGui::EndMenuBar();
     }
     ImGui::End();
     return clicked;
+}
+
+auto statusBarText(const StatusBarData& data) -> std::string {
+    auto text = std::format("{:.1f} fps   {:.2f} ms   GPU {}   {} / {} tris   camera {:.1f} m/s   CPU {}   GPU {}",
+                            data.fps,
+                            data.frameMs,
+                            data.gpuMs > 0.0 ? std::format("{:.2f} ms", data.gpuMs) : std::string("-"),
+                            countText(data.trianglesDrawn),
+                            countText(data.trianglesScene),
+                            data.cameraSpeed,
+                            bytesText(data.cpuMemoryBytes),
+                            bytesText(data.gpuMemoryBytes));
+    if (!data.assetsConnected) {
+        return text + "   no asset server";
+    }
+    return text + std::format("   assets {} requested  {} packed  {} cached  {} failed  {} in flight  {}",
+                              data.assetsRequested,
+                              data.assetsPacked,
+                              data.assetsCached,
+                              data.assetsFailed,
+                              data.assetsInFlight,
+                              bytesText(data.assetBytes));
 }
 
 auto StatusBarGatherer::gather(const RhiDevice& device, const AssetClient& assets, const CullResult& cull) -> StatusBarData {

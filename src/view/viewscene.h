@@ -54,37 +54,22 @@ auto lodRootInFrustum(const SceneLodRoot& root, const glm::vec3& eye, const glm:
 // in a distance. lodselect.comp takes the tuned value as a push constant.
 inline constexpr float lodHysteresis = 0.2f;
 
-// One heuristic's thresholds set by the view in place of the authored ones, in the heuristic's units (a distance in the stage's units, a
-// screen size as a fraction of the view); a list not set keeps the authored one. A streaming heuristic's thresholds are its load radii and
-// `unloadThresholds` its unload radii.
-struct LodOverride {
-    std::optional<std::vector<float>> thresholds;
-    std::optional<std::vector<float>> blendThresholds;
-    std::optional<std::vector<float>> unloadThresholds;
-
-    auto operator==(const LodOverride&) const -> bool = default;
-};
-
-// The view's LOD tuning: session opinions kept until the view closes, never saved (writing them to USD is the editor's).
+// The view's LOD tuning: debug settings over every root, kept until the view closes, never saved. A heuristic's own thresholds and radii are
+// the editor's to edit (src/editor/README.md); the view applies what the layers author.
 // - bias: every root picks its level as if it were `bias` times closer (2: finer everywhere). Applied to the thresholds, the same pick: a
 //   distance's times the bias, a screen size's over its square; the measures shown stay what the camera sees.
 // - hysteresis: the margin at a boundary without a blend band, a fraction of a screen size.
 // - blending: off drops every blend band (no fades, the hysteresis everywhere).
-// - overrides: by authored root (lodRootKey: the content the root is authored in and its path there, so every instance of an instanceable
-//   asset shares one) and heuristic index.
 struct LodTuning {
     float bias = 1.0f;
     float hysteresis = lodHysteresis;
     bool blending = true;
-    std::map<std::string, std::map<uint32_t, LodOverride>> overrides;
 
     auto operator==(const LodTuning&) const -> bool = default;
 };
 
-// The override set for one heuristic of an authored root; null for none.
-auto lodOverrideOf(const LodTuning& tuning, const std::string& rootKey, uint32_t heuristic) -> const LodOverride*;
-// A heuristic as the view picks with it under the tuning: the override's thresholds, the bias applied to them, no bands with blending off.
-auto tunedLodHeuristic(const LodHeuristic& heuristic, const LodOverride* override, const LodTuning& tuning) -> LodHeuristic;
+// A heuristic as the view picks with it under the tuning: the bias applied to its thresholds, no bands with blending off.
+auto tunedLodHeuristic(const LodHeuristic& heuristic, const LodTuning& tuning) -> LodHeuristic;
 
 // What the view knows of a LOD group's root, published with the instances for the inspector: its authored root (lodRootKey), its levels'
 // names finest first, and every heuristic it authors.
@@ -156,6 +141,10 @@ struct SceneThreadStats {
     uint32_t prototypesHeld = 0;
     uint32_t levelsHeld = 0;
     uint32_t contentsReached = 0;
+    // Released before it by layer packs that arrived changed: those the change reached (WorldComposer::Stats::invalidated); every kept one
+    // when a pack's own fields changed (allDropped).
+    uint32_t contentsInvalidated = 0;
+    bool allDropped = false;
     double composeStageMs = 0.0;
     double composeResolveMs = 0.0;
     double composeFinishMs = 0.0;
@@ -184,6 +173,9 @@ struct SceneThreadStats {
     uint64_t releasedContents = 0;
     uint64_t releasedMeshes = 0;
     uint64_t releasedMeshBytes = 0;
+    // The view's local opinions (gizmo moves) held now, and those dropped since the scene opened, when a changed layer pack arrived.
+    uint32_t localOpinions = 0;
+    uint64_t localOpinionsDropped = 0;
     double lodEvaluateMs = 0.0;
     uint64_t lodEvaluations = 0;
     uint64_t relinks = 0;
@@ -324,11 +316,6 @@ public:
     // The LOD tuning (LodTuning): each value given is set; the others are kept. A bias at or below 0 or a hysteresis outside [0, 0.9] is
     // clamped.
     auto setLodTuning(std::optional<float> bias, std::optional<float> hysteresis, std::optional<bool> blending) -> void;
-    // Sets one heuristic's thresholds for the authored root of the LOD root at a path (every placement of it), the heuristic the
-    // preference uses when none is named; the lists not given keep what they had. A path with no LOD root placed is reported in the log.
-    auto overrideLodThresholds(const std::string& rootPath, std::optional<uint32_t> heuristic, LodOverride thresholds) -> void;
-    // Drops every override of the authored root of the LOD root at a path; an empty path drops them all.
-    auto resetLodOverrides(const std::string& rootPath) -> void;
     auto lodTuning() const -> const LodTuning& { return *current->lodTuning; }
     // The levels set by hand, by LOD root path (streaming roots and LOD groups alike).
     auto lodHandLevels() const -> const std::unordered_map<std::string, uint32_t>& { return *current->lodHandLevels; }
@@ -347,8 +334,10 @@ public:
     // changed at its source is packed again (a change notice), and ids that aren't the scene's are left alone. With it, an asset that isn't
     // the scene's (a shader) is repacked only on the server.
     auto refresh(const std::vector<std::string>& ids, bool force = true) -> void;
-    // Replaces a prim's local transform, as a gizmo drag does: a session opinion of the view, kept until it closes, never saved. Moves
-    // what is drawn under the prim; false for a prim that isn't there or takes no transform (as the current snapshot has it).
+    // Replaces a prim's local transform, as a gizmo drag does: a session opinion of the view, never saved. It is kept until a layer pack of
+    // the scene, asked for again after the opinion was set, arrives changed (an editor saved the edit, or the file changed at its source):
+    // then the layer's value shows, and the prim doesn't jump back while the layer repacks. Moves what is drawn under the prim; false for a
+    // prim that isn't there or takes no transform (as the current snapshot has it).
     auto setLocalTransform(const std::string& path, const glm::mat4& local) -> bool;
     // Session opinions on the composition (WorldComposer's), kept until the view closes or opens another scene, never saved; each composes the
     // scene again. A variant selection for a prim's set, by its full path; reset with an empty path drops every selection.
@@ -369,6 +358,9 @@ public:
     auto update() -> bool;
     // True when the scene thread has nothing queued, requested or unplaced, as of the snapshot update() took and the requests since.
     auto idle() const -> bool;
+    // Called on the scene thread each time it publishes a snapshot, for update() to take; it must only wake someone (the view's frame
+    // pacing). Set before the scene has work.
+    auto setPublishedCallback(std::function<void()> callback) -> void;
     // What changed in the renderer's inputs since the last call: the first call after open has everything. Thread-safe.
     auto takeChanges() -> SceneChanges;
 
@@ -467,11 +459,6 @@ private:
         std::optional<float> bias;
         std::optional<float> hysteresis;
         std::optional<bool> blending;
-        // An override (or with `reset`, dropping them) for the authored root at this path; none when empty and not reset.
-        std::string path;
-        std::optional<uint32_t> heuristic;
-        std::optional<LodOverride> thresholds;
-        bool reset = false;
     };
     using Request = std::variant<OpenRequest, LodRequest, PurposeRequest, RefreshRequest, TransformRequest, HeuristicRequest, TuningRequest, StreamingResetRequest, VariantRequest, LoadRuleRequest, PrimQueryRequest>;
     struct CameraInput {
@@ -541,6 +528,7 @@ private:
     // Between the threads.
     mutable std::mutex mutex;
     std::condition_variable_any wake;
+    std::function<void()> publishedCallback;
     std::deque<Request> requests;
     bool answered = false;                          // the asset client answered something since the scene thread last looked
     bool working = false;                           // the scene thread took a scene update and hasn't published its result yet
@@ -581,8 +569,6 @@ private:
     LodPreference lodPreferenceNow = LodPreference::Distance;
     std::shared_ptr<const LodTuning> tuning = std::make_shared<LodTuning>();
     auto applyTuning(const TuningRequest& request) -> void;
-    // The authored root (lodRootKey) of the LOD root at a path, and its heuristics: a LOD group's or a placed streaming root's.
-    auto authoredRootOf(const std::string& path) const -> std::optional<std::pair<std::string, const std::vector<LodHeuristic>*>>;
     bool evaluateNeeded = false;
     std::unordered_map<std::string, uint32_t> handLevels;
     std::unordered_map<std::string, uint32_t> heuristicLevels;
@@ -799,6 +785,12 @@ private:
     bool fullPass = false;                           // a placed content was composed again: the pass looks into every placement
     SceneThreadStats stats;                          // the counters; publish() fills in the rest
     std::map<std::string, glm::mat4> localOverrides; // setLocalTransform's, applied by every walk under them
+    // Each local opinion's sequence (moved on by every setLocalTransform), and per layer pack asked for again, the sequence when it was:
+    // the opinions it drops when it arrives changed.
+    std::map<std::string, uint64_t> overrideSequence;
+    std::map<std::string, uint64_t> refreshSequence;
+    uint64_t overrideCounter = 0;
+    auto dropLocalOpinions(uint64_t upTo, const std::string& layer, const std::optional<std::vector<std::string>>& changed) -> void;
     glm::mat4 unitScale = glm::mat4(1.0f);
     uint64_t inputsRevision = 0;
 

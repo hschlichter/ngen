@@ -18,7 +18,7 @@ background='#f8fafc'
 ink='#1f2733'
 
 view() {
-    SDL_VIDEODRIVER=offscreen ./ngen-cli view "$@" --fail-on-validation
+    ./ngen-cli view --headless "$@" --fail-on-validation
 }
 
 call() {
@@ -27,7 +27,7 @@ call() {
 
 # Starts ngen-view in the background with the given arguments, and waits until it answers RPC calls.
 startView() {
-    SDL_VIDEODRIVER=offscreen ./ngen-cli view "$@" > "$out/live.log" 2>&1 &
+    ./ngen-cli view --headless "$@" > "$out/live.log" 2>&1 &
     until call rpc.version > /dev/null 2>&1; do
         sleep 0.5
     done

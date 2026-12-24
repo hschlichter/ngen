@@ -4,7 +4,8 @@ The `view` library, ngen-view's runtime: the scene it shows (`viewscene.*`, its 
 the camera (`camera.*`: pose, flying, orbit, dolly, the height kept while following; it takes a `CameraMove` the application maps its keys
 onto, and leaves the projection to the renderer's `projection.h`), its flight through the scene's cameras (`cameraflight.*`), the camera
 modes (`ground.*`), "go to asset" (`assetgoto.*`), and the frame (`viewframe.*`) with the hooks the tools and the UI join it by
-(`viewhooks.h`, "The frame", below). It includes nothing of the tools (`src/tools/README.md`) or the UI. ngen-view's engine commands are the
+(`viewhooks.h`, "The frame", below). A view the editor hosts has its frames, size, pacing and input in `HostedView` (`hostedview.*`, "A
+hosted view", below). It includes nothing of the tools (`src/tools/README.md`) or the UI. ngen-view's engine commands are the
 `viewcommands` library ("Commands", below). The program's `main` is `src/apps/view.cpp`: arguments, wiring, the window's input and the loop;
 its UI is `ViewUI` (`src/ui/viewui.*`). The tools' sections below (the LOD and Streaming tools, the debug camera) describe code in `src/tools`.
 
@@ -19,13 +20,14 @@ the shadow cascades and the snapshot. `src/apps/view.cpp`'s loop calls its steps
 
 | Step | What it does | Then the hooks |
 |---|---|---|
+| `pacing.waitForFrame` (`framepacing.*`) | waits until the frame is due ("Pacing", below); answers the calls that come while it waits | |
 | `updateScene` | the asset server's change notices (shaders reload, the scene's assets fetched again); the scene thread's latest snapshot; the camera framing what has arrived until the scene is first ready | `afterScene`: the tools' rows, the Camera window's list |
 | `runFrameCommands` (`viewcommands`) | the script's due lines while nothing holds its clock, then the endpoint's calls ("Commands", below) | |
 | `advanceTime` | the frame's time, the loading frames, the flight; a camera the commands moved ends the framing | |
 | `resetCameras` | every camera the frame uses is the main camera | `cameras`: the debug camera takes over what it drives |
 | `setViewport`, `sendSceneInputs` | the projection; the LOD camera, the purposes, the upload limits and the scene's changes to the scene thread and the render thread | |
 | `updateReadiness`, `answerReadyWaiters` (`viewcommands`) | ready or not, `SceneReady`; the methods waiting for it answered | |
-| input (`view.cpp`) | SDL's events, each to the hooks first (`event`: ImGui, F12, the gizmos, C), then to the view's controls (`look`, `wheel`, `startOrbit`, `pick`, Z, R, F, G) | |
+| input (`view.cpp`) | SDL's events (a hosted view's are the editor's), each to the hooks first (`event`: ImGui, F12, the gizmos, C), then to the view's controls (`look`, `wheel`, `startOrbit`, `pick`, Z, R, F, G) | |
 | `moveCamera` | the keys as a camera move; orbiting; following the ground | |
 | `cull`, `serviceLodGroupRequests` (`viewcommands`), `countLodPops`, `fitCascades` | culling's frustum and latest readback, the LOD-group records it answers, the shadow cascades and the scene's bounds they are fitted to (`SceneBoundsCache`, handed to the renderer in the snapshot) | `afterCamera`: the debug camera's trail, the LOD rows' live state, the Culling window's numbers |
 | `drawCameraModes` | the camera modes' lines, after the hooks' | `debugDraw` (before it): the overlays and the tools' layers |
@@ -53,6 +55,47 @@ every engine method and record still answers.
 culled from, fitted to by the cascades. Each is the main camera (`ViewFrame::cam`) unless the `cameras` hook takes it over, once a frame
 after the commands, so a command that turns the debug camera on shows the frame it runs, and one from the UI the next.
 
+## Pacing
+
+`FramePacing` (`framepacing.*`) decides when the next frame starts, at the top of the main loop, the same for a window's view and a hosted
+one. While a reason holds the view active, and for `view.fps.idleAfter` seconds (1) after the last one, a frame starts as soon as the last
+was submitted, or at most `view.fps.max` a second when that is set (0, no cap, by default; a window's FIFO swapchain still holds it to the
+display). With none, the view **idles**: `view.fps.idle` frames a second (1; 0 never idles).
+
+| Reason | Holds while |
+|---|---|
+| `focus` | the window has the keyboard focus (a hosted view's: the editor's 3D View pane) |
+| `hover` | the mouse is over the window (a hosted view's: over the pane's image) |
+| `input` | an input event arrived, or a key held moves the camera |
+| `call` | a call to a method not marked `reads` ran (`src/rpc/README.md`) |
+| `scene` | the scene thread works or published a snapshot the frame hasn't taken, the scene isn't ready, or the asset server said assets changed |
+| `flight` | the camera flies to a target |
+| `waiting` | a call waits on frames: ready waiters, LOD group requests, dumps and screenshots (`ViewDumps::pending`) |
+| `script` | a `--script` has lines left, or `--frames` counts |
+
+Focus and hover are SDL's window events (`SDL_EVENT_WINDOW_FOCUS_GAINED`/`_LOST`, `SDL_EVENT_WINDOW_MOUSE_ENTER`/`_LEAVE`); a hosted view
+gets them from the editor as `view.host.input`'s `focus`, `blur`, `enter` and `leave`, so the view has no rule of the editor's. A play mode
+will be one more reason.
+
+**The idle wait** sleeps on SDL's event queue (`SDL_WaitEventTimeout`) until the next idle frame is due. Input ends it. Other threads end it
+by pushing an event of the pacing's own (`FramePacing::wake`), which the frame's input drops:
+
+- the RPC endpoint, when it queues a call (`RpcEndpoint::setOnQueued`). The wait drains the calls at once (`RpcEndpoint::drainWoken`, past
+  one drain's 2 ms while they are reads), so a call never waits for an idle frame; it ends only when a drained call wasn't a read, or one
+  waits on frames. The editor's reads twice a second (`cvar.get`,
+  `view.status`) and an agent's records render nothing;
+- the scene thread, when it publishes a snapshot (`ViewScene::setPublishedCallback`);
+- the asset client, when the asset server says assets changed (`AssetClient::setChangedCallback`).
+
+After an idle wait the frame's time step starts over (`ViewFrame::restartTime`: its `dt` is 0), so what moves with time doesn't jump by the
+wait. A headless view isn't paced: it has no window and no host, and its scripts count frames.
+
+The `status` record's `pacing` has the state (`active`, `idle`, `unpaced`), the reasons of the last frame, the time since the last reason,
+focus and hover, the three cvars, the frames active and idle, the frames each reason held (`reasonFrames`), the waits' ends by kind (`wakes`:
+input, call, scene, waiting, tick) and the calls answered while idle with how many rendered (`idleCalls`, `idleCallsRendered`);
+`view.status` has the state and the reasons. The Performance window shows a line of it, the editor's 3D View line says `idle`. The wait is a
+`FramePacingWait` zone (group Wait), so an idle frame reads as a wait, not as a slow frame. The log has `FramePacingStarted`.
+
 **The script's clock** (`ScriptClock`, `viewcommands.h`): a script's frames count only while nothing holds it (the scene first being ready, a method
 answering when the scene is ready, a flight); `--frames` quits after the last. The `scenethread` record shows it (`scriptHeld`, `scriptFrame`). A
 script line that moves the camera doesn't hold it: what the new view needs streams in while the frames count, so a script that wants it
@@ -67,17 +110,19 @@ endpoint's calls; an answer that needs a readback or the scene to be ready waits
 
 | File | Methods | Console commands | Records |
 |---|---|---|---|
-| `cameracommands.cpp` | `view.camera.set/get/orbit/list/use/fly/fly.stop/frame` | `camera`, `camera-frame`, `camera-use`, `camera-orbit`, `camera-follow`, `fly`, `fly-stop` | |
+| `cameracommands.cpp` | `view.camera.set/get/orbit/list/use/fly/fly.stop/frame`, `view.camera.bookmarks`, `view.camera.bookmark.add/remove/go` | `camera`, `camera-frame`, `camera-use`, `camera-orbit`, `camera-follow`, `fly`, `fly-stop`, `bookmark-add`, `bookmark-go`, `bookmark-remove` | |
 | `scenecommands.cpp` | `view.select/transform/translate/pick/purposes/waitReady/repack/gotoAsset/assetsOf/quit` | `select`, `translate`, `pick`, `purposes`, `repack`, `goto-asset`, `assets-of`, `wait-ready`, `quit` | `status`, `scene`, `scenethread`, `gpuscene`, `instancers`, `variants`, `payloads`, `assets` |
 | `hierarchycommands.cpp` | `view.prims.get/children`, `view.variant.set/reset`, `view.payload.load/unload/reset/policy` | `prim`, `prims`, `variant`, `variant-reset`, `load`, `unload`, `load-reset`, `load-policy` | `sessionopinions` |
-| `lodcommands.cpp` | `view.lod.set/reset/heuristic/override/override.reset/tuning`, `view.lodgroups`, `view.streaming.reset` | `lod`, `lod-*`, `streaming-reset` | `lod`, `streaming`, `lodgroups` |
+| `lodcommands.cpp` | `view.lod.set/reset/heuristic/tuning`, `view.lodgroups`, `view.streaming.reset` | `lod`, `lod-*`, `streaming-reset` | `lod`, `streaming`, `lodgroups` |
 | `cvarcommands.cpp` | `cvar.get/set/reset` | `cvar`, `cvar-reset` and the short forms (`view`, `debugview`, `overlay`, `cull`, `sampler`, `shadow`, `prepass`, `aa`, `ambient`, `gpuscene`) | `config` |
 | `displaycommands.cpp` | `view.inspect/dumpTexture/screenshot`, `capture.request`, `introspect.frame/gpuscene`, `renderdoc.capture` | `inspect`, `dump-texture`, `screenshot`, `capture`, `dump-frame`, `dump-gpuscene`, `renderdoc-capture` | `culling`, `pipelines`, `render`, `memory`, `counters` |
 | `profilecommands.cpp` | `introspect.profile`, `introspect.plot`, `profile.reset` | `dump-profile`, `profile-reset` | `profile`, `zones`, `plots`, `jobs` |
 | `viewcommands.cpp` | `introspect.record` | `record` | |
+| `hostcommands.cpp` | `view.host.input` (a hosted view's input) | | `status.host` |
 
 The tools add theirs over the same context (`src/tools/toolcommands.*`: the debug camera, the LOD and Streaming inspections) and the UI its
-own (`src/ui/uicommands.*`: `view.window`, `window`, which can also open a window at a tab (`src/ui/tabrequest.*`), the `windows` record), so leaving either out leaves the engine's surface whole. A
+own (`src/ui/uicommands.*`: `view.window`, `window`, which can also open a window at a tab (`src/ui/tabrequest.*`), the `windows` record;
+`view.world.*` and the `worldwindow` record; `view.ui.windows`, `view.ui.window` and `view.status` for an editor hosting the view), so leaving either out leaves the engine's surface whole. A
 method's camera is the main camera unless it names the debug camera, which the tools provide (`ViewContext::debugCamera`).
 
 ## The scene: `ViewScene`
@@ -87,7 +132,7 @@ The view shows a scene composed from its packs, with nothing of USD in it (`src/
 **The scene thread.** `ViewScene` owns a thread, which owns the composer, the packs and the libraries.
 - **Requests.** It takes requests in order: `open`, `setLodLevel`, `setPurposeShown`, `refresh` (Repack and change notices),
   `setLocalTransform` (gizmo drags and `translate`), the session opinions on composition (`setVariantSelection`, `setLoadRule`,
-  `setLoadPolicy`, and their resets) and `queryPrim` ("The hierarchy", below). Each returns at once.
+  `setLoadPolicy`, and their resets) and `queryPrim` ("The World window", below). Each returns at once.
 - **Arrivals.** It takes what the asset server answered (`AssetClient::takeAnswered`, woken by the client).
 - **Per scene update**, one round over the requests and arrivals it took, it composes with the layer packs held (one that hasn't arrived is a
   gap), requests the packs it names and lacks, and runs a placement pass, which requests the meshes, materials and textures the placements want and lack.
@@ -202,6 +247,12 @@ do its instances: only where it is placed.
   and moves the view to one on a click; `--camera=/path`, the `camera-use` console command and `view.camera.use` do the same, and `view.camera.list`
   lists them with their poses. The view takes a camera's position and the direction it looks (its local -Z); roll, focal length and
   aperture aren't read (the packer doesn't keep them), so the view's 45° field of view stays.
+- **Camera bookmarks** (`CameraBookmarks` in `camera.*`, held by the `ViewFrame`): named poses (position, yaw, pitch) kept in
+  `<scene>.cameras.txt` beside the scene (or the file `--bookmarks` names: the editor names its scene's, as its view opens the edits layer
+  over it), saved on each change. The Camera window lists them, adds the current pose and goes to one;
+  `view.camera.bookmarks` (`{bookmarks: [{name, x, y, z, yaw, pitch}], file}`), `view.camera.bookmark.add {name}` (the bookmark; a name's
+  spaces become underscores, the same name is replaced), `view.camera.bookmark.remove {name}` (`{removed}`) and `view.camera.bookmark.go
+  {name}` (the pose) do the same for an agent or the editor, as `bookmark-add`, `bookmark-remove` and `bookmark-go` do in a script.
 - **The default light**: when the scene has no distant light, one is added, upper-front-right in the scene's frame (intensity 1, colour
   (1, 0.95, 0.88), angle 0.53).
 - **The sky**: a drawn dome light takes a prim as a distant light does, and its image is asked for as a material's texture is. After each
@@ -264,7 +315,7 @@ do its instances: only where it is placed.
   so a flight compares the engine with itself under the same conditions.
 - **The debug camera** (`src/tools/debugcamera.*`, its state `DebugCameraState` in the tools' `ToolsState`, the Camera window's Debug camera section, `debug-camera on|off|place`, `view.camera.debug`): a
   second camera to watch the main camera from. `cam` stays the main camera (the player): everything that places the camera (`camera`,
-  `camera-use`, `fly`, `--camera`, scene cameras and bookmarks) moves it, and it drives what is decided from a viewpoint: residency, the
+  `camera-use`, `fly`, `--camera`, scene cameras and bookmarks: "Camera bookmarks", below) moves it, and it drives what is decided from a viewpoint: residency, the
   LOD heuristic and LOD groups (`RenderSnapshot::lodEye`; the LOD and Streaming inspectors and the Streaming map measure from the same
   camera, `lodCamera` in `debugcamera.h`), culling and the shadow cascades. While the debug camera is on, the view renders from it (and picks, drags gizmos
   and places labels through it; the lighting picks each pixel's shadow cascade by its depth from the shadow camera, not the one rendered
@@ -312,7 +363,7 @@ do its instances: only where it is placed.
   ![A level's states from not resident to drawn, the level its root draws when the selected one is ready, late or missing, and what unloading releases](../../screenshots/view_level_lifecycle.svg)
 
 - **The LOD tool** (`src/tools/lodtool.*`: its rows, inspection and requests in `LodToolState`, which the application owns in `ToolsState`
-  and the tools' hooks fill; the LOD window `src/ui/lodwindow.*` draws it and keeps only its scroll and edit buffers): one place for LOD inspection, switching and tuning, both kinds.
+  and the tools' hooks fill; the LOD window `src/ui/lodwindow.*` draws it and keeps only its scroll): one place for LOD inspection, switching and the debug settings, both kinds.
   - *The list*: every streaming root drawn and every LOD group placed (`buildLodRows` per snapshot: the roots' rows each time, the groups'
     only when the instances, the tuning, the hand-set levels, the preference or the heuristic's state changed; a group's desired, drawn, fade
     and measure from the readback each frame while the window or a layer is shown, so the frames read every group's state back then: 16
@@ -322,15 +373,13 @@ do its instances: only where it is placed.
     authored root, state and why; every heuristic it authors, used or why not, its thresholds authored and in force, its measure from the
     camera now and the level it would pick under the tuning; every level's triangles and draws (a group's from its slots; a streaming
     root's drawn level only).
-  - *Tuning*, session opinions kept until the view closes, never saved (`LodTuning`, a `TuningRequest`): thresholds and blend thresholds
-    per heuristic of an authored root (`view.lod.override`, `lod-thresholds <root> [h=<i>] <t>…`, `lod-blend-thresholds`; reset with
-    `view.lod.override.reset`, `lod-override-reset [<root>]`), keyed by `lodRootKey` (the content the root is authored in and its path
-    there: every instance of an instanceable asset shares one; a root reached through a plain reference is its own); a bias (`lod-bias`:
-    every root picks as if that many times closer, applied to the thresholds, a distance's times it, a screen size's over its square); the
-    hysteresis (`lod-hysteresis`, the GPU pick's push constant); blending (`lod-blending on|off`, off drops every band). All in
-    `view.lod.tuning`, the window's header and fields. `tunedLodHeuristic` is what the CPU pick, the groups' records (`lodGroupOf`) and the
-    records use. `LodTuningChanged` logs a change; `LodTuningRefused` a path with no root, a heuristic not there, thresholds out of order.
-    The `lod`, `streaming`, `lodgroups` and `lodtool` records carry the tuning; rows say `tuned`.
+  - *Tuning*: debug settings over every root, session opinions kept until the view closes, never saved (`LodTuning`, a `TuningRequest`):
+    a bias (`lod-bias`: every root picks as if that many times closer, applied to the thresholds, a distance's times it, a screen size's
+    over its square); the hysteresis (`lod-hysteresis`, the GPU pick's push constant); blending (`lod-blending on|off`, off drops every
+    band). All in `view.lod.tuning`, the window's header and fields. `tunedLodHeuristic` is what the CPU pick, the groups' records
+    (`lodGroupOf`) and the records use. `LodTuningChanged` logs a change. A root's own thresholds, blend thresholds and radii are authored in
+    USD: the view shows them read-only, and the editor's LOD and Streaming panes edit them (`src/editor/README.md`); a saved change reaches
+    the view as a changed layer pack. The `lod`, `streaming`, `lodgroups` and `lodtool` records carry the tuning.
   - *Layers* (the cvars `tools.lod.*`: `lod-show labels|gizmo|gizmo-all|flash on|off`, the window): the LOD Level view (`view lodlevel`: at
     half strength over the lit image, the drawn level of the nearest LOD root, or with `lod-show color depth` (`tools.lod.colorByDepth`)
     how many LOD roots deep it is, since a level's index means a different resolution at each depth (a region's `medium` and a tile's
@@ -341,9 +390,9 @@ do its instances: only where it is placed.
     for half a second, over any view: `src/renderer/README.md`, "LOD groups"; the `lodgroups` record's `popped`, `flashing`, `popsSeen`).
     A streaming root shows its level, label and gizmo; its flags and flash are LOD groups' only, as its state is the CPU's.
 - **The Streaming tool** (`src/tools/streamingtool.*`: its rows, totals, inspection, history and requests in `StreamingToolState`, owned
-  by the application in `ToolsState` and filled by the tools' hooks; the Streaming window `src/ui/streamingwindow.*`, `window streaming`, keeps its scroll, the map's pan and
-  zoom, and edit buffers): residency seen and
-  steered; it adds no rule, it shows the `streaming` record's data and sets the tuning.
+  by the application in `ToolsState` and filled by the tools' hooks; the Streaming window `src/ui/streamingwindow.*`, `window streaming`, keeps its scroll and the map's pan and
+  zoom): residency seen and
+  steered; it adds no rule, it shows the `streaming` record's data and sets the debug settings.
   - *Rows* (`buildStreamingRows`, once per snapshot while the window, a layer or the streaming view is on): every streaming root drawn, its
     selected, drawn and resident levels, state, streaming measure and radii in force (metres for a distance), its state for the colours
     (`StreamingRootState`, worst first: a hole, late, refused by a budget, a resident level still requested, a finer level prefetched,
@@ -356,9 +405,7 @@ do its instances: only where it is placed.
   - *The inspector* (`inspectStreamingRoot`, `view.streaming.inspect {root}`, the `streamingtool` record for the root at or above the
     selection): its residency and why (`stateWhy`: which radius the camera is inside or past, or the previous state holding it finer), every
     heuristic it names by domain with its thresholds authored and in force and its measure, its levels (requested, loaded, ready, drawn,
-    lead), its findings, its parent and children; its load and unload radii editable (`lod-thresholds <root> h=<i> …` and
-    `lod-unload-thresholds <root> [h=<i>] …`, `view.lod.override {thresholds, unloadThresholds}`: the unload radii alone name the streaming
-    heuristic; refused unless one per load radius, in order, each at or past it).
+    lead), its findings, its parent and children; its load and unload radii as authored, read-only (the editor's Streaming pane edits them).
   - *Layers* (the cvars `tools.streaming.*`: `streaming-show bounds|rings|rings-all|labels on|off`, the window): each root's bounds in its
     state's colour (yellow with findings); the selected or every shown root's load (solid) and unload (faint) radii per boundary, its bounds
     grown by the radius in the plane across the up axis; labels under the windows (name, drawn / selected, state, its name; a click
@@ -381,7 +428,9 @@ do its instances: only where it is placed.
 
 The log shows the steps:
 - `SceneRequested`;
-- `PacksComposed`, once every layer pack named has been answered (packs, prims, prototypes);
+- `PacksComposed`, once every layer pack named has been answered (packs, prims, prototypes), and again after a layer pack arrives changed,
+  with the contents that compose composed and those the change released (`invalidated`; the rest are kept, `src/world/README.md`, "A pack
+  that changes", so a pass places only what changed);
 - `SceneAssetsReceived`, once the meshes, materials and textures wanted have been answered;
 - `ContentComposed`, per prototype or level content the composer completes (the composes it took);
 - `PlacementsChanged`, per pass that changed something (placements built, slots added, removed and updated, time);
@@ -448,9 +497,9 @@ Repack (`AssetsRefreshRequested` with `forced: false`). Only what changed is upl
 (the colour is in it), so that one mesh, its material and the material's colour texture. The Assets window marks a changed row stale until
 its new version arrives; the `assets` record has `stale` and `changes`.
 
-## The hierarchy
+## The World window
 
-![The Hierarchy window over the castle: a tower revealed under its region's and tile's LOD levels, and the inspector with its variant set, prototype and transforms](../../screenshots/engine_eldermark_hierarchy_01.png)
+![The World window (then named Hierarchy) over the castle: a tower revealed under its region's and tile's LOD levels, and the inspector with its variant set, prototype and transforms](../../screenshots/engine_eldermark_hierarchy_01.png)
 
 The World lives on the scene thread, so the main thread reads it by asking: `ViewScene::queryPrim` posts a `PrimQuery` (a full path, whether
 the prim's details are wanted, a page of its children), the scene thread answers it from the World as that update composed it, after composing
@@ -467,11 +516,12 @@ unloading by a rule last until the scene thread composes again; "loaded" is the 
 the Assets and Streaming windows follow.
 
 `view.prims.get` and `view.prims.children` answer through it (`prim` and `prims` log their answer as a line, `PrimQueried`, as `pick` logs what
-it picked), and so does the Hierarchy window (`src/ui/hierarchywindow.*`, Ctrl+H, `view.hierarchy.inspect` and `view.hierarchy.select`). A prim
+it picked), and so does the World window (`src/ui/worldwindow.*`, Ctrl+H, `view.world.inspect` and `view.world.select`; `world-inspect`, `world-select`; the `worldwindow` record). A prim
 clicked in its tree becomes the selection, drawn or not; several selected there (Ctrl and Shift click, box select) are the frame's
 `selectionGroup`, which F and Frame Selected frame together (`ViewFrame::framePaths`), and the window's load rule combo applies to every one of
-them whose payload the rules decide, its variant combos to every one offering the variant (`view.payload.load/unload/reset` and
-`view.variant.set/reset` take `paths` for the same). A prim with a payload is named in its state's colour (the window's header has the
+them whose payload the rules decide (`view.payload.load/unload/reset` take `paths` for the same). Its variant rows show the selection in
+force, read-only: the editor's Properties pane selects a variant in USD; a session selection (`view.variant.set/reset`, which take `paths`
+too) shows with a Reset. A prim with a payload is named in its state's colour (the window's header has the
 legend), and `view.prims.*` give the state as `payloadState`. The session opinions on
 composition, variant selections and payload load rules (`src/world/README.md`), are requests like any other: each composes the scene again
 (a variant selection also places it afresh, as the composer forgets what it kept), they hold while the same scene opens again, and the open
@@ -485,18 +535,92 @@ The selection is a prim's full path (instances expanded), so a prim inside an in
 last pass that writes it (the second phase's geometry pass with occlusion), and a few frames later the instance under the cursor maps to its prim (`instancePath`); nothing drawn there deselects. The `pick <x> <y>`
 console command and `view.pick` do the same at a framebuffer pixel and answer with the path; `select` and `view.select` select by path, any
 prim with something drawn at or under it (as R, selecting the parent, gives). Keys: Z
-deselects, R selects the parent, F frames the selection; the Edit menu has the same, and picks the tool (select, translate, rotate, scale).
+deselects, R selects the parent, F frames the selection; the Edit menu has the same. The gizmo tool is set by a client, the editor hosting the view ("Notices").
 
 ![Picking: a click's capture watch on gbuffer.instance after the geometry pass that writes it last, read back a few frames later and mapped through instancePath to the selected prim](../../screenshots/view_picking.svg)
 
 The window and view toggles have keys too (`ViewUI::toggleShortcuts`), each pressed again to turn it off. Ctrl+D turns the debug camera on and
 off. They go through ImGui's shortcut routing, so they work with the cursor over a window, never while typing in a field, and a focused window's own chord wins (the Assets
-window's Ctrl+A selects all there). Ctrl+H opens and closes the Hierarchy window; while it has the focus, ImGui's keyboard navigation runs in it alone (the arrows move through its tree and the inspector's controls and values, Tab switches between them, Ctrl+C in the inspector copies a value instead of toggling the Camera window; `hierarchywindow` record, `keyboardPane`). Ctrl+P, Ctrl+C, Ctrl+S, Ctrl+L and Ctrl+A open and close the Performance, Camera, Streaming, LOD and
+window's Ctrl+A selects all there). Ctrl+H opens and closes the World window; while it has the focus, ImGui's keyboard navigation runs in it alone (the arrows move through its tree and the inspector's controls and values, Tab switches between them, Ctrl+C in the inspector copies a value instead of toggling the Camera window; `worldwindow` record, `keyboardPane`). Ctrl+P, Ctrl+C, Ctrl+S, Ctrl+L and Ctrl+A open and close the Performance, Camera, Streaming, LOD and
 Assets windows, and Ctrl+W closes the focused window (`uistyle::beginWindow`); 1 to 5 the wireframe, triangle size, overdraw, instance and streaming debug views; Ctrl+1 and Ctrl+2 the buffer and shadow
 overlays; Ctrl+B the frame budget overlay (`src/profile/README.md`, "At runtime"); Ctrl+3 and Ctrl+4 the mip level and LOD level views; Ctrl+5 turns every view and overlay off for the plain lit image, and pressed
-again restores them. The menus show each key. The camera's keys are in "Camera modes" and "The debug camera" (G, C, Left Alt).
+again restores them. The menus show each key. The camera's keys are in "Camera modes" and "The debug camera" (G, C, Left Alt). A hosted
+view keeps only 1 to 5 of these ("A hosted view").
 
-A gizmo drag is the view's own opinion on the prim's local transform (`setLocalTransform`), kept until the view closes and never saved: the
-placements holding the prim are built again in the next pass, walking it afresh with the opinion, and what is drawn under it moves with them;
-every later pass applies it too. The `translate` console command and `view.translate` offset a local position the same way; `view.transform` answers a
-drawn prim's local and world transforms. Editing the scene for real is the editor's (`src/editor/`).
+A gizmo drag is the view's own opinion on the prim's local transform (`setLocalTransform`), never saved: the placements holding the prim are
+built again in the next pass, walking it afresh with the opinion, and what is drawn under it moves with them; every later pass applies it too.
+The `translate` console command and `view.translate` offset a local position the same way; `view.transform` answers a drawn prim's local and
+world transforms.
+
+Each opinion carries a sequence number. A refresh of a layer pack (a change notice, or Repack) notes the sequence when it is asked for; when
+that layer pack arrives changed, the opinions at or below the noted sequence on the prims whose specs it changed (`WorldComposer::lastChange`)
+are dropped in the same pass that composes the new pack (`LocalOpinionsDropped`), so the layer's value shows. The prim's path in the layer is
+its composed path, since an editor authors into a layer of the root layer stack. When the layer's own fields changed, every opinion at or
+below the sequence goes. An opinion set since, a drag still under way, stays, and so does one on a prim the layer didn't change: its edit is
+in another layer, or still on the way. So an opinion lasts until a layer of the scene changes its prim, until another scene opens, or until
+the view closes.
+
+### Notices: what the view changed by its own hand
+
+Editing the scene for real is `ngen-editor`'s (`src/editor/README.md`). The view has no link to an editor and knows nothing of one: it tells
+whoever subscribed to its topics (`rpc.subscribe`, `src/rpc/README.md`) what it changed by its own hand, and takes the generic methods any
+client calls (`ViewNotices`, `src/view/viewnotices.*`, held by `ViewFrame`). The editor hosting the view is that client:
+
+- `view.selection.changed {prim}`: the selection changed by a click, a key, the World window or `view.pick`. A selection set with `view.select`
+  isn't told: its caller set it, so a client setting the view's selection never hears it back, and two quick selections can't chase each
+  other. `view.select {prim, ifDrawn?}` fails for a prim with nothing drawn at or under it, or with `ifDrawn` deselects;
+- `view.gizmo.released {prim, matrix}`: a gizmo drag ended, or `view.translate` moved a prim, with the prim's new local transform (16 numbers,
+  column-major). The view holds it as a local opinion; the editor authors and saves it, and the saved layer drops the opinion as above, with
+  nothing moving, since the layer holds what the opinion did;
+- the gizmo tool (`view.gizmo.tool {tool?}`, select, translate, rotate or scale, answering `{tool}`; `gizmo-tool <name>`) is set by a client:
+  the editor sets it from its toolbar. A view starts on Select, so a view on its own shows and debugs, and a click selects;
+- `view.setLocalTransform {prim, matrix}`: a local opinion a client sets, as a gizmo drag does. The editor sends every transform it edits,
+  undoes or redoes, and a Properties field while it is dragged, so the prim moves at once, before its layer is saved, repacked and composed;
+  the changed layer pack drops it as above. Visibility, attributes and variants have no preview and show when the layer arrives.
+
+Thresholds, radii and variant selections are the editor's to author (its LOD, Streaming and Properties panes); the view sends none. The
+`notices` record has the selections and releases published, the selections set by `view.select`, the notifications delivered, and the
+opinions held and dropped; `rpc.subscriptions` lists who is subscribed. The log has `RpcSubscribed`, `RpcUnsubscribed` and `GizmoToolChanged`.
+
+### Headless
+
+`ngen-view --headless` has no window: the device has no surface (an `RhiWindow` without `createSurface`), and the renderer draws to an
+offscreen swapchain (`RhiDevice::createOffscreenSwapchain`): three images the device owns, at the window's size, 2560x1440. Everything in the
+frame above runs as in a window, so a screenshot is byte for byte a window's. SDL runs only its event queue, so `SIGTERM` still quits the view.
+With no window SDL keeps no keyboard or mouse state, so the loop keeps the keys held and the mouse from the events (`WindowInput`), and
+`ImGuiBackendVulkan` gives ImGui the events itself, with the frame's size as the display (`setDisplaySize`). This is how agents and scripts
+run the view; it needs no SDL video driver.
+
+### A hosted view
+
+`ngen-view --host=<fd>` is the editor's 3D View: the editor starts it, with the shared frames' memfd as that fd, and shows the frames it
+renders (`src/editor/README.md`). It is headless, as above, with these differences, all in `HostedView` (`hostedview.*`):
+
+- **Each frame is copied into the shared frames** (`src/sharedframes/README.md`). `HostedView`'s render extension, `FramePublisher`, runs last,
+  after the UI's: it copies the backbuffer into a readback buffer at the end of the frame's commands, waits for the frame's fence right after the
+  submit (`Renderer::waitForFrame`), and copies the pixels into the slot it holds and publishes it, with the frame's number, its camera, the
+  last input it took, the mouse cursor ImGui asks for and whether a text field wants typed text.
+- **Its size is the editor's.** The editor writes the size of its pane into the shared frames' header; the main loop gives a new one to the
+  swapchain (`followSize`, `RhiOffscreenSwapchain::resize`). Before the editor says, 1280 by 720.
+- **Input** comes from the editor over RPC: `view.host.input {events, seq}` (`hostcommands.cpp`) turns the pane's mouse, keys and typed text,
+  in the frame's pixels, into SDL events and pushes them onto SDL's queue. The frame polls them as a window's, so ImGui, the controls, the
+  gizmos and picking take them unchanged. Typed text is kept until the frame has polled it, since SDL's queue doesn't copy it.
+- **It keeps its own rate.** It is paced as any view ("Pacing", above), never by the editor: it publishes each frame it renders, and the
+  editor shows the newest and skips the rest. Its focus and hover are the editor's pane's, sent as `view.host.input` events.
+- **The view ends with the editor.** The editor is the view's parent; when the parent changes (`getppid`), the loop logs `HostClosed` and
+  quits. The editor stops a view with `view.quit`, as any view's.
+- **The editor finds it by its pid** in the discovery files, connects to its endpoint and subscribes to its topics, so selections and gizmo
+  releases take the path above. The editor passes `--camera` for the camera of the last frame it showed.
+- **Its UI is the engine's debugging over the editor's picture.** `ViewUI::setHosted` drops the menu bar and the status bar, and
+  `uistyle::applyHosted` gives the windows a near-black, slightly see-through look with a teal accent, rgb(64, 170, 200), the colour the
+  editor frames the picture in, so what is the view's reads apart from the editor around it. The editor's 3D View opens the windows from its line
+  (`view.ui.windows` lists those the menu bar opens, `{windows: [{name, title, menu, open}], hosted}`; `view.ui.window {name, open}` opens
+  one) and the 3D View's line shows `view.status` (`{frameMs, fps, gpuMs, trianglesDrawn, trianglesScene, cameraSpeed, cpuMemoryBytes,
+  gpuMemoryBytes, assets {connected, requested, packed, cached, failed, inFlight, bytes}, scene, ready, text, pacing {state, reasons}}`, `text` the status bar's line). The Ctrl chords
+  (the windows', Ctrl+W, Ctrl+B, Ctrl+D, Ctrl+1 to 5) are the editor's; flight, picking, gizmo drags and 1 to 5 stay. The View menu's
+  overlays and views are reached through cvars (`view`, `debugview`, `overlay`) and 1 to 5.
+
+The `status` record's `host` has the hosted view's side: the shared frames' largest size and the size rendered, frames published and taken,
+input events and the last input seq, and the editor's pid and whether it is gone. Its time is in the profiler's zones: `HostWaitFrame` (the
+frame's fence) and `HostCopyFrame` (the copy). The log has `HostFramesOpened`,
+`HostClosed` and the error `HostFramesFailed`.

@@ -18,9 +18,9 @@ to the interface or writing code on top of it.
 | `rhitypes.h` | Enums, flag types, descs, the opaque resource classes, barrier and submit structs, `RhiCommandStats`, `RhiDeviceLimits` |
 | `rhidevice.h` | `RhiDevice`: creates and destroys everything, descriptor updates, submission, presentation, mapping, queries, limits |
 | `rhicommandbuffer.h` | `RhiCommandBuffer`: recording (rendering, barriers, copies, draws, indirect draws, dispatch, timestamps, GPU zones, labels) |
-| `rhiswapchain.h` | `RhiSwapchain`: acquire, image access, recreate |
+| `rhiswapchain.h` | `RhiSwapchain`: acquire, image access, recreate; `RhiOffscreenSwapchain`, one with no window, and its `resize` |
 | `rhiwindow.h` | `RhiWindow`: the contract with whoever owns the window |
-| `vulkan/` | The Vulkan backend: `RhiDeviceVulkan`, `RhiCommandBufferVulkan`, `RhiSwapchainVulkan`, resource structs in `rhiresourcesvulkan.h` |
+| `vulkan/` | The Vulkan backend: `RhiDeviceVulkan`, `RhiCommandBufferVulkan`, `RhiSwapchainVulkan`, `RhiSwapchainOffscreenVulkan`, resource structs in `rhiresourcesvulkan.h` |
 | `examples/` | One program per feature plus `common/` (window glue, upload, readback, shader compile, PNG, the `RhiExample` base) |
 
 The interface is header-only. Only the backend folder has `.cpp` files and includes the graphics API's headers.
@@ -58,6 +58,11 @@ a `createSurface` callback that receives and returns backend-native handles as o
 what each backend expects. ngen's SDL glue is a static function in `src/main.cpp`.
 
 Swapchain size is passed in (`createSwapchain(extent)`, `recreate(extent)`). The backend never asks the window.
+
+A device can have no window: an `RhiWindow` without `createSurface` makes a device with no surface, which can't make a window's swapchain.
+`createOffscreenSwapchain(extent)` makes one with no window instead: three images the device owns, which a program reads back after the frame.
+ngen-view renders headless this way (`--headless`, `src/view/README.md`), with no SDL video driver. Its acquire waits only for the image's last frame; `resize(extent)`, from any thread, makes the
+next acquire out of date, so the renderer recreates it at the new size as it would a window's.
 
 ### The application chooses the backend
 
@@ -254,6 +259,9 @@ program can check.
   `RhiCommandStats` as commands are recorded.
 - **Object registry.** The device keeps every live allocation (for `allocations()`) and the writes of every descriptor
   set (for `describeDescriptorSet`); the resource structs keep their debug names.
+- **Offscreen swapchain.** Three `B8G8R8A8_SRGB` textures, as a window's swapchain on this machine has them, each with a fence. Present makes
+  an empty submit that waits on the frame's semaphore and signals the image's fence; acquire waits for that fence and signals the acquire
+  semaphore with an empty submit. `present` on the device sees which kind of swapchain it has.
 - **Swapchain.** FIFO present mode, an sRGB surface format (`B8G8R8A8_SRGB` or `R8G8B8A8_SRGB`, sRGB colour space) when the surface
   offers one, else its first, so a window and a headless surface encode the same; `recreate` rebuilds the images, which
   invalidates earlier `image(i)` pointers.

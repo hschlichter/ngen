@@ -27,7 +27,7 @@ so the order translation units construct their values in doesn't matter; a name 
 | `cvar::Bool` | a bool | `true`/`false`, `on`/`off`, `1`/`0` |
 | `cvar::Int` | an `int64_t`, an optional range | a whole number in the range |
 | `cvar::Float` | a `double`, an optional range | a number in the range |
-| `cvar::Enum` | one of named choices, as its index | a choice's name |
+| `cvar::Enum` | one of named choices, as its index, and optionally a label per choice for menus (`label(i)`; `cvar.get`'s `labels`) | a choice's name |
 | `cvar::Vec3` | three floats: a colour or a vector | `x,y,z` |
 
 `set` checks the range and the choices and leaves the value unchanged on an error, which says why; `setText` parses first. Every value has
@@ -36,7 +36,7 @@ so the order translation units construct their values in doesn't matter; a name 
 ## Names
 
 Dotted, by system then subject: `render.*` the renderer's (views, overlays, shadows, sampler, ambient, culling, budgets), `scene.*` the
-scene's (purposes), `view.*` the view's runtime (the camera modes), `tools.*` the tools' (the debug camera, the LOD and Streaming layers,
+scene's (purposes), `view.*` the view's runtime (the camera modes, the frame pacing: `view.fps.max`, `view.fps.idle`, `view.fps.idleAfter`), `tools.*` the tools' (the debug camera, the LOD and Streaming layers,
 the viewport overlays). For example `render.shadow.cascades`, `render.sampler.anisotropy`, `render.view.debug`. A value's group is its name's
 first two parts (`render.shadow`); a prefix selects every value under it (`cvar-reset render.shadow`, `cvar.get {name: "render"}`).
 The names are meant as an init file's keys once there is one: `name = value`, the value as `setText` takes it.

@@ -96,7 +96,6 @@ auto rowOf(const ViewScene& scene, const SceneLodRoot& root) -> StreamingRow {
     row.name = slash == std::string::npos ? root.path : root.path.substr(slash + 1);
     row.slot = root.streamSlot;
     row.key = root.key;
-    row.tuned = tuning.overrides.contains(root.key);
     row.drawn = root.drawn ? (int32_t) *root.drawn : -1;
     row.desired = (int32_t) root.desired;
     if (choice != nullptr) {
@@ -121,7 +120,7 @@ auto rowOf(const ViewScene& scene, const SceneLodRoot& root) -> StreamingRow {
     }
     row.streamingHeuristic = chooseLodHeuristic(root.heuristics, LodDomain::Streaming, scene.lodPreference());
     if (row.streamingHeuristic >= 0) {
-        auto radii = tunedLodHeuristic(root.heuristics[(size_t) row.streamingHeuristic], lodOverrideOf(tuning, root.key, (uint32_t) row.streamingHeuristic), tuning);
+        auto radii = tunedLodHeuristic(root.heuristics[(size_t) row.streamingHeuristic], tuning);
         bool distance = radii.kind == LodHeuristicKind::Distance;
         // A distance in metres, as the map and the overlays draw it.
         float scale = distance ? (float) metersPerUnit : 1.0f;
@@ -230,7 +229,7 @@ auto inspectStreamingRoot(const ViewScene& scene, const std::string& path, const
     double metersPerUnit = scene.lodMetersPerUnit();
     for (size_t h = 0; h < root.heuristics.size(); h++) {
         const auto& authored = root.heuristics[h];
-        auto tuned = tunedLodHeuristic(authored, lodOverrideOf(tuning, root.key, (uint32_t) h), tuning);
+        auto tuned = tunedLodHeuristic(authored, tuning);
         StreamingInspection::Heuristic entry;
         entry.domain = authored.domain.empty() ? std::string("(no domain)") : authored.domain;
         entry.kind = kindName(authored);

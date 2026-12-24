@@ -134,14 +134,6 @@ auto ViewScene::setLodTuning(std::optional<float> bias, std::optional<float> hys
     post(TuningRequest{.bias = bias, .hysteresis = hysteresis, .blending = blending});
 }
 
-auto ViewScene::overrideLodThresholds(const std::string& rootPath, std::optional<uint32_t> heuristic, LodOverride thresholds) -> void {
-    post(TuningRequest{.path = rootPath, .heuristic = heuristic, .thresholds = std::move(thresholds)});
-}
-
-auto ViewScene::resetLodOverrides(const std::string& rootPath) -> void {
-    post(TuningRequest{.path = rootPath, .reset = true});
-}
-
 auto ViewScene::setPurposeShown(Purpose purpose, bool shown) -> void {
     if (purpose == Purpose::Default || purpose == Purpose::Render) {
         return;
@@ -521,11 +513,16 @@ auto ViewScene::applyOpen(const std::string& sceneId) -> void {
     // Every placement of the scene before goes: its slots die and are reused, lowest first, so a scene opened draws in tree order.
     resetPlacements = true;
     walks.clear();
-    // Session opinions name prims of a scene: they hold while the same scene opens again, the open policy across every open.
+    // Session opinions name prims of a scene: they hold while the same scene opens again, the open policy across every open. The local
+    // opinions (gizmo moves) are of a scene's prims too.
     if (sceneId != id) {
         sessionVariantsNow.clear();
         loadRulesNow.rules.clear();
+        localOverrides.clear();
+        overrideSequence.clear();
+        refreshSequence.clear();
     }
+    stats.localOpinions = (uint32_t) localOverrides.size();
     id = sceneId;
     composer = std::make_unique<WorldComposer>(sceneId);
     for (const auto& [path, sets] : sessionVariantsNow) {
@@ -608,6 +605,9 @@ auto ViewScene::applyRefresh(const std::vector<std::string>& ids, bool force) ->
             sceneAssets++;
             refreshing.insert(assetId);
             wanted.emplace_back(assetId, *kind);
+            if (*kind == AssetKind::Layer) {
+                refreshSequence[assetId] = overrideCounter;
+            }
         } else if (force) {
             // Not the scene's (a shader): repacked on the server; whoever uses it fetches it.
             wanted.emplace_back(assetId, AssetKind::Other);
@@ -633,6 +633,7 @@ auto ViewScene::receive(const std::string& assetId) -> void {
     inFlight.erase(it);
     stats.assetsReceived++;
     bool refreshed = refreshing.erase(assetId) > 0;
+    auto noted = refreshSequence.extract(assetId);
     assetsSinceReport++;
     auto asset = kind == AssetKind::Other && !refreshed ? std::optional<PackedAsset>{} : assets.take(assetId);
     if (kind == AssetKind::Other && !refreshed) {
@@ -668,6 +669,9 @@ auto ViewScene::receive(const std::string& assetId) -> void {
         }
         composeNeeded = true;
         composeReported = false;
+        if (refreshed && !unchanged && !noted.empty()) {
+            dropLocalOpinions(noted.mapped(), assetId, composer->lastChange());
+        }
         if (refreshed && !unchanged) {
             // The file's meshes and materials, which the file's job packed with it, are fetched again too.
             auto file = assetId + "#";
@@ -747,6 +751,8 @@ auto ViewScene::compose() -> void {
     stats.prototypesHeld = composed.prototypesHeld;
     stats.levelsHeld = composed.levelsHeld;
     stats.contentsReached = composed.contentsReached;
+    stats.contentsInvalidated = composed.invalidated;
+    stats.allDropped = composed.allDropped;
     stats.releasedContents += composed.released;
     logCompleted();
     for (const auto& needed : needs) {
@@ -777,8 +783,18 @@ auto ViewScene::compose() -> void {
     auto ms = msSince(start);
     stats.lastComposeMs = ms;
     LOG_EVENT("Scene", "PacksComposed", id)
-        .text(std::format("{} composed: {} layer packs, {} prims, {} prototypes, {:.0f} ms after it was requested", id, requestedPacks.size(), prims, world.prototypeCount(), msSince(openedAt)))
+        .text(std::format("{} composed: {} layer packs, {} prims, {} prototypes, {:.0f} ms after it was requested; {} contents composed, {} released by changed packs{}",
+                          id,
+                          requestedPacks.size(),
+                          prims,
+                          world.prototypeCount(),
+                          msSince(openedAt),
+                          composed.levelsComposed + composed.prototypesComposed,
+                          composed.invalidated,
+                          composed.allDropped ? " (all: a pack's own fields changed)" : ""))
         .field("packs", (int64_t) requestedPacks.size())
+        .field("composed", (int64_t) (composed.levelsComposed + composed.prototypesComposed))
+        .field("invalidated", (int64_t) composed.invalidated)
         .field("prims", (int64_t) prims)
         .field("prototypes", (int64_t) world.prototypeCount())
         .field("ms", ms);
@@ -808,8 +824,8 @@ auto ViewScene::reportAssets() -> void {
     assetsSinceReport = 0;
 }
 
-// A gizmo's move: the view's session opinion of the prim (localOverrides), kept until the scene closes. The placements holding the prim are
-// built again in this update's pass, walking it afresh with the opinion, and what is drawn under it moves with them.
+// A gizmo's move: the view's session opinion of the prim (localOverrides), kept until a changed layer pack drops it. The placements holding
+// the prim are built again in this update's pass, walking it afresh with the opinion, and what is drawn under it moves with them.
 auto ViewScene::applyTransform(const std::string& path, const glm::mat4& local) -> void {
     PROFILE_ZONE_DETAIL("ApplyTransform", Scene);
     auto found = tree ? findTransform(*tree, path) : std::nullopt;
@@ -817,8 +833,43 @@ auto ViewScene::applyTransform(const std::string& path, const glm::mat4& local) 
         return;
     }
     localOverrides[path] = local;
+    overrideSequence[path] = ++overrideCounter;
+    stats.localOpinions = (uint32_t) localOverrides.size();
     overridesMoved.push_back(path);
     placeNeeded = true;
+}
+
+// A layer pack asked for again arrived changed: the local opinions set before it was asked for, on the prims whose specs it changed, go, so
+// the layer's values show. The path is the prim's in the layer: an editor authors into a layer of the root layer stack, whose namespace is
+// the composed one. When the layer's own fields changed (no paths), every opinion set before goes. It is composed in this update, so the
+// image goes from the opinion to the layer's value in one pass; when the layer holds what the opinion did (an editor saved the gizmo's edit),
+// nothing moves. An opinion set since (a drag still under way), or on a prim another layer will author (its pack still on the way), stays.
+auto ViewScene::dropLocalOpinions(uint64_t upTo, const std::string& layer, const std::optional<std::vector<std::string>>& changed) -> void {
+    uint32_t dropped = 0;
+    for (auto it = localOverrides.begin(); it != localOverrides.end();) {
+        if (overrideSequence[it->first] > upTo) {
+            ++it;
+            continue;
+        }
+        if (changed && !std::ranges::binary_search(*changed, it->first)) {
+            ++it;
+            continue;
+        }
+        overridesMoved.push_back(it->first);
+        overrideSequence.erase(it->first);
+        it = localOverrides.erase(it);
+        dropped++;
+    }
+    if (dropped == 0) {
+        return;
+    }
+    stats.localOpinions = (uint32_t) localOverrides.size();
+    stats.localOpinionsDropped += dropped;
+    placeNeeded = true;
+    LOG_EVENT("Scene", "LocalOpinionsDropped", layer)
+        .text(std::format("{} changed: {} local opinions dropped, {} held", layer, dropped, localOverrides.size()))
+        .field("dropped", (int64_t) dropped)
+        .field("held", (int64_t) localOverrides.size());
 }
 
 auto lodWindowArea(float fovY, float aspect) -> float {
@@ -852,31 +903,8 @@ auto lodMeasure(const LodHeuristic& heuristic, const glm::mat4& rootToWorld, dou
     return glm::pi<float>() * r * r / windowArea;
 }
 
-auto lodOverrideOf(const LodTuning& tuning, const std::string& rootKey, uint32_t heuristic) -> const LodOverride* {
-    auto root = tuning.overrides.find(rootKey);
-    if (root == tuning.overrides.end()) {
-        return nullptr;
-    }
-    auto found = root->second.find(heuristic);
-    if (found == root->second.end()) {
-        return nullptr;
-    }
-    return &found->second;
-}
-
-auto tunedLodHeuristic(const LodHeuristic& heuristic, const LodOverride* override, const LodTuning& tuning) -> LodHeuristic {
+auto tunedLodHeuristic(const LodHeuristic& heuristic, const LodTuning& tuning) -> LodHeuristic {
     auto tuned = heuristic;
-    if (override != nullptr) {
-        if (override->thresholds) {
-            tuned.thresholds = *override->thresholds;
-        }
-        if (override->blendThresholds) {
-            tuned.blendThresholds = *override->blendThresholds;
-        }
-        if (override->unloadThresholds) {
-            tuned.unloadThresholds = *override->unloadThresholds;
-        }
-    }
     if (!tuning.blending) {
         tuned.blendThresholds.clear();
     }
@@ -896,32 +924,6 @@ auto tunedLodHeuristic(const LodHeuristic& heuristic, const LodOverride* overrid
     return tuned;
 }
 
-auto ViewScene::authoredRootOf(const std::string& path) const -> std::optional<std::pair<std::string, const std::vector<LodHeuristic>*>> {
-    if (auto group = lodGroupByPath.find(path); group != lodGroupByPath.end()) {
-        const auto& info = lodGroupInfo[group->second];
-        return std::pair{info.key, &info.heuristics};
-    }
-    if (auto placed = placedRoots.find(path); placed != placedRoots.end()) {
-        return std::pair{placed->second.row.key, &placed->second.row.heuristics};
-    }
-    return std::nullopt;
-}
-
-namespace {
-
-// Whether thresholds go the way UsdLod reads them: a distance's ascending, a screen size's descending.
-auto lodThresholdsOrdered(LodHeuristicKind kind, const std::vector<float>& thresholds) -> bool {
-    for (size_t t = 1; t < thresholds.size(); t++) {
-        bool ordered = kind == LodHeuristicKind::Distance ? thresholds[t] >= thresholds[t - 1] : thresholds[t] <= thresholds[t - 1];
-        if (!ordered) {
-            return false;
-        }
-    }
-    return true;
-}
-
-} // namespace
-
 auto ViewScene::applyTuning(const TuningRequest& request) -> void {
     PROFILE_ZONE_DETAIL("ApplyTuning", Scene);
     auto next = std::make_shared<LodTuning>(*tuning);
@@ -934,76 +936,15 @@ auto ViewScene::applyTuning(const TuningRequest& request) -> void {
     if (request.blending) {
         next->blending = *request.blending;
     }
-    std::string changedRoot;
-    if (request.reset && request.path.empty()) {
-        next->overrides.clear();
-    } else if (request.reset || request.thresholds) {
-        auto root = authoredRootOf(request.path);
-        if (!root) {
-            LOG_WARNING("Scene", "LodTuningRefused", request.path).text(std::format("{}: no LOD root placed at this path, nothing to override", request.path));
-        } else if (request.reset) {
-            next->overrides.erase(root->first);
-            changedRoot = root->first;
-        } else {
-            const auto& heuristics = *root->second;
-            // Unload radii alone name the streaming heuristic when no heuristic is given; the rest the imaging one.
-            bool unloadOnly = request.thresholds->unloadThresholds && !request.thresholds->thresholds && !request.thresholds->blendThresholds;
-            auto domain = unloadOnly ? LodDomain::Streaming : LodDomain::Imaging;
-            auto index = request.heuristic ? (int32_t) *request.heuristic : chooseLodHeuristic(heuristics, domain, lodPreferenceNow);
-            if (index < 0 || (size_t) index >= heuristics.size()) {
-                LOG_WARNING("Scene", "LodTuningRefused", request.path).text(std::format("{}: no heuristic {} to override ({} authored)", request.path, index, heuristics.size()));
-            } else {
-                auto kind = heuristics[(size_t) index].kind;
-                const auto& asked = *request.thresholds;
-                // Unload radii: one per load radius in force, ordered, on its coarser side.
-                const auto* current = lodOverrideOf(*next, root->first, (uint32_t) index);
-                auto load = asked.thresholds ? *asked.thresholds : current != nullptr && current->thresholds ? *current->thresholds
-                                                                                                             : heuristics[(size_t) index].thresholds;
-                bool unloadFits = true;
-                if (asked.unloadThresholds && !asked.unloadThresholds->empty()) {
-                    unloadFits = asked.unloadThresholds->size() == load.size() && lodThresholdsOrdered(kind, *asked.unloadThresholds);
-                    for (size_t k = 0; unloadFits && k < load.size(); k++) {
-                        unloadFits = kind == LodHeuristicKind::Distance ? (*asked.unloadThresholds)[k] >= load[k] : (*asked.unloadThresholds)[k] <= load[k];
-                    }
-                }
-                if ((asked.thresholds && !lodThresholdsOrdered(kind, *asked.thresholds)) || (asked.blendThresholds && !lodThresholdsOrdered(kind, *asked.blendThresholds))) {
-                    LOG_WARNING("Scene", "LodTuningRefused", request.path)
-                        .text(std::format("{}: thresholds must {} as UsdLod reads them; nothing changed", request.path, kind == LodHeuristicKind::Distance ? "ascend" : "descend"));
-                } else if (!unloadFits) {
-                    LOG_WARNING("Scene", "LodTuningRefused", request.path)
-                        .text(std::format("{}: unload thresholds must be one per load threshold ({}), in order, each at or past its load threshold; nothing changed", request.path, load.size()));
-                } else {
-                    auto& entry = next->overrides[root->first][(uint32_t) index];
-                    if (asked.thresholds) {
-                        entry.thresholds = asked.thresholds;
-                    }
-                    if (asked.blendThresholds) {
-                        entry.blendThresholds = asked.blendThresholds;
-                    }
-                    if (asked.unloadThresholds) {
-                        entry.unloadThresholds = asked.unloadThresholds;
-                    }
-                    changedRoot = root->first;
-                }
-            }
-        }
-    }
     if (*next == *tuning) {
         return;
     }
     tuning = std::move(next);
     LOG_EVENT("Scene", "LodTuningChanged", id)
-        .text(std::format("LOD tuning: bias {:.2f}, hysteresis {:.0f}%, blending {}, {} authored roots overridden{}",
-                          tuning->bias,
-                          tuning->hysteresis * 100.0f,
-                          tuning->blending ? "on" : "off",
-                          tuning->overrides.size(),
-                          changedRoot.empty() ? std::string() : std::format(" ({} changed)", changedRoot)))
+        .text(std::format("LOD tuning: bias {:.2f}, hysteresis {:.0f}%, blending {}", tuning->bias, tuning->hysteresis * 100.0f, tuning->blending ? "on" : "off"))
         .field("bias", (double) tuning->bias)
         .field("hysteresis", (double) tuning->hysteresis)
-        .field("blending", tuning->blending)
-        .field("overrides", (int64_t) tuning->overrides.size())
-        .field("root", changedRoot);
+        .field("blending", tuning->blending);
     refreshLodGroups({});
     placeNeeded = true;
     evaluateNeeded = true;
@@ -1065,8 +1006,7 @@ auto ViewScene::evaluateLevels() -> bool {
                 choice.level = root.defaultIndex;
                 choice.reason = "no camera";
             } else {
-                auto override = lodOverrideOf(*tuning, root.key, (uint32_t) choice.heuristic);
-                auto heuristic = tunedLodHeuristic(root.heuristics[(size_t) choice.heuristic], override, *tuning);
+                auto heuristic = tunedLodHeuristic(root.heuristics[(size_t) choice.heuristic], *tuning);
                 choice.kind = heuristic.kind;
                 choice.measure = lodMeasure(heuristic, root.worldTransform, metersPerUnit, camera->position, windowArea);
                 auto previous = heuristicLevels.contains(root.path) ? heuristicLevels[root.path] : root.defaultIndex;
@@ -1083,7 +1023,7 @@ auto ViewScene::evaluateLevels() -> bool {
             std::vector<LodHeuristic> tunedHeuristics;
             tunedHeuristics.reserve(root.heuristics.size());
             for (size_t i = 0; i < root.heuristics.size(); i++) {
-                tunedHeuristics.push_back(tunedLodHeuristic(root.heuristics[i], lodOverrideOf(*tuning, root.key, (uint32_t) i), *tuning));
+                tunedHeuristics.push_back(tunedLodHeuristic(root.heuristics[i], *tuning));
             }
             uint32_t from = choice.level;
             choice.streamingHeuristic = chooseLodHeuristic(root.heuristics, LodDomain::Streaming, lodPreferenceNow);
@@ -1128,7 +1068,7 @@ auto ViewScene::evaluateLevels() -> bool {
                 }
                 const auto& parentRow = above->second.row;
                 for (size_t i = 0; i < parentRow.heuristics.size(); i++) {
-                    parentTuned.push_back(tunedLodHeuristic(parentRow.heuristics[i], lodOverrideOf(*tuning, parentRow.key, (uint32_t) i), *tuning));
+                    parentTuned.push_back(tunedLodHeuristic(parentRow.heuristics[i], *tuning));
                 }
                 parentHeuristics = &parentTuned;
                 break;
@@ -1515,11 +1455,19 @@ auto ViewScene::publish() -> void {
         replaced = std::exchange(published, std::move(snapshot));
         working = false;
     }
+    if (publishedCallback) {
+        publishedCallback();
+    }
     {
         PROFILE_ZONE_DETAIL("FreeReplacedSnapshot", Scene);
         replaced.reset();
     }
     stats.publishMs = msSince(publishStart);
+}
+
+auto ViewScene::setPublishedCallback(std::function<void()> callback) -> void {
+    std::lock_guard lock(mutex);
+    publishedCallback = std::move(callback);
 }
 
 auto ViewScene::drawsPurpose(Purpose purpose) const -> bool {

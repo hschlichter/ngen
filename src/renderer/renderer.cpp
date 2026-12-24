@@ -45,13 +45,13 @@ auto Renderer::addExtension(RenderExtension& extension, const char* name) -> voi
     extensions.push_back(&extension);
 }
 
-auto Renderer::init(RhiDevice* rhiDevice, AssetClient* shaders, RhiExtent2D windowExtent) -> std::expected<void, int> {
+auto Renderer::init(RhiDevice* rhiDevice, AssetClient* shaders, RhiSwapchain* givenSwapchain) -> std::expected<void, int> {
     using enum RhiFormat;
 
     device = rhiDevice;
     pipelineRegistry.init(device, shaders, &deletionQueue);
 
-    swapchain = device->createSwapchain(windowExtent);
+    swapchain = givenSwapchain;
     if (swapchain == nullptr) {
         return std::unexpected(1);
     }

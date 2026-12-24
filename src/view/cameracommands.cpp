@@ -102,6 +102,17 @@ auto namedCamera(ViewContext& view, const Json& p) -> Camera* {
 
 const std::vector<std::string> cameraNames = {"main", "debug"};
 
+auto bookmarkJson(const CameraBookmark& bookmark) -> Json {
+    return {{"name", bookmark.name}, {"x", bookmark.pose[0]}, {"y", bookmark.pose[1]}, {"z", bookmark.pose[2]}, {"yaw", bookmark.pose[3]}, {"pitch", bookmark.pose[4]}};
+}
+
+auto parseBookmarkName(const std::string& args) -> std::expected<Json, std::string> {
+    if (args.empty()) {
+        return std::unexpected(std::string("expected a bookmark name"));
+    }
+    return Json{{"name", args}};
+}
+
 } // namespace
 
 auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, ViewContext& view) -> void {
@@ -140,6 +151,7 @@ auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, Vie
             .summary = "A camera's position and yaw/pitch: the main camera unless `camera` is debug.",
             .params = {{.name = "camera", .type = RpcType::Enum, .required = false, .description = "which camera, main by default", .enumValues = cameraNames}},
             .result = "{x, y, z, yaw, pitch}",
+            .reads = true,
         },
         [&view](const Json& p, RpcResponder responder) {
             const auto* camera = namedCamera(view, p);
@@ -169,7 +181,7 @@ auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, Vie
             camera->orbit(pivot, p["yaw"].get<float>(), p["pitch"].get<float>());
             responder.respond({{"x", camera->position.x}, {"y", camera->position.y}, {"z", camera->position.z}, {"yaw", camera->yaw}, {"pitch", camera->pitch}});
         });
-    registry.add({.name = "view.camera.list", .summary = "The cameras the scene authors, in scene order.", .result = "{cameras: [{path, x, y, z, yaw, pitch}]}"},
+    registry.add({.name = "view.camera.list", .summary = "The cameras the scene authors, in scene order.", .result = "{cameras: [{path, x, y, z, yaw, pitch}]}", .reads = true},
                  [&view](const Json&, RpcResponder responder) {
                      auto list = Json::array();
                      for (const auto& camera : view.scene.cameras()) {
@@ -244,7 +256,67 @@ auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, Vie
             responder.respond(Json::object());
         });
 
+    registry.add(
+        {
+            .name = "view.camera.bookmarks",
+            .summary = "The camera bookmarks, kept in <scene>.cameras.txt next to the scene (the Camera window's).",
+            .result = "{bookmarks: [{name, x, y, z, yaw, pitch}], file}",
+            .reads = true,
+        },
+        [&view](const Json&, RpcResponder responder) {
+            auto list = Json::array();
+            for (const auto& bookmark : view.bookmarks.list()) {
+                list.push_back(bookmarkJson(bookmark));
+            }
+            responder.respond({{"bookmarks", list}, {"file", view.bookmarks.path()}});
+        });
+    registry.add(
+        {
+            .name = "view.camera.bookmark.add",
+            .summary = "Bookmark the main camera's pose under a name (spaces become underscores); a bookmark of that name is replaced. Saved at once.",
+            .params = {requiredField("name", RpcType::String, "the bookmark's name")},
+            .result = "the bookmark: {name, x, y, z, yaw, pitch}",
+        },
+        [&view](const Json& p, RpcResponder responder) {
+            auto name = p["name"].get<std::string>();
+            if (name.empty()) {
+                responder.fail(rpc::invalidParams, "a bookmark needs a name");
+                return;
+            }
+            responder.respond(bookmarkJson(view.bookmarks.add(name, view.cam)));
+        });
+    registry.add(
+        {
+            .name = "view.camera.bookmark.remove",
+            .summary = "Remove a camera bookmark by name.",
+            .params = {requiredField("name", RpcType::String, "the bookmark's name")},
+            .result = "{removed}",
+        },
+        [&view](const Json& p, RpcResponder responder) {
+            responder.respond({{"removed", view.bookmarks.remove(p["name"].get<std::string>())}});
+        });
+    registry.add(
+        {
+            .name = "view.camera.bookmark.go",
+            .summary = "Move the main camera to a bookmark's pose.",
+            .params = {requiredField("name", RpcType::String, "the bookmark's name")},
+            .result = "the pose: {x, y, z, yaw, pitch}",
+        },
+        [&view](const Json& p, RpcResponder responder) {
+            auto name = p["name"].get<std::string>();
+            const auto* bookmark = view.bookmarks.find(name);
+            if (bookmark == nullptr) {
+                responder.fail(rpc::appError, std::format("no camera bookmark named '{}'", name));
+                return;
+            }
+            CameraBookmarks::apply(view.cam, *bookmark);
+            responder.respond({{"x", view.cam.position.x}, {"y", view.cam.position.y}, {"z", view.cam.position.z}, {"yaw", view.cam.yaw}, {"pitch", view.cam.pitch}});
+        });
+
     console.add("camera", "view.camera.set", parseCamera);
+    console.add("bookmark-add", "view.camera.bookmark.add", parseBookmarkName);
+    console.add("bookmark-go", "view.camera.bookmark.go", parseBookmarkName);
+    console.add("bookmark-remove", "view.camera.bookmark.remove", parseBookmarkName);
     console.add("camera-frame", "view.camera.frame", parseTarget);
     console.add("camera-use", "view.camera.use", parseCameraPath);
     console.add("camera-orbit", "view.camera.orbit", parseCameraOrbit);

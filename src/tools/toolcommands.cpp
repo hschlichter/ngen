@@ -4,6 +4,7 @@
 #include "culling.h"
 #include "debugview.h"
 #include "drawlists.h"
+#include "log.h"
 #include "primpath.h"
 #include "rendercvars.h"
 #include "viewscene.h"
@@ -21,6 +22,39 @@
 namespace {
 
 using rpc::Json;
+
+auto viewToolName(ViewTool tool) -> const char* {
+    switch (tool) {
+        case ViewTool::Select:
+            return "select";
+        case ViewTool::Translate:
+            return "translate";
+        case ViewTool::Rotate:
+            return "rotate";
+        case ViewTool::Scale:
+            return "scale";
+    }
+    return "select";
+}
+
+auto viewToolFromName(const std::string& name) -> std::optional<ViewTool> {
+    for (auto tool : {ViewTool::Select, ViewTool::Translate, ViewTool::Rotate, ViewTool::Scale}) {
+        if (name == viewToolName(tool)) {
+            return tool;
+        }
+    }
+    return std::nullopt;
+}
+
+auto parseGizmoTool(const std::string& args) -> std::expected<Json, std::string> {
+    if (args.empty()) {
+        return Json::object();
+    }
+    if (!viewToolFromName(args)) {
+        return std::unexpected(std::format("expected select, translate, rotate or scale, got '{}'", args));
+    }
+    return Json{{"tool", args}};
+}
 
 auto parseDebugCamera(const std::string& args) -> std::expected<Json, std::string> {
     std::istringstream in(args);
@@ -141,7 +175,6 @@ auto streamingInspectionJson(const StreamingInspection& in) -> Json {
         {"residentWhy", row.residentWhy},
         {"drawn", row.drawn >= 0 ? Json(row.drawn) : Json(nullptr)},
         {"streaming", row.streamingHeuristic >= 0 ? Json{{"heuristic", row.streamingHeuristic}, {"kind", row.kind}, {"measureMetres", row.measure}, {"loadMetres", row.load}, {"unloadMetres", row.unload}} : Json(nullptr)},
-        {"tuned", row.tuned},
         {"levels", levels},
         {"heuristics", heuristics},
         {"findings", row.findings},
@@ -158,10 +191,8 @@ auto lodInspectionJson(const LodInspection& in, double metersPerUnit) -> Json {
             {"path", heuristic.path},
             {"used", heuristic.used},
             {"why", heuristic.why},
-            {"authored", {{"thresholds", heuristic.authored}, {"blendThresholds", heuristic.authoredBlends}}},
             {"thresholds", heuristic.thresholds},
             {"blendThresholds", heuristic.blendThresholds},
-            {"overridden", heuristic.overridden},
             {"measure", heuristic.measure >= 0.0f ? Json(heuristic.measure) : Json(nullptr)},
             {"picks", heuristic.picks >= 0 ? Json(heuristic.picks) : Json(nullptr)},
             {"blend", heuristic.blend},
@@ -240,6 +271,28 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
 
     registry.add(
         {
+            .name = "view.gizmo.tool",
+            .summary = "The gizmo tool on the selection: select (no gizmo), translate, rotate or scale. The editor hosting the view sets it from its "
+                       "toolbar; a release is told to those subscribed to view.gizmo.released, and the editor authors the move.",
+            .params = {optionalField("tool", RpcType::String, "select, translate, rotate or scale; the tool is only answered when absent")},
+            .result = "{tool}",
+        },
+        [&tools](const Json& p, RpcResponder responder) {
+            if (p.contains("tool")) {
+                auto tool = viewToolFromName(p["tool"].get<std::string>());
+                if (!tool) {
+                    responder.fail(rpc::invalidParams, std::format("tool is select, translate, rotate or scale, not '{}'", p["tool"].get<std::string>()));
+                    return;
+                }
+                if (*tool != tools.activeTool) {
+                    LOG_EVENT("Tools", "GizmoToolChanged", "view").text(std::format("gizmo tool {}", viewToolName(*tool))).field("tool", std::string(viewToolName(*tool)));
+                }
+                tools.activeTool = *tool;
+            }
+            responder.respond({{"tool", viewToolName(tools.activeTool)}});
+        });
+    registry.add(
+        {
             .name = "view.camera.debug",
             .summary = "The debug camera's actions: place puts it 15 m behind and 10 m above the main camera, clearTrail forgets the main camera's trail. Its switches are cvars (tools.debugcamera.on, controlMain, lod, cull, shadows, trail); the switches here set them, as the debug-camera console command does.",
             .params = {optionalField("place", RpcType::Bool, "put it behind and above the main camera"),
@@ -273,9 +326,10 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     registry.add(
         {
             .name = "view.lod.inspect",
-            .summary = "One LOD root as the LOD window's inspector shows it: kind, authored root, state (desired, drawn, fade, why), every heuristic (used or why not, thresholds authored and in force, its measure from the camera now and the level it would pick) and every level (triangles, instances).",
+            .summary = "One LOD root as the LOD window's inspector shows it: kind, authored root, state (desired, drawn, fade, why), every heuristic (used or why not, its thresholds as authored, its measure from the camera now and the level it would pick) and every level (triangles, instances).",
             .params = {requiredField("root", RpcType::String, "a LOD root's full path")},
             .result = "the inspection",
+            .reads = true,
         },
         [&view, &tools](const Json& p, RpcResponder responder) {
             // Answered once a readback carries every group's state, as the lodgroups record is.
@@ -295,6 +349,7 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             .summary = "One streaming root inspected, as the Streaming window shows it: its residency (desired, state and why, resident and why, drawn, its state's name), every heuristic it names by domain with its thresholds authored and in force and its measure from the camera, its levels (requested, loaded, ready, drawn, lead), its authoring findings, its parent and children.",
             .params = {requiredField("root", RpcType::String, "a streaming LOD root's full path")},
             .result = "the inspection",
+            .reads = true,
         },
         [&view, &tools](const Json& p, RpcResponder responder) {
             auto root = p["root"].get<std::string>();
@@ -307,6 +362,7 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         });
 
     console.add("debug-camera", "view.camera.debug", parseDebugCamera);
+    console.add("gizmo-tool", "view.gizmo.tool", parseGizmoTool);
     console.add("lod-show", "cvar.set", parseLodShow);
     console.add("streaming-show", "cvar.set", parseStreamingShow);
 

@@ -1,4 +1,5 @@
 #include "viewui.h"
+#include "framepacing.h"
 
 #include "debugdraw.h"
 #include "framegraphwindow.h"
@@ -17,13 +18,28 @@ auto ViewUI::toggleShortcuts() -> void {
     auto pressed = [](ImGuiKeyChord chord) {
         return ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal);
     };
+    std::array<std::pair<ImGuiKey, DebugView>, 5> debugViews = {{
+        {ImGuiKey_1, DebugView::Wireframe},
+        {ImGuiKey_2, DebugView::TriangleSize},
+        {ImGuiKey_3, DebugView::Overdraw},
+        {ImGuiKey_4, DebugView::InstanceId},
+        {ImGuiKey_5, DebugView::Streaming},
+    }};
+    for (auto [key, view] : debugViews) {
+        if (pressed(key)) {
+            (void) rendercvars::debugView.set(rendercvars::debugView.get() == (size_t) view ? (size_t) DebugView::None : (size_t) view);
+        }
+    }
+    if (hosted) {
+        return;
+    }
     std::array<std::pair<ImGuiKeyChord, bool*>, 6> windows = {{
         {ImGuiMod_Ctrl | ImGuiKey_P, &showPerformanceWindow},
         {ImGuiMod_Ctrl | ImGuiKey_C, &showCameraWindow},
         {ImGuiMod_Ctrl | ImGuiKey_S, &showStreamingWindow},
         {ImGuiMod_Ctrl | ImGuiKey_L, &showLodWindow},
         {ImGuiMod_Ctrl | ImGuiKey_A, &showAssetsWindow},
-        {ImGuiMod_Ctrl | ImGuiKey_H, &showHierarchyWindow},
+        {ImGuiMod_Ctrl | ImGuiKey_H, &showWorldWindow},
     }};
     for (auto [chord, shown] : windows) {
         if (pressed(chord)) {
@@ -38,18 +54,6 @@ auto ViewUI::toggleShortcuts() -> void {
     if (pressed(ImGuiMod_Ctrl | ImGuiKey_B)) {
         if (auto* budgetOverlay = cvarBool("ui.overlay.budget")) {
             budgetOverlay->set(!budgetOverlay->get());
-        }
-    }
-    std::array<std::pair<ImGuiKey, DebugView>, 5> debugViews = {{
-        {ImGuiKey_1, DebugView::Wireframe},
-        {ImGuiKey_2, DebugView::TriangleSize},
-        {ImGuiKey_3, DebugView::Overdraw},
-        {ImGuiKey_4, DebugView::InstanceId},
-        {ImGuiKey_5, DebugView::Streaming},
-    }};
-    for (auto [key, view] : debugViews) {
-        if (pressed(key)) {
-            (void) rendercvars::debugView.set(rendercvars::debugView.get() == (size_t) view ? (size_t) DebugView::None : (size_t) view);
         }
     }
     if (pressed(ImGuiMod_Ctrl | ImGuiKey_1)) {
@@ -133,7 +137,6 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     auto ambient = rendercvars::ambient();
     ViewMenuBarState menuState{
         .hasSelection = hasSelection,
-        .tool = toolIndex,
         .requestDeselect = deselectRequested,
         .requestSelectParent = selectParentRequested,
         .requestFrameSelected = frameSelectedRequested,
@@ -159,17 +162,17 @@ auto ViewUI::draw(const PrimPathOf& primPath,
         .showCamera = showCameraWindow,
         .showCulling = showCullingWindow,
         .showAssets = showAssetsWindow,
-        .showHierarchy = showHierarchyWindow,
+        .showWorld = showWorldWindow,
         .showLod = showLodWindow,
         .showStreaming = showStreamingWindow,
         .introspection = introspectionFlags,
         .requestQuit = requestQuit,
     };
-    {
+    if (!hosted) {
         PROFILE_ZONE("MenuBar", Ui);
         drawViewMenuBar(menuState);
     }
-    if (showStatusBar) {
+    if (showStatusBar && !hosted) {
         PROFILE_ZONE("StatusBar", Ui);
         // A clicked section opens its window, as view.window does, or brings it to the front when it is open.
         if (const auto* link = drawStatusBar(statusBarData)) {
@@ -193,6 +196,7 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     }
     {
         PROFILE_ZONE("PerformanceWindow", Ui);
+        performanceState.pacing = pacing != nullptr ? pacing->summary() : std::string();
         drawPerformanceWindow(showPerformanceWindow, performanceState);
     }
     {
@@ -281,8 +285,8 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     }
     {
         PROFILE_ZONE("CameraWindow", Ui);
-        if (tools != nullptr && cameraModes != nullptr) {
-            drawCameraWindow(showCameraWindow, camera, cameraState, tools->debugCamera, *cameraModes);
+        if (tools != nullptr && cameraModes != nullptr && cameraBookmarks != nullptr) {
+            drawCameraWindow(showCameraWindow, camera, cameraState, *cameraBookmarks, tools->debugCamera, *cameraModes);
         }
     }
     {
@@ -380,8 +384,8 @@ auto ViewUI::windowFlag(std::string_view name) -> bool* {
         return &showCullingWindow;
     } else if (name == "assets") {
         return &showAssetsWindow;
-    } else if (name == "hierarchy") {
-        return &showHierarchyWindow;
+    } else if (name == "world") {
+        return &showWorldWindow;
     } else if (name == "lod") {
         return &showLodWindow;
     } else if (name == "streaming") {
@@ -467,4 +471,8 @@ auto ViewUI::takeTextureDumpRequest() -> std::optional<TextureInspectRequest> {
     }
     renderDebugDraws.dumpRequested = false;
     return renderDebugDraws.inspect;
+}
+
+auto ViewUI::statusLine() const -> std::string {
+    return statusBarText(statusBarData);
 }

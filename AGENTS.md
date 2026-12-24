@@ -124,8 +124,15 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
   dumps, screenshots). Rules in `src/rendertools/README.md`.
 - `src/scene/` — the plain types the renderer and ngen-view share for what is drawn (`MeshDesc`, `MaterialDesc`, `Transform`, handles). No USD;
   `src/scene/README.md`.
-- `src/editor/` — the USD editor code (`USDScene`, the asset resolver, edits and undo, the editor windows), unchanged and unbuilt until
-  `ngen-editor` is built from it. What it is and what it relied on in `src/editor/README.md`.
+- `src/editor/` — `ngen-editor`, the USD editor, in the app shell: the stage (`EditorStage`, the only file with OpenUSD, C++20), edits with
+  undo and autosave (`EditorSession`), the views it hosts (driven through their methods and topics), its panes, and the 3D View pane (`ViewPane`) showing a hosted
+  ngen-view. Edits are RPC methods; agents edit through them, not by writing the scene's files. `src/editor/README.md`.
+- `src/sharedframes/` — frames of pixels in memory two processes share: a memfd with a header and three slots that go round as a triple buffer.
+  The hosted ngen-view writes them (`Writer`), the editor's 3D View pane shows the newest (`Reader`). No Vulkan, SDL or RPC.
+  `src/sharedframes/README.md`.
+- `src/procstat/` — what a process costs, read from outside by pid: CPU time, resident memory, and the GPU driver's per-client busy time and
+  memory (`/proc/<pid>/fdinfo`), with the machine's totals; `Watch` turns samples into rates and a minute of history. Standard library only;
+  platform files by suffix (`procstatlinux.cpp`). The editor's Processes pane uses it. `src/procstat/README.md`.
 - `src/world/` — the runtime scene: `World`, composed from scene packs by `WorldComposer` as USD composes a stage, with no OpenUSD. Composition,
   instancing, LOD loading and the `ngen-worldcheck` / `ngen-usdcheck` comparison in `src/world/README.md`.
 - `src/rpc/` — how processes and agents talk: the RPC core (`core/`, no engine code, shared with the build server) and the engine layer (method
@@ -133,7 +140,8 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
 - `src/uistyle/` — the look of every Dear ImGui window in the tools (colours, sizes, the embedded fonts); `ngen-view`
   and the app shell call `uistyle::apply()` at start-up. Depends on ImGui and FreeType (`external/freetype`, which rasterizes the fonts);
   `src/uistyle/README.md`.
-- `src/appshell/` — the app shell every windowed tool runs in: the window and its backend (SDL's renderer), the frame loop, the RPC endpoint,
+- `src/appshell/` — the app shell every windowed tool runs in: the window and its backend (SDL's renderer, with textures a tool fills from the
+  CPU), the frame loop, the RPC endpoint,
   `--script`, screenshots, the panes and their layout kept between runs, back and forward, and the methods every tool answers (`app.*`).
   No tool code; `src/appshell/README.md`.
 - `src/uiwidgets/` — the widgets a tool draws with: a canvas (camera, input, minimap, lines a click opens, their labels) and a text view (row
@@ -188,6 +196,8 @@ section documents it:
 - `./ngen-cli asset-server` — run the set variant's `ngen-asset-server` in the foreground; start it in the background before `view`
 - `./ngen-cli set` — print the set variant. **Agents don't change it** (`ngen-cli set <platform> <config>`) unless asked: `_out/set` is shared with
   the human's session. For another variant, pass `-p`/`-c` to `build` and run that variant's binary directly.
+- `./ngen-cli editor [scene]` — run the set variant's `ngen-editor`; the view it hosts shows its edits through the asset
+  server, all in the same directory (`src/editor/README.md`)
 - `./ngen-cli introspect list|get|describe|call …` — read the records of, and call, a running ngen-view or asset server (live investigation;
   see the `run-headless` skill and `src/introspect/README.md`)
 - After changing `src/apps/cli.cpp`: `./ngen-cli build ngen-cli`
@@ -211,13 +221,14 @@ adding platforms/configurations).
 Verification runs headless — build, start `./ngen-cli introspect log --until-exit=view --output=…`, run the view with a `--script` that
 records the values the change is about (`120 record render /tmp/records.jsonl`), then read both: the records for the numbers, the log for the
 flow and for warnings and errors (none on a clean run). ngen-view needs its variant's asset server running (`./ngen-cli asset-server &` for the set variant,
-`./_out/<platform>/<config>/ngen-asset-server &` for another), started in the same directory as the view; without one it exits at start-up.
+`./_out/<platform>/<config>/ngen-asset-server &` for another), started in the same directory as the view, the repository root, where every run happens, and restarted when out of date (the `run-headless` skill says when); without one it exits at start-up.
 Scenes and textures are assets too: a scene argument is an asset id, a path relative to that directory. The `run-headless` skill
 (`.claude/skills/run-headless/SKILL.md`) has the full procedure, test scenes, and machine constraints; `src/log/README.md` documents the
 event conventions: the log is flow and messages, data is a record. Events added for a change stay in the code — there is no "remove when done" step.
 
-`ngen-view` also takes `--screenshot`, `--camera`, `--view` and `--script` (see the `run-headless` skill), so a change can be looked at
-through a PNG, and its numbers read from records the script writes to a file (`record render <file>`), without the window.
+`ngen-view --headless` renders with no window, into images of its own; it also takes `--screenshot`, `--camera`, `--view` and `--script` (see
+the `run-headless` skill), so a change can be looked at through a PNG, and its numbers read from records the script writes to a file
+(`record render <file>`).
 
 RHI changes have a second, faster loop: the examples under `src/rhi/examples/` (`ngen-example-triangle` and successors, built together
 by the `examples` target) run offscreen with

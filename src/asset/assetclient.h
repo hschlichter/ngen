@@ -65,8 +65,9 @@ public:
 
     // Finds the asset server of this variant ("linux-vulkan/debug") running in the working directory, through its
     // discovery file in .ngen-discovery/, and connects; returns the server it connected to, or an error when none is
-    // running.
-    auto connect(const std::string& variant) -> std::expected<RpcEndpointInfo, std::string>;
+    // running. `process` names this program to the server (asset.hello, with the pid): its records, its Assets pane and its log say which
+    // client asked for what.
+    auto connect(const std::string& variant, const std::string& process) -> std::expected<RpcEndpointInfo, std::string>;
 
     // Sends one asset.request for all of `ids`; returns at once. `force` has the server pack them even when its cache is up to date (each
     // file once, for the outputs of one file).
@@ -102,6 +103,9 @@ public:
     auto takeAnswered() -> std::vector<std::string>;
     // Called on the client's I/O thread after each answer (and when the connection closes); it must only wake someone.
     auto setAnsweredCallback(std::function<void()> callback) -> void;
+    // Called on the client's I/O thread when the server says assets changed (asset.changed), before takeChanged() has them; it must only
+    // wake someone.
+    auto setChangedCallback(std::function<void()> callback) -> void;
 
 private:
     struct State;
