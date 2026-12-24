@@ -57,10 +57,11 @@ struct ToolCommand {
     std::string_view summary;
 };
 
-constexpr std::array<ToolCommand, 4> toolCommands = {{
+constexpr std::array<ToolCommand, 5> toolCommands = {{
     {.command = "view", .binary = "ngen-view", .summary = "run the viewer"},
     {.command = "introspect", .binary = "ngen-introspect", .summary = "see and call running tools: records, methods (no arguments: the window)"},
     {.command = "asset-server", .binary = "ngen-asset-server", .summary = "serve assets to the viewer (run it before `view`)"},
+    {.command = "code", .binary = "ngen-code", .summary = "browse the code as a graph (a query argument answers on the command line)"},
     {.command = "pack", .binary = "ngen-pack", .summary = "pack everything a scene can reach, so the viewer opens it from the cache"},
 }};
 

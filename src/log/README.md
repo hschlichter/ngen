@@ -2,10 +2,10 @@
 
 Every ngen process records its flow and its messages into an always-on ring in memory, and streams them over RPC to whoever subscribes:
 what happened and in what order (a process started, a scene opened, a file was written), and what went wrong (errors and warnings).
-`ngen-introspect` subscribes to every process in its directory and merges their events by time: in its Log tab, or as JSON lines from
+`ngen-introspect` subscribes to every process in its directory and merges their events by time: in its Log pane, or as JSON lines from
 `ngen-introspect log` (`src/introspect/README.md`).
 
-![ngen-introspect's Log tab: ngen-view's and the asset servers' events merged by time](../../screenshots/log_hero.png)
+![ngen-introspect's Log pane: ngen-view's, the asset server's and the window's own events merged by time, the view's warnings in orange](../../screenshots/log_hero.png)
 
 **The log is not for data.** Counts, statistics, timings, pass lists, what is resident on the GPU, the camera: anything that can be asked
 for is a record (`src/rpc/README.md`, "Records"), read when it is needed with `ngen-introspect get`, or at an exact frame with the `record`
@@ -58,6 +58,7 @@ path);` pushes when `event` goes out of scope.
 | `Render` | Shaders requested and loaded, pipelines created or pending, renderer initialised, scene uploads, the first frame presented, swapchain recreation, files written (screenshots, captures, dumps), shader and format problems, RHI messages (GPU, features, validation) |
 | `Engine` | Cross-cutting infrastructure: process start and exit, the asset server connected, the session script, the window, the job system, the main loop starting, RPC listen, connect and failed calls, script commands, RenderDoc |
 | `Asset` | The asset server: every line of its log, as `Message` events with the line in `text`; failed requests are warnings |
+| `Code` | `ngen-code`: the index started and finished, units that did not parse (warnings), the layout, selections and finds, records written (`src/code/README.md`) |
 
 Add a category only when nothing existing fits.
 

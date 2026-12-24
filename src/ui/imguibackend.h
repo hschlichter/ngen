@@ -10,6 +10,7 @@ class RhiCommandBuffer;
 struct ImDrawData;
 struct ImDrawList;
 struct ImTextureData;
+struct ImGuiViewport;
 template <typename T>
 struct ImVector;
 
@@ -26,6 +27,9 @@ struct ImGuiFrameSnapshot {
     std::vector<ImDrawList*> cmdLists;
     ImVector<ImTextureData*>* textures = nullptr; // ImGui's live texture list, shared with the main thread
     bool texturesChanged = false;                 // a texture wanted creating, updating or destroying when the frame was built
+    // The viewport the frame was built for: the main one, which lives as long as the ImGui context. The Vulkan backend keeps its vertex and
+    // index buffers in its RendererUserData, set once when the backend starts, so the render thread reads it without a lock.
+    ImGuiViewport* ownerViewport = nullptr;
 
     ImGuiFrameSnapshot() = default;
     ImGuiFrameSnapshot(const ImGuiFrameSnapshot&) = delete;

@@ -40,6 +40,7 @@ The entry point for humans and agents. Runs the set variant's binaries.
 | `ngen-cli build [args]` | Run `ngen-build`; `-p`/`-c` default to the set variant, other arguments pass through. |
 | `ngen-cli view [args]` | Run `ngen-view` (replaces the process, so signals and exit codes are the view's). |
 | `ngen-cli asset-server [args]` | Run `ngen-asset-server` in the foreground. |
+| `ngen-cli code [args]` | Run `ngen-code`: no arguments opens the window; `index`, `find`, `node`, `edges`, `source`, `layout` for the command line. |
 | `ngen-cli introspect [args]` | Run `ngen-introspect`: no arguments opens the window; `list`, `get`, `describe`, `call`, `log` for the command line. |
 | `ngen-cli pack <scene>...` | Run `ngen-pack`: pack everything a scene can reach, so the view opens it from the cache. |
 | `ngen-cli help` | Usage, the set variant and which tools are built. |
@@ -62,6 +63,7 @@ After changing `src/apps/cli.cpp`: `./ngen-cli build ngen-cli`.
 | `-vv` | Echo each shell command. |
 | `-l`, `--list` | Show platforms, configs and targets, and exit. |
 | `--dump-graph` | Print the project IR as JSON and exit. |
+| `--dump-targets` | Print the variant's targets (kind, sources, links, compile arguments) as JSON and exit. |
 | `-h`, `--help` | Usage. |
 
 No target builds every target except the global tools. A target matches by exact name, then by substring of a source file stem, then by
@@ -70,6 +72,7 @@ substring of a library, program, tool or alias name.
 | Target | Is |
 |---|---|
 | `ngen-view`, `ngen-asset-server`, `ngen-introspect`, `ngen-cli` | The main programs. |
+| `ngen-code` | The code browser. |
 | `ngen-pack`, `ngen-packdump`, `ngen-worldcheck`, `ngen-usdcheck` | Asset and scene check tools. |
 | `ngen-packer-usd`, `-texture`, `-exr`, `-shader`, `-copy` | Packers, run by the asset server. |
 | `examples` | Every RHI example (`ngen-example-triangle` … `ngen-example-mipchain`). |
@@ -275,6 +278,9 @@ Finds processes through `.ngen-discovery/` in the working directory. A target is
 | `call <target> <method> [params-json]` | Call a method. |
 | `log [options]` | Record the log of every process, merged by time. |
 
+The window runs in the app shell: `--frames=N`, `--screenshot=PATH`, `--script=FILE`, `--layout=PATH` (default `.ngen-introspect/layout.ini`),
+`--select=TARGET/RECORD`, `--log`. It is a process of kind `introspect` with records `app.window` and `introspect.window`.
+
 | Log option | Does |
 |---|---|
 | `--output=FILE` | Write the log to a file (sorted, when done). |
@@ -288,9 +294,11 @@ Finds processes through `.ngen-discovery/` in the working directory. A target is
 | Window option | Does |
 |---|---|
 | `--select=<target>/<record>` | Show a record once its process is there. |
-| `--log` | Open the Log tab. |
+| `--log` | Bring the Log pane to the front. |
 | `--frames=N` | Quit after N frames. |
 | `--screenshot=PATH` | Write the last frame as PNG. |
+| `--script=FILE` | Run console commands at frames (`pane`, `screenshot`, `record`…). |
+| `--layout=PATH` | Keep the panes' layout in this file (default `.ngen-introspect/layout.ini`; none with `--script` or `--frames`). |
 
 ## ngen-view records
 
@@ -347,6 +355,38 @@ Set with `cvar <name> <value>` or `cvar.set`; list with the `cvars` record or `c
 | `tools.overlay` | `grid`, `origin`, `gizmos`, `aabbs`, `selectedAabb`, `culled`, `culledView`, `lightGizmos`, `cascadeFrusta` |
 | `tools.lod` | `labels`, `gizmo`, `gizmoAll`, `popFlash`, `colorByDepth` |
 | `tools.streaming` | `bounds`, `rings`, `ringsAll`, `labels` |
+
+## ngen-code
+
+Run from the repository root. A name is `#<id>`, a full name (`FrameGraph::addPass`, `src/renderer/framegraph`) or a short one.
+
+| Command | Does |
+|---|---|
+| `ngen-code` | The window. |
+| `index` | Index and print counts, timings and failed units. |
+| `find <text>` | Nodes whose full name contains the text. |
+| `node <name>` | One node: kind, parent, paths, lines, declaration, definition. |
+| `edges <name> <links\|includes\|references\|inherits\|contains> <in\|out>` | A node's edges of one kind, grouped by file and owner. |
+| `source <name>` | A symbol's source. |
+| `layout` | The layout (use `--json`; byte-identical between runs). |
+
+Options: `--json`, `--targets=FILE`, `--only=TEXT`, `--platform=`, `--config=`, `--fresh` (parse every unit past the index cache in
+`.ngen-code/`), `--no-cache`, and for the window `--frames=N`, `--screenshot=PATH`,
+`--script=FILE` (frames counted from when the index is ready), `--select=NAME`, `--layout=PATH`. Records `code.index`, `code.canvas`, `code.selection`;
+methods and console commands in `src/code/README.md`.
+
+## Every tool in the app shell
+
+`ngen-code` and `ngen-introspect` answer these beside their own (`src/appshell/README.md`).
+
+| Console | Method | Does |
+|---|---|---|
+| | record `app.window` | The window: size, frames, panes (open, docked, size), the layout file and whether it was restored, the history. |
+| `pane <name> [open\|close]` | `app.pane {name, open?}` | Show or hide a pane; without `open`, toggle it. |
+| `layout-reset` | `app.layout.reset` | Put every pane back where it starts. |
+| `screenshot <path>` | `app.screenshot {path}` | Write the next frame as a PNG. |
+| `go-back`, `go-forward` | `app.history.back`, `app.history.forward` | Back and forward through the tool's selections. |
+| `record <record> [path]` | `introspect.record {name, path?}` | Append a record to a file as one JSON line, or log it. |
 
 ## Other programs
 

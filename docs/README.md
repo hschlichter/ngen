@@ -104,7 +104,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
   - [plan_pack_rules.md](plan_pack_rules.md) — step 2a: `pack_rule` in build.cpp, one packer program per type, path asset ids, one packed file per asset, depfile caching and reverse index; proven on shaders and a core pack (landed; container and requests dropped)
   - [plan_async_shaders.md](plan_async_shaders.md) — step 2: renderer pipeline registry, start-up shaders from registrations, debug view shaders on first use; hot reload deferred (landed)
   - [plan_build_into_src.md](plan_build_into_src.md) — move `build/` to `src/build/`, framework stays std-only and self-contained (landed)
-  - [plan_apps_folder.md](plan_apps_folder.md) — every program's main in `src/apps/<name>.cpp`, shared windowed-tool shell in `src/apps/tool/` (landed)
+  - [plan_apps_folder.md](plan_apps_folder.md) — every program's main in `src/apps/<name>.cpp`, shared windowed-tool shell in `src/apps/tool/` (landed; the shell, never made there, superseded by plan_tool_ui.md)
   - [plan_asset_server.md](plan_asset_server.md) — step 2: `ngen-asset-server`, separate from the build system; rules by extension in the root `pack.cpp`, request-driven packing with its own cache, packed data streamed to clients, the view needs a server (landed)
   - [plan_asset_copy.md](plan_asset_copy.md) — step 2: USD layers and textures streamed from the asset server by a copy packer, through a USD asset resolver; no data transformed yet (landed)
   - [plan_texture_packer.md](plan_texture_packer.md) — step 2: `ngen-packer-texture` decodes and mip-maps textures once, at pack time; RGBA8 sRGB with the full chain, the view uploads what arrives (landed)
@@ -167,6 +167,13 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_rhi_validation.md](plan_rhi_validation.md) — `ngen-test-rhi` RHI validation program (superseded by plan_rhi_examples.md)
 - [observability_api_design_engine_agnostic.md](observability_api_design_engine_agnostic.md) — earlier abstract obs design (historical — the concrete design deliberately diverged)
 - [plan_terminology.md](plan_terminology.md) — the glossary's terms moved to the game engine industry's words: trace → log, configuration value → cvar, draw → instance, region → draw list, entity → prim, scene resident → ready and the rest of the reviewed list; pack and gamerelease kept (landed)
+
+## Developer tools
+
+- [plan_code_browser.md](plan_code_browser.md) — `ngen-code`: ngen's C++ as one graph on a canvas you drag and zoom (targets, files, symbols, code), built on a `--dump-targets` build model and libclang; patterns show through one deterministic layout, not a pattern finder (in progress: prototype built)
+- [plan_code_flow.md](plan_code_flow.md) — following a function's flow on `ngen-code`'s canvas: steps in order, stepping into calls, the threads a program starts and the hand-offs between them; graph first, no timings (landed)
+- [plan_code_diff.md](plan_code_diff.md) — what a change does to `ngen-code`'s graph: a base commit indexed in its own worktree through a cache seeded by the head's, compared by file, symbol, edge, call and hand-off, and shown on the canvas, a Changes pane, the code pane's Diff mode and the flow pane (landed)
+- [plan_tool_ui.md](plan_tool_ui.md) — the windowed tools' UI in layers: an app shell (`appshell`: window, loop, panes, layout, history, the shared `app.*` commands) and widgets (`uiwidgets`: canvas, text view) that `ngen-code` and `ngen-introspect` share (landed)
 
 ## Generic references (engine-agnostic)
 

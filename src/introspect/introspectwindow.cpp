@@ -8,6 +8,7 @@
 #include <format>
 #include <numeric>
 #include <set>
+#include <unistd.h>
 
 namespace {
 
@@ -184,7 +185,7 @@ private:
 IntrospectWindow::IntrospectWindow(IntrospectSession& session) : session(session) {
 }
 
-auto IntrospectWindow::draw() -> void {
+auto IntrospectWindow::draw(appshell::Shell& shell) -> void {
     session.poll();
     takeLog();
     auto processes = session.processes();
@@ -209,43 +210,71 @@ auto IntrospectWindow::draw() -> void {
         selectedRecord.clear();
     }
 
-    const auto* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(viewport->WorkPos);
-    ImGui::SetNextWindowSize(viewport->WorkSize);
-    auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
-    // The tabs stand on the background; each part of a tab is a panel of its own, the background showing between them.
-    uistyle::beginWindow("ngen-introspect", nullptr, flags);
-    if (ImGui::BeginTabBar("views", ImGuiTabBarFlags_DrawSelectedOverline)) {
-        // Records: the processes and their records on the left, the selected record on the right; the gap between them resizes them.
-        if (ImGui::BeginTabItem("Records")) {
-            if (uistyle::beginSplit("records", 2)) {
-                ImGui::TableSetupColumn("processes", ImGuiTableColumnFlags_WidthFixed, 320.0f);
-                ImGui::TableSetupColumn("record", ImGuiTableColumnFlags_WidthStretch);
-                ImGui::TableNextRow();
-                ImGui::TableSetColumnIndex(0);
-                uistyle::beginPanel("processes");
-                drawProcesses(processes);
-                uistyle::endPanel();
-                ImGui::TableSetColumnIndex(1);
-                uistyle::beginPanel("record", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_HorizontalScrollbar);
-                drawRecord();
-                uistyle::endPanel();
-                ImGui::EndTable();
-            }
-            ImGui::EndTabItem();
-        }
-        // Log: every process merged by time, the full width.
-        auto logFlags = openLogTab ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-        openLogTab = false;
-        if (ImGui::BeginTabItem("Log", nullptr, logFlags)) {
-            uistyle::beginPanel("log");
-            drawLog(processes);
-            uistyle::endPanel();
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
-    }
+    // The panes' buttons on the background, the panes docked under them: each pane is a panel, the background showing between them.
+    auto& panes = shell.panes();
+    appshell::beginMainWindow("ngen-introspect");
+    panes.drawButtons();
+    panes.dockspace(ImGui::GetContentRegionAvail());
     ImGui::End();
+    panes.drawPane("Processes", [&] {
+        uistyle::beginPanel("processes");
+        drawProcesses(processes);
+        uistyle::endPanel();
+    });
+    panes.drawPane("Record", [&] {
+        uistyle::beginPanel("record", ImVec2(0.0f, 0.0f), ImGuiWindowFlags_HorizontalScrollbar);
+        drawRecord();
+        uistyle::endPanel();
+    });
+    panes.drawPane("Log", [&] {
+        uistyle::beginPanel("log");
+        drawLog(processes);
+        uistyle::endPanel();
+    });
+}
+
+auto IntrospectWindow::start(appshell::Shell& shell) -> void {
+    shell.records().add("introspect.window", "The window: the selected process and record, auto refresh, the log's rows, filters and pause", [this](RpcResponder responder) {
+        auto text = [](const auto& buffer) {
+            return std::string(buffer.data());
+        };
+        responder.respond(rpc::Json{
+            {"selected_process", selectedProcess},
+            {"selected_record", selectedRecord},
+            {"auto_refresh", autoRefresh},
+            {"refresh_interval_ms", refreshIntervalMs},
+            {"log",
+             rpc::Json{
+                 {"rows", logRows.size()},
+                 {"visible", logVisible.size()},
+                 {"paused", logPaused},
+                 {"follow", logFollow},
+                 {"filters",
+                  rpc::Json{{"process", text(logFilterProcess)},
+                            {"category", text(logFilterCategory)},
+                            {"type", text(logFilterType)},
+                            {"text", text(logFilterText)},
+                            {"min_severity", logMinSeverity}}},
+             }},
+        });
+    });
+    auto& panes = shell.panes();
+    panes.declare({.name = "Processes",
+                   .dock = appshell::PaneDock::Left,
+                   .open = &processesOpen,
+                   .extent = 320.0f,
+                   .startsOpen = true,
+                   .tooltip = "The processes found in .ngen-discovery/ in the working directory, and their records"});
+    panes.declare({.name = "Record",
+                   .dock = appshell::PaneDock::Centre,
+                   .open = &recordOpen,
+                   .startsOpen = true,
+                   .tooltip = "The selected record: objects as a tree, arrays of objects as sortable tables"});
+    panes.declare({.name = "Log", .dock = appshell::PaneDock::Centre, .open = &logOpen, .startsOpen = true, .tooltip = "Every process's events, merged by time"});
+    // The Log pane is a tab beside the record: --log brings it to the front.
+    if (openLogTab) {
+        panes.bringToFront("Log");
+    }
 }
 
 auto IntrospectWindow::selectWhenAvailable(std::string target, std::string record) -> void {
@@ -268,7 +297,12 @@ auto IntrospectWindow::drawProcesses(const std::vector<IntrospectSession::Proces
         ImGui::SetNextItemOpen(true, ImGuiCond_Once);
         bool open = ImGui::TreeNode(process.name.c_str(), "%s", process.name.c_str());
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", process.endpoint.label.c_str());
+        // This window has an endpoint of its own, so it lists itself.
+        if (process.endpoint.pid == getpid()) {
+            ImGui::TextDisabled("%s · this window", process.endpoint.label.c_str());
+        } else {
+            ImGui::TextDisabled("%s", process.endpoint.label.c_str());
+        }
         if (!open) {
             continue;
         }

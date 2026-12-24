@@ -1,5 +1,6 @@
 #pragma once
 
+#include "appshell.h"
 #include "introspectsession.h"
 
 #include <array>
@@ -10,18 +11,20 @@
 #include <unordered_map>
 #include <vector>
 
-// ngen-introspect's window, drawn with Dear ImGui, in two tabs. Records: the processes with their records on the left, the
-// selected record on the right. Log: every process's events merged by time, the full width. Any record is shown the
-// same way: objects as a tree, arrays of objects as sortable tables.
+// ngen-introspect's window, drawn with Dear ImGui in the app shell, in three panes: the processes with their records on the left, the
+// selected record and the log as tabs beside it; every process's events merged by time in the log. Any record is shown the same way:
+// objects as a tree, arrays of objects as sortable tables.
 class IntrospectWindow {
 public:
     explicit IntrospectWindow(IntrospectSession& session);
 
+    // Declares the panes in the shell's pane set and adds the introspect.window record. Once, before the first frame.
+    auto start(appshell::Shell& shell) -> void;
     // Draws the whole window into the main viewport. Call between ImGui::NewFrame and ImGui::Render.
-    auto draw() -> void;
+    auto draw(appshell::Shell& shell) -> void;
     // Selects a record as soon as a process matching `target` (a kind, or "<kind>:<pid>") is there.
     auto selectWhenAvailable(std::string target, std::string record) -> void;
-    // Opens the Log tab instead of the Records tab.
+    // Brings the Log pane to the front of the record's tabs.
     auto showLog() -> void;
     // Events kept in the Log tab; the oldest go first.
     static constexpr size_t maxLogRows = 200'000;
@@ -42,6 +45,9 @@ private:
     auto drawLog(const std::vector<IntrospectSession::Process>& processes) -> void;
 
     IntrospectSession& session;
+    bool processesOpen = true;
+    bool recordOpen = true;
+    bool logOpen = true;
     std::string selectedProcess;
     std::string selectedRecord;
     std::string pendingTarget;

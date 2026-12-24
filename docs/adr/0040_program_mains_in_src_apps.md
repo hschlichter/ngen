@@ -4,7 +4,7 @@ Date: 2026-09-29
 
 ## Status
 
-Accepted
+Accepted; the shared shell in `src/apps/tool/` superseded by [ADR 96](0096_tools_in_an_app_shell_with_shared_widgets.md)
 
 ## Context
 
@@ -26,7 +26,8 @@ tool, check tools. Without a rule each would put its `main` somewhere different 
 - Easier: every program is found in one folder, and a large `main` is visibly out of place.
 - Easier: logic gets pushed into libraries; the later lean pass moved the view's commands and frame loop out of `view.cpp`
   ([ADR 76](0076_viewframe_steps_and_hooks.md)).
-- Harder: the shared windowed-tool shell was never made, so each windowed tool sets up its own window.
+- Harder: the shared windowed-tool shell was never made, so each windowed tool sets up its own window. ADR 96 made it as a library,
+  `src/appshell/`, drawing through SDL's renderer, not in `src/apps/tool/` on the RHI.
 
 ## Verification
 

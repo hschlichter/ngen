@@ -102,6 +102,9 @@ auto applyColors(ImGuiStyle& style) -> void {
     colors[ImGuiCol_TabDimmed] = dark2;
     colors[ImGuiCol_TabDimmedSelected] = base;
     colors[ImGuiCol_TabDimmedSelectedOverline] = withAlpha(accent, 0.5f);
+    // Docking, in the tools that dock their panes: where a dragged pane would land, and a dockspace with nothing in it.
+    colors[ImGuiCol_DockingPreview] = withAlpha(accent, 0.35f);
+    colors[ImGuiCol_DockingEmptyBg] = dark2;
     colors[ImGuiCol_PlotLines] = accent;
     colors[ImGuiCol_PlotLinesHovered] = white;
     colors[ImGuiCol_PlotHistogram] = accent;

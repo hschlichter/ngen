@@ -131,10 +131,17 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
 - `src/rpc/` — how processes and agents talk: the RPC core (`core/`, no engine code, shared with the build server) and the engine layer (method
   registry, endpoint). Protocol and how to add a method in `src/rpc/README.md`.
 - `src/uistyle/` — the look of every Dear ImGui window in the tools (colours, sizes, the embedded fonts); `ngen-view`
-  and `ngen-introspect` call `uistyle::apply()` at start-up. Depends on ImGui and FreeType (`external/freetype`, which rasterizes the fonts);
+  and the app shell call `uistyle::apply()` at start-up. Depends on ImGui and FreeType (`external/freetype`, which rasterizes the fonts);
   `src/uistyle/README.md`.
+- `src/appshell/` — the app shell every windowed tool runs in: the window and its backend (SDL's renderer), the frame loop, the RPC endpoint,
+  `--script`, screenshots, the panes and their layout kept between runs, back and forward, and the methods every tool answers (`app.*`).
+  No tool code; `src/appshell/README.md`.
+- `src/uiwidgets/` — the widgets a tool draws with: a canvas (camera, input, minimap, lines a click opens, their labels) and a text view (row
+  selection, copy). Dear ImGui only: no SDL, no RPC, no tool code; their state structs have no ImGui. `src/uiwidgets/README.md`.
 - `src/introspect/` — `ngen-introspect`, the tool that shows every running process's records and log, and calls their methods: a window
-  (SDL renderer and Dear ImGui) and a command line. Records and the tool in `src/introspect/README.md`.
+  in the app shell and a command line. Records and the tool in `src/introspect/README.md`.
+- `src/code/` — `ngen-code`, the code browser: the code as one graph from the build's targets (`ngen-build --dump-targets`) and libclang
+  (`code` library), its layout, and the canvas window (`ui/`, the `codeui` library); a window and a command line. `src/code/README.md`.
 - `src/jobs/` — the job system: workers running frame jobs (waited for, `parallelFor`) and background jobs (polled, never waited for on the
   main or render thread). Rules in `src/jobs/README.md`.
 - `src/log/` — the log: structured events (`LOG_EVENT`) in an always-on ring per process, streamed over RPC. Conventions in

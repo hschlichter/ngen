@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="640" viewBox="0 0 1000 640" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <style>
+    .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
+    .h { font-size: 14px; font-weight: 700; fill: #1f2733; }
+    .lib { font-size: 13.5px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .f { font-size: 12px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .t { font-size: 12.5px; fill: #3a4452; }
+    .b { font-weight: 700; fill: #1f2733; }
+    .s { font-size: 11px; fill: #5a6575; }
+    .mono { font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .edge { font-size: 11.5px; font-weight: 600; fill: #334155; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="640" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="28" y="40" class="title">Threads and hand-offs, found from the code</text>
+  <text x="28" y="62" class="s" style="font-size:12px">Per program: which threads reach each function, starting at main; and the members one thread writes and another reads. Inferred, never proven.</text>
+
+  <!-- threads -->
+  <text x="40" y="98" class="h">threads, from a program's main</text>
+  <rect x="40" y="112" width="440" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="56" y="136" class="f">main · ngen-view</text>
+  <text x="56" y="155" class="s">each program's main is its own node</text>
+  <line x1="100" y1="162" x2="100" y2="196" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <path d="M260,162 L260,186 L260,196" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="420" y1="162" x2="420" y2="196" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="108" y="184" class="s">its calls</text>
+  <text x="268" y="184" class="s">a thread start</text>
+  <text x="428" y="184" class="s">a job</text>
+  <rect x="40" y="198" width="140" height="120" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="56" y="222" class="h">Main</text>
+  <text x="56" y="241" class="s">what main's</text>
+  <text x="56" y="260" class="s">calls reach,</text>
+  <text x="56" y="279" class="s">except what the</text>
+  <text x="56" y="298" class="s">others start</text>
+  <rect x="196" y="198" width="140" height="120" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="212" y="222" class="h">Render</text>
+  <text x="212" y="241" class="s">entry:</text>
+  <text x="212" y="260" class="f">RenderThread::</text>
+  <text x="212" y="279" class="f">threadLoop</text>
+  <rect x="352" y="198" width="128" height="120" rx="8" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
+  <text x="368" y="222" class="h">Workers</text>
+  <text x="368" y="241" class="s">entry:</text>
+  <text x="368" y="260" class="f">JobSystem::</text>
+  <text x="368" y="279" class="f">workerLoop</text>
+  <rect x="40" y="338" width="440" height="140" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="56" y="362" class="t">a thread start: std::thread or std::jthread constructed,</text>
+  <text x="56" y="381" class="t">or put into a container of threads</text>
+  <text x="56" y="400" class="s">named by the literal it gives profile::registerThread ("Render"),</text>
+  <text x="56" y="419" class="s">else after its entry: RpcServer::ioLoop · start</text>
+  <text x="56" y="438" class="s">a job: a lambda given to JobSystem::submit or parallelFor; every job</text>
+  <text x="56" y="457" class="s">is one thread, Workers</text>
+  <rect x="40" y="494" width="440" height="52" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="56" y="518" class="t">each function holds a bit per thread that reaches it</text>
+  <text x="56" y="537" class="s">ngen-view: 9 threads; Main reaches 1209 functions, Render 616</text>
+
+  <!-- a hand-off -->
+  <text x="520" y="98" class="h">a hand-off: Main → Render</text>
+  <rect x="520" y="112" width="440" height="64" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="536" y="136" class="f">RenderThread::submitSnapshot</text>
+  <text x="536" y="155" class="s">a function only Main reaches</text>
+  <line x1="580" y1="176" x2="580" y2="222" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="590" y="204" class="s">writes: =, +=, ++, a non-const method, an element</text>
+  <rect x="520" y="224" width="440" height="110" rx="10" fill="#fdf2f8" stroke="#db2777" stroke-opacity="0.45"/>
+  <text x="536" y="248" class="f">RenderThread::pendingSnapshot</text>
+  <text x="536" y="268" class="s">the member both functions use</text>
+  <rect x="536" y="280" width="408" height="40" rx="8" fill="#ffffff" stroke="#db2777" stroke-opacity="0.6"/>
+  <text x="552" y="305" class="s">under RenderThread::snapshotMutex: a lock both declare earlier in the block</text>
+  <line x1="580" y1="334" x2="580" y2="380" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="590" y="362" class="s">reads or takes: find, std::move, std::exchange, swap</text>
+  <rect x="520" y="382" width="440" height="64" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="536" y="406" class="f">RenderThread::threadLoop</text>
+  <text x="536" y="425" class="s">a function only Render reaches</text>
+  <rect x="520" y="466" width="440" height="80" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="536" y="490" class="t">or through atomics, without a lock</text>
+  <text x="536" y="509" class="s">shared: a hand-off through a function most of the program's threads run</text>
+  <text x="536" y="528" class="s">(the profiler's, the log's) is counted in the inspector, not drawn</text>
+
+  <!-- where they show -->
+  <rect x="40" y="566" width="920" height="52" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="56" y="590" class="t">On the canvas with Threads on: a band per chip, a pill at each entry, a badge with each writer's hand-offs, a dashed line writer → reader.</text>
+  <text x="56" y="609" class="s">In the flow pane: "to Render" beside a call that hands work to Render. In the inspector: RUNS ON and HAND-OFFS. Record: code.threads.</text>
+</svg>

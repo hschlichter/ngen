@@ -2,7 +2,7 @@
 //
 // `build.cpp` constructs the user's `Project` and ends with `return ir::main(argc, argv, p);`. Everything in
 // this file is project-agnostic CLI plumbing: parse argv, dispatch to `print_summary` for `--list`, to
-// `Emitter::dump` for `--dump-graph`, to `Emitter::emit` for a normal run, and (when `--compile-commands` is
+// `Emitter::dump` for `--dump-graph`, to `dump_targets` for `--dump-targets`, to `Emitter::emit` for a normal run, and (when `--compile-commands` is
 // passed) to `compile_command_entries` plus a small JSON-array wrap for the on-demand IDE-integration file.
 //
 // Lives in `ir/` because it's the entry point for the IR-emitter binary (`ngen-build-graph`). Sits at the same
@@ -15,6 +15,7 @@
 #include "../framework/path.hpp"
 #include "../framework/project.hpp"
 #include "compile_commands.hpp"
+#include "dump_targets.hpp"
 #include "emit.hpp"
 #include "reader.hpp"
 
@@ -92,6 +93,7 @@ inline auto write_compile_commands(const Project& project, const Path& root_out_
 inline auto main(int argc, char** argv, const Project& project) -> int {
     bool list_only = false;
     bool dump_graph = false;
+    bool dump_targets_only = false;
     bool compile_commands = false;
     std::string platform_arg;
     std::string config_arg;
@@ -101,6 +103,8 @@ inline auto main(int argc, char** argv, const Project& project) -> int {
             list_only = true;
         } else if (arg == "--dump-graph") {
             dump_graph = true;
+        } else if (arg == "--dump-targets") {
+            dump_targets_only = true;
         } else if (arg == "--compile-commands") {
             compile_commands = true;
         } else if ((arg == "--platform" || arg == "-p") && i + 1 < argc) {
@@ -117,6 +121,15 @@ inline auto main(int argc, char** argv, const Project& project) -> int {
 
     if (dump_graph) {
         auto dumped = Emitter{}.dump(project, std::cout);
+        if (!dumped) {
+            std::cerr << dumped.error().message << "\n";
+            return 1;
+        }
+        return 0;
+    }
+
+    if (dump_targets_only) {
+        auto dumped = dump_targets(project, platform_arg, config_arg, std::cout);
         if (!dumped) {
             std::cerr << dumped.error().message << "\n";
             return 1;

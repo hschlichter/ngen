@@ -11,7 +11,8 @@ discovery files.
 |---|---|---|
 | Core | `core/rpcframe.*` (frames), `core/rpcprotocol.*` (JSON-RPC messages, error codes), `core/rpcsocket.*` (loopback TCP), `core/rpcserver.*` (an endpoint with an I/O thread that listens, connects out, or both), `core/rpcclient.*` (blocking client), `core/rpcdiscovery.*` (discovery files), `core/rpcresponder.*` (replies that can complete later), `core/rpcrecords.*` (named records: `introspect.list`, `introspect.get`) | the standard library and header-only nlohmann/json (`external/json`) |
 | Engine layer | `rpcregistry.*` (methods, parameter schemas, `rpc.*` builtins, records as methods), `consolecommands.*` (console commands: a line's text to a method's parameters), `rpcendpoint.*` (server + discovery + main-thread dispatch, the log stream) | the core, `src/log` |
-| Tool | `ngen-introspect` (`src/introspect/`) | the core |
+| Tools | `ngen-introspect`'s command line (`src/introspect/`), a client | the core |
+| App shell | `src/appshell/`: the endpoint of each windowed tool (`ngen-code`, `ngen-introspect`'s window) and the names every tool answers, `app.*` and `introspect.record` (`src/appshell/README.md`) | the engine layer |
 
 The core stays free of engine code, so a process that isn't the engine uses it alone: the asset server serves its methods and records on the core's `RpcServer` and `RpcRecords` with a dispatch of its own (and so has no `rpc.describe`), and `ngen-introspect` is a client on it. Only `.cpp` files include `nlohmann/json.hpp`; headers
 use `json_fwd.hpp`, with one exception: `rpcclient.h`, whose users are command-line tools that handle JSON anyway.
