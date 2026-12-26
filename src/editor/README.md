@@ -5,8 +5,8 @@ shows an edit once its layer is saved and repacked. ngen-view links no OpenUSD, 
 (`src/appshell/README.md`), which gives it the window, the panes and their layout, `--script`, screenshots and the `app.*` methods.
 
 Its 3D View pane is an ngen-view running as a process of its own (`--host`), whose frames reach the editor as pixels in shared memory ("The
-3D View", below). The editor starts it; like any view, it needs the asset server running in the directory. If the view crashes, the editor
-stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
+3D View", below). The editor starts it; like any view, it needs the asset server running in the directory ("The asset server", below). If
+the view crashes, the editor stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
 
 ![ngen-editor on Eldermark: the Scene pane opened down to a castle tower, the 3D View pane with the hosted view's frame and the tower outlined in it, the tower's Properties with its transform rotated, the Changes pane listing the three opinions the edit made and the toolbar counting them as not applied, and the History pane with the edit](../../screenshots/editor_hero.png)
 
@@ -24,7 +24,7 @@ stands: the pane keeps the last frame, dimmed, with the reason and *Reconnect*.
 | `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them; calls to a view, with or without an answer |
 | `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar and toolbar, and the Scene, 3D View, Properties, Changes, Layers, History, LOD, Streaming, Camera, Assets, Console and Processes panes |
 | `viewcontrols.*` | `ViewControls`: what the editor sets and reads of the hosted view: the gizmo tool, its windows, its status, the camera and bookmarks |
-| `editorassets.*` | `EditorAssets`: the link to the asset server the Assets pane shows (each asset's steps from `asset.activity`, the server's status, clients and cache), and repacks |
+| `editorassets.*` | `EditorAssets`: the link to the asset server the Assets pane shows (each asset's steps from `asset.activity`, the server's status, clients and cache), repacks, and the asset server started when the directory has none |
 | `editorconsole.*` | `EditorConsole`: the Console pane's log (the editor's ring, the hosted view's and the asset server's streams) and its command line |
 | `editorprocesses.*` | `EditorProcesses`: the processes the Processes pane lists, sampled from the OS (`procstat`) in a background job twice a second, and the `processes` record |
 | `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `assets.view`, `editor.debugWindow`, `editor.console`, `console.view`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`, `processes`) |
@@ -81,6 +81,23 @@ shared, so the editor draws with SDL's renderer and has no Vulkan device.
 When the editor ends, the view sees its parent change and quits by itself (`HostClosed`). The editor and the view run in separate sessions
 (`POSIX_SPAWN_SETSID`), so a signal to one doesn't reach the other. The view's output is in `.ngen-editor/view.log`. An agent drives the hosted
 view by its own methods, as any view (`view:<pid>`, the pid in the `viewpane` record).
+
+### The asset server
+
+The editor works with the asset server of its working directory, found in `.ngen-discovery/` as every tool finds it. **At its start, when
+none is listed there, the editor starts one** (`EditorAssets::startServerIfNone`): the `ngen-asset-server` beside the editor's own binary,
+in the editor's working directory, its output in `.ngen-editor/asset-server.log`, logged as `AssetServerStarted`.
+
+- **It outlives the editor.** It runs in a session of its own (`ChildProcess`), and the editor never stops it: when the editor ends it runs
+  on, as one started by hand does, and the next editor or view in the directory uses it.
+- **The view waits for it.** A view exits without an asset server, so the hosted view starts once the editor is connected to the server
+  it started (`EditorAssets::serverStarting`), a few seconds after the editor's start. The wait ends when the server ends (`AssetServerEnded`,
+  with its exit status) or after 60 s (`AssetServerStartTimeout`); the Processes pane's row then says why.
+- **Only at the editor's start.** A server that stops while the editor runs is not started again: its row says *not running*, the editor
+  connects when one is started by hand, and the view is brought back with *Reconnect*.
+
+The `assetserver` record has `startedPid` when the editor started the server it is connected to, and `startError` when the start failed or
+that server ended; the toolbar chip's tooltip says "started by the editor".
 
 ## The scene
 
@@ -266,7 +283,8 @@ attached, the starts, its log), the shared frames (generation, bytes, largest si
 it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown and skipped, input events sent, the pane's size
 and a size fixed by `viewpane.resize`, and the camera a new view starts at; `hostedview` (what the editor sets and reads of the 3D View's view:
 its pid, the tool, its windows open, its status, the calls sent and failed), `assetserver` (the link to the
-asset server: connected, pid, tasks running and queued, packer runs, repacks asked for; the assets heard of by kind (`byKind`: active, failed,
+asset server: connected, pid, `startedPid` when the editor started it and `startError` when that failed, tasks running and queued, packer
+runs, repacks asked for; the assets heard of by kind (`byKind`: active, failed,
 changed, packed, cached), the steps received on `asset.activity`, the newest `seq` and the record's; `pane`: the tab, the kinds shown, the filter,
 the selected asset, the details and their height, the rows shown), `console` (the
 Console pane's lines kept, the editor's events it missed, the commands run, its subscriptions to the hosted view and the asset server, and

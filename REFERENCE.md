@@ -429,7 +429,7 @@ its 3D View's ngen-view on the edits layer (`--host`), which needs the asset ser
 | `console-view key=value,...` | `console.view` | Set the Console pane's chips and filter (`connections=on`, `text=Edits`), the details (`details=off`, `detailsHeight=120`, 0 the first height), select rows (`select=-3:-1`, `select=none`) and copy them (`copy=lines\|json`). |
 
 Records: `editor`, `history`, `viewpane`, `hostedview` (the 3D View's view as the editor drives it), `assetserver` (the link to the asset
-server), `console` (the Console pane's lines and subscriptions), `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them)
+server, and whether the editor started it), `console` (the Console pane's lines and subscriptions), `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them)
 and `processes` (the editor, its view, the asset server and its packers, and the directory's other tools: state, CPU, memory, GPU and GPU
 memory, as the Processes pane lists them). The asset server's `assets` record has
 each asset's steps (queued, checking, packing, packed or up to date or failed, streaming, sent, held, changed) and its topic `asset.activity`

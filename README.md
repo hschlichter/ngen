@@ -110,10 +110,10 @@ Changes pane lists what Apply will move into the scene's layers, and the toolbar
 `ngen-editor` holds the scene as an OpenUSD stage and edits it; `ngen-view` stays a runtime with no OpenUSD and no editor code. Its 3D View
 pane shows an `ngen-view` that the editor starts with `--host`: the same program as a windowed view, rendering offscreen into frames in
 shared memory. The editor drives the view with the view's own RPC methods, and the view's notifications (a click, a gizmo released) come
-back the same way. The editor needs the asset server running in the same directory, as the view does:
+back the same way. The view needs the asset server running in the same directory; when none runs there, the editor starts one, which
+runs on after the editor ends:
 
 ```bash
-./ngen-cli asset-server &
 ./ngen-cli editor assets/three_cubes.usda
 ```
 

@@ -182,7 +182,8 @@ A script drives the editor alone: `ngen-editor <scene> --script=FILE` with `sele
 `redo`, `save`, `record editor <file>` and `screenshot <file>` lines.
 
 The editor starts its own 3D view, a hosted ngen-view (`--host`, `src/editor/README.md` "The 3D View"); like any view, it needs the asset
-server running in the directory. The view needs a Vulkan device; the editor doesn't. The hosted view is a view like any other to `introspect`
+server running in the directory, and the editor starts one at its start when none runs there (it runs on after the editor ends; stop it by
+pid if the run started it and the next run needs a rebuilt one). The view needs a Vulkan device; the editor doesn't. The hosted view is a view like any other to `introspect`
 (`view:<pid>`; its pid is in the editor's `viewpane` record), so it is driven by its own methods. Offscreen, give the editor SDL's software
 renderer: SDL's GPU renderer has no vsync there, so the editor's loop spins and takes the GPU from the view (frames of 215 ms where 60 is
 normal). Use a fresh `--layout` so the 3D View pane has its starting size.

@@ -4,12 +4,17 @@
 #include "rpcdiscovery.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <format>
 #include <unistd.h>
 
 namespace {
 
 constexpr auto connectInterval = std::chrono::seconds(1);
+// While the asset server the editor started comes up: the view waits for this connection.
+constexpr auto startingConnectInterval = std::chrono::milliseconds(50);
+// Long: the server takes seconds to answer, and its end is seen at once, so only a server that hangs waits this out.
+constexpr auto startTimeout = std::chrono::seconds(60);
 constexpr auto statusInterval = std::chrono::milliseconds(500);
 constexpr auto cacheInterval = std::chrono::seconds(2);
 
@@ -86,6 +91,31 @@ EditorAssets::EditorAssets() {
 
 EditorAssets::~EditorAssets() {
     rpc.stop();
+}
+
+auto EditorAssets::startServerIfNone(const ServerOptions& options) -> void {
+    for (const auto& endpoint : listRpcEndpoints()) {
+        if (endpoint.kind == "asset") {
+            return;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(options.log).parent_path(), ec);
+    auto started = startedServer.start({.binary = options.binary, .args = {}, .logPath = options.log});
+    if (!started) {
+        LOG_ERROR("Editor", "AssetServerStartFailed", "editor").text(std::format("no asset server runs in this directory, and the editor cannot start one: {}", started.error()));
+        std::lock_guard lock(mutex);
+        state.startError = started.error();
+        return;
+    }
+    startedLog = options.log;
+    starting = true;
+    startDeadline = std::chrono::steady_clock::now() + startTimeout;
+    LOG_EVENT("Editor", "AssetServerStarted", "editor")
+        .text(std::format("no asset server ran in this directory: started {} (pid {}), its output in {}; it runs on when the editor ends", options.binary, startedServer.pid(), options.log))
+        .field("pid", (int64_t) startedServer.pid());
+    std::lock_guard lock(mutex);
+    state.startedPid = startedServer.pid();
 }
 
 auto EditorAssets::connect() -> void {
@@ -213,8 +243,26 @@ auto EditorAssets::update(bool cache) -> void {
         stepsReceived++;
         apply(json.value("id", std::string()), stepFrom(json), now);
     }
+    // The asset server the editor started: its end (reaped here), and whether the view still waits for it.
+    if (auto reason = startedServer.poll()) {
+        auto text = std::format("the asset server the editor started (pid {}) ended: {}; its output is in {}", startedServer.pid(), *reason, startedLog);
+        LOG_WARNING("Editor", "AssetServerEnded", "editor").text(text).field("pid", (int64_t) startedServer.pid());
+        starting = false;
+        std::lock_guard lock(mutex);
+        state.startError = text;
+    }
+    if (starting && connected) {
+        starting = false;
+    }
+    if (starting && now > startDeadline) {
+        starting = false;
+        auto text = std::format("the asset server the editor started (pid {}) didn't answer in 60 s; its output is in {}", startedServer.pid(), startedLog);
+        LOG_WARNING("Editor", "AssetServerStartTimeout", "editor").text(text).field("pid", (int64_t) startedServer.pid());
+        std::lock_guard lock(mutex);
+        state.startError = text;
+    }
     if (!connected) {
-        if (now - lastConnectTry < connectInterval) {
+        if (now - lastConnectTry < (starting ? startingConnectInterval : connectInterval)) {
             return;
         }
         lastConnectTry = now;
@@ -379,6 +427,13 @@ auto EditorAssets::record() const -> nlohmann::json {
     };
     if (!state.error.empty()) {
         out["error"] = state.error;
+    }
+    // The asset server the editor started at its start, when its directory had none.
+    if (state.startedPid != 0) {
+        out["startedPid"] = state.startedPid;
+    }
+    if (!state.startError.empty()) {
+        out["startError"] = state.startError;
     }
     if (state.status.is_object()) {
         out["tasksRunning"] = state.status.value("tasksRunning", (int64_t) 0);

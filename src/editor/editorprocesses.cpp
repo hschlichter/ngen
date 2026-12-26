@@ -71,6 +71,9 @@ auto EditorProcesses::update(const ViewProcess* view, const EditorAssets& assets
     } else {
         asset.state = "not running";
         asset.reason = server.error.empty() ? "connecting" : server.error;
+        if (!server.startError.empty()) {
+            asset.reason = server.startError;
+        }
         asset.reason += "; start one in the editor's directory: ./ngen-cli asset-server";
     }
     known.push_back(asset);

@@ -618,7 +618,7 @@ auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, co
             serverText = queued > 0 ? std::format("packing {} · {} queued", running, queued) : std::format("packing {}", running);
             serverColor = uistyle::changedColor;
         }
-        serverTooltip = std::format("The asset server, pid {}, port {}: {} packing, {} queued, {} packer runs since it started. Click to open the Assets pane", server.pid, server.port, running, queued, runs);
+        serverTooltip = std::format("The asset server, pid {}, port {}{}: {} packing, {} queued, {} packer runs since it started. Click to open the Assets pane", server.pid, server.port, server.pid == server.startedPid ? ", started by the editor (it runs on when the editor ends)" : "", running, queued, runs);
     }
     float chipWidth = uistyle::chipWidth(serverText.c_str());
     ImGui::SameLine(std::max(ImGui::GetCursorPosX(), toolbarLeft + toolbarWidth - chipWidth));

@@ -42,6 +42,16 @@ auto viewProcessOptions() -> ViewProcess::Options {
     };
 }
 
+// Where the editor finds ngen-asset-server when its directory has none (beside the editor, from the same variant) and keeps its output.
+auto assetServerOptions() -> EditorAssets::ServerOptions {
+    std::error_code ec;
+    auto binDirectory = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
+    return {
+        .binary = (binDirectory / "ngen-asset-server").string(),
+        .log = ".ngen-editor/asset-server.log",
+    };
+}
+
 // The editor in the app shell: its window from the first frame, Starting while the scene opens on its own thread; the session holds the stage,
 // the panes draw it, the views are told the selection and shown the transforms edited.
 class EditorTool final : public appshell::Tool
@@ -51,6 +61,8 @@ public:
 
     auto start(appshell::Shell& shell) -> void override {
         installUsdDiagnostics();
+        // Before the view: it exits without an asset server.
+        assets.startServerIfNone(assetServerOptions());
         if (!scene.empty()) {
             // A scene that can't be opened is reported in the log and the window; the editor runs on, and scene.open can try again.
             session.open(scene);
@@ -77,14 +89,15 @@ public:
             PROFILE_ZONE("ViewsUpdate", Io);
             views.update(session);
         }
-        {
+        // The view starts once the asset server the editor started answers: it exits without one.
+        if (!assets.serverStarting()) {
             PROFILE_ZONE("ViewPaneUpdate", Ui);
             viewPane.update(shell, session.viewSceneId(), session.sceneId().empty() ? std::string() : session.sceneId() + ".cameras.txt");
         }
         // A new frame from the view, or the stage at work: the next frame comes at the display's rate, so the view's picture and the
         // progress keep up though nothing is touched.
         auto viewFrames = viewPane.shownFrames();
-        busyFrame = viewFrames != viewFramesSeen || session.stage().busy().has_value();
+        busyFrame = viewFrames != viewFramesSeen || session.stage().busy().has_value() || assets.serverStarting();
         viewFramesSeen = viewFrames;
         {
             PROFILE_ZONE("ControlsUpdate", Io);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "childprocess.h"
 #include "rpcserver.h"
 
 #include <nlohmann/json.hpp>
@@ -22,13 +23,22 @@
 //
 // The link runs on the endpoint's I/O thread; what it receives is kept under a lock until update() takes it on the main thread, where the
 // assets are kept and the pane reads them. It connects again when the server restarts, and starts the assets afresh.
+//
+// At its start the editor starts an asset server when its directory has none (startServerIfNone): in a session of its own, never stopped by
+// the editor, so it runs on when the editor ends, as one started by hand does. A server that ends later is not started again.
 class EditorAssets {
 public:
+    struct ServerOptions {
+        std::string binary; // ngen-asset-server, beside the editor
+        std::string log;    // its output when the editor starts it: .ngen-editor/asset-server.log
+    };
     struct Snapshot {
         bool connected = false;
         int pid = 0;
         uint16_t port = 0;
-        std::string error; // why it isn't connected
+        std::string error;      // why it isn't connected
+        int startedPid = 0;     // the asset server the editor started; 0 when one ran already
+        std::string startError; // why that start failed, or how the server it started ended
         nlohmann::json status;
         nlohmann::json clients;
         uint64_t repacksSent = 0;
@@ -88,6 +98,11 @@ public:
     // Once a frame, on the main thread: connects when it isn't (once a second), takes the steps received, and asks for the records the
     // pane shows (status and clients twice a second; the cache every two seconds while `cache`).
     auto update(bool cache) -> void;
+    // Once, at the editor's start: when no asset server is listed in the working directory, starts one there.
+    auto startServerIfNone(const ServerOptions& options) -> void;
+    // From that start until the editor is connected to the server, the server ended, or 60 s passed. The hosted view, which exits without
+    // an asset server, is started after.
+    [[nodiscard]] auto serverStarting() const -> bool { return starting; }
     auto snapshot() const -> Snapshot;
     // The assets by id; on the main thread.
     auto assets() const -> const std::unordered_map<std::string, Asset>& { return activity; }
@@ -116,6 +131,11 @@ private:
     Snapshot state;
     std::optional<RpcServer::ConnectionId> connection;
     std::chrono::steady_clock::time_point lastConnectTry;
+    // The asset server the editor started: its end is read here while the editor runs; going away leaves it running.
+    ChildProcess startedServer;
+    std::string startedLog;
+    bool starting = false;
+    std::chrono::steady_clock::time_point startDeadline;
     std::chrono::steady_clock::time_point lastStatus;
     std::chrono::steady_clock::time_point lastCache;
     // Received on the I/O thread, taken by update(): the steps, the assets record, the cache record, and whether a new connection starts the
