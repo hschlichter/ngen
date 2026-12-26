@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <expected>
+#include <filesystem>
 #include <format>
 #include <limits>
 #include <thread>
@@ -69,7 +71,29 @@ auto EditorSession::editsLayerFor(const std::string& scene) -> std::string {
     return std::format("{}{}", directory, scene);
 }
 
-auto EditorSession::open(const std::string& path) -> std::optional<std::string> {
+auto EditorSession::sceneIdFor(const std::string& path) -> std::expected<std::string, std::string> {
+    // A scene is an asset id: a path in the working directory, relative to it, as the views and the asset server name it. Named the one way
+    // ("./a/b.usda" and "a/c/../b.usda" are "a/b.usda"), so its edits layer and its layers' names agree.
+    auto normal = std::filesystem::path(path).lexically_normal();
+    if (normal.empty() || normal == ".") {
+        return std::unexpected("no scene named");
+    }
+    if (normal.is_absolute()) {
+        return std::unexpected(std::format("{}: a scene is a path relative to the working directory, not an absolute one", path));
+    }
+    if (*normal.begin() == "..") {
+        return std::unexpected(std::format("{}: the scene is outside the working directory; a scene is a path in it", path));
+    }
+    return normal.generic_string();
+}
+
+auto EditorSession::open(const std::string& asked) -> std::optional<std::string> {
+    auto id = sceneIdFor(asked);
+    if (!id) {
+        LOG_ERROR("Editor", "EditorSceneOpenFailed", asked).text(id.error());
+        return id.error();
+    }
+    const auto& path = *id;
     auto editsPath = editsLayerFor(path);
     if (auto error = editorStage.beginOpen(path, editsPath)) {
         LOG_ERROR("Editor", "EditorSceneOpenFailed", path).text(*error);

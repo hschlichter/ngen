@@ -132,10 +132,21 @@ auto childPredicate() -> Usd_PrimFlagsConjunction {
     return UsdPrimIsActive && UsdPrimIsDefined && !UsdPrimIsAbstract;
 }
 
+// A layer's name: its identifier relative to the working directory, by the paths alone, as OpenUSD makes identifiers (the working directory
+// and the path joined): a layer reached through a link is named through it, as the scene and its edits layer are. An identifier that isn't a
+// path (an anonymous layer's) is its own name.
 auto layerName(const std::string& identifier) -> std::string {
+    std::filesystem::path path(identifier);
+    if (!path.is_absolute()) {
+        return identifier;
+    }
     std::error_code error;
-    auto relative = std::filesystem::relative(identifier, std::filesystem::current_path(), error);
-    return error || relative.empty() ? identifier : relative.generic_string();
+    auto here = std::filesystem::current_path(error);
+    if (error) {
+        return identifier;
+    }
+    auto relative = path.lexically_normal().lexically_relative(here.lexically_normal());
+    return relative.empty() ? identifier : relative.generic_string();
 }
 
 // The value types the editor reads and authors: each element type, alone or as an array. `visit` is called with the element type and
@@ -711,12 +722,7 @@ struct EditorStage::Impl {
 
     auto findLayer(const std::string& layer) const -> SdfLayerHandle {
         for (const auto& handle : layerStack()) {
-            if (handle->GetIdentifier() == layer) {
-                return handle;
-            }
-            std::error_code error;
-            auto relative = std::filesystem::relative(handle->GetIdentifier(), std::filesystem::current_path(), error);
-            if (!error && relative.generic_string() == layer) {
+            if (handle->GetIdentifier() == layer || layerName(handle->GetIdentifier()) == layer) {
                 return handle;
             }
         }
@@ -1346,9 +1352,7 @@ auto EditorStage::layers() const -> std::vector<EditorLayer> {
     for (const auto& layer : impl->layerStack()) {
         EditorLayer entry;
         entry.identifier = layer->GetIdentifier();
-        std::error_code error;
-        auto relative = std::filesystem::relative(entry.identifier, std::filesystem::current_path(), error);
-        entry.name = error || relative.empty() ? entry.identifier : relative.generic_string();
+        entry.name = layerName(entry.identifier);
         entry.dirty = layer->IsDirty();
         entry.editTarget = layer == target;
         entry.edits = !impl->editsName.empty() && layer == impl->stage->GetRootLayer() && entry.name == impl->editsName;

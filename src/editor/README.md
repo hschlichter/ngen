@@ -123,7 +123,10 @@ the editor's stage grows with what is selected and edited.
 **Every scene is opened through an edits layer**: `.ngen-editor/edits/<the scene's id>`, a small file in the editor's own state that sublayers
 the scene, so it is the strongest layer of the stage, and the edit target. The sublayer names the scene from the edits layer's folder by the
 two paths alone, as the asset server names files: a scene reached through a link (`assets/main_sponza`) is named through it, so the asset
-server, started where the editor runs, reaches both. The editor makes it when it isn't there (`EditsLayerMade`), from
+server, started where the editor runs, reaches both. The scene's id is its path made normal and relative to the working directory
+(`EditorSession::sceneIdFor`: `./assets/a.usda` is `assets/a.usda`); a path outside the working directory, or an absolute one, is refused.
+The layers are named the same way, by the paths alone (`layerName`), as OpenUSD makes their identifiers, so the scene's name and its layer's
+agree through a link. The editor makes the edits layer when it isn't there (`EditsLayerMade`), from
 the scene's metadata alone, before the scene opens; every open sets its sublayer and copies the scene's stage metadata into it again (`upAxis`,
 `metersPerUnit`, `defaultPrim` and the rest a stage takes from its root layer), keeping the opinions in it. The hosted view opens the edits
 layer, not the scene (`EditorSession::viewSceneId`), so it shows the edits as the asset server repacks this small file: on Sponza a hide shows

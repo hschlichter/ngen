@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <expected>
 #include <functional>
 #include <optional>
 #include <string>
@@ -64,7 +65,8 @@ public:
     // Saves what is still waiting to be saved on the stage's thread, here, once the stage's work is done.
     ~EditorSession();
 
-    // Starts opening a scene; update() says when it is open (EditorSceneOpened). Refused while the stage is busy.
+    // Starts opening a scene, named as its asset id (sceneIdFor); update() says when it is open (EditorSceneOpened). Refused while the
+    // stage is busy, and for a path outside the working directory.
     auto open(const std::string& path) -> std::optional<std::string>;
     // Each frame, on the main thread: takes back the stage from finished work and makes the calls queued for it.
     auto update() -> void;
@@ -85,6 +87,8 @@ public:
     auto editsLayer() const -> const std::string& { return edits; }
     // The edits layer for a scene: .ngen-editor/edits/<the scene's id>; empty for a scene already in that directory.
     static auto editsLayerFor(const std::string& scene) -> std::string;
+    // A scene path as its asset id: normalized, relative to the working directory and inside it; an error for one that isn't.
+    static auto sceneIdFor(const std::string& path) -> std::expected<std::string, std::string>;
 
     auto setTransform(const std::string& path, const glm::mat4& local) -> std::optional<std::string>;
     // A transform from its parts, each kept as the prim has it when left out; read when the edit is made, so it may be queued.
