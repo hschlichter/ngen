@@ -75,6 +75,7 @@ struct RenderDebugSnapshot {
     RhiExtent2D swapchainExtent = {};
     RhiFormat swapchainFormat = RhiFormat::Undefined;
     uint32_t swapchainImages = 0;
+    uint64_t swapchainRecreateFailures = 0;
     uint32_t currentFrameContext = 0;
 
     // Scene

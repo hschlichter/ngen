@@ -960,14 +960,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
     }
     if (!index) {
         if (index.error() == RhiError::OutOfDate) {
-            LOG_EVENT("Render", "SwapchainRecreate", "swapchain").text("swapchain out of date at acquire; recreating").field("reason", "acquire_failed");
-            if (!swapchain->recreate({.width = (uint32_t) snapshot.windowWidth, .height = (uint32_t) snapshot.windowHeight})) {
-                LOG_ERROR("Render", "SwapchainRecreateFailed", "swapchain").text("swapchain recreate failed after acquire");
-            } else {
-                recreateDepthTexture(swapchain->extent());
-            }
-            resourcePool.flush();
-            currentFrame = 0;
+            recreateSwapchain(snapshot, "acquire");
         }
         return;
     }
@@ -1315,14 +1308,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         presented = device->present(swapchain, renderFinishedSemaphores[*index], *index);
     }
     if (!presented) {
-        LOG_EVENT("Render", "SwapchainRecreate", "swapchain").text("swapchain out of date at present; recreating").field("reason", "present_failed");
-        if (!swapchain->recreate({.width = (uint32_t) snapshot.windowWidth, .height = (uint32_t) snapshot.windowHeight})) {
-            LOG_ERROR("Render", "SwapchainRecreateFailed", "swapchain").text("swapchain recreate failed after present");
-        } else {
-            recreateDepthTexture(swapchain->extent());
-        }
-        resourcePool.flush();
-        currentFrame = 0;
+        recreateSwapchain(snapshot, "present");
         return;
     }
 
@@ -1340,6 +1326,31 @@ auto Renderer::waitForFrame() -> void {
     device->waitForFence(inflightFences[currentFrame]);
 }
 
+auto Renderer::recreateSwapchain(const RenderSnapshot& snapshot, const char* at) -> void {
+    // A recreate that fails is tried again each frame: the first of a run of failures is logged, the run is counted (RendererState), and
+    // its end is logged.
+    if (recreateFailures == 0) {
+        LOG_EVENT("Render", "SwapchainRecreate", "swapchain").text(std::format("swapchain out of date at {}; recreating", at)).field("reason", std::format("{}_failed", at));
+    }
+    if (!swapchain->recreate({.width = (uint32_t) snapshot.windowWidth, .height = (uint32_t) snapshot.windowHeight})) {
+        recreateFailures++;
+        if (recreateFailures == 1) {
+            LOG_ERROR("Render", "SwapchainRecreateFailed", "swapchain")
+                .text(std::format("swapchain recreate failed after {}; tried again each frame, counted in the render record's swapchainRecreateFailures", at));
+        }
+    } else {
+        if (recreateFailures > 0) {
+            LOG_EVENT("Render", "SwapchainRecovered", "swapchain")
+                .text(std::format("swapchain recreated after {} failed tries", recreateFailures))
+                .field("failures", (int64_t) recreateFailures);
+        }
+        recreateFailures = 0;
+        recreateDepthTexture(swapchain->extent());
+    }
+    resourcePool.flush();
+    currentFrame = 0;
+}
+
 auto Renderer::state() const -> RendererState {
     return {
         .frame = m_frameIndex,
@@ -1348,6 +1359,7 @@ auto Renderer::state() const -> RendererState {
         .swapchainExtent = swapchain->extent(),
         .swapchainFormat = swapchain->colorFormat(),
         .swapchainImages = swapchain->imageCount(),
+        .swapchainRecreateFailures = recreateFailures,
         .gpuScene = &gpuScene,
         .instances = &gpuInstances,
         .culledInstances = debugCulledInstances,

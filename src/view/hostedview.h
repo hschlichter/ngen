@@ -34,6 +34,7 @@ public:
         uint32_t width = 0;
         uint32_t height = 0;
         uint64_t published = 0;
+        uint64_t unpublished = 0; // frames rendered and not published: too large for the shared frames, or no readback buffer
         uint32_t taken = 0;
         uint64_t inputEvents = 0;
         uint64_t inputSeq = 0;
@@ -85,6 +86,9 @@ private:
         auto destroy() -> void override;
 
     private:
+        // A frame that isn't published: counted, and logged the first time.
+        auto unpublished(const char* why, RhiExtent2D extent) -> void;
+
         HostedView& owner;
         RhiDevice* device = nullptr;
         RhiBuffer* readback = nullptr;

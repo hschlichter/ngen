@@ -131,6 +131,7 @@ auto HostedView::FramePublisher::afterExecute(Renderer& /*renderer*/, RhiCommand
     }
     const auto& header = owner.memory.header();
     if (frame.extent.width > header.maxWidth || frame.extent.height > header.maxHeight) {
+        unpublished("larger than the frames the editor shares", frame.extent);
         return;
     }
     // One buffer is enough: the frame's fence is waited for before the next frame records (afterSubmit).
@@ -147,6 +148,7 @@ auto HostedView::FramePublisher::afterExecute(Renderer& /*renderer*/, RhiCommand
         readbackExtent = frame.extent;
     }
     if (readback == nullptr) {
+        unpublished("no readback buffer could be made", frame.extent);
         return;
     }
     // The last pass left the backbuffer in PresentSrc; it goes back there for the present.
@@ -156,6 +158,21 @@ auto HostedView::FramePublisher::afterExecute(Renderer& /*renderer*/, RhiCommand
     std::array<RhiTextureBarrierDesc, 1> toPresent = {{{.texture = frame.backbuffer, .oldState = RhiTextureState::TransferSrc, .newState = RhiTextureState::PresentSrc}}};
     cmd->pipelineBarrier(toPresent);
     recorded = true;
+}
+
+auto HostedView::FramePublisher::unpublished(const char* why, RhiExtent2D extent) -> void {
+    // Counted in status's host; logged once, as it repeats each frame until the size changes.
+    uint64_t count = 0;
+    {
+        std::lock_guard lock(owner.mutex);
+        count = ++owner.counters.unpublished;
+    }
+    if (count == 1) {
+        LOG_ERROR("Engine", "HostFrameUnpublished", "hostedview")
+            .text(std::format("a {}x{} frame isn't published to the editor: {}; counted in status's host.unpublished", extent.width, extent.height, why))
+            .field("width", (int64_t) extent.width)
+            .field("height", (int64_t) extent.height);
+    }
 }
 
 auto HostedView::FramePublisher::afterSubmit(Renderer& renderer, const RenderFrame& frame) -> void {

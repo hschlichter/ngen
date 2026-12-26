@@ -130,7 +130,9 @@ image, because present consumes it per image.
 
 1. Wait for the slot's fence. Drain the deletion queue up to that slot's last frame, read its GPU zones (profiler track) and its culling
    readback.
-2. Acquire a swapchain image; on `OutOfDate` recreate the swapchain and depth texture and skip the frame. The frame graph doesn't know which
+2. Acquire a swapchain image; on `OutOfDate` recreate the swapchain and depth texture and skip the frame. A recreate that fails is tried
+   again each frame: the first failure of a run is logged (`SwapchainRecreateFailed`), the run is counted (`RendererState::swapchainRecreateFailures`,
+   the Render Debug window and the `render` record's `swapchain.recreateFailures`), and its end is logged (`SwapchainRecovered`). The frame graph doesn't know which
    swapchain it draws to: a hosted view's offscreen image is the standalone view's.
 3. Write the slot's view UBO. Pick the shadow light and the cascades (from the snapshot, or one fitted here if the snapshot has none).
 4. Build the frame graph: import backbuffer and depth, add the instance upload, the culling passes, the draw passes, the readback, lighting, AA,
@@ -667,8 +669,8 @@ points of `Renderer::render`, in the order added; each hook does nothing unless 
 - **The scene's triangles** (`CullResult::sceneTriangles`, the status bar and the `culling` record) are kept as instance slots change, never summed
   over the slots each frame (14 ms at 2.4 million).
 - **Log events** (Render category, conventions in `src/log/README.md`). The renderer logs flow and problems, never per-frame data:
-  `ShaderLoaded` per startup shader, `FirstFramePresented` once (ms since the process started), `SceneUploaded` when an upload changes geometry (instances, meshes, textures, ms; a transform edit is silent), `SwapchainRecreate` and
-  `SwapchainRecreateFailed`, `ShaderLoadFailed`,
+  `ShaderLoaded` per startup shader, `FirstFramePresented` once (ms since the process started), `SceneUploaded` when an upload changes geometry (instances, meshes, textures, ms; a transform edit is silent), `SwapchainRecreate`,
+  `SwapchainRecreateFailed` and `SwapchainRecovered`, `ShaderLoadFailed`,
   warnings for fallbacks (`FormatFallback`, `DebugViewsOff`, `TextureSlotsFull`), and the RHI's messages (`RhiMessage`: validation and native
   errors, through `RhiDeviceOptions::onMessage`). Per-frame numbers are in the view's records: `render` (passes with draw counters and GPU time,
   culled passes, meshes, textures, frame totals, draw log), `counters` (GPU zones and pipeline statistics), `culling`, `memory` (every buffer and

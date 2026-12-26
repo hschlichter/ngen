@@ -81,6 +81,7 @@ auto hostStatusJson(const HostedView& hosted) -> Json {
         {"maxSize", Json::array({stats.maxWidth, stats.maxHeight})},
         {"size", Json::array({stats.width, stats.height})},
         {"published", stats.published},
+        {"unpublished", stats.unpublished},
         {"taken", stats.taken},
         {"inputEvents", stats.inputEvents},
         {"inputSeq", stats.inputSeq},

@@ -259,9 +259,13 @@ program can check.
   `RhiCommandStats` as commands are recorded.
 - **Object registry.** The device keeps every live allocation (for `allocations()`) and the writes of every descriptor
   set (for `describeDescriptorSet`); the resource structs keep their debug names.
+- **Textures.** `createTexture` checks every step (the image, its memory, binding it, its views) and returns null, with the error
+  reported, when one fails, having freed what the steps before it made.
 - **Offscreen swapchain.** Three `B8G8R8A8_SRGB` textures, as a window's swapchain on this machine has them, each with a fence. Present makes
   an empty submit that waits on the frame's semaphore and signals the image's fence; acquire waits for that fence and signals the acquire
-  semaphore with an empty submit. `present` on the device sees which kind of swapchain it has.
+  semaphore with an empty submit. A fence is waited for only once a present was submitted with it, so a submit that failed leaves no wait that
+  can't end. A `recreate` that fails frees the images it made and keeps the extent it had; the next acquire is out of date, so it is tried
+  again. `present` on the device sees which kind of swapchain it has.
 - **Swapchain.** FIFO present mode, an sRGB surface format (`B8G8R8A8_SRGB` or `R8G8B8A8_SRGB`, sRGB colour space) when the surface
   offers one, else its first, so a window and a headless surface encode the same; `recreate` rebuilds the images, which
   invalidates earlier `image(i)` pointers.

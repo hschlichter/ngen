@@ -54,6 +54,7 @@ struct RendererState {
     RhiExtent2D swapchainExtent = {};
     RhiFormat swapchainFormat = RhiFormat::Undefined;
     uint32_t swapchainImages = 0;
+    uint64_t swapchainRecreateFailures = 0; // recreates failed in a row, each frame trying again; 0 once one works
     const GpuScene* gpuScene = nullptr;
     const ChunkedList<GpuInstance>* instances = nullptr; // by instance slot
     uint32_t culledInstances = 0;                        // by the camera, from the latest readback the last frame used
@@ -146,6 +147,8 @@ private:
     RhiTexture* depthTexture = nullptr;
     RhiTexture* cullDepthTexture = nullptr; // occlusion culling's depth from the culling camera, while it isn't the rendered one
     auto recreateDepthTexture(RhiExtent2D extent) -> void;
+    // The swapchain out of date at `at` (acquire, present): recreated at the snapshot's window size.
+    auto recreateSwapchain(const RenderSnapshot& snapshot, const char* at) -> void;
     std::vector<RhiBuffer*> uniformBuffers;
     std::vector<void*> uniformBuffersMapped;
 
@@ -203,6 +206,7 @@ private:
     std::vector<uint64_t> contextFrame;
     std::vector<uint64_t> slotSubmitNs; // profile::now() at submit, matches GPU zones to CPU frames
     uint32_t currentFrame = 0;
+    uint64_t recreateFailures = 0; // swapchain recreates failed in a row
 
     GpuUploader uploader;
     DeletionQueue deletionQueue;

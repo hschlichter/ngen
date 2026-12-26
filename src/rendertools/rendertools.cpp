@@ -287,6 +287,7 @@ auto RenderTools::buildRenderDebugSnapshot(const Renderer& renderer) const -> Re
     snap.swapchainExtent = state.swapchainExtent;
     snap.swapchainFormat = state.swapchainFormat;
     snap.swapchainImages = state.swapchainImages;
+    snap.swapchainRecreateFailures = state.swapchainRecreateFailures;
     snap.currentFrameContext = state.frameContext;
     state.device->allocations(snap.allocations);
     state.device->memoryHeaps(snap.heaps);

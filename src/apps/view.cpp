@@ -416,8 +416,9 @@ auto main(int argc, char* argv[]) -> int {
         return 1;
     }
     if (hosted) {
-        loggedWindowWidth = (int) hostedView.size().width;
-        loggedWindowHeight = (int) hostedView.size().height;
+        auto size = hostedView.size();
+        loggedWindowWidth = (int) size.width;
+        loggedWindowHeight = (int) size.height;
     }
     if (!headless) {
         auto windowProps = SDL_CreateProperties();

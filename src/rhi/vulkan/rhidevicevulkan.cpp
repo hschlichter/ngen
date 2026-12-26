@@ -930,9 +930,25 @@ auto RhiDeviceVulkan::createTexture(const RhiTextureDesc& desc) -> RhiTexture* {
         return nullptr;
     }
 
+    // A step that fails frees what the ones before it made: no texture is returned half-made.
+    auto failed = [this, tex](const char* step, VkResult failure) -> RhiTexture* {
+        report(RhiMessageSeverity::Error, std::format("{} failed: {}({})", step, string_VkResult(failure), (int) failure));
+        for (auto* mipView : tex->mipViews) {
+            vkDestroyImageView(device, mipView, nullptr);
+        }
+        vkDestroyImageView(device, tex->view, nullptr);
+        vkDestroyImage(device, tex->image, nullptr);
+        vkFreeMemory(device, tex->memory, nullptr);
+        delete tex;
+        return nullptr;
+    };
+
     VkMemoryRequirements memReqs;
     vkGetImageMemoryRequirements(device, tex->image, &memReqs);
     auto memTypeIndex = findMemoryType(memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (memTypeIndex == UINT32_MAX) {
+        return failed("findMemoryType (device local)", VK_ERROR_FEATURE_NOT_PRESENT);
+    }
     VkMemoryAllocateInfo allocInfo = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .allocationSize = memReqs.size,
@@ -941,9 +957,15 @@ auto RhiDeviceVulkan::createTexture(const RhiTextureDesc& desc) -> RhiTexture* {
     {
         PROFILE_ZONE_DETAIL("vkAllocateMemory", Render);
         PROFILE_ZONE_VALUE(memReqs.size);
-        vkAllocateMemory(device, &allocInfo, nullptr, &tex->memory);
+        result = vkAllocateMemory(device, &allocInfo, nullptr, &tex->memory);
     }
-    vkBindImageMemory(device, tex->image, tex->memory, 0);
+    if (result != VK_SUCCESS) {
+        return failed("vkAllocateMemory", result);
+    }
+    result = vkBindImageMemory(device, tex->image, tex->memory, 0);
+    if (result != VK_SUCCESS) {
+        return failed("vkBindImageMemory", result);
+    }
 
     VkImageViewCreateInfo viewInfo = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -959,7 +981,10 @@ auto RhiDeviceVulkan::createTexture(const RhiTextureDesc& desc) -> RhiTexture* {
                 .layerCount = desc.arrayLayers,
             },
     };
-    vkCreateImageView(device, &viewInfo, nullptr, &tex->view);
+    result = vkCreateImageView(device, &viewInfo, nullptr, &tex->view);
+    if (result != VK_SUCCESS) {
+        return failed("vkCreateImageView", result);
+    }
     // A storage image view covers one level: one view per level for a storage texture with mips (RhiDescriptorWrite::mipLevel).
     if (desc.usage.has(RhiTextureUsage::Storage) && desc.mipLevels > 1) {
         tex->mipViews.resize(desc.mipLevels, VK_NULL_HANDLE);
@@ -967,7 +992,10 @@ auto RhiDeviceVulkan::createTexture(const RhiTextureDesc& desc) -> RhiTexture* {
             auto mipInfo = viewInfo;
             mipInfo.subresourceRange.baseMipLevel = level;
             mipInfo.subresourceRange.levelCount = 1;
-            vkCreateImageView(device, &mipInfo, nullptr, &tex->mipViews[level]);
+            result = vkCreateImageView(device, &mipInfo, nullptr, &tex->mipViews[level]);
+            if (result != VK_SUCCESS) {
+                return failed("vkCreateImageView (a mip level's)", result);
+            }
         }
     }
 

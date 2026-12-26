@@ -621,6 +621,7 @@ renders (`src/editor/README.md`). It is headless, as above, with these differenc
   overlays and views are reached through cvars (`view`, `debugview`, `overlay`) and 1 to 5.
 
 The `status` record's `host` has the hosted view's side: the shared frames' largest size and the size rendered, frames published and taken,
-input events and the last input seq, and the editor's pid and whether it is gone. Its time is in the profiler's zones: `HostWaitFrame` (the
+frames rendered and not published (`unpublished`: larger than the shared frames, or no readback buffer; the first is logged as
+`HostFrameUnpublished`), input events and the last input seq, and the editor's pid and whether it is gone. Its time is in the profiler's zones: `HostWaitFrame` (the
 frame's fence) and `HostCopyFrame` (the copy). The log has `HostFramesOpened`,
 `HostClosed` and the error `HostFramesFailed`.

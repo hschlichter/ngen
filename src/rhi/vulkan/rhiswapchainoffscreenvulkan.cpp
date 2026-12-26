@@ -21,7 +21,6 @@ auto RhiSwapchainOffscreenVulkan::init(RhiExtent2D extent) -> bool {
 }
 
 auto RhiSwapchainOffscreenVulkan::createImages(RhiExtent2D extent) -> bool {
-    ext = extent;
     next = 0;
     for (uint32_t i = 0; i < count; i++) {
         auto name = std::format("offscreenimage{}", i);
@@ -39,7 +38,6 @@ auto RhiSwapchainOffscreenVulkan::createImages(RhiExtent2D extent) -> bool {
         }
         VkFenceCreateInfo fenceInfo = {
             .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
-            .flags = VK_FENCE_CREATE_SIGNALED_BIT,
         };
         auto result = vkCreateFence(device, &fenceInfo, nullptr, &created.finished);
         if (result != VK_SUCCESS) {
@@ -50,6 +48,8 @@ auto RhiSwapchainOffscreenVulkan::createImages(RhiExtent2D extent) -> bool {
         }
         images.push_back(created);
     }
+    // The extent is the images': it changes only once they are all made.
+    ext = extent;
     owner.report(RhiMessageSeverity::Info, std::format("offscreen swapchain extent: {}x{}, {} images", extent.width, extent.height, count));
     return true;
 }
@@ -57,7 +57,7 @@ auto RhiSwapchainOffscreenVulkan::createImages(RhiExtent2D extent) -> bool {
 auto RhiSwapchainOffscreenVulkan::destroyImages() -> void {
     std::vector<VkFence> fences;
     for (const auto& image : images) {
-        if (image.finished != VK_NULL_HANDLE) {
+        if (image.submitted) {
             fences.push_back(image.finished);
         }
     }
@@ -102,8 +102,11 @@ auto RhiSwapchainOffscreenVulkan::acquireNextImage(RhiSemaphore* signalSemaphore
     auto index = next;
     next = (next + 1) % (uint32_t) images.size();
     auto& image = images[index];
-    vkWaitForFences(device, 1, &image.finished, VK_TRUE, UINT64_MAX);
-    vkResetFences(device, 1, &image.finished);
+    if (image.submitted) {
+        vkWaitForFences(device, 1, &image.finished, VK_TRUE, UINT64_MAX);
+        vkResetFences(device, 1, &image.finished);
+        image.submitted = false;
+    }
     // Nothing to wait for besides the fence: the semaphore the frame waits on is signalled at once.
     auto* semaphore = static_cast<RhiSemaphoreVulkan*>(signalSemaphore);
     VkSubmitInfo submit = {
@@ -134,5 +137,6 @@ auto RhiSwapchainOffscreenVulkan::present(RhiSemaphore* waitSemaphore, uint32_t 
         owner.report(RhiMessageSeverity::Error, std::format("vkQueueSubmit (offscreen present) failed: {}({})", string_VkResult(result), (int) result));
         return std::unexpected(RhiError::Failed);
     }
+    images[index].submitted = true;
     return {};
 }

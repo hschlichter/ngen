@@ -11,7 +11,8 @@ class RhiDeviceVulkan;
 
 // RhiOffscreenSwapchain on Vulkan. Each image has a fence that present signals once the frame's work is done; acquire waits for it before it
 // hands the image out again, and signals the acquire semaphore with an empty submit, as a window's acquire signals it when the display lets
-// go of the image.
+// go of the image. A fence is waited for only when a present was submitted with it, so a submit that failed never leaves a wait that can't
+// end.
 class RhiSwapchainOffscreenVulkan final : public RhiOffscreenSwapchain {
 public:
     RhiSwapchainOffscreenVulkan(RhiDeviceVulkan& owner, VkDevice device, VkQueue queue) : owner(owner), device(device), queue(queue) {}
@@ -36,7 +37,8 @@ public:
 private:
     struct Image {
         RhiTexture* texture = nullptr;
-        VkFence finished = VK_NULL_HANDLE; // signalled: the image's last frame is done, or it never had one
+        VkFence finished = VK_NULL_HANDLE; // present signals it once the image's frame is done
+        bool submitted = false;            // a present was submitted with `finished`, and no acquire has waited for it yet
     };
 
     auto createImages(RhiExtent2D extent) -> bool;
