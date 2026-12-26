@@ -21,7 +21,7 @@ editor passes it as fd 3, `ChildProcess::Options::passFd`) and maps it (`Memory:
 
 | Part | What |
 |---|---|
-| `Header` | the magic, the version, the largest size, the slot size and where the pixels start; one `FrameInfo` per slot; the atomics both sides change |
+| `Header` | the magic, the version, the largest size, the slot size and where the pixels start, the pid of the process that made it (`readerPid`, the editor); one `FrameInfo` per slot; the atomics both sides change |
 | slots 0, 1, 2 | `maxWidth * maxHeight * 4` bytes each, rounded up to a page |
 
 The memfd's pages are allocated only as frames are written, so frames sized for a 4K display cost what the frames rendered fill. A

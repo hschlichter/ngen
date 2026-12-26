@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class EditorViews;
@@ -27,6 +28,10 @@ public:
         std::string viewLog;               // the view's output: .ngen-editor/view.log
         std::vector<std::string> viewArgs; // more of the view's flags (--validation)
     };
+
+    // Why a view the editor stopped is stopped (exitReason): asked to by Disconnect, or for a new one.
+    static constexpr std::string_view disconnectedReason = "disconnected by the editor";
+    static constexpr std::string_view restartReason = "stopped by the editor";
 
     explicit ViewProcess(Options options);
     ViewProcess(const ViewProcess&) = delete;

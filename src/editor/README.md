@@ -447,9 +447,10 @@ Every tool that changes the scene or manages the project is a pane of the editor
   busy of the cores there are, memory in use, the GPU's busy percentage, VRAM and GTT used of their size. Then a row per process: the
   program in its kind's colour (the view teal, the asset server and its packers violet) with its label (the view's scene, the server's
   variant, a packer's asset; in full in the tooltip, with the server's packer runs and their CPU time), pid, state as a chip (running,
-  starting, not running, disconnected, exited; a packer's time so far), uptime, CPU % and GPU % each with a minute of history as a graph,
+  starting, not running, disconnected, restarting, exited, failed to start, not started; a packer's time so far), uptime, CPU % and GPU % each with a minute of history as a graph,
   resident memory, and GPU memory (VRAM and GTT, split in the tooltip). The editor, its 3D View's view and the asset server are listed when
-  they don't run, dimmed, with why: the view's exit or *disconnected by the editor*, the asset server's connection error. The packers the
+  they don't run, dimmed, with why: the view's exit (a crash's signal), *disconnected by the editor*, its start's error or the asset server
+  it waits for, the asset server's connection error. The packers the
   asset server runs now sit under it (its `status` record's `packers`), and every other process with an endpoint in the directory's
   `.ngen-discovery` (ngen-code, ngen-introspect) is listed while it runs. A click on the view's row focuses the 3D View, on the asset
   server's opens Assets; a right click copies a pid.

@@ -8,7 +8,8 @@
 
 // A program the editor starts (the view its 3D View pane hosts, the asset server it needs): in a session of its own, so a signal to the
 // editor's process group (Ctrl-C in its terminal) doesn't reach it, its output into a file, and one fd of the editor's passed at a number.
-// Its end is read from a pidfd once a frame, never waited for. A ChildProcess that goes away leaves its program running.
+// Its end is read from a pidfd once a frame, never waited for. A ChildProcess that goes away leaves its program running (one that has
+// ended is reaped).
 class ChildProcess {
 public:
     struct Options {
@@ -36,6 +37,9 @@ public:
     auto kill() -> void;
 
 private:
+    // Lets go of the program: reaped when it has ended, left running when it hasn't.
+    auto release() -> void;
+
     pid_t childPid = 0;
     int pidFd = -1;
 };

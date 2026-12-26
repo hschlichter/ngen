@@ -254,6 +254,11 @@ auto EditorAssets::update(bool cache) -> void {
     if (starting && connected) {
         starting = false;
     }
+    // Connected to a server (the one it started, or another that won the start): an earlier failure no longer says anything.
+    if (connected) {
+        std::lock_guard lock(mutex);
+        state.startError.clear();
+    }
     if (starting && now > startDeadline) {
         starting = false;
         auto text = std::format("the asset server the editor started (pid {}) didn't answer in 60 s; its output is in {}", startedServer.pid(), startedLog);

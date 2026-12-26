@@ -50,11 +50,28 @@ auto EditorProcesses::update(const ViewProcess* view, const EditorAssets& assets
             case ViewProcess::State::Starting:
                 hosted.state = "starting";
                 break;
-            case ViewProcess::State::Stopped:
+            case ViewProcess::State::Stopped: {
                 hosted.pid = 0;
-                hosted.state = view->wanted() ? "exited" : "disconnected";
-                hosted.reason = !view->exitReason().empty() ? view->exitReason() : view->startError();
+                // Why it isn't running: the editor stopped it, it ended, it couldn't start, or it hasn't started yet.
+                const auto& exit = view->exitReason();
+                if (exit == ViewProcess::disconnectedReason) {
+                    hosted.state = "disconnected";
+                    hosted.reason = exit;
+                } else if (exit == ViewProcess::restartReason) {
+                    hosted.state = "restarting";
+                    hosted.reason = exit;
+                } else if (!exit.empty()) {
+                    hosted.state = "exited";
+                    hosted.reason = exit;
+                } else if (!view->startError().empty()) {
+                    hosted.state = "failed to start";
+                    hosted.reason = view->startError();
+                } else {
+                    hosted.state = "not started";
+                    hosted.reason = assets.serverStarting() ? "waits for the asset server the editor started" : "starts with the next frame";
+                }
                 break;
+            }
         }
     }
     known.push_back(hosted);

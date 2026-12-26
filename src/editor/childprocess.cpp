@@ -19,9 +19,7 @@ ChildProcess::ChildProcess(ChildProcess&& other) noexcept : childPid(std::exchan
 
 auto ChildProcess::operator=(ChildProcess&& other) noexcept -> ChildProcess& {
     if (this != &other) {
-        if (pidFd >= 0) {
-            close(pidFd);
-        }
+        release();
         childPid = std::exchange(other.childPid, 0);
         pidFd = std::exchange(other.pidFd, -1);
     }
@@ -29,9 +27,18 @@ auto ChildProcess::operator=(ChildProcess&& other) noexcept -> ChildProcess& {
 }
 
 ChildProcess::~ChildProcess() {
-    if (pidFd >= 0) {
-        close(pidFd);
+    release();
+}
+
+auto ChildProcess::release() -> void {
+    if (pidFd < 0) {
+        return;
     }
+    // A program that already ended is reaped, so it leaves no zombie; one still running runs on.
+    siginfo_t info = {};
+    waitid(P_PIDFD, (id_t) pidFd, &info, WEXITED | WNOHANG);
+    close(pidFd);
+    pidFd = -1;
 }
 
 auto ChildProcess::start(const Options& options) -> std::expected<void, std::string> {
@@ -63,13 +70,16 @@ auto ChildProcess::start(const Options& options) -> std::expected<void, std::str
     if (result != 0) {
         return std::unexpected(std::format("posix_spawn {}: {}", options.binary, std::strerror(result)));
     }
-    if (pidFd >= 0) {
-        close(pidFd);
-    }
+    release();
     childPid = pid;
     pidFd = (int) syscall(SYS_pidfd_open, pid, 0);
     if (pidFd < 0) {
-        return std::unexpected(std::format("pidfd_open {}: {}", pid, std::strerror(errno)));
+        // Without its pidfd the program couldn't be watched or stopped: it is stopped now, and reaped.
+        auto error = std::format("pidfd_open {}: {}", pid, std::strerror(errno));
+        ::kill(pid, SIGKILL);
+        waitpid(pid, nullptr, 0);
+        childPid = 0;
+        return std::unexpected(error);
     }
     return {};
 }

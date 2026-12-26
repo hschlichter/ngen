@@ -169,7 +169,7 @@ auto ViewProcess::restart(EditorViews& views) -> void {
     if (current == State::Stopped) {
         return;
     }
-    stopRunning(views, "stopped by the editor");
+    stopRunning(views, std::string(restartReason));
 }
 
 auto ViewProcess::stop(EditorViews& views) -> void {
@@ -177,7 +177,7 @@ auto ViewProcess::stop(EditorViews& views) -> void {
     if (current == State::Stopped) {
         return;
     }
-    stopRunning(views, "disconnected by the editor");
+    stopRunning(views, std::string(disconnectedReason));
 }
 
 auto ViewProcess::stopRunning(EditorViews& views, const std::string& reason) -> void {

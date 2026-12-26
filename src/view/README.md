@@ -607,8 +607,8 @@ renders (`src/editor/README.md`). It is headless, as above, with these differenc
   gizmos and picking take them unchanged. Typed text is kept until the frame has polled it, since SDL's queue doesn't copy it.
 - **It keeps its own rate.** It is paced as any view ("Pacing", above), never by the editor: it publishes each frame it renders, and the
   editor shows the newest and skips the rest. Its focus and hover are the editor's pane's, sent as `view.host.input` events.
-- **The view ends with the editor.** The editor is the view's parent; when the parent changes (`getppid`), the loop logs `HostClosed` and
-  quits. The editor stops a view with `view.quit`, as any view's.
+- **The view ends with the editor.** The editor writes its pid into the frames' header (`Header::readerPid`); when the view's parent
+  (`getppid`) is no longer that pid, the loop logs `HostClosed` and quits, so an editor that ended while the view started is seen too. The editor stops a view with `view.quit`, as any view's.
 - **The editor finds it by its pid** in the discovery files, connects to its endpoint and subscribes to its topics, so selections and gizmo
   releases take the path above. The editor passes `--camera` for the camera of the last frame it showed.
 - **Its UI is the engine's debugging over the editor's picture.** `ViewUI::setHosted` drops the menu bar and the status bar, and

@@ -89,6 +89,7 @@ auto Memory::create(uint32_t maxWidth, uint32_t maxHeight) -> std::expected<Memo
     header->maxHeight = maxHeight;
     header->slotBytes = slotBytes;
     header->pixelsOffset = pixelsOffset;
+    header->readerPid = (int32_t) getpid();
     // The writer starts holding slot 0 and the reader slot 2 (Writer::back, Reader::front): slot 1 is in the middle, not fresh.
     header->middle.store(1, std::memory_order_release);
     Memory memory;

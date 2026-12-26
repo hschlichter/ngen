@@ -33,7 +33,9 @@ auto HostedView::open(int fd) -> std::expected<void, std::string> {
     }
     memory = std::move(*opened);
     writer.emplace(memory);
-    editorPid = getppid();
+    // The editor that made the frames, as it wrote itself in: read from the header rather than getppid() now, which is the reaper's pid
+    // already when the editor ended before this view got here.
+    editorPid = memory.header().readerPid != 0 ? (pid_t) memory.header().readerPid : getppid();
     std::lock_guard lock(mutex);
     counters.maxWidth = memory.header().maxWidth;
     counters.maxHeight = memory.header().maxHeight;

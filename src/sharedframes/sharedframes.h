@@ -16,7 +16,7 @@
 namespace sharedframes {
 
 inline constexpr uint32_t slotCount = 3;
-inline constexpr uint32_t version = 2;
+inline constexpr uint32_t version = 3;
 
 // What a frame says besides its pixels. The pixels are BGRA, 8 bits a channel, sRGB-encoded, rows of width * 4 bytes, top row first.
 struct FrameInfo {
@@ -38,6 +38,7 @@ struct Header {
     uint32_t maxHeight = 0;
     uint64_t slotBytes = 0;
     uint64_t pixelsOffset = 0;
+    int32_t readerPid = 0; // the process that made the memory (the editor): the writer is hosted by it while it runs
     std::array<FrameInfo, slotCount> slots = {};
     // The reader's: the size it shows the frames at, in pixels, the width in the low 32 bits and the height in the high, so the writer never
     // reads one side's new value with the other's old.
