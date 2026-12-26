@@ -51,11 +51,13 @@ public:
     // rest wait for the next drain, so a flood of calls can't starve the frame. Main thread only.
     auto drain() -> RpcDrained;
     // For a main thread woken from sleep by a queued call: drains until a call may have changed something (the frame that follows runs
-    // the rest) or none is left, past drain()'s budget, so calls queued behind reads don't wait for the next wake. Main thread only.
+    // the rest) or none is left, past drain()'s budget, so calls queued behind reads don't wait for the next wake; at most wokenBudgetNs,
+    // after which `left` says what is still queued and the caller wakes itself for it. Main thread only.
     auto drainWoken() -> RpcDrained;
     // Called on the I/O thread each time a call is queued for drain(), to wake a main thread that sleeps between frames. Set before start().
     auto setOnQueued(std::function<void()> callback) -> void;
     static constexpr int64_t drainBudgetNs = 2'000'000;
+    static constexpr int64_t wokenBudgetNs = 16'000'000;
     auto port() const -> uint16_t { return boundPort; }
     // Sends the log's last events to its subscribers, waiting at most `timeout`. Call before stop() at exit.
     auto finishLog(std::chrono::milliseconds timeout) -> void;

@@ -81,8 +81,9 @@ will be one more reason.
 by pushing an event of the pacing's own (`FramePacing::wake`), which the frame's input drops:
 
 - the RPC endpoint, when it queues a call (`RpcEndpoint::setOnQueued`). The wait drains the calls at once (`RpcEndpoint::drainWoken`, past
-  one drain's 2 ms while they are reads), so a call never waits for an idle frame; it ends only when a drained call wasn't a read, or one
-  waits on frames. The editor's reads twice a second (`cvar.get`,
+  one drain's 2 ms while they are reads, up to 16 ms), so a call never waits for an idle frame; it ends only when a drained call wasn't a
+  read, or one waits on frames. Calls a drain leaves queued wake the next wait again, so reads that keep coming don't hold off the idle
+  frames. The editor's reads twice a second (`cvar.get`,
   `view.status`) and an agent's records render nothing;
 - the scene thread, when it publishes a snapshot (`ViewScene::setPublishedCallback`);
 - the asset client, when the asset server says assets changed (`AssetClient::setChangedCallback`).
@@ -92,7 +93,8 @@ wait. A headless view isn't paced: it has no window and no host, and its scripts
 
 The `status` record's `pacing` has the state (`active`, `idle`, `unpaced`), the reasons of the last frame, the time since the last reason,
 focus and hover, the three cvars, the frames active and idle, the frames each reason held (`reasonFrames`), the waits' ends by kind (`wakes`:
-input, call, scene, waiting, tick) and the calls answered while idle with how many rendered (`idleCalls`, `idleCallsRendered`);
+input, call, scene, waiting, tick) and the calls answered while idle (`idleCalls`), the waits they woke (`idleCallWakes`) and how many of
+those rendered (`idleCallsRendered`);
 `view.status` has the state and the reasons. The Performance window shows a line of it, the editor's 3D View line says `idle`. The wait is a
 `FramePacingWait` zone (group Wait), so an idle frame reads as a wait, not as a slow frame. The log has `FramePacingStarted`.
 

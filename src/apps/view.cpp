@@ -688,7 +688,8 @@ auto main(int argc, char* argv[]) -> int {
         // or when input, a call that changes something or the scene wakes it. A hosted view ends with its editor.
         bool idled = pacing.waitForFrame(
             [&endpoint] {
-                return endpoint.drainWoken().changes;
+                auto drained = endpoint.drainWoken();
+                return PacingDrained{.calls = drained.calls, .changes = drained.changes, .left = drained.left};
             },
             [&] {
                 return !readyWaiters.empty() || !lodGroupRequests.empty() || dumps.pending();
@@ -714,6 +715,10 @@ auto main(int argc, char* argv[]) -> int {
         auto drained = runFrameCommands(viewContext, session, registry, console, endpoint);
         if (drained.changes > 0) {
             pacing.hold(PacingReason::Call);
+        }
+        // Calls left by the drain's budget: their wakes were taken with this frame's input, so the next wait is woken for them.
+        if (drained.left > 0) {
+            pacing.wake(PacingWake::Call);
         }
         if (!session.empty() || script.lastFrame > 0) {
             pacing.hold(PacingReason::Script);

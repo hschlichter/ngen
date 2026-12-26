@@ -169,13 +169,16 @@ auto RpcEndpoint::drain() -> RpcDrained {
 }
 
 auto RpcEndpoint::drainWoken() -> RpcDrained {
+    auto start = nowNs();
     RpcDrained total;
     while (true) {
         auto drained = drain();
         total.calls += drained.calls;
         total.changes += drained.changes;
         total.left = drained.left;
-        if (total.changes > 0 || drained.left == 0) {
+        // Reads that keep coming as fast as they are answered stop here too: the caller wakes itself for the rest, after it has seen to
+        // its input and its deadline.
+        if (total.changes > 0 || drained.left == 0 || nowNs() - start > wokenBudgetNs) {
             return total;
         }
     }

@@ -28,6 +28,13 @@ enum class PacingWake : int32_t {
     Assets = 3, // the asset server said assets changed
 };
 
+// What a drain during the idle wait did: the calls answered, those to methods that aren't reads, and those left queued.
+struct PacingDrained {
+    size_t calls = 0;
+    size_t changes = 0;
+    size_t left = 0;
+};
+
 // The view's frame limiter, at the top of the main loop. While a reason holds, and for view.fps.idleAfter after the last one, a frame starts
 // at most view.fps.max a second (0: as soon as the last is submitted); otherwise view.fps.idle a second. The idle wait sleeps on SDL's queue:
 // input wakes it, and so do the RPC endpoint, the scene thread and the asset client through wake(). A call that wakes it is answered at
@@ -45,9 +52,9 @@ public:
     auto hold(PacingReason reason) -> void;
     auto setFocused(bool focused) -> void;
     auto setHovered(bool hovered) -> void;
-    // Main thread, at the top of the loop: waits until the next frame is due. `drain` runs the queued calls and says how many could change
-    // something; `waiting` says whether a call waits on frames. True when the view idled, so the frame's time step starts over.
-    auto waitForFrame(const std::function<size_t()>& drain, const std::function<bool()>& waiting) -> bool;
+    // Main thread, at the top of the loop: waits until the next frame is due. `drain` runs the queued calls and says what it did;
+    // `waiting` says whether a call waits on frames. True when the view idled, so the frame's time step starts over.
+    auto waitForFrame(const std::function<PacingDrained()>& drain, const std::function<bool()>& waiting) -> bool;
     auto idle() const -> bool { return idling; }
     // The reasons that held over the last frame.
     auto reasons() const -> uint32_t { return lastReasons; }
@@ -59,7 +66,7 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
-    auto waitIdle(Clock::time_point deadline, const std::function<size_t()>& drain, const std::function<bool()>& waiting) -> void;
+    auto waitIdle(Clock::time_point deadline, const std::function<PacingDrained()>& drain, const std::function<bool()>& waiting) -> void;
 
     bool paced = false;
     uint32_t wakeType = 0;
@@ -80,8 +87,9 @@ private:
     uint64_t wakesScene = 0;
     uint64_t wakesWaiting = 0;
     uint64_t wakesTick = 0;
-    uint64_t idleCalls = 0;
-    uint64_t idleCallsRendered = 0;
+    uint64_t idleCalls = 0;         // calls answered during idle waits
+    uint64_t idleCallWakes = 0;     // idle waits a call woke
+    uint64_t idleCallsRendered = 0; // of those, the ones a call that isn't a read made render a frame
     // Frames each reason held, by its bit.
     std::array<uint64_t, 8> reasonFrames = {};
 };

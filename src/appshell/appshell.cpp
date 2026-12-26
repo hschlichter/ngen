@@ -190,7 +190,7 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     // A scripted run isn't paced: its frames are its clock. A call queued while the shell idles wakes it.
     pacing.start(!scripted());
     endpoint.setOnQueued([this] {
-        pacing.wake();
+        pacing.wakeForCalls();
     });
 #ifdef NGEN_INTROSPECTION
     endpoint.start(&rpcRegistry, name, "ngen");
@@ -205,7 +205,8 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     while (!quit) {
         // Waits while nothing holds the shell active, answering the calls that come meanwhile.
         pacing.waitForFrame([this] {
-            return endpoint.drainWoken().changes;
+            auto drained = endpoint.drainWoken();
+            return ShellDrained{.calls = drained.calls, .changes = drained.changes, .left = drained.left};
         });
         // The frame's steps are profiler zones (a tool's own inside them), so where a tool's time goes can be read while it runs.
         PROFILE_FRAME_MARK();
@@ -227,8 +228,13 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
         }
         {
             PROFILE_ZONE("ShellCalls", Io);
-            if (endpoint.drain().changes > 0) {
+            auto drained = endpoint.drain();
+            if (drained.changes > 0) {
                 pacing.hold(ShellReason::Call);
+            }
+            // Calls left by the drain's budget: their wakes were taken with this frame's events, so the next wait is woken for them.
+            if (drained.left > 0) {
+                pacing.wakeForCalls();
             }
         }
         auto state = tool.update(*this);

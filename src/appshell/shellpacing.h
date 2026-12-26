@@ -19,6 +19,13 @@ enum class ShellReason : uint32_t {
     Tool = 1u << 3,   // the tool asked for the frame (Tool::wantsFrame)
 };
 
+// What a drain during the idle wait did: the calls answered, those to methods that aren't reads, and those left queued.
+struct ShellDrained {
+    size_t calls = 0;
+    size_t changes = 0;
+    size_t left = 0;
+};
+
 // The shell's frame limiter, at the top of the loop (src/appshell/README.md, "Idle"). With no reason, it waits on SDL's queue and draws
 // idleFps frames a second: input ends the wait at once, and so does a call the endpoint queues (wake), which the wait answers; only a call
 // that isn't a read draws a frame. A scripted run isn't paced: its frames are its clock.
@@ -26,14 +33,16 @@ class ShellPacing {
 public:
     // Main thread, before the loop.
     auto start(bool paced) -> void;
-    // Any thread: ends an idle wait.
+    // Any thread: ends an idle wait with a frame, for the tool (the Tool reason).
     auto wake() -> void;
+    // Any thread: calls are queued; the idle wait answers them, and draws a frame only for one that isn't a read.
+    auto wakeForCalls() -> void;
     // Main thread: a wake's event, which the frame's events leave out.
     auto isWake(uint32_t eventType) const -> bool;
     // Main thread, during a frame.
     auto hold(ShellReason reason) -> void;
-    // Main thread, at the top of the loop: waits until the next frame is due. `drain` runs the queued calls and says how many weren't reads.
-    auto waitForFrame(const std::function<size_t()>& drain) -> void;
+    // Main thread, at the top of the loop: waits until the next frame is due. `drain` runs the queued calls and says what it did.
+    auto waitForFrame(const std::function<ShellDrained()>& drain) -> void;
     auto idle() const -> bool { return idling; }
     auto idleFps() const -> double { return fpsIdle; }
     auto idleAfterSeconds() const -> double { return idleAfterS; }
@@ -46,7 +55,8 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
-    auto waitIdle(Clock::time_point deadline, const std::function<size_t()>& drain) -> void;
+    auto waitIdle(Clock::time_point deadline, const std::function<ShellDrained()>& drain) -> void;
+    auto push(int32_t code) -> void;
 
     bool paced = false;
     uint32_t wakeType = 0;
@@ -61,10 +71,12 @@ private:
     uint64_t framesIdle = 0;
     uint64_t wakesInput = 0;
     uint64_t wakesCall = 0;
+    uint64_t wakesTool = 0;
     uint64_t wakesTick = 0;
     std::atomic<uint64_t> wakesPushed = 0;
-    uint64_t idleCalls = 0;
-    uint64_t idleCallsRendered = 0;
+    uint64_t idleCalls = 0;         // calls answered during idle waits
+    uint64_t idleCallWakes = 0;     // idle waits a call woke
+    uint64_t idleCallsRendered = 0; // of those, the ones a call that isn't a read made draw a frame
     std::array<uint64_t, 4> reasonFrames = {};
 };
 

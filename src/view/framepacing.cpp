@@ -81,7 +81,7 @@ auto FramePacing::setHovered(bool value) -> void {
     hovered = value;
 }
 
-auto FramePacing::waitForFrame(const std::function<size_t()>& drain, const std::function<bool()>& waiting) -> bool {
+auto FramePacing::waitForFrame(const std::function<PacingDrained()>& drain, const std::function<bool()>& waiting) -> bool {
     auto now = Clock::now();
     uint32_t reasons = holding;
     if (focused) {
@@ -134,7 +134,7 @@ auto FramePacing::waitForFrame(const std::function<size_t()>& drain, const std::
     return wasIdle;
 }
 
-auto FramePacing::waitIdle(Clock::time_point deadline, const std::function<size_t()>& drain, const std::function<bool()>& waiting) -> void {
+auto FramePacing::waitIdle(Clock::time_point deadline, const std::function<PacingDrained()>& drain, const std::function<bool()>& waiting) -> void {
     PROFILE_ZONE("FramePacingWait", Wait);
     while (true) {
         auto now = Clock::now();
@@ -180,8 +180,9 @@ auto FramePacing::waitIdle(Clock::time_point deadline, const std::function<size_
         }
         if (call) {
             auto drained = drain();
-            idleCalls++;
-            if (drained > 0) {
+            idleCallWakes++;
+            idleCalls += drained.calls;
+            if (drained.changes > 0) {
                 idleCallsRendered++;
                 wakesCall++;
                 hold(PacingReason::Call);
@@ -191,6 +192,10 @@ auto FramePacing::waitIdle(Clock::time_point deadline, const std::function<size_
                 wakesWaiting++;
                 hold(PacingReason::Waiting);
                 return;
+            }
+            // Reads still queued after the drain's budget: woken again, so they are answered once input and the deadline are seen to.
+            if (drained.left > 0) {
+                wake(PacingWake::Call);
             }
         }
     }
@@ -244,6 +249,7 @@ auto FramePacing::record(bool brief) const -> nlohmann::json {
     }
     out["reasonFrames"] = byReason;
     out["idleCalls"] = idleCalls;
+    out["idleCallWakes"] = idleCallWakes;
     out["idleCallsRendered"] = idleCallsRendered;
     return out;
 }

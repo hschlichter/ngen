@@ -13,6 +13,10 @@ namespace {
 constexpr std::array<const char*, 4> reasonNames = {"input", "typing", "call", "tool"};
 constexpr uint32_t lingering = (uint32_t) ShellReason::Input | (uint32_t) ShellReason::Typing;
 
+// A wake event's code: calls are queued, or the tool asked for a frame.
+constexpr int32_t wakeCalls = 1;
+constexpr int32_t wakeTool = 2;
+
 auto secondsOf(double seconds) -> std::chrono::steady_clock::duration {
     return std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
 }
@@ -42,11 +46,20 @@ auto ShellPacing::start(bool pacedShell) -> void {
 }
 
 auto ShellPacing::wake() -> void {
+    push(wakeTool);
+}
+
+auto ShellPacing::wakeForCalls() -> void {
+    push(wakeCalls);
+}
+
+auto ShellPacing::push(int32_t code) -> void {
     if (!paced) {
         return;
     }
     SDL_Event event = {};
     event.type = wakeType;
+    event.user.code = code;
     SDL_PushEvent(&event);
     wakesPushed++;
 }
@@ -59,7 +72,7 @@ auto ShellPacing::hold(ShellReason reason) -> void {
     holding |= (uint32_t) reason;
 }
 
-auto ShellPacing::waitForFrame(const std::function<size_t()>& drain) -> void {
+auto ShellPacing::waitForFrame(const std::function<ShellDrained()>& drain) -> void {
     auto now = Clock::now();
     uint32_t reasons = holding;
     holding = 0;
@@ -89,7 +102,7 @@ auto ShellPacing::waitForFrame(const std::function<size_t()>& drain) -> void {
     lastFrameStart = Clock::now();
 }
 
-auto ShellPacing::waitIdle(Clock::time_point deadline, const std::function<size_t()>& drain) -> void {
+auto ShellPacing::waitIdle(Clock::time_point deadline, const std::function<ShellDrained()>& drain) -> void {
     PROFILE_ZONE("ShellIdle", Wait);
     while (true) {
         auto now = Clock::now();
@@ -111,21 +124,43 @@ auto ShellPacing::waitIdle(Clock::time_point deadline, const std::function<size_
             hold(ShellReason::Input);
             return;
         }
-        // Wakes: taken off the queue here, so they never reach the frame's events; each means calls are queued.
+        // Wakes: taken off the queue here, so they never reach the frame's events: calls queued, or the tool asking for a frame.
         std::array<SDL_Event, 32> wakes = {};
-        bool woken = false;
-        while (SDL_PeepEvents(wakes.data(), (int) wakes.size(), SDL_GETEVENT, wakeType, wakeType) > 0) {
-            woken = true;
+        bool calls = false;
+        bool tool = false;
+        while (true) {
+            int count = SDL_PeepEvents(wakes.data(), (int) wakes.size(), SDL_GETEVENT, wakeType, wakeType);
+            if (count <= 0) {
+                break;
+            }
+            for (int i = 0; i < count; i++) {
+                if (wakes[i].user.code == wakeTool) {
+                    tool = true;
+                } else {
+                    calls = true;
+                }
+            }
         }
-        if (!woken) {
+        if (tool) {
+            wakesTool++;
+            hold(ShellReason::Tool);
+            return;
+        }
+        if (!calls) {
             continue;
         }
-        idleCalls++;
-        if (drain() > 0) {
+        auto drained = drain();
+        idleCallWakes++;
+        idleCalls += drained.calls;
+        if (drained.changes > 0) {
             idleCallsRendered++;
             wakesCall++;
             hold(ShellReason::Call);
             return;
+        }
+        // Reads still queued after the drain's budget: woken again, so they are answered once input and the deadline are seen to.
+        if (drained.left > 0) {
+            wakeForCalls();
         }
     }
 }
@@ -140,8 +175,9 @@ auto ShellPacing::record() const -> nlohmann::json {
         {"framesActive", framesActive},
         {"framesIdle", framesIdle},
         {"reasonFrames", {{"input", reasonFrames[0]}, {"typing", reasonFrames[1]}, {"call", reasonFrames[2]}, {"tool", reasonFrames[3]}}},
-        {"wakes", {{"input", wakesInput}, {"call", wakesCall}, {"tick", wakesTick}, {"pushed", wakesPushed.load()}}},
+        {"wakes", {{"input", wakesInput}, {"call", wakesCall}, {"tool", wakesTool}, {"tick", wakesTick}, {"pushed", wakesPushed.load()}}},
         {"idleCalls", idleCalls},
+        {"idleCallWakes", idleCallWakes},
         {"idleCallsRendered", idleCallsRendered},
     };
 }

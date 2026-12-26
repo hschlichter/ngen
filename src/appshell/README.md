@@ -105,13 +105,16 @@ seconds (1) after the last; `call` (a call to a method not marked `reads` ran) a
 from its view, its stage at work) hold only the next frame. With none, the shell is *idle*: it waits on SDL's queue and draws `idleFps`
 frames a second (10), so live data (a console's lines, a process's graph) still moves. Input ends the wait at once. A call the endpoint
 queues wakes it too (`RpcEndpoint::setOnQueued` pushes an event of the pacing's own, which the frame's events leave out); the wait answers
-the calls queued (`RpcEndpoint::drainWoken`), and draws a frame only when one wasn't a read, so an agent reading records costs no frames. `Shell::wake` ends the wait from any
-thread. A scripted run (`--script`, `--frames`) isn't paced: its frames are its clock.
+the calls queued (`RpcEndpoint::drainWoken`), and draws a frame only when one wasn't a read, so an agent reading records costs no frames.
+Reads that keep coming are answered for at most 16 ms a wake (`RpcEndpoint::wokenBudgetNs`); those left wake the wait again, after it has
+looked at input and its deadline, so the idle frames still come. A frame's own drain that leaves calls queued wakes the next wait for them
+too. `Shell::wake` ends the wait with a frame, from any thread (the `tool` reason; its event is told from a call's by its code). A scripted
+run (`--script`, `--frames`) isn't paced: its frames are its clock.
 
 `app.pacing {idleFps?, idleAfter?}` (console `pacing [<idle fps> [<idle after seconds>]]`) sets both; 0 frames a second never idles.
 `app.window`'s `pacing` has the state (`active`, `idle`, `unpaced`), the last frame's reasons, the rates, the time since the last input, the
-frames active and idle, the frames each reason held, the waits' ends (input, call, tick) and the calls answered while idle with how many drew a
-frame. The wait is the `ShellIdle` zone (group Wait).
+frames active and idle, the frames each reason held, the waits' ends (`wakes`: input, call, tool, tick, and the wake events pushed) and the
+calls answered while idle (`idleCalls`), the waits they woke (`idleCallWakes`) and how many of those drew a frame (`idleCallsRendered`). The wait is the `ShellIdle` zone (group Wait).
 
 ## Records, methods and console commands
 
