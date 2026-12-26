@@ -606,7 +606,9 @@ renders (`src/editor/README.md`). It is headless, as above, with these differenc
   swapchain (`followSize`, `RhiOffscreenSwapchain::resize`). Before the editor says, 1280 by 720.
 - **Input** comes from the editor over RPC: `view.host.input {events, seq}` (`hostcommands.cpp`) turns the pane's mouse, keys and typed text,
   in the frame's pixels, into SDL events and pushes them onto SDL's queue. The frame polls them as a window's, so ImGui, the controls, the
-  gizmos and picking take them unchanged. Typed text is kept until the frame has polled it, since SDL's queue doesn't copy it.
+  gizmos and picking take them unchanged. Typed text is kept until a frame has polled it, since SDL's queue doesn't copy it: once no text event
+  is left queued, as a call answered while the view idles pushes its events behind the poll sentinel the idle wait left, and the next frame
+  polls them.
 - **It keeps its own rate.** It is paced as any view ("Pacing", above), never by the editor: it publishes each frame it renders, and the
   editor shows the newest and skips the rest. Its focus and hover are the editor's pane's, sent as `view.host.input` events.
 - **The view ends with the editor.** The editor writes its pid into the frames' header (`Header::readerPid`); when the view's parent

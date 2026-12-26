@@ -92,7 +92,11 @@ auto HostedView::keepText(std::string text) -> const char* {
 }
 
 auto HostedView::fillSnapshot(RenderSnapshot& snapshot, uint64_t frame, const std::array<float, 5>& camera, int cursor, bool wantsText) -> void {
-    texts.clear();
+    // The texts go once no text event is left in SDL's queue. A frame's poll can end before the events a call pushed: a call answered in the
+    // idle wait pushes them behind the poll sentinel the wait left, and the poll stops there, so they are polled by the next frame.
+    if (!SDL_HasEvent(SDL_EVENT_TEXT_INPUT)) {
+        texts.clear();
+    }
     auto data = std::make_unique<FrameData>();
     {
         std::lock_guard lock(mutex);

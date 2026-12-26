@@ -58,7 +58,8 @@ public:
 
     // Main thread, view.host.input: the pane's events, in order, into SDL's queue; seq counts the pane's input messages.
     auto pushInput(std::span<SDL_Event> events, uint64_t seq) -> void;
-    // Main thread: typed text for an event, kept until the frame has polled it (fillSnapshot), since SDL's queue doesn't copy it.
+    // Main thread: typed text for an event, kept until a frame has polled it (fillSnapshot frees the texts once no text event is queued), since
+    // SDL's queue doesn't copy it.
     auto keepText(std::string text) -> const char*;
 
     // Main thread, with the snapshot, after the frame polled its input: what the editor is told with the frame.
