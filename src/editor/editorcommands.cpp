@@ -54,6 +54,16 @@ auto primJson(const EditorPrim& prim) -> Json {
     };
 }
 
+// A read of the stage while it works on its own thread (an open, a load, a save) has nothing to read: the call fails saying so, rather than
+// answering as if the prim weren't there.
+auto failBusy(RpcResponder& responder, const EditorSession& session) -> bool {
+    if (auto running = session.stage().busy()) {
+        responder.fail(rpc::appError, std::format("the stage is busy {}; ask again when it is back", *running));
+        return true;
+    }
+    return false;
+}
+
 // The answer of a call the session may queue: {queued: true, loading} when it waits for the stage, else `made()`.
 template <typename Made>
 auto answerQueued(RpcResponder& responder, const EditorSession& session, const std::optional<std::string>& error, Made made) -> void {
@@ -205,7 +215,9 @@ auto registerScene(RpcRegistry& registry, EditorSession& session) -> void {
         },
         [&session](const Json&, RpcResponder responder) {
             auto out = Json::array();
-            for (const auto& entry : session.stage().pendingEdits()) {
+            // Read now when the stage is here; while it works on its thread, as the session last read them.
+            auto pending = session.stage().busy() ? session.pending() : session.stage().pendingEdits();
+            for (const auto& entry : pending) {
                 out.push_back({
                     {"prim", entry.path},
                     {"field", entry.field},
@@ -257,6 +269,9 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
                       "allowedTokens}], variantSets: [{set, selected, variants}], opinions: [{layer, specPath, specifier, editTarget}]}",
         },
         [&session](const Json& p, RpcResponder responder) {
+            if (failBusy(responder, session)) {
+                return;
+            }
             auto path = p["prim"].get<std::string>();
             auto prim = session.stage().prim(path);
             if (!prim) {
@@ -292,6 +307,9 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
             .result = "[{path, name, type, xformable, visible, shown, instance, active, hasChildren, childCount, payload, loaded, references, variants, over}]",
         },
         [&session](const Json& p, RpcResponder responder) {
+            if (failBusy(responder, session)) {
+                return;
+            }
             auto out = Json::array();
             for (const auto& child : session.stage().children(p["prim"].get<std::string>())) {
                 out.push_back(primJson(child));
@@ -315,30 +333,33 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
         },
         [&session](const Json& p, RpcResponder responder) {
             auto path = p["prim"].get<std::string>();
-            auto current = session.stage().localTransform(path);
-            if (!current && !p.contains("matrix")) {
-                // Not on the stage (inside a payload not loaded, or while it is busy): queued with a matrix only.
-                responder.fail(rpc::appError, std::format("no prim at {} takes a transform (a prim not loaded takes a matrix)", path));
-                return;
-            }
-            glm::mat4 local(1.0f);
+            std::optional<std::string> error;
             if (p.contains("matrix")) {
                 const auto& m = p["matrix"];
                 if (m.size() != 16) {
                     responder.fail(rpc::invalidParams, "matrix needs 16 numbers");
                     return;
                 }
+                glm::mat4 local(1.0f);
                 for (int i = 0; i < 16; i++) {
                     local[i / 4][i % 4] = m[i].get<float>();
                 }
+                error = session.setTransform(path, local);
             } else {
-                auto translate = p.contains("translate") ? vec3Of(p["translate"]) : current->translate;
-                // current is set: without it, the matrix was asked for above.
-                auto rotate = p.contains("rotate") ? vec3Of(p["rotate"]) : current->rotate;
-                auto scale = p.contains("scale") ? vec3Of(p["scale"]) : current->scale;
-                local = composeTransform(translate, rotate, scale);
+                // The parts left out are the prim's own, read when the edit is made: once the stage is back, when it is busy or the prim is
+                // inside a payload not loaded.
+                auto part = [&p](const char* name) -> std::optional<glm::vec3> {
+                    if (!p.contains(name)) {
+                        return std::nullopt;
+                    }
+                    return vec3Of(p[name]);
+                };
+                error = session.setTransformParts(path, part("translate"), part("rotate"), part("scale"));
             }
-            answerQueued(responder, session, session.setTransform(path, local), [&] { return Json{{"transform", transformJson(*session.stage().localTransform(path))}}; });
+            answerQueued(responder, session, error, [&] {
+                auto now = session.stage().localTransform(path);
+                return Json{{"transform", now ? transformJson(*now) : Json(nullptr)}};
+            });
         });
     registry.add(
         {
@@ -364,12 +385,15 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
                 requiredField("name", RpcType::String, "attribute name, e.g. thresholds"),
                 requiredField("value", RpcType::Any, "the value"),
             },
-            .result = "{attribute: {name, type, value, editable, count, authored, layer, specPath}}",
+            .result = "{attribute: {name, type, value, editable, count, authored, layer, specPath}}, or {queued: true, loading} when the stage is busy",
         },
         [&session](const Json& p, RpcResponder responder) {
             auto path = p["prim"].get<std::string>();
             auto name = p["name"].get<std::string>();
-            answerQueued(responder, session, session.setAttribute(path, name, p["value"]), [&] { return Json{{"attribute", attributeJson(*session.stage().attribute(path, name))}}; });
+            answerQueued(responder, session, session.setAttribute(path, name, p["value"]), [&] {
+                auto now = session.stage().attribute(path, name);
+                return Json{{"attribute", now ? attributeJson(*now) : Json(nullptr)}};
+            });
         });
     registry.add(
         {
@@ -380,12 +404,16 @@ auto registerPrims(RpcRegistry& registry, EditorSession& session) -> void {
                 requiredField("prim", RpcType::String, "prim path"),
                 requiredField("name", RpcType::String, "attribute name"),
             },
-            .result = "{attribute: {name, type, value, editable, count, authored, layer, specPath, role, allowedTokens}}: as it is now",
+            .result = "{attribute: {name, type, value, editable, count, authored, layer, specPath, role, allowedTokens}}: as it is now; {queued: true, "
+                      "loading} when the stage is busy",
         },
         [&session](const Json& p, RpcResponder responder) {
             auto path = p["prim"].get<std::string>();
             auto name = p["name"].get<std::string>();
-            answerQueued(responder, session, session.clearAttribute(path, name), [&] { return Json{{"attribute", attributeJson(*session.stage().attribute(path, name))}}; });
+            answerQueued(responder, session, session.clearAttribute(path, name), [&] {
+                auto now = session.stage().attribute(path, name);
+                return Json{{"attribute", now ? attributeJson(*now) : Json(nullptr)}};
+            });
         });
     registry.add(
         {
@@ -476,6 +504,9 @@ auto registerFind(RpcRegistry& registry, EditorSession& session) -> void {
             .result = "{paths, total}: total counts every match, past the limit too",
         },
         [&session](const Json& p, RpcResponder responder) {
+            if (failBusy(responder, session)) {
+                return;
+            }
             auto limit = p.contains("limit") ? (size_t) std::max(0, p["limit"].get<int>()) : EditorSession::filterLimit;
             responder.respond(findJson(session.stage().find(p["text"].get<std::string>(), limit)));
         });

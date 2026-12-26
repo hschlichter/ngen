@@ -260,7 +260,9 @@ command:
 | `edit.undo`, `edit.redo` | `undo`, `redo` | answer the edit undone or redone |
 
 The edits, `selection.set`, `prim.load` and undo and redo answer `{queued: true, loading}` instead when the stage is busy or the prim is inside
-a payload not loaded: the call is made once the stage is back, and the log says how it went.
+a payload not loaded: the call is made once the stage is back, and the log says how it went. While the stage is busy, `prim.get`,
+`prim.children` and `scene.find` fail saying so, and `scene.pending` answers the opinions as the editor last read them. An edit's autosave of a
+scene's own layer starts on the stage's thread once the frame's calls are answered, so an edit's answer reads the stage as the edit left it.
 | `viewpane.reconnect` | `view-reconnect` | start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame |
 | `viewpane.disconnect` | `view-disconnect` | stop the 3D View pane's view and start none until `viewpane.reconnect`; the last frame stays, dimmed |
 | `viewpane.resize {width, height}` | `view-resize <w> <h>` | the size the view renders at, in pixels, for a script; `0 0` follows the pane again |

@@ -58,6 +58,12 @@ class EditorSession {
 public:
     static constexpr size_t historyDepth = 100;
 
+    EditorSession() = default;
+    EditorSession(const EditorSession&) = delete;
+    auto operator=(const EditorSession&) -> EditorSession& = delete;
+    // Saves what is still waiting to be saved on the stage's thread, here, once the stage's work is done.
+    ~EditorSession();
+
     // Starts opening a scene; update() says when it is open (EditorSceneOpened). Refused while the stage is busy.
     auto open(const std::string& path) -> std::optional<std::string>;
     // Each frame, on the main thread: takes back the stage from finished work and makes the calls queued for it.
@@ -81,6 +87,9 @@ public:
     static auto editsLayerFor(const std::string& scene) -> std::string;
 
     auto setTransform(const std::string& path, const glm::mat4& local) -> std::optional<std::string>;
+    // A transform from its parts, each kept as the prim has it when left out; read when the edit is made, so it may be queued.
+    auto setTransformParts(const std::string& path, std::optional<glm::vec3> translate, std::optional<glm::vec3> rotate, std::optional<glm::vec3> scale)
+        -> std::optional<std::string>;
     auto setVisible(const std::string& path, bool visible) -> std::optional<std::string>;
     // An attribute the engine reads, authored where its strongest opinion is (EditorAttribute): a heuristic's thresholds in the asset that
     // authors them, so every placement of the asset takes them. Refused for an attribute the engine doesn't read.
@@ -148,8 +157,11 @@ private:
     // Applies a new edit and puts it on the undo stack, dropping the redo stack.
     auto record(EditorEdit edit) -> std::optional<std::string>;
     auto saveLayer(const std::string& layer) -> void;
-    // Saves layers on the stage's thread (EditorStage::beginSave): a scene's layer can be hundreds of megabytes.
+    // Saves layers on the stage's thread (EditorStage::beginSave): a scene's layer can be hundreds of megabytes. The save starts at the end
+    // of the next update(), so a call that asked for it (an edit's autosave) answers from the stage first.
     auto saveOnThread(const std::vector<std::string>& layers) -> void;
+    // The saves asked for, started once the stage is idle and its queued calls are made.
+    auto startSaves() -> void;
     // Every dirty layer, saved on the stage's thread.
     auto saveDirty() -> std::vector<std::string>;
 
@@ -168,6 +180,7 @@ private:
     uint64_t layerSaves = 0;
     bool isOpening = false;
     std::deque<Queued> waiting;
+    std::vector<std::string> threadSaves;
     std::optional<std::string> lastQueued;
     std::vector<std::pair<std::string, glm::mat4>> previews;
     std::string filterText;

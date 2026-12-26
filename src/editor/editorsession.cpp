@@ -7,6 +7,7 @@
 #include <chrono>
 #include <format>
 #include <limits>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -139,6 +140,7 @@ auto EditorSession::update() -> void {
             LOG_WARNING("Editor", "QueuedCallFailed", next.what).text(std::format("{}, queued, failed: {}", next.what, *error));
         }
     }
+    startSaves();
 }
 
 auto EditorSession::load(const std::string& path, bool on) -> std::optional<std::string> {
@@ -178,6 +180,19 @@ auto EditorSession::preview(const std::string& path, const glm::mat4& local) -> 
 
 auto EditorSession::takePreviews() -> std::vector<std::pair<std::string, glm::mat4>> {
     return std::exchange(previews, {});
+}
+
+auto EditorSession::setTransformParts(const std::string& path, std::optional<glm::vec3> translate, std::optional<glm::vec3> rotate, std::optional<glm::vec3> scale)
+    -> std::optional<std::string> {
+    if (deferred(path, std::format("transform {}", path), [this, path, translate, rotate, scale] { return setTransformParts(path, translate, rotate, scale); })) {
+        return std::nullopt;
+    }
+    auto current = editorStage.localTransform(path);
+    if (!current) {
+        return std::format("no prim at {} takes a transform", path);
+    }
+    auto local = composeTransform(translate.value_or(current->translate), rotate.value_or(current->rotate), scale.value_or(current->scale));
+    return setTransform(path, local);
 }
 
 auto EditorSession::setTransform(const std::string& path, const glm::mat4& local) -> std::optional<std::string> {
@@ -463,19 +478,35 @@ auto EditorSession::saveLayer(const std::string& layer) -> void {
 }
 
 auto EditorSession::saveOnThread(const std::vector<std::string>& layers) -> void {
-    if (layers.empty()) {
+    for (const auto& layer : layers) {
+        if (std::ranges::find(threadSaves, layer) == threadSaves.end()) {
+            threadSaves.push_back(layer);
+        }
+    }
+}
+
+auto EditorSession::startSaves() -> void {
+    // Saving while the stage is busy waits for it, as an edit does; the calls queued before it are made first.
+    if (threadSaves.empty() || editorStage.busy() || !waiting.empty()) {
         return;
     }
-    // Saving while the stage is busy waits for it, as an edit does.
-    if (editorStage.busy()) {
-        waiting.push_back({.what = "save", .call = [this, layers] {
-                               saveOnThread(layers);
-                               return std::optional<std::string>();
-                           }});
-        return;
-    }
+    auto layers = std::exchange(threadSaves, {});
     if (auto error = editorStage.beginSave(layers)) {
         LOG_ERROR("Editor", "LayerSaveFailed", "save").text(*error);
+    }
+}
+
+EditorSession::~EditorSession() {
+    if (threadSaves.empty()) {
+        return;
+    }
+    // The stage's work finishes first (a load, a save), then what waits is saved here: the editor is closing.
+    while (editorStage.busy()) {
+        editorStage.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    for (const auto& layer : threadSaves) {
+        saveLayer(layer);
     }
 }
 
