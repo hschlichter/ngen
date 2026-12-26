@@ -14,6 +14,7 @@
 #include <pthread.h>
 #include <string_view>
 #include <thread>
+#include <unistd.h>
 #include <unordered_map>
 #include <utility>
 
@@ -585,10 +586,13 @@ auto registerThread(const char* name) -> void {
 #endif
 #ifdef __linux__
     // The thread's name in the system (top, gdb), at most 15 characters. Tracy reads it for a thread named before its client
-    // started, which keeps names only from then on.
-    std::array<char, 16> systemName = {};
-    std::strncpy(systemName.data(), name, systemName.size() - 1);
-    pthread_setname_np(pthread_self(), systemName.data());
+    // started, which keeps names only from then on. Not the main thread's: its system name is the process's (ps, pgrep, top), which
+    // stays the program's.
+    if (gettid() != getpid()) {
+        std::array<char, 16> systemName = {};
+        std::strncpy(systemName.data(), name, systemName.size() - 1);
+        pthread_setname_np(pthread_self(), systemName.data());
+    }
 #endif
     t_state.pendingName = name;
     if (t_state.track != nullptr) {

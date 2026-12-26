@@ -226,6 +226,8 @@ group's colour), zone value, frame mark and thread name goes to Tracy from `begi
   frame. `profile.tracy.frameImages` (default on) turns them off. The built-in collector keeps no images; `screenshot` is the way to see a
   frame without Tracy.
 - **Thread names**: a thread named while Tracy runs gives Tracy its full name; one named before (at launch, while the client is still starting)
-  shows under its system name, the first 15 characters, which `registerThread` sets too.
+  shows under its system name, the first 15 characters, which `registerThread` sets too. The main thread is the exception: its system
+  name is the process's name (`ps`, `pgrep`, `top`), so `registerThread` leaves it the program's, and a main thread named before Tracy
+  started shows in Tracy under the program's name, not "Main".
 - **Sampling and context switches** start with the client when the kernel lets it open `perf_event`s and read tracefs (see "Every thread
   visible"). `TRACY_NO_SAMPLING=1` and `TRACY_NO_CONTEXT_SWITCH=1` in the environment turn them off.
