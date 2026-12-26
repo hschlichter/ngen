@@ -1178,10 +1178,14 @@ auto EditorPanes::drawAttribute(EditorSession& session, const std::string& path,
         ImGui::PushStyleColor(ImGuiCol_Text, dimText());
     }
     const auto& value = attribute.value;
-    bool isColor = attribute.role == "Color" && value.is_array() && (value.size() == 3 || value.size() == 4);
-    bool isVector = value.is_array() && value.size() == 3 && std::ranges::all_of(value, [](const nlohmann::json& element) {
-                        return element.is_number();
-                    });
+    auto numbers = [](const nlohmann::json& array) {
+        return std::ranges::all_of(array, [](const nlohmann::json& element) {
+            return element.is_number();
+        });
+    };
+    // A colour or a vector is one value of numbers: an array of colours (color3f[] with three entries) is neither.
+    bool isColor = attribute.role == "Color" && value.is_array() && (value.size() == 3 || value.size() == 4) && numbers(value);
+    bool isVector = value.is_array() && value.size() == 3 && numbers(value);
     auto pend = [&](nlohmann::json next) {
         attributeEditName = attribute.name;
         attributePending = std::make_pair(attribute.name, std::move(next));

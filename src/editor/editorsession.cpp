@@ -160,7 +160,11 @@ auto EditorSession::update() -> void {
     while (!waiting.empty() && !editorStage.busy()) {
         auto next = std::move(waiting.front());
         waiting.pop_front();
-        if (auto error = next.call()) {
+        // A call that must wait again (a payload inside the one it waited for) goes back to the front, keeping the calls' order.
+        drainingQueued = true;
+        auto error = next.call();
+        drainingQueued = false;
+        if (error) {
             LOG_WARNING("Editor", "QueuedCallFailed", next.what).text(std::format("{}, queued, failed: {}", next.what, *error));
         }
     }
@@ -194,7 +198,11 @@ auto EditorSession::deferred(const std::string& path, const std::string& what, s
         return false;
     }
     LOG_EVENT("Editor", "EditQueued", path).text(std::format("{} waits for the stage, {}", what, *lastQueued)).field("reason", *lastQueued);
-    waiting.push_back({.what = what, .call = std::move(call)});
+    if (drainingQueued) {
+        waiting.push_front({.what = what, .call = std::move(call)});
+    } else {
+        waiting.push_back({.what = what, .call = std::move(call)});
+    }
     return true;
 }
 
@@ -463,6 +471,11 @@ auto EditorSession::apply(EditorEdit& edit, bool forward, const char* event) -> 
             auto afterStart = std::chrono::steady_clock::now();
             edit.specsAfter = editorStage.captureSpecs(edit.layer, edit.specPath);
             captureMs += msSince(afterStart);
+        } else if (edit.specsBefore) {
+            // A failed edit may have authored part of itself: the layer goes back to what it was, as no edit is recorded.
+            if (auto restoreError = editorStage.restoreSpecs(edit.specsBefore)) {
+                LOG_WARNING("Editor", "EditNotRestored", edit.path).text(std::format("{} failed, and its layer couldn't be put back: {}", describe(edit), *restoreError));
+            }
         }
     } else {
         error = editorStage.restoreSpecs(forward ? edit.specsAfter : edit.specsBefore);

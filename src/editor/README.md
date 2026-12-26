@@ -230,7 +230,9 @@ authors goes to the edit target. `prim.get` gives each attribute's `layer` (wher
 `prim.clearAttribute` removes the strongest opinion. One in the edits layer is removed from it; one in a referenced asset's file from that
 file. One below the edits layer in the layer stack is cleared through the edits layer: it authors there the value that shows once the opinion
 is gone (the next weaker opinion's, else the schema's fallback, else a value block), marked `customData = {ngen = {clear = 1}}`, and Apply
-removes the opinion from its layer and the marked one from the edits layer. The layer may be outside the layer stack: the editor then lists it in Layers as an asset, saves it with autosave, and undoes
+removes the opinion from its layer and the marked one from the edits layer. Removing an opinion clears the attribute's value; its spec goes
+only when nothing else of it is left there, so its metadata (`colorSpace`, `doc`, `customData`), time samples and connections stay. The
+layer may be outside the layer stack: the editor then lists it in Layers as an asset, saves it with autosave, and undoes
 it as any layer, by its specs. `prim.get` says, per attribute, the layer and path an edit goes to.
 
 `prim.setVariant` selects a variant in the edit target layer, as `prim.setTransform` authors a transform. Both are edits in the history,

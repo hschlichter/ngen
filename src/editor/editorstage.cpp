@@ -44,6 +44,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <limits>
 #include <map>
 #include <set>
 #include <thread>
@@ -173,6 +174,17 @@ auto visitValueType(const TfType& type, Visit&& visit) -> bool {
            visitIf<GfVec3i>(type, visit);
 }
 
+// Whether an attribute's spec says nothing once its value is cleared: no field left but its declaration (type, custom, variability). Its
+// metadata (colorSpace, interpolation, customData, documentation), time samples or connections keep it.
+auto holdsOnlyDeclaration(const SdfAttributeSpecHandle& spec) -> bool {
+    for (const auto& field : spec->GetLayer()->ListFields(spec->GetPath())) {
+        if (field != SdfFieldKeys->TypeName && field != SdfFieldKeys->Custom && field != SdfFieldKeys->Variability) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // A float as the double its shortest text reads as: 49.3, not 49.29999923706055; it converts back to the same float.
 auto floatJson(float value) -> double {
     return std::stod(std::format("{}", value));
@@ -210,7 +222,18 @@ auto numberFrom(const Json& in) -> std::optional<T> {
     }
     double number = in.get<double>();
     if constexpr (std::is_integral_v<T>) {
+        // A whole number the type holds: casting one it doesn't is undefined.
         if (std::floor(number) != number) {
+            return std::nullopt;
+        }
+        // [-2^digits, 2^digits) for a signed type, [0, 2^digits) for an unsigned one: both bounds are exact as doubles.
+        double above = std::ldexp(1.0, std::numeric_limits<T>::digits);
+        double below = std::numeric_limits<T>::is_signed ? -above : 0.0;
+        if (number < below || number >= above) {
+            return std::nullopt;
+        }
+    } else {
+        if (!std::isfinite(number) || std::abs(number) > (double) std::numeric_limits<T>::max()) {
             return std::nullopt;
         }
     }
@@ -980,7 +1003,7 @@ struct EditorStage::Impl {
                 auto attribute = destination->GetAttributeAtPath(path);
                 if (attribute && attribute->HasDefaultValue()) {
                     attribute->ClearDefaultValue();
-                    if (!attribute->HasInfo(SdfFieldKeys->TimeSamples) && !attribute->HasConnectionPaths()) {
+                    if (holdsOnlyDeclaration(attribute)) {
                         primSpec->RemoveProperty(attribute);
                     }
                 }
@@ -1521,8 +1544,18 @@ auto EditorStage::setLocalTransform(const std::string& path, const glm::mat4& lo
         return toGlm(matrix);
     };
     bool authored = false;
+    bool tried = false;
     auto parts = decompose(local);
     UsdGeomXformCommonAPI common(prim);
+    // What the edit target says of the common API's attributes before it is tried, so a try that doesn't read back leaves nothing behind.
+    struct Before {
+        SdfPath path;
+        bool existed = false;
+        VtValue value;
+    };
+    std::vector<Before> before;
+    auto target = impl->stage->GetEditTarget();
+    auto layer = target.GetLayer();
     if (parts && common) {
         GfVec3d translation;
         GfVec3f rotation;
@@ -1531,10 +1564,34 @@ auto EditorStage::setLocalTransform(const std::string& path, const glm::mat4& lo
         UsdGeomXformCommonAPI::RotationOrder order;
         common.GetXformVectors(&translation, &rotation, &scale, &pivot, &order, UsdTimeCode::Default());
         if (pivot == GfVec3f(0.0f)) {
+            for (const char* name : {"xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale", "xformOpOrder"}) {
+                auto specPath = target.MapToSpecPath(prim.GetPath()).AppendProperty(TfToken(name));
+                auto spec = layer->GetAttributeAtPath(specPath);
+                before.push_back({.path = specPath, .existed = static_cast<bool>(spec), .value = spec ? spec->GetDefaultValue() : VtValue()});
+            }
+            tried = true;
             bool set = common.SetTranslate(GfVec3d(parts->translate.x, parts->translate.y, parts->translate.z));
             set = set && common.SetRotate(GfVec3f(parts->rotate.x, parts->rotate.y, parts->rotate.z), UsdGeomXformCommonAPI::RotationOrderXYZ);
             set = set && common.SetScale(GfVec3f(parts->scale.x, parts->scale.y, parts->scale.z));
             authored = set && nearlyEqual(readBack(), local);
+        }
+    }
+    if (!authored && tried) {
+        SdfChangeBlock block;
+        for (const auto& entry : before) {
+            auto spec = layer->GetAttributeAtPath(entry.path);
+            if (!spec) {
+                continue;
+            }
+            if (!entry.existed) {
+                if (auto owner = layer->GetPrimAtPath(entry.path.GetPrimPath())) {
+                    owner->RemoveProperty(spec);
+                }
+            } else if (entry.value.IsEmpty()) {
+                spec->ClearDefaultValue();
+            } else {
+                spec->SetDefaultValue(entry.value);
+            }
         }
     }
     if (!authored) {
@@ -1689,7 +1746,7 @@ auto EditorStage::clearAttribute(const std::string& path, const std::string& nam
         SdfChangeBlock block;
         spec->ClearDefaultValue();
         // Nothing else of it in this layer: the spec goes too, as if it had never been authored here.
-        if (!spec->HasInfo(SdfFieldKeys->TimeSamples) && !spec->HasConnectionPaths()) {
+        if (holdsOnlyDeclaration(spec)) {
             if (auto primSpec = handle->GetPrimAtPath(at)) {
                 primSpec->RemoveProperty(spec);
             }

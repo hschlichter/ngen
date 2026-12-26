@@ -184,6 +184,7 @@ private:
     uint64_t layerSaves = 0;
     bool isOpening = false;
     std::deque<Queued> waiting;
+    bool drainingQueued = false; // update() is making a queued call: one that must wait again goes to the front
     std::vector<std::string> threadSaves;
     std::optional<std::string> lastQueued;
     std::vector<std::pair<std::string, glm::mat4>> previews;
