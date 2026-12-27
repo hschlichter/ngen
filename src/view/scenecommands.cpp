@@ -3,6 +3,7 @@
 #include "viewnotices.h"
 
 #include "assetclient.h"
+#include "assetid.h"
 #include "camera.h"
 #include "log.h"
 #include "renderthread.h"
@@ -49,6 +50,13 @@ auto parsePick(const std::string& args) -> std::expected<Json, std::string> {
         return std::unexpected(std::format("expected '<x> <y>' in framebuffer pixels, got '{}'", args));
     }
     return Json{{"x", x}, {"y", y}};
+}
+
+auto parseSceneOpen(const std::string& args) -> std::expected<Json, std::string> {
+    if (args.empty()) {
+        return std::unexpected(std::string("expected the scene's path, relative to the asset server's directory"));
+    }
+    return Json{{"scene", args}};
 }
 
 auto parseRepack(const std::string& args) -> std::expected<Json, std::string> {
@@ -105,7 +113,7 @@ auto cameraModesJson(const CameraModesState& modes) -> Json {
 auto statusRecord(const ViewContext& view) -> Json {
     Json status = {
         {"frame", view.frameCounter},
-        {"scene", view.sceneLabel},
+        {"scene", view.scene.sceneId()},
         {"selected", view.selectedPath},
         {"camera", {{"position", Json(view.cam.position)}, {"yaw", view.cam.yaw}, {"pitch", view.cam.pitch}, {"speed", view.cam.speed}}},
         {"cameraModes", cameraModesJson(view.cameraModes)},
@@ -295,7 +303,7 @@ auto sceneRecord(const ViewContext& view) -> Json {
         lodLevels[root] = level;
     }
     return {
-        {"scene", view.sceneLabel},
+        {"scene", view.scene.sceneId()},
         {"layerStack", *snapshot.layerStack},
         {"upAxis", snapshot.upAxis},
         {"metersPerUnit", snapshot.metersPerUnit},
@@ -554,6 +562,38 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
         [&view](const Json&, RpcResponder responder) {
             view.readyWaiters.push_back({.responder = std::move(responder), .result = Json::object()});
         });
+    // Opening a scene in place of the one open: the scene thread composes it from its root layer with a new composer, and everything of the
+    // scene before goes as an edit takes away what it removes. The answer waits for ready, which the open posted ends until it is applied.
+    registry.add(
+        {
+            .name = "view.scene.open",
+            .summary = "Opens a scene in place of the one open: its asset id, a path relative to the asset server's directory. Everything of the scene before goes; "
+                       "the camera and the view's settings stay. Answers once the view is ready (with a scene opened after it, once that one is); the status "
+                       "record names the scene open, and a root layer that fails shows in the log (SceneAssetFailed) and the assets record.",
+            .params = {requiredField("scene", RpcType::String, "the scene's asset id (its root layer), a path relative to the asset server's directory")},
+            .result = "{}",
+        },
+        [&view](const Json& params, RpcResponder responder) {
+            auto path = params.value("scene", std::string());
+            auto sceneId = assetIdForPath(path);
+            if (sceneId.empty()) {
+                responder.fail(rpc::invalidParams, std::format("'{}' is not an asset id: give the scene's path relative to the asset server's directory", path));
+                return;
+            }
+            view.scene.open(sceneId);
+            view.readyWaiters.push_back({.responder = std::move(responder), .result = Json::object()});
+        });
+    registry.add(
+        {
+            .name = "view.scene.close",
+            .summary = "Closes the scene: opens the empty scene in its place. Answers once the scene before is gone from what is drawn.",
+            .params = {},
+            .result = "{}",
+        },
+        [&view](const Json&, RpcResponder responder) {
+            view.scene.open(std::string());
+            view.readyWaiters.push_back({.responder = std::move(responder), .result = Json::object()});
+        });
     registry.add(
         {
             .name = "view.repack",
@@ -632,6 +672,8 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     console.add("goto-asset", "view.gotoAsset", parseGoToAsset);
     console.add("assets-of", "view.assetsOf", parsePrim);
     console.add("wait-ready", "view.waitReady", ConsoleCommands::none);
+    console.add("scene-open", "view.scene.open", parseSceneOpen);
+    console.add("scene-close", "view.scene.close", ConsoleCommands::none);
     console.add("quit", "view.quit", ConsoleCommands::none);
 
     records.add("notices", "what the view tells those subscribed to its topics: selections and gizmo releases published, selections set by view.select (not published), notifications delivered, and the view's local opinions (gizmo moves, view.setLocalTransform) held and dropped", [&view](RpcResponder responder) {
@@ -649,7 +691,7 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     records.add("status", "frame counter, scene, selection, the main camera and the camera modes, the hosted view's side (host), the frame pacing (pacing: active or idle, the reasons holding it active, the fps cvars, frames and wakes counted); the render settings are the cvars record's, the debug camera's the debugcamera record", [&view](RpcResponder responder) {
         responder.respond(statusRecord(view));
     });
-    records.add("scene", "the open scene: its layer stack, up axis and units, prims (instances expanded), prototypes, instances, lights and LOD levels set", [&view](RpcResponder responder) {
+    records.add("scene", "the open scene: its id (empty for the empty scene), its layer stack, up axis and units, prims (instances expanded), prototypes, instances, lights and LOD levels set", [&view](RpcResponder responder) {
         responder.respond(sceneRecord(view));
     });
     records.add("environment", "the scene's sky: its dome light, the image, whether it is drawn, and the light it casts (irradiance, up and down)", [&view](RpcResponder responder) {

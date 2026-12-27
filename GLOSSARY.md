@@ -307,6 +307,8 @@ sense of a map; that is a scene.
 
 - **Arrival** — an asset the server answered, taken by the scene thread.
 - **Default light** — the distant light the view adds when a scene authors none.
+- **Empty scene** — what a view shows with no scene open: no prims, the default light. A view started with no scene argument starts with it;
+  `view.scene.close` opens it.
 - **Framing** — until the scene is first ready, the camera frames what has arrived, unless moved by hand.
 - **Handle** — a 1-based index into a library (`MeshHandle`, `MaterialHandle`, `TextureHandle`, `PrimHandle`); never reused.
 - **Held** — a library entry a placement uses (drawn or an undrawn resident LOD level), so switching to it uploads nothing.

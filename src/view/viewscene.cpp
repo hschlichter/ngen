@@ -521,7 +521,16 @@ auto ViewScene::applyOpen(const std::string& sceneId) -> void {
         localOverrides.clear();
         overrideSequence.clear();
         refreshSequence.clear();
+        handLevels.clear();
     }
+    // The new composer has been told no level: what the heuristic chose and gave the old one goes, and the levels set by hand are given
+    // again by the first evaluation. Prim counts are kept by content address, which the new World's contents may reuse.
+    heuristicLevels.clear();
+    composerLevels.clear();
+    choices = std::make_shared<SceneLodChoices>();
+    primCounts.clear();
+    worldPrims = 0;
+    domesWarned.clear();
     stats.localOpinions = (uint32_t) localOverrides.size();
     id = sceneId;
     composer = std::make_unique<WorldComposer>(sceneId);
@@ -1302,6 +1311,10 @@ auto ViewScene::countPrims(const World& world, const WorldContent& content, bool
     }
     size_t count = 0;
     std::vector<PrimId> pending;
+    if (content.prims.empty()) {
+        // The empty scene's stage.
+        return 0;
+    }
     if (rootIsPrim) {
         pending.push_back(0);
     } else {

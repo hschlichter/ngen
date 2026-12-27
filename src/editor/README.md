@@ -30,7 +30,7 @@ the view crashes, the editor stands: the pane keeps the last frame, dimmed, with
 | `editorprocesses.*` | `EditorProcesses`: the processes the Processes pane lists, sampled from the OS (`procstat`) in a background job twice a second, and the `processes` record |
 | `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `assets.view`, `editor.debugWindow`, `editor.console`, `console.view`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`, `processes`) |
 | `viewpane.*` | `ViewPane`: the 3D View pane. It shows the newest frame as a texture, forwards input, keeps the camera a new view starts at, and has the `viewpane.*` methods and the `viewpane` record |
-| `viewprocess.*` | `ViewProcess`: the hosted view's life. It makes the shared frames, starts the view, sees it attach and end, and stops it for a new one |
+| `viewprocess.*` | `ViewProcess`: the hosted view's life. It makes the shared frames, starts the view, sees it attach and end, has it open the scene the editor opens, and stops it for a new one |
 | `childprocess.*` | `ChildProcess`: a process started in its own session (`posix_spawn`), its output in a file, one fd passed as fd 3, and its end seen through a pidfd |
 | `usddiagnostics.*` | OpenUSD's errors, warnings and status messages into the log (category `Editor`) |
 
@@ -78,6 +78,10 @@ shared, so the editor draws with SDL's renderer and has no Vulkan device.
    *Reconnect* starts a new view at the camera of that frame. While a view runs, the button is *Disconnect* instead: the view is asked to
    quit (`view.quit`, `SIGTERM` to a view the editor isn't connected to yet), `SIGKILL` follows if it still runs 2 s later, and none starts
    until Reconnect (`viewpane.reconnect` still restarts a running view in one step).
+
+**A scene opened in the editor** opens in the view that runs: the editor calls `view.scene.open` with its edits layer (`view.scene.close` for
+none, `ViewSceneOpenAsked`), and the view keeps its process, its device and its connection to the asset server (`src/view/README.md`, "Opening
+another scene"). The camera stays where it is. A view not attached yet can't be asked, and starts again with the scene.
 
 When the editor ends, the view sees its parent change and quits by itself (`HostClosed`). The editor and the view run in separate sessions
 (`POSIX_SPAWN_SETSID`), so a signal to one doesn't reach the other. The view's output is in `.ngen-editor/view.log`. An agent drives the hosted
