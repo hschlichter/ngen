@@ -1,0 +1,60 @@
+#usda 1.0
+(
+    doc = """A LOD-group asset: a UsdLod root whose three levels are inline, not payloads, so every level is held with the asset and the GPU
+    picks one per placement. Each level has its own colour: lod0 a red sphere, lod1 a green cube, lod2 a small blue cube. A distance
+    heuristic switches at 10 and 30 metres from the marker's centre; the default is the coarsest."""
+    defaultPrim = "Marker"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Marker"
+{
+    def "lod" (
+        prepend apiSchemas = ["LODRootAPI"]
+    )
+    {
+        int lod:default:index = 2
+        rel lod:heuristics = </Marker/lodHeuristic>
+
+        def Xform "lod0"
+        {
+            def Sphere "Shape"
+            {
+                double radius = 0.5
+                color3f[] primvars:displayColor = [(0.85, 0.15, 0.1)]
+                double3 xformOp:translate = (0, 0.5, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+        }
+
+        def Xform "lod1"
+        {
+            def Cube "Shape"
+            {
+                double size = 1
+                color3f[] primvars:displayColor = [(0.2, 0.7, 0.2)]
+                double3 xformOp:translate = (0, 0.5, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+        }
+
+        def Xform "lod2"
+        {
+            def Cube "Shape"
+            {
+                double size = 0.6
+                color3f[] primvars:displayColor = [(0.15, 0.3, 0.85)]
+                double3 xformOp:translate = (0, 0.3, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+        }
+    }
+
+    def LODDistanceHeuristic "lodHeuristic"
+    {
+        float3 center = (0, 0.5, 0)
+        uniform token lod:domain = "imaging"
+        uniform float[] thresholds = [10, 30]
+    }
+}

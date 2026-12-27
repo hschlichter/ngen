@@ -1,0 +1,68 @@
+#usda 1.0
+(
+    doc = """The weakest layer: it defines every prim. Shown is hidden and Shape selects its cube; the stronger layers change both."""
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (10, 0.1, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Shown"
+    {
+        token visibility = "invisible"
+        double size = 1
+        color3f[] primvars:displayColor = [(0.2, 0.7, 0.2)]
+        double3 xformOp:translate = (-3, 0.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cube "Removed"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.8, 0.1, 0.1)]
+        double3 xformOp:translate = (-1, 0.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cube "Kept"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.2, 0.3, 0.8)]
+        double3 xformOp:translate = (1, 0.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "Shape" (
+        variants = {
+            string shape = "cube"
+        }
+        prepend variantSets = "shape"
+    )
+    {
+        double3 xformOp:translate = (3, 0.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        variantSet "shape" = {
+            "cube" {
+                def Cube "Box"
+                {
+                    double size = 1
+                    color3f[] primvars:displayColor = [(0.8, 0.6, 0.1)]
+                }
+            }
+            "sphere" {
+                def Sphere "Ball"
+                {
+                    double radius = 0.5
+                    color3f[] primvars:displayColor = [(0.8, 0.6, 0.1)]
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,69 @@
+#usda 1.0
+(
+    doc = """LOD groups: one marker (marker.usda: three levels, red sphere, green cube, small blue cube, switching at 10 and 30 metres) placed
+    five times, stepping 2 metres in X and along -Z to 0, 12, 18, 40 and 60 metres. A correct run: the lodgroups record's groups.alive is 5;
+    from /Cameras/Near (the markers at 7, 18, 24, 46 and 66 metres) its gpu.drawingLevel starts [1, 2, 2], one red sphere, two green cubes
+    and two blue ones; from /Cameras/Far (60 metres and more) it starts [0, 0, 5], all blue; check.differ is 0 from both (the GPU's pick
+    matches the view's heuristic); no warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Xform "Marker0" (
+        prepend references = @./marker.usda@
+    )
+    {
+        double3 xformOp:translate = (-4, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "Marker1" (
+        prepend references = @./marker.usda@
+    )
+    {
+        double3 xformOp:translate = (-2, 0, -12)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "Marker2" (
+        prepend references = @./marker.usda@
+    )
+    {
+        double3 xformOp:translate = (0, 0, -18)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "Marker3" (
+        prepend references = @./marker.usda@
+    )
+    {
+        double3 xformOp:translate = (2, 0, -40)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "Marker4" (
+        prepend references = @./marker.usda@
+    )
+    {
+        double3 xformOp:translate = (4, 0, -60)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Near"
+    {
+        double3 xformOp:translate = (0, 1.5, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Camera "Far"
+    {
+        double3 xformOp:translate = (0, 1.5, 60)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

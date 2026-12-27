@@ -1,0 +1,25 @@
+#usda 1.0
+(
+    doc = """The middle layer: stronger than weak.usda, weaker than strong.usda. It shows Shown, hides Kept and selects Shape's sphere."""
+)
+
+over "World"
+{
+    over "Shown"
+    {
+        token visibility = "inherited"
+    }
+
+    over "Kept"
+    {
+        token visibility = "invisible"
+    }
+
+    over "Shape" (
+        variants = {
+            string shape = "sphere"
+        }
+    )
+    {
+    }
+}

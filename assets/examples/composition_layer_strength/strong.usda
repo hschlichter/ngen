@@ -1,0 +1,18 @@
+#usda 1.0
+(
+    doc = """The strongest sublayer: it deactivates Removed and shows Kept, which middle.usda hides."""
+)
+
+over "World"
+{
+    over "Removed" (
+        active = false
+    )
+    {
+    }
+
+    over "Kept"
+    {
+        token visibility = "inherited"
+    }
+}

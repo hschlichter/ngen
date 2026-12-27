@@ -1,0 +1,27 @@
+#usda 1.0
+(
+    doc = """Layer strength: three sublayers give opinions on the same prims, and the strongest opinion wins. weak.usda defines the prims;
+    middle.usda shows Shown (weak hides it), hides Kept and selects the sphere of Shape (weak selects the cube); strong.usda deactivates
+    Removed and shows Kept again. From /Cameras/Overview: Shown (green), Kept (blue) and the sphere drawn; Removed and the cube not.
+    A correct run: the scene record's layerStack is scene, strong, middle, weak, and its meshInstances 4 (the ground, Shown, Kept, the
+    sphere); the render record's draws name /World/Shown, /World/Kept and /World/Shape/Ball, and not /World/Removed or /World/Shape/Box;
+    the variants record has /World/Shape selecting shape = sphere; no warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+    subLayers = [
+        @./strong.usda@,
+        @./middle.usda@,
+        @./weak.usda@
+    ]
+)
+
+def Scope "Cameras"
+{
+    def Camera "Overview"
+    {
+        double3 xformOp:translate = (0, 3, 9)
+        float3 xformOp:rotateXYZ = (-15, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

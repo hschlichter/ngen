@@ -189,7 +189,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 
 ## Developer tools
 
-- [plan_example_scenes.md](plan_example_scenes.md) — a suite of example scenes in `assets/examples/`, one feature each, checked by `expect` lines in their own `--script` and run by `ngen-cli examples`; the editor lists them (File, *Examples*); added as files, no code
+- [plan_example_scenes.md](plan_example_scenes.md) — a suite of example scenes in `assets/examples/`: standalone USD scenes, one feature each, whose layer doc says what a correct run shows in the view's records; assets only, no engine, cli or editor code (in progress: three written)
 - [plan_code_browser.md](plan_code_browser.md) — `ngen-code`: ngen's C++ as one graph on a canvas you drag and zoom (targets, files, symbols, code), built on a `--dump-targets` build model and libclang; patterns show through one deterministic layout, not a pattern finder (landed)
 - [plan_code_flow.md](plan_code_flow.md) — following a function's flow on `ngen-code`'s canvas: steps in order, stepping into calls, the threads a program starts and the hand-offs between them; graph first, no timings (landed)
 - [plan_code_diff.md](plan_code_diff.md) — what a change does to `ngen-code`'s graph: a base commit indexed in its own worktree through a cache seeded by the head's, compared by file, symbol, edge, call and hand-off, and shown on the canvas, a Changes pane, the code pane's Diff mode and the flow pane (landed)
