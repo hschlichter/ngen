@@ -1,0 +1,19 @@
+#usda 1.0
+(
+    doc = """The block's coarse level: one grey slab where the four towers stand."""
+    defaultPrim = "Level"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Level"
+{
+    def Cube "Slab"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.55, 0.55, 0.6)]
+        double3 xformOp:translate = (0, 1, 0)
+        float3 xformOp:scale = (9, 2, 9)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+}

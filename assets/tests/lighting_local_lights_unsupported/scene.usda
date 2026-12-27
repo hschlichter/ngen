@@ -1,0 +1,101 @@
+#usda 1.0
+(
+    doc = """Local lights, a gap scene. Five lights in a row before a backdrop, each its own colour: a SphereLight, a SphereLight with ShapingAPI (a
+    spot, pointing down), a RectLight, a DiskLight and a CylinderLight, intensity 20; a dim sun (intensity 0.3) keeps the scene readable. OpenUSD's
+    renderers light the backdrop and floor with five coloured pools; the engine shades one directional light only. Today's result, from
+    /Cameras/Front: a dim grey backdrop and floor, no coloured light; the scene and render records' lights is 1 (the sun), so the local lights aren't
+    carried to the renderer at all; no warning is logged, and the layer pack holds none. As support lands, the doc moves to what each light shows."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (16, 0.1, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Backdrop"
+    {
+        double size = 1.0
+        color3f[] primvars:displayColor = [(0.8, 0.8, 0.8)]
+        double3 xformOp:translate = (0, 2, -2)
+        float3 xformOp:scale = (14, 4, 0.2)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # Five local lights in a row before a backdrop, each its own colour; the Spot points down. A dim sun keeps the scene readable.
+    def SphereLight "Sphere"
+    {
+        color3f inputs:color = (1, 0.3, 0.2)
+        float inputs:intensity = 20
+        float inputs:radius = 0.1
+        double3 xformOp:translate = (-5, 1, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def SphereLight "Spot" (
+        prepend apiSchemas = ["ShapingAPI"]
+    )
+    {
+        color3f inputs:color = (0.3, 1, 0.3)
+        float inputs:intensity = 20
+        float inputs:radius = 0.05
+        float inputs:shaping:cone:angle = 25
+        double3 xformOp:translate = (-2.5, 3, 0)
+        float3 xformOp:rotateXYZ = (-90, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def RectLight "Rect"
+    {
+        color3f inputs:color = (0.3, 0.4, 1)
+        float inputs:intensity = 20
+        float inputs:width = 1
+        float inputs:height = 0.5
+        double3 xformOp:translate = (0, 1.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def DiskLight "Disk"
+    {
+        color3f inputs:color = (1, 1, 0.3)
+        float inputs:intensity = 20
+        float inputs:radius = 0.4
+        double3 xformOp:translate = (2.5, 1.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def CylinderLight "Cylinder"
+    {
+        color3f inputs:color = (1, 0.3, 1)
+        float inputs:intensity = 20
+        float inputs:length = 1
+        float inputs:radius = 0.05
+        double3 xformOp:translate = (5, 1, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def DistantLight "Sun"
+    {
+        float inputs:intensity = 0.3
+        float3 xformOp:rotateXYZ = (-60, 20, 0)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 2, 9)
+        float3 xformOp:rotateXYZ = (-6, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

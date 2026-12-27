@@ -1,0 +1,67 @@
+#usda 1.0
+(
+    doc = """PointInstancer. /World/Scatter places six points, alternating two prototypes beneath it (Box and Ball), each with an orientation, a scale
+    and an id (10 to 15); invisibleIds hides id 13, the fourth point. The prototypes draw only through the instancer. From /Cameras/Overview, left to
+    right: a box, a ball, a larger box turned 45 degrees, a gap, a tall box turned 90 degrees, a ball twice the size. A correct run: the instancers
+    record has one instancer, /World/Scatter, with points 6, visiblePoints 5, primsDrawn 5 and prototypes Box and Ball; the scene record's
+    instancerPoints is 6 and meshInstances 6 (the ground and five points); the render record's draws name /World/Scatter/Prototypes/Box#10, Ball#11,
+    Box#12, Box#14 and Ball#15, and not #13; no warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (12, 0.1, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # Six points, alternating two prototypes, each with an orientation (a half quaternion: w, x, y, z), a scale and an id; the point with
+    # id 13 is hidden by invisibleIds. The prototypes are beneath the instancer and draw only through it.
+    def PointInstancer "Scatter"
+    {
+        double3 xformOp:translate = (-3.75, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        int[] protoIndices = [0, 1, 0, 1, 0, 1]
+        point3f[] positions = [(0, 0.25, 0), (1.5, 0.3, 0), (3, 0.25, 0), (4.5, 0.3, 0), (6, 0.25, 0), (7.5, 0.6, 0)]
+        quath[] orientations = [(1, 0, 0, 0), (1, 0, 0, 0), (0.9239, 0, 0.3827, 0), (1, 0, 0, 0), (0.7071, 0, 0.7071, 0), (1, 0, 0, 0)]
+        float3[] scales = [(1, 1, 1), (1, 1, 1), (1.5, 1.5, 1.5), (1, 1, 1), (1, 2, 1), (2, 2, 2)]
+        int64[] ids = [10, 11, 12, 13, 14, 15]
+        int64[] invisibleIds = [13]
+        rel prototypes = [
+            </World/Scatter/Prototypes/Box>,
+            </World/Scatter/Prototypes/Ball>,
+        ]
+
+        def Scope "Prototypes"
+        {
+            def Cube "Box"
+            {
+                double size = 0.5
+                color3f[] primvars:displayColor = [(0.8, 0.5, 0.2)]
+            }
+
+            def Sphere "Ball"
+            {
+                double radius = 0.3
+                color3f[] primvars:displayColor = [(0.3, 0.5, 0.8)]
+            }
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Overview"
+    {
+        double3 xformOp:translate = (0, 2, 8)
+        float3 xformOp:rotateXYZ = (-10, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

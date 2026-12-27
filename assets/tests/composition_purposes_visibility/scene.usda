@@ -1,0 +1,128 @@
+#usda 1.0
+(
+    doc = """Purposes and visibility. Left to right: Default (no purpose, white), Render (purpose render, green), Proxy (purpose proxy), Guide
+    (purpose guide), GuideGroup (purpose guide, its child authoring none, so a guide too), Hidden (invisible, its child inherited, so hidden too) and
+    Mixed (visible, one child shown and one invisible). The view draws default and render purposes; proxy and guide only when asked (the purposes
+    command, or View > Show Guides and Show Proxies). From /Cameras/Overview: the white and green cubes and one blue sphere. A correct run: the render
+    record's draws name /World/Ground, /World/Default, /World/Render and /World/Mixed/Visible (scene.instances 4); after purposes guide=on they add
+    /World/Guide and /World/GuideGroup/Child (6); with guide=off,proxy=on they add /World/Proxy instead (5); /World/Hidden/Child and
+    /World/Mixed/Invisible are never drawn; no warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (14, 0.1, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # Purposes, left to right: none (default), render, proxy, guide. The view draws default and render; proxy and guide when asked.
+    def Cube "Default"
+    {
+        double size = 0.8
+        color3f[] primvars:displayColor = [(0.8, 0.8, 0.8)]
+        double3 xformOp:translate = (-6, 0.4, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cube "Render"
+    {
+        uniform token purpose = "render"
+        double size = 0.8
+        color3f[] primvars:displayColor = [(0.2, 0.7, 0.3)]
+        double3 xformOp:translate = (-4.5, 0.4, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cube "Proxy"
+    {
+        uniform token purpose = "proxy"
+        double size = 0.8
+        color3f[] primvars:displayColor = [(0.8, 0.6, 0.2)]
+        double3 xformOp:translate = (-3, 0.4, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cube "Guide"
+    {
+        uniform token purpose = "guide"
+        double size = 0.8
+        color3f[] primvars:displayColor = [(0.8, 0.2, 0.8)]
+        double3 xformOp:translate = (-1.5, 0.4, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # A purpose is inherited: the child authors none, and is a guide as its parent is.
+    def Xform "GuideGroup"
+    {
+        uniform token purpose = "guide"
+        double3 xformOp:translate = (0.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Sphere "Child"
+        {
+            double radius = 0.4
+            color3f[] primvars:displayColor = [(0.8, 0.2, 0.8)]
+            double3 xformOp:translate = (0, 0.4, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    # Visibility is inherited too, and invisible wins: the child says inherited, and its parent hides it.
+    def Xform "Hidden"
+    {
+        token visibility = "invisible"
+        double3 xformOp:translate = (2.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Sphere "Child"
+        {
+            token visibility = "inherited"
+            double radius = 0.4
+            color3f[] primvars:displayColor = [(0.8, 0.1, 0.1)]
+            double3 xformOp:translate = (0, 0.4, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    # A visible parent with one child hidden: only the other child draws.
+    def Xform "Mixed"
+    {
+        double3 xformOp:translate = (5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Sphere "Visible"
+        {
+            double radius = 0.4
+            color3f[] primvars:displayColor = [(0.2, 0.4, 0.8)]
+            double3 xformOp:translate = (-0.5, 0.4, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Sphere "Invisible"
+        {
+            token visibility = "invisible"
+            double radius = 0.4
+            color3f[] primvars:displayColor = [(0.8, 0.1, 0.1)]
+            double3 xformOp:translate = (0.5, 0.4, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Overview"
+    {
+        double3 xformOp:translate = (0, 2.5, 10)
+        float3 xformOp:rotateXYZ = (-10, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

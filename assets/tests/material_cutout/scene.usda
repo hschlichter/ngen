@@ -1,0 +1,162 @@
+#usda 1.0
+(
+    doc = """Cutout. The same leaf texture (64x64, its alpha the leaf's shape) on three cards: Opaque reads only its colour; Cutout and CutoutDouble
+    read its alpha as opacity, with opacityThreshold 0.5, so the texels outside the leaf aren't drawn; CutoutDouble is doubleSided. From
+    /Cameras/Front: a leaf on a black square, then two leaves; from /Cameras/Back only CutoutDouble shows, the others' back faces culled. A known
+    problem: only CutoutDouble casts a shadow, as the shadow pass draws a single-sided face only when it faces away from the sun. A correct run: the
+    render record's scene.cutoutMaterials is 1 and cutoutInstances 2 (the two cut-out cards share Leaf), scene.materials 3, the leaf 64x64 with 7
+    mips; the culling record's drawLists hold camera.single 2 (the ground and Opaque), camera.single.cutout 1 and camera.double.cutout 1; from
+    /Cameras/Back its camera.meshlets.coneCulled is 2; no warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (12, 0.1, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # The same leaf texture three times: without opacity (opaque), and cut out at opacity 0.5, single-sided and double-sided.
+    def Mesh "Opaque" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1.0, -1.0, 0), (1.0, -1.0, 0), (1.0, 1.0, 0), (-1.0, 1.0, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/LeafOpaque>
+        double3 xformOp:translate = (-3, 1.1, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Cutout" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1.0, -1.0, 0), (1.0, -1.0, 0), (1.0, 1.0, 0), (-1.0, 1.0, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Leaf>
+        double3 xformOp:translate = (0, 1.1, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "CutoutDouble" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1.0, -1.0, 0), (1.0, -1.0, 0), (1.0, 1.0, 0), (-1.0, 1.0, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Leaf>
+        uniform bool doubleSided = 1
+        double3 xformOp:translate = (3, 1.1, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Scope "Looks"
+    {
+        def Material "LeafOpaque"
+        {
+            token outputs:surface.connect = </World/Looks/LeafOpaque/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </World/Looks/LeafOpaque/Texture.outputs:rgb>
+                token outputs:surface
+            }
+
+            def Shader "Texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/leaf.png@
+                float2 inputs:st.connect = </World/Looks/LeafOpaque/StReader.outputs:result>
+                color3f outputs:rgb
+                float outputs:a
+            }
+
+        def Shader "StReader"
+        {
+            uniform token info:id = "UsdPrimvarReader_float2"
+            string inputs:varname = "st"
+            float2 outputs:result
+        }
+        }
+
+        def Material "Leaf"
+        {
+            token outputs:surface.connect = </World/Looks/Leaf/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </World/Looks/Leaf/Texture.outputs:rgb>
+                float inputs:opacity.connect = </World/Looks/Leaf/Texture.outputs:a>
+                float inputs:opacityThreshold = 0.5
+                token outputs:surface
+            }
+
+            def Shader "Texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/leaf.png@
+                float2 inputs:st.connect = </World/Looks/Leaf/StReader.outputs:result>
+                color3f outputs:rgb
+                float outputs:a
+            }
+
+        def Shader "StReader"
+        {
+            uniform token info:id = "UsdPrimvarReader_float2"
+            string inputs:varname = "st"
+            float2 outputs:result
+        }
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 1.3, 7)
+        float3 xformOp:rotateXYZ = (-5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Back"
+    {
+        double3 xformOp:translate = (0, 1.3, -7)
+        float3 xformOp:rotateXYZ = (-5, 180, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

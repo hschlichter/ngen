@@ -1,0 +1,89 @@
+#usda 1.0
+(
+    doc = """Nested LOD roots. /World/Block/lod is a streaming root of two payload levels: lod1 (block_lod1.usda) a grey slab, lod0 (block_lod0.usda)
+    four towers, each a streaming root of its own with three payload levels. The block's thresholds (imaging 40 m, load 50, unload 60) hold the
+    towers' (imaging 8 and 20, load 12 and 30, unload 15 and 35), as the contract asks: a child's imaging thresholds and unload radii inside its
+    parent's first imaging threshold and load radius. A tower is placed, and so evaluated, only while the block's lod0 is resident. Visit
+    /Cameras/Far, Mid, Near, Mid, Far, each followed by wait-ready. A correct run, from the streaming record: Far, one root, the block, state 1,
+    resident [1], drawn 1 (the slab); Mid, the block state 0, resident [0, 1], drawn 0, and four towers, Tower0 and Tower1 state 2 and Tower2 and
+    Tower3 state 1, all drawing 2; Near, Tower0 and Tower1 state 1 drawing 1, Tower2 state 0 drawing 1 (8.5 m, past its 8 m imaging threshold) and
+    Tower3 state 0 drawing 0; Mid again, every tower state 1 (inside its unload radius) drawing 2; Far again, the block alone, as at first. Holes 0
+    and no findings throughout; no warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (16, 0.1, 16)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Xform "Block"
+    {
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./block_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./block_lod1.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [40]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [50]
+            custom float[] streaming:unloadThresholds = [60]
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Far"
+    {
+        double3 xformOp:translate = (0, 3, 80)
+        float3 xformOp:rotateXYZ = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Mid"
+    {
+        double3 xformOp:translate = (0, 3, 30)
+        float3 xformOp:rotateXYZ = (-3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Near"
+    {
+        double3 xformOp:translate = (3, 2, 9)
+        float3 xformOp:rotateXYZ = (-5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

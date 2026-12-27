@@ -1,0 +1,24 @@
+#usda 1.0
+(
+    doc = """The wedge, Z-up in metres: its height along Z."""
+    defaultPrim = "Asset"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "Asset"
+{
+    def Mesh "Wedge"
+    {
+        int[] faceVertexCounts = [3, 3, 4, 4, 4]
+        int[] faceVertexIndices = [0, 1, 2, 3, 5, 4, 0, 3, 4, 1, 0, 2, 5, 3, 1, 4, 5, 2]
+        point3f[] points = [
+            (-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, -0.5, 1), (-0.5, 0.5, 0),
+            (0.5, 0.5, 0), (-0.5, 0.5, 1)
+        ]
+        uniform token subdivisionScheme = "none"
+        color3f[] primvars:displayColor = [(0.85, 0.6, 0.3)]
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

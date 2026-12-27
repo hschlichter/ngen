@@ -1,0 +1,4 @@
+#usda 1.0
+(
+    doc = """An override layer for the edit sandbox, the scene's strongest sublayer, empty: set it as the edit target to put edits here."""
+)

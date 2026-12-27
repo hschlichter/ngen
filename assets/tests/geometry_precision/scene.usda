@@ -1,0 +1,199 @@
+#usda 1.0
+(
+    doc = """Precision. At the origin: a 1 m box and five plates 2 m square, 0.5 mm thick and 1 mm apart, each its own colour; a 1 mm cube (red); a
+    slab 1 km square 50 m below. 100 km along X the same box and plates again. Transforms are composed and drawn in float (the view's projection has
+    its near plane at 0.1 m). From /Cameras/Origin and /Cameras/Far the plates show as one, the top one's colour, without z-fighting, and the two
+    places look the same; /Cameras/Millimetre, 0.15 m from the 1 mm cube, shows it as a red dot; /Cameras/Kilometre sees the slab whole. A correct
+    run: the scene record's meshInstances is 16; ngen-usdcheck and ngen-worldcheck print the same; no warning or error is logged. What float costs at
+    100 km shows when the camera moves there (a jitter), which a still screenshot doesn't catch."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    # Near the origin, for comparison: a 1 m box and a stack of thin plates 1 mm apart.
+    def Xform "Origin"
+    {
+        def Cube "Ground"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+            double3 xformOp:translate = (0, -0.05, 0)
+            float3 xformOp:scale = (8, 0.1, 8)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Plate0"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.3, 0.5, 0.8)]
+            double3 xformOp:translate = (0, 1.0, 0)
+            float3 xformOp:scale = (2, 0.0005, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Plate1"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.42, 0.5, 0.68)]
+            double3 xformOp:translate = (0, 1.001, 0)
+            float3 xformOp:scale = (2, 0.0005, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Plate2"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.54, 0.5, 0.56)]
+            double3 xformOp:translate = (0, 1.002, 0)
+            float3 xformOp:scale = (2, 0.0005, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Plate3"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.66, 0.5, 0.44)]
+            double3 xformOp:translate = (0, 1.003, 0)
+            float3 xformOp:scale = (2, 0.0005, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Plate4"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.78, 0.5, 0.32)]
+            double3 xformOp:translate = (0, 1.004, 0)
+            float3 xformOp:scale = (2, 0.0005, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Box"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.85, 0.6, 0.3)]
+            double3 xformOp:translate = (2, 0.5, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        # A millimetre cube, and a kilometre slab 50 m below.
+        def Cube "Millimetre"
+        {
+            double size = 0.001
+            color3f[] primvars:displayColor = [(0.9, 0.1, 0.1)]
+            double3 xformOp:translate = (-2, 1, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Cube "Kilometre"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.35, 0.45, 0.35)]
+            double3 xformOp:translate = (0, -50, 0)
+            float3 xformOp:scale = (1000, 1, 1000)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    # The same box and plates 100 km from the origin along X.
+    def Xform "Far"
+    {
+        double3 xformOp:translate = (100000, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Ground"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+            double3 xformOp:translate = (0, -0.05, 0)
+            float3 xformOp:scale = (8, 0.1, 8)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Plate0"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.3, 0.5, 0.8)]
+            double3 xformOp:translate = (0, 1.0, 0)
+            float3 xformOp:scale = (2, 0.0005, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Plate1"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.42, 0.5, 0.68)]
+            double3 xformOp:translate = (0, 1.001, 0)
+            float3 xformOp:scale = (2, 0.0005, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Plate2"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.54, 0.5, 0.56)]
+            double3 xformOp:translate = (0, 1.002, 0)
+            float3 xformOp:scale = (2, 0.0005, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Plate3"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.66, 0.5, 0.44)]
+            double3 xformOp:translate = (0, 1.003, 0)
+            float3 xformOp:scale = (2, 0.0005, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Plate4"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.78, 0.5, 0.32)]
+            double3 xformOp:translate = (0, 1.004, 0)
+            float3 xformOp:scale = (2, 0.0005, 2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Box"
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.85, 0.6, 0.3)]
+            double3 xformOp:translate = (2, 0.5, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Origin"
+    {
+        double3 xformOp:translate = (0, 2.2, 5)
+        float3 xformOp:rotateXYZ = (-15, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Far"
+    {
+        double3 xformOp:translate = (100000, 2.2, 5)
+        float3 xformOp:rotateXYZ = (-15, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Millimetre"
+    {
+        double3 xformOp:translate = (-2, 1.05, 2.14)
+        float3 xformOp:rotateXYZ = (-20, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Kilometre"
+    {
+        double3 xformOp:translate = (0, 400, 900)
+        float3 xformOp:rotateXYZ = (-25, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

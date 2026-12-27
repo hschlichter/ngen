@@ -1,0 +1,88 @@
+#usda 1.0
+(
+    doc = """A dome light's pole axis. The sky is an equirectangular EXR (256x128, sky.exr): blue above its horizon, brown below. A variant set on
+    /World/Sky, pole, picks the light: y (the default), a DomeLight, whose pole is always Y; z, a DomeLight_1 with poleAxis Z; scene, a DomeLight_1
+    with poleAxis scene, the stage's up axis, Y here. On this Y-up stage y and scene put the sky above, z turns it on its side. From
+    /Cameras/Overview: with y, blue sky above and the ball lit bluish from above, brown from below; with z, brown ahead. A correct run: the
+    environment record has dome /World/Sky/Dome, imageHeld and drawn true, size 256x128 and domesIgnored 0, poleAxis Y, Z or scene; lightUp about
+    (0.256, 0.390, 0.631) and lightDown (0.128, 0.073, 0.033) for y and scene, both about (0.301, 0.329, 0.394) for z; the render record's
+    scene.hasSky and skyDrawn are true; no warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (16, 0.1, 16)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Sphere "Ball"
+    {
+        double radius = 1
+        color3f[] primvars:displayColor = [(0.9, 0.9, 0.9)]
+        double3 xformOp:translate = (0, 1, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cube "Block"
+    {
+        double size = 1.0
+        color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+        double3 xformOp:translate = (-3, 0.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # The sky, an equirectangular EXR: blue above its horizon, brown below, a white sun near its top-left. A variant set picks the light: y
+    # (the default) a DomeLight, whose pole axis is always Y; z a DomeLight_1 with poleAxis Z; scene a DomeLight_1 with poleAxis scene, the
+    # stage's up axis (Y here).
+    def Xform "Sky" (
+        variants = {
+            string pole = "y"
+        }
+        prepend variantSets = "pole"
+    )
+    {
+        variantSet "pole" = {
+            "scene" {
+                def DomeLight_1 "Dome"
+                {
+                    asset inputs:texture:file = @./textures/sky.exr@
+                    token inputs:texture:format = "latlong"
+                    uniform token poleAxis = "scene"
+                }
+            }
+            "y" {
+                def DomeLight "Dome"
+                {
+                    asset inputs:texture:file = @./textures/sky.exr@
+                    token inputs:texture:format = "latlong"
+                }
+            }
+            "z" {
+                def DomeLight_1 "Dome"
+                {
+                    asset inputs:texture:file = @./textures/sky.exr@
+                    token inputs:texture:format = "latlong"
+                    uniform token poleAxis = "Z"
+                }
+            }
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Overview"
+    {
+        double3 xformOp:translate = (0, 2, 8)
+        float3 xformOp:rotateXYZ = (5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

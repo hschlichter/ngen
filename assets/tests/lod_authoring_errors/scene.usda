@@ -1,0 +1,277 @@
+#usda 1.0
+(
+    doc = """Wrongly authored LOD. Five towers, each a streaming root with three payload levels and an imaging and a streaming distance heuristic
+    beside it; all but the first break the authoring contract one way. Left to right: Correct (imaging 10 and 30 m, load 15 and 40, unload 20 and 50);
+    MissingBoundary (one threshold for three levels); ImagingPastLoad (imaging 10 and 45, so drawn finer at 45 m than it is loaded, at 40);
+    LoadPastUnload (unload 12 before load 15); OutOfOrder (imaging 30 then 10). The engine reports, it corrects nothing. A correct run, from
+    /Cameras/Front after wait-ready: the streaming record's findings are empty for Correct, two for MissingBoundary ("a threshold per level boundary",
+    "1 thresholds for 3 levels", once per heuristic) and one for ImagingPastLoad ("imaging threshold beyond the load radius", "drawn at 45, loaded at
+    40"), measured.authoringFindings 3; the lod record marks LoadPastUnload's streaming heuristic unusable ("unload threshold 0 (12) is before its
+    load threshold (15)") and OutOfOrder's imaging one ("thresholds aren't ascending"), so OutOfOrder keeps its default level, 2 (blue), its heuristic
+    -1; the others draw level 1 (green); no warning is logged: the findings are in the records and the LOD and Streaming windows."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (16, 0.1, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # Correct: for comparison: as lod_streaming_root authors it.
+    def Xform "Correct"
+    {
+        double3 xformOp:translate = (-6, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 2
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./tower_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./tower_lod1.usda@
+            )
+            {
+            }
+
+            def "lod2" (
+                prepend payload = @./tower_lod2.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [10, 30]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [15, 40]
+            custom float[] streaming:unloadThresholds = [20, 50]
+        }
+    }
+
+    # MissingBoundary: one threshold for three levels.
+    def Xform "MissingBoundary"
+    {
+        double3 xformOp:translate = (-3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 2
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./tower_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./tower_lod1.usda@
+            )
+            {
+            }
+
+            def "lod2" (
+                prepend payload = @./tower_lod2.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [10]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [15]
+            custom float[] streaming:unloadThresholds = [20]
+        }
+    }
+
+    # ImagingPastLoad: drawn finer at 45 m than it is loaded, at 40 m.
+    def Xform "ImagingPastLoad"
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 2
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./tower_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./tower_lod1.usda@
+            )
+            {
+            }
+
+            def "lod2" (
+                prepend payload = @./tower_lod2.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [10, 45]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [15, 40]
+            custom float[] streaming:unloadThresholds = [20, 50]
+        }
+    }
+
+    # LoadPastUnload: loaded at 15 m but unloaded at 12 m.
+    def Xform "LoadPastUnload"
+    {
+        double3 xformOp:translate = (3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 2
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./tower_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./tower_lod1.usda@
+            )
+            {
+            }
+
+            def "lod2" (
+                prepend payload = @./tower_lod2.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [10, 30]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [15, 40]
+            custom float[] streaming:unloadThresholds = [12, 50]
+        }
+    }
+
+    # OutOfOrder: imaging thresholds that fall, which UsdLod can't use.
+    def Xform "OutOfOrder"
+    {
+        double3 xformOp:translate = (6, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 2
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./tower_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./tower_lod1.usda@
+            )
+            {
+            }
+
+            def "lod2" (
+                prepend payload = @./tower_lod2.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [30, 10]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [15, 40]
+            custom float[] streaming:unloadThresholds = [20, 50]
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 2, 12)
+        float3 xformOp:rotateXYZ = (-5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

@@ -1,0 +1,80 @@
+#usda 1.0
+(
+    doc = """Frustum culling. 36 boxes in a ring of radius 10 around the origin, one every 10 degrees (a PointInstancer, its positions rounded to
+    centimetres). From /Cameras/Centre, in the ring looking down -Z with the view's 45 degree field of view, a few boxes are in view; from
+    /Cameras/Outside, above and behind, all of them. A correct run, after wait-ready: the culling record's instances is 37 (the ground and 36 boxes);
+    from Centre the camera draws 8 (the ground and 7 boxes) and culls 29; from Outside it draws 37 and culls 0; nothing is occluded; no warning or
+    error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (30, 0.1, 30)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # 36 boxes in a ring of radius 10 around the origin, one every 10 degrees, turning from -Z toward +X.
+    def PointInstancer "Ring"
+    {
+        int[] protoIndices = [
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ]
+        point3f[] positions = [
+            # 0 to 30 degrees
+            (0, 0.25, -10), (1.736, 0.25, -9.848), (3.42, 0.25, -9.397), (5, 0.25, -8.66),
+            # 40 to 70 degrees
+            (6.428, 0.25, -7.66), (7.66, 0.25, -6.428), (8.66, 0.25, -5), (9.397, 0.25, -3.42),
+            # 80 to 110 degrees
+            (9.848, 0.25, -1.736), (10, 0.25, 0), (9.848, 0.25, 1.736), (9.397, 0.25, 3.42),
+            # 120 to 150 degrees
+            (8.66, 0.25, 5), (7.66, 0.25, 6.428), (6.428, 0.25, 7.66), (5, 0.25, 8.66),
+            # 160 to 190 degrees
+            (3.42, 0.25, 9.397), (1.736, 0.25, 9.848), (0, 0.25, 10), (-1.736, 0.25, 9.848),
+            # 200 to 230 degrees
+            (-3.42, 0.25, 9.397), (-5, 0.25, 8.66), (-6.428, 0.25, 7.66), (-7.66, 0.25, 6.428),
+            # 240 to 270 degrees
+            (-8.66, 0.25, 5), (-9.397, 0.25, 3.42), (-9.848, 0.25, 1.736), (-10, 0.25, 0),
+            # 280 to 310 degrees
+            (-9.848, 0.25, -1.736), (-9.397, 0.25, -3.42), (-8.66, 0.25, -5), (-7.66, 0.25, -6.428),
+            # 320 to 350 degrees
+            (-6.428, 0.25, -7.66), (-5, 0.25, -8.66), (-3.42, 0.25, -9.397), (-1.736, 0.25, -9.848)
+        ]
+        rel prototypes = [</World/Ring/Prototypes/Box>]
+
+        def Scope "Prototypes"
+        {
+            def Cube "Box"
+            {
+                double size = 0.5
+                color3f[] primvars:displayColor = [(0.8, 0.5, 0.2)]
+            }
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Centre"
+    {
+        double3 xformOp:translate = (0, 1.7, 0)
+        float3 xformOp:rotateXYZ = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Outside"
+    {
+        double3 xformOp:translate = (0, 25, 25)
+        float3 xformOp:rotateXYZ = (-40, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

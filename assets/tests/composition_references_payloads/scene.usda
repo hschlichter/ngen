@@ -1,0 +1,73 @@
+#usda 1.0
+(
+    doc = """References and payloads. crate.usda (a box and a lid) is referenced three ways: CrateA by the file's default prim, CrateB by naming
+    /Crate, with a translate and a rotation of its own here, and Copy by an internal reference to /World/CrateA, which brings what CrateA's reference
+    brings, its own translate stronger. Tower is a payload (tower.usda: a block and a cap) with an extentsHint, loaded as the view opens the scene.
+    From /Cameras/Overview: three crates, the middle one turned 30 degrees, and the tower on the right. A correct run: the scene record's
+    meshInstances is 9 (the ground, two prims per crate, two for the tower); the render record's draws name /World/CrateA/Box, /World/CrateB/Box,
+    /World/Copy/Box (each with its Lid) and /World/Tower/Block and /World/Tower/Cap, and its scene.materials is 5; the payloads record has count 1 and
+    loaded 1, /World/Tower loaded with worldBounds from (2.25, 0, -0.75) to (3.75, 3.75, 0.75); no warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (12, 0.1, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # A reference to a file's default prim.
+    def Xform "CrateA" (
+        prepend references = @./crate.usda@
+    )
+    {
+        double3 xformOp:translate = (-4, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # A reference naming the prim in the file, with a transform of its own here: the local opinion is stronger than the referenced one.
+    def Xform "CrateB" (
+        prepend references = @./crate.usda@</Crate>
+    )
+    {
+        double3 xformOp:translate = (-2, 0, 0)
+        float3 xformOp:rotateXYZ = (0, 30, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    # An internal reference: a prim of this file placed again, bringing what CrateA's reference brings.
+    def "Copy" (
+        prepend references = </World/CrateA>
+    )
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # A payload with its bounds: loaded when the view opens the scene (not with --unloaded); extentsHint says its size until then.
+    def Xform "Tower" (
+        prepend payload = @./tower.usda@
+    )
+    {
+        float3[] extentsHint = [(-0.75, 0, -0.75), (0.75, 3.75, 0.75)]
+        double3 xformOp:translate = (3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Overview"
+    {
+        double3 xformOp:translate = (0, 3, 10)
+        float3 xformOp:rotateXYZ = (-12, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

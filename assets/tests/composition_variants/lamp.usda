@@ -1,0 +1,102 @@
+#usda 1.0
+(
+    doc = """A lamp asset with variant sets, for the variants test scene. shape (cube or sphere) defines the shade, under Head, inside its variants;
+    its own selection is cube. Inside the sphere variant a nested set, color (red or blue, its own selection red), colours the shade. post (short or
+    tall) sizes the post and lifts the head; its own selection is short. The transforms the variants change are authored only in the variants, as a
+    local opinion would be stronger than any variant's."""
+    defaultPrim = "Lamp"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Lamp" (
+    variants = {
+        string post = "short"
+        string shape = "cube"
+    }
+    prepend variantSets = ["shape", "post"]
+)
+{
+    def Cube "Post"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.3, 0.3, 0.3)]
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Xform "Head"
+    {
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    variantSet "shape" = {
+        "cube" {
+            over "Head"
+            {
+                def Cube "Shade"
+                {
+                    double size = 0.6
+                    color3f[] primvars:displayColor = [(0.9, 0.8, 0.2)]
+                }
+            }
+        }
+        "sphere" (
+            variants = {
+                string color = "red"
+            }
+            prepend variantSets = "color"
+        ) {
+            over "Head"
+            {
+                def Sphere "Shade"
+                {
+                    double radius = 0.4
+                }
+            }
+            variantSet "color" = {
+                "blue" {
+                    over "Head"
+                    {
+                        over "Shade"
+                        {
+                            color3f[] primvars:displayColor = [(0.2, 0.3, 0.9)]
+                        }
+                    }
+                }
+                "red" {
+                    over "Head"
+                    {
+                        over "Shade"
+                        {
+                            color3f[] primvars:displayColor = [(0.9, 0.2, 0.2)]
+                        }
+                    }
+                }
+            }
+        }
+    }
+    variantSet "post" = {
+        "short" {
+            over "Post"
+            {
+                double3 xformOp:translate = (0, 0.75, 0)
+                float3 xformOp:scale = (0.15, 1.5, 0.15)
+            }
+            over "Head"
+            {
+                double3 xformOp:translate = (0, 1.8, 0)
+            }
+        }
+        "tall" {
+            over "Post"
+            {
+                double3 xformOp:translate = (0, 1.5, 0)
+                float3 xformOp:scale = (0.15, 3, 0.15)
+            }
+            over "Head"
+            {
+                double3 xformOp:translate = (0, 3.3, 0)
+            }
+        }
+    }
+}

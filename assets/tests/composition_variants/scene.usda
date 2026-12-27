@@ -1,0 +1,83 @@
+#usda 1.0
+(
+    doc = """Variants. lamp.usda has two variant sets: shape (cube or sphere, the shade defined inside each; its own selection cube) with a set nested
+    in the sphere variant, color (red or blue; its own selection red), and post (short or tall). Default keeps the asset's own selections; Sphere
+    selects shape = sphere where it is referenced, which wins over the asset's own; BlueSphere selects the nested color = blue too; Tall selects post
+    = tall. From /Cameras/Overview, left to right: a cube, a red sphere, a blue sphere, a cube on a tall post. A correct run: the variants record has
+    4 prims, /World/Default selecting post short and shape cube, /World/Sphere color red and shape sphere, /World/BlueSphere color blue and shape
+    sphere, /World/Tall post tall and shape cube, and sets shape cube 2 and sphere 2, post short 3 and tall 1, color red 1 and blue 1; the render
+    record's draws name each lamp's Post and Head/Shade, and its scene.materials is 5. A known problem: the engine draws BlueSphere's shade red, with
+    scene.materials 4, and logs nothing, as displayColor is read from the mesh pack, packed from lamp.usda with only the shape variant selected, not
+    composed; OpenUSD composes it blue."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (12, 0.1, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # The asset's own selections: a cube shade on a short post.
+    def "Default" (
+        prepend references = @./lamp.usda@
+    )
+    {
+        double3 xformOp:translate = (-4.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # Selected where it is referenced, which wins over the asset's own: a sphere shade, its colour the nested set's own (red).
+    def "Sphere" (
+        prepend references = @./lamp.usda@
+        variants = {
+            string shape = "sphere"
+        }
+    )
+    {
+        double3 xformOp:translate = (-1.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # The nested set selected from here too: a blue sphere.
+    def "BlueSphere" (
+        prepend references = @./lamp.usda@
+        variants = {
+            string color = "blue"
+            string shape = "sphere"
+        }
+    )
+    {
+        double3 xformOp:translate = (1.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # A second set selected: a tall post, the shade the asset's own cube.
+    def "Tall" (
+        prepend references = @./lamp.usda@
+        variants = {
+            string post = "tall"
+        }
+    )
+    {
+        double3 xformOp:translate = (4.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Overview"
+    {
+        double3 xformOp:translate = (0, 2.5, 10)
+        float3 xformOp:rotateXYZ = (-8, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

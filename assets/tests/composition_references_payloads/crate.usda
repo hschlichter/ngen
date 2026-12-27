@@ -1,0 +1,27 @@
+#usda 1.0
+(
+    doc = """A crate asset for the references and payloads test scene: a box and its lid, the default prim Crate."""
+    defaultPrim = "Crate"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Crate"
+{
+    def Cube "Box"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.7, 0.45, 0.2)]
+        double3 xformOp:translate = (0, 0.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cube "Lid"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.45, 0.28, 0.12)]
+        double3 xformOp:translate = (0, 1.05, 0)
+        float3 xformOp:scale = (1.1, 0.1, 1.1)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+}

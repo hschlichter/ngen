@@ -15,7 +15,7 @@ Two mechanisms said where to look in a scene. The scene's `Camera` prims: the vi
 the view wrote on each change (`bookmark-add`, `view.camera.bookmark.*`, `--bookmarks`), kept apart from USD by ADR 24 because "they are
 viewer state, not scene content".
 
-The example scenes ([plan_example_scenes.md](../plan_example_scenes.md)) need viewpoints a script moves to and the editor shows, and two ways
+The test scenes, then called example scenes ([plan_test_scenes.md](../plan_test_scenes.md)), need viewpoints a script moves to and the editor shows, and two ways
 to write one meant two ways to read one. Only the editor writes USD ([ADR 104](0104_tools_that_change_the_scene_are_the_editors.md)), so a
 viewpoint in USD is one the editor authors.
 
@@ -45,7 +45,7 @@ Decided with Henrik on 2026-12-27 ([plan_viewpoints_as_camera_prims.md](../plan_
 
 ## Consequences
 
-- Easier: a scene carries its viewpoints wherever it goes, and an example scene's script and the editor's Camera pane use the same ones; an
+- Easier: a scene carries its viewpoints wherever it goes, and a test scene's script and the editor's Camera pane use the same ones; an
   agent reads them as a record.
 - Easier: adding a viewpoint is an edit like any other: undo, the Changes pane, Apply.
 - Harder: a person with only a view can't save a viewpoint; an ad-hoc pose stays `camera x,y,z,yaw,pitch`, `--camera=…` and *Copy as flag*.

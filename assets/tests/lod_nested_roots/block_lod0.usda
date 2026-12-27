@@ -1,0 +1,198 @@
+#usda 1.0
+(
+    doc = """The block's finest level: four towers, each a streaming root of its own, whose thresholds lie inside the block's."""
+    defaultPrim = "Level"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Level"
+{
+    def Xform "Tower0"
+    {
+        double3 xformOp:translate = (-3, 0, -3)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 2
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./tower_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./tower_lod1.usda@
+            )
+            {
+            }
+
+            def "lod2" (
+                prepend payload = @./tower_lod2.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [8, 20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [12, 30]
+            custom float[] streaming:unloadThresholds = [15, 35]
+        }
+    }
+
+    def Xform "Tower1"
+    {
+        double3 xformOp:translate = (3, 0, -3)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 2
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./tower_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./tower_lod1.usda@
+            )
+            {
+            }
+
+            def "lod2" (
+                prepend payload = @./tower_lod2.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [8, 20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [12, 30]
+            custom float[] streaming:unloadThresholds = [15, 35]
+        }
+    }
+
+    def Xform "Tower2"
+    {
+        double3 xformOp:translate = (-3, 0, 3)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 2
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./tower_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./tower_lod1.usda@
+            )
+            {
+            }
+
+            def "lod2" (
+                prepend payload = @./tower_lod2.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [8, 20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [12, 30]
+            custom float[] streaming:unloadThresholds = [15, 35]
+        }
+    }
+
+    def Xform "Tower3"
+    {
+        double3 xformOp:translate = (3, 0, 3)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 2
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./tower_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./tower_lod1.usda@
+            )
+            {
+            }
+
+            def "lod2" (
+                prepend payload = @./tower_lod2.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [8, 20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [12, 30]
+            custom float[] streaming:unloadThresholds = [15, 35]
+        }
+    }
+}

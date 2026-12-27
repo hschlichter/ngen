@@ -1,0 +1,137 @@
+#usda 1.0
+(
+    doc = """Occlusion culling. A wall 24 metres wide and 5 high, and 500 boxes behind it: a PointInstancer of 100 columns (10 across, 10 deep) whose
+    prototype is a column of five boxes. From /Cameras/Front the wall hides every box; from /Cameras/Above most show. Occlusion tests the camera's
+    instances against the depth pyramid of what the first phase drew (the occlusion command and the Render Debug window turn it off; view hzb shows
+    the pyramid); the test is conservative, so a few hidden boxes near the wall's top edge are drawn. A correct run, after wait-ready: the culling
+    record's instances is 502 (the ground, the wall and 500 boxes); from Front the camera draws 12 (the ground, the wall and 10 boxes) and occludes
+    490; from Above it draws 468 and occludes 34; nothing is frustum culled from either. Opening it logs GrowthBehind warnings today, as its instances
+    outgrow the GPU scene's first capacities (a known problem). No other warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (30, 0.1, 30)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Wall"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.6, 0.6, 0.65)]
+        double3 xformOp:translate = (0, 2.5, -2)
+        float3 xformOp:scale = (24, 5, 0.3)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # 500 boxes behind the wall: 100 columns of five, 10 across (x -9 to 9, every 2 m) and 10 deep (z -4 to -13), one row per line.
+    def PointInstancer "Columns"
+    {
+        int[] protoIndices = [
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ]
+        point3f[] positions = [
+            # z -4
+            (-9, 0, -4), (-7, 0, -4), (-5, 0, -4), (-3, 0, -4), (-1, 0, -4), (1, 0, -4), (3, 0, -4), (5, 0, -4), (7, 0, -4), (9, 0, -4),
+            # z -5
+            (-9, 0, -5), (-7, 0, -5), (-5, 0, -5), (-3, 0, -5), (-1, 0, -5), (1, 0, -5), (3, 0, -5), (5, 0, -5), (7, 0, -5), (9, 0, -5),
+            # z -6
+            (-9, 0, -6), (-7, 0, -6), (-5, 0, -6), (-3, 0, -6), (-1, 0, -6), (1, 0, -6), (3, 0, -6), (5, 0, -6), (7, 0, -6), (9, 0, -6),
+            # z -7
+            (-9, 0, -7), (-7, 0, -7), (-5, 0, -7), (-3, 0, -7), (-1, 0, -7), (1, 0, -7), (3, 0, -7), (5, 0, -7), (7, 0, -7), (9, 0, -7),
+            # z -8
+            (-9, 0, -8), (-7, 0, -8), (-5, 0, -8), (-3, 0, -8), (-1, 0, -8), (1, 0, -8), (3, 0, -8), (5, 0, -8), (7, 0, -8), (9, 0, -8),
+            # z -9
+            (-9, 0, -9), (-7, 0, -9), (-5, 0, -9), (-3, 0, -9), (-1, 0, -9), (1, 0, -9), (3, 0, -9), (5, 0, -9), (7, 0, -9), (9, 0, -9),
+            # z -10
+            (-9, 0, -10), (-7, 0, -10), (-5, 0, -10), (-3, 0, -10), (-1, 0, -10), (1, 0, -10), (3, 0, -10), (5, 0, -10), (7, 0, -10), (9, 0, -10),
+            # z -11
+            (-9, 0, -11), (-7, 0, -11), (-5, 0, -11), (-3, 0, -11), (-1, 0, -11), (1, 0, -11), (3, 0, -11), (5, 0, -11), (7, 0, -11), (9, 0, -11),
+            # z -12
+            (-9, 0, -12), (-7, 0, -12), (-5, 0, -12), (-3, 0, -12), (-1, 0, -12), (1, 0, -12), (3, 0, -12), (5, 0, -12), (7, 0, -12), (9, 0, -12),
+            # z -13
+            (-9, 0, -13), (-7, 0, -13), (-5, 0, -13), (-3, 0, -13), (-1, 0, -13), (1, 0, -13), (3, 0, -13), (5, 0, -13), (7, 0, -13), (9, 0, -13)
+        ]
+        rel prototypes = [</World/Columns/Prototypes/Column>]
+
+        def Scope "Prototypes"
+        {
+            def Xform "Column"
+            {
+                def Cube "Box0"
+                {
+                    double size = 0.8
+                    color3f[] primvars:displayColor = [(0.8, 0.35, 0.2)]
+                    double3 xformOp:translate = (0, 0.5, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def Cube "Box1"
+                {
+                    double size = 0.8
+                    color3f[] primvars:displayColor = [(0.8, 0.45, 0.2)]
+                    double3 xformOp:translate = (0, 1.5, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def Cube "Box2"
+                {
+                    double size = 0.8
+                    color3f[] primvars:displayColor = [(0.8, 0.55, 0.2)]
+                    double3 xformOp:translate = (0, 2.5, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def Cube "Box3"
+                {
+                    double size = 0.8
+                    color3f[] primvars:displayColor = [(0.8, 0.65, 0.2)]
+                    double3 xformOp:translate = (0, 3.5, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def Cube "Box4"
+                {
+                    double size = 0.8
+                    color3f[] primvars:displayColor = [(0.8, 0.75, 0.2)]
+                    double3 xformOp:translate = (0, 4.5, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 1.7, 8)
+        float3 xformOp:rotateXYZ = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Above"
+    {
+        double3 xformOp:translate = (0, 18, 10)
+        float3 xformOp:rotateXYZ = (-50, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

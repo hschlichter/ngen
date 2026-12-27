@@ -1,0 +1,167 @@
+#usda 1.0
+(
+    doc = """Topology. Left to right: Wedge, a triangular prism of two triangles and three quads, its slope to +X, the reference; LeftHanded, the same
+    wedge authored orientation leftHanded with every face's corners in the other order, which should look the same; Mirrored, the reference under a
+    scale of -1 in X, whose slope should face -X with its outside still out; Hexagon, a prism whose caps are n-gons of six corners; FlatNormals and
+    SmoothNormals, a ball of 26 points with no normals authored, subdivisionScheme none (flat, a normal per face) and catmullClark, USD's default
+    (smooth; the engine doesn't subdivide); Holes, a grid of nine quads whose middle one is a hole (holeIndices [4]). A correct run, from
+    /Cameras/Front and /Cameras/Back: Wedge and LeftHanded the same, Hexagon closed, FlatNormals faceted and SmoothNormals smooth; the culling
+    record's camera draws 8 instances and sceneTriangles is 170; ngen-usdcheck and ngen-worldcheck print the same; no warning or error is logged. Two
+    known problems: Mirrored draws inside out (the engine doesn't turn the winding of a transform with a negative determinant), and Holes draws its
+    middle quad (holeIndices isn't read, and nothing says so)."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (16, 0.1, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # A wedge, its slope to +X: two triangles (front and back) and three quads, counter-clockwise seen from outside. The reference.
+    def Mesh "Wedge"
+    {
+        int[] faceVertexCounts = [3, 3, 4, 4, 4]
+        int[] faceVertexIndices = [0, 1, 2,  3, 5, 4,  0, 3, 4, 1,  0, 2, 5, 3,  1, 4, 5, 2]
+        point3f[] points = [(-0.5, 0, 0.5), (0.5, 0, 0.5), (-0.5, 1, 0.5), (-0.5, 0, -0.5), (0.5, 0, -0.5), (-0.5, 1, -0.5)]
+        uniform token subdivisionScheme = "none"
+        color3f[] primvars:displayColor = [(0.85, 0.6, 0.3)]
+        double3 xformOp:translate = (-6, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # The same wedge authored leftHanded, every face's corners in the other order: it should look the same.
+    def Mesh "LeftHanded"
+    {
+        int[] faceVertexCounts = [3, 3, 4, 4, 4]
+        int[] faceVertexIndices = [2, 1, 0,  4, 5, 3,  1, 4, 3, 0,  3, 5, 2, 0,  2, 5, 4, 1]
+        point3f[] points = [(-0.5, 0, 0.5), (0.5, 0, 0.5), (-0.5, 1, 0.5), (-0.5, 0, -0.5), (0.5, 0, -0.5), (-0.5, 1, -0.5)]
+        uniform token subdivisionScheme = "none"
+        uniform token orientation = "leftHanded"
+        color3f[] primvars:displayColor = [(0.85, 0.6, 0.3)]
+        double3 xformOp:translate = (-4, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # The reference wedge under a scale of -1 in X: its slope should face -X, its outside still out.
+    def Mesh "Mirrored" (
+        prepend references = </World/Wedge>
+    )
+    {
+        double3 xformOp:translate = (-2, 0, 0)
+        float3 xformOp:scale = (-1, 1, 1)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # A hexagonal prism: its caps are n-gons of six corners.
+    def Mesh "Hexagon"
+    {
+        int[] faceVertexCounts = [6, 6,  4, 4, 4, 4, 4, 4]
+        int[] faceVertexIndices = [
+            # the caps: the bottom (points 0 to 5) wound to face down, the top (6 to 11) to face up
+            0, 1, 2, 3, 4, 5,  11, 10, 9, 8, 7, 6,
+            # the sides
+            0, 6, 7, 1,  1, 7, 8, 2,  2, 8, 9, 3,  3, 9, 10, 4,  4, 10, 11, 5,  5, 11, 6, 0
+        ]
+        point3f[] points = [
+            (0.5, 0, 0), (0.25, 0, 0.433), (-0.25, 0, 0.433), (-0.5, 0, 0), (-0.25, 0, -0.433), (0.25, 0, -0.433),
+            (0.5, 1, 0), (0.25, 1, 0.433), (-0.25, 1, 0.433), (-0.5, 1, 0), (-0.25, 1, -0.433), (0.25, 1, -0.433)
+        ]
+        uniform token subdivisionScheme = "none"
+        color3f[] primvars:displayColor = [(0.4, 0.6, 0.85)]
+    }
+
+    # A ball with no normals authored and subdivisionScheme none: flat normals, one per face.
+    def Mesh "FlatNormals"
+    {
+        int[] faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3,  4, 4, 4, 4, 4, 4, 4, 4,  4, 4, 4, 4, 4, 4, 4, 4,  3, 3, 3, 3, 3, 3, 3, 3]
+        int[] faceVertexIndices = [
+            # the top: triangles
+            0, 2, 1,  0, 3, 2,  0, 4, 3,  0, 5, 4,  0, 6, 5,  0, 7, 6,  0, 8, 7,  0, 1, 8,
+            # ring 0 to ring 1: quads
+            1, 2, 10, 9,  2, 3, 11, 10,  3, 4, 12, 11,  4, 5, 13, 12,
+            5, 6, 14, 13,  6, 7, 15, 14,  7, 8, 16, 15,  8, 1, 9, 16,
+            # ring 1 to ring 2: quads
+            9, 10, 18, 17,  10, 11, 19, 18,  11, 12, 20, 19,  12, 13, 21, 20,
+            13, 14, 22, 21,  14, 15, 23, 22,  15, 16, 24, 23,  16, 9, 17, 24,
+            # the bottom: triangles
+            17, 18, 25,  18, 19, 25,  19, 20, 25,  20, 21, 25,  21, 22, 25,  22, 23, 25,  23, 24, 25,  24, 17, 25
+        ]
+        point3f[] points = [
+            # the top: point 0
+            (0, 1, 0),
+            # ring 0, y 0.854: points 1 to 8, every 45 degrees from +X toward +Z
+            (0.354, 0.854, 0), (0.25, 0.854, 0.25), (0, 0.854, 0.354), (-0.25, 0.854, 0.25),
+            (-0.354, 0.854, 0), (-0.25, 0.854, -0.25), (0, 0.854, -0.354), (0.25, 0.854, -0.25),
+            # ring 1, y 0.5: points 9 to 16, every 45 degrees from +X toward +Z
+            (0.5, 0.5, 0), (0.354, 0.5, 0.354), (0, 0.5, 0.5), (-0.354, 0.5, 0.354),
+            (-0.5, 0.5, 0), (-0.354, 0.5, -0.354), (0, 0.5, -0.5), (0.354, 0.5, -0.354),
+            # ring 2, y 0.146: points 17 to 24, every 45 degrees from +X toward +Z
+            (0.354, 0.146, 0), (0.25, 0.146, 0.25), (0, 0.146, 0.354), (-0.25, 0.146, 0.25),
+            (-0.354, 0.146, 0), (-0.25, 0.146, -0.25), (0, 0.146, -0.354), (0.25, 0.146, -0.25),
+            # the bottom: point 25
+            (0, 0, 0)
+        ]
+        uniform token subdivisionScheme = "none"
+        color3f[] primvars:displayColor = [(0.5, 0.75, 0.4)]
+        double3 xformOp:translate = (2, 0.1, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # The same ball with USD's default scheme, catmullClark: smooth normals (the engine doesn't subdivide).
+    def Mesh "SmoothNormals" (
+        prepend references = </World/FlatNormals>
+    )
+    {
+        uniform token subdivisionScheme = "catmullClark"
+        double3 xformOp:translate = (4, 0.1, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # A grid of nine quads, 3 by 3, whose middle one (face 4) is a hole.
+    def Mesh "Holes"
+    {
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4, 4, 4, 4]
+        int[] faceVertexIndices = [
+            0, 1, 5, 4,  1, 2, 6, 5,  2, 3, 7, 6,
+            4, 5, 9, 8,  5, 6, 10, 9,  6, 7, 11, 10,
+            8, 9, 13, 12,  9, 10, 14, 13,  10, 11, 15, 14
+        ]
+        point3f[] points = [
+            (0, 0, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0),
+            (0, 1, 0), (1, 1, 0), (2, 1, 0), (3, 1, 0),
+            (0, 2, 0), (1, 2, 0), (2, 2, 0), (3, 2, 0),
+            (0, 3, 0), (1, 3, 0), (2, 3, 0), (3, 3, 0)
+        ]
+        uniform token subdivisionScheme = "none"
+        int[] holeIndices = [4]
+        color3f[] primvars:displayColor = [(0.8, 0.4, 0.6)]
+        double3 xformOp:translate = (5.25, 0.05, 0)
+        float3 xformOp:scale = (0.5, 0.5, 0.5)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 2.5, 9)
+        float3 xformOp:rotateXYZ = (-12, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Back"
+    {
+        double3 xformOp:translate = (0, 2.5, -9)
+        float3 xformOp:rotateXYZ = (-12, 180, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

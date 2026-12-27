@@ -1,0 +1,22 @@
+#usda 1.0
+(
+    doc = """A file that loads, for the broken scene: Good, the default prim, an Xform holding a cube, and Cube, a cube on its own."""
+    defaultPrim = "Good"
+)
+
+def Xform "Good"
+{
+    def Cube "Box"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.4, 0.75, 0.4)]
+        double3 xformOp:translate = (0, 0.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Cube "Cube"
+{
+    double size = 1
+    color3f[] primvars:displayColor = [(0.4, 0.5, 0.85)]
+}

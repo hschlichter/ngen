@@ -1,0 +1,37 @@
+#usda 1.0
+(
+    doc = """A material library for the material instances test scene: Tile, whose texture's file is its own input, diffuseTexture, with red.png as
+    its default. A material that references Tile and sets diffuseTexture uses Tile's network with its own texture."""
+    defaultPrim = "Library"
+)
+
+def Scope "Library"
+{
+    def Material "Tile"
+    {
+        asset inputs:diffuseTexture = @./textures/red.png@
+        token outputs:surface.connect = </Library/Tile/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor.connect = </Library/Tile/Texture.outputs:rgb>
+            token outputs:surface
+        }
+
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file.connect = </Library/Tile.inputs:diffuseTexture>
+            float2 inputs:st.connect = </Library/Tile/StReader.outputs:result>
+            color3f outputs:rgb
+        }
+
+        def Shader "StReader"
+        {
+            uniform token info:id = "UsdPrimvarReader_float2"
+            string inputs:varname = "st"
+            float2 outputs:result
+        }
+    }
+}

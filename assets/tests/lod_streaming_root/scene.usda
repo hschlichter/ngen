@@ -1,0 +1,100 @@
+#usda 1.0
+(
+    doc = """A streaming root. /World/Tower/lod is a LOD root whose three levels are payloads (tower_lod0.usda a red block with a sphere,
+    tower_lod1.usda a green block, tower_lod2.usda a small blue block), so the view loads them by where the camera is. Two distance heuristics beside
+    it, from the tower's centre: Imaging picks the level drawn (thresholds 10 and 30 metres), Streaming what is resident (load radii 15 and 40, unload
+    radii 20 and 50, per level boundary). Visit the cameras in order, each followed by wait-ready: /Cameras/Far (60 m), /Cameras/Edge (18 m, between a
+    load and an unload radius), /Cameras/Near (5 m), /Cameras/Edge, /Cameras/Far. A correct run, from the streaming record's root /World/Tower/lod:
+    Far state 2, resident [2], drawn 2; Edge coming in state 1, resident [1, 2], drawn 1; Near state 0, resident [0, 1, 2], drawn 0; Edge going out
+    state 0 still (18 m is inside the 20 m unload radius), resident [0, 1, 2], drawn 1; Far again state 2, resident [2], drawn 2. Never late or a hole
+    (measured.holes 0), findings empty; the lod record's levels are lod0, lod1 and lod2 with 2 heuristics; ResidencyChanged and LevelsUnloaded are
+    logged as it changes; no warning or error is logged. A heuristic must not be a child of the LOD root: UsdLod would count it as a level."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (8, 0.1, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # A streaming root: its levels are payloads, loaded by where the camera is. Imaging thresholds pick the level drawn; the streaming
+    # heuristic's thresholds are the load radii, its unload thresholds the unload radii, per level boundary.
+    def Xform "Tower"
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 2
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./tower_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./tower_lod1.usda@
+            )
+            {
+            }
+
+            def "lod2" (
+                prepend payload = @./tower_lod2.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [10, 30]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 1, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [15, 40]
+            custom float[] streaming:unloadThresholds = [20, 50]
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Far"
+    {
+        double3 xformOp:translate = (0, 1, 60)
+        float3 xformOp:rotateXYZ = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Edge"
+    {
+        double3 xformOp:translate = (0, 1, 18)
+        float3 xformOp:rotateXYZ = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Near"
+    {
+        double3 xformOp:translate = (0, 1, 5)
+        float3 xformOp:rotateXYZ = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

@@ -1,0 +1,211 @@
+#usda 1.0
+(
+    doc = """Shadow cascades. A corridor 200 metres long down -Z, a marker every doubling of distance (5, 10, 20, 40, 80 and 160 metres: a box and a
+    pole 2 cm thick), and a ramp at a grazing angle to a low sun from the left, so shadows fall long across the floor. The three cascades
+    (render.shadow.cascades) split the camera's depth out to the shadow distance, pulled in to the scene. From /Cameras/Corridor look down it; view
+    cascades colours each pixel by its cascade (red, green, blue); /Cameras/Side looks across it. A correct run, from /Cameras/Corridor: the culling
+    record's cascades draw 10, 12 and 14 instances (culling 4, 2 and 0), the camera 14; from /Cameras/Side the camera draws 5 and culls 9; the render
+    record's shadowMap is 2048x2048 (a 2x2 atlas of 1024 tiles); no warning or error is logged. Where each cascade ends is in no record yet: the
+    cascades view shows it."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Floor"
+    {
+        double size = 1.0
+        color3f[] primvars:displayColor = [(0.6, 0.6, 0.6)]
+        double3 xformOp:translate = (0, -0.05, -100)
+        float3 xformOp:scale = (6, 0.1, 204)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # A marker every doubling of distance down the corridor: a box, a thin pole (2 cm) beside it.
+    def Xform "At5"
+    {
+        double3 xformOp:translate = (0, 0, -5)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Box"
+        {
+            double size = 1.0
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (-1.2, 0.5, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Cylinder "Pole"
+        {
+            double radius = 0.01
+            double height = 2
+            uniform token axis = "Y"
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (1.2, 1, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Xform "At10"
+    {
+        double3 xformOp:translate = (0, 0, -10)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Box"
+        {
+            double size = 1.0
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (-1.2, 0.5, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Cylinder "Pole"
+        {
+            double radius = 0.01
+            double height = 2
+            uniform token axis = "Y"
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (1.2, 1, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Xform "At20"
+    {
+        double3 xformOp:translate = (0, 0, -20)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Box"
+        {
+            double size = 1.0
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (-1.2, 0.5, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Cylinder "Pole"
+        {
+            double radius = 0.01
+            double height = 2
+            uniform token axis = "Y"
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (1.2, 1, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Xform "At40"
+    {
+        double3 xformOp:translate = (0, 0, -40)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Box"
+        {
+            double size = 1.0
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (-1.2, 0.5, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Cylinder "Pole"
+        {
+            double radius = 0.01
+            double height = 2
+            uniform token axis = "Y"
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (1.2, 1, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Xform "At80"
+    {
+        double3 xformOp:translate = (0, 0, -80)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Box"
+        {
+            double size = 1.0
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (-1.2, 0.5, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Cylinder "Pole"
+        {
+            double radius = 0.01
+            double height = 2
+            uniform token axis = "Y"
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (1.2, 1, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Xform "At160"
+    {
+        double3 xformOp:translate = (0, 0, -160)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Box"
+        {
+            double size = 1.0
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (-1.2, 0.5, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Cylinder "Pole"
+        {
+            double radius = 0.01
+            double height = 2
+            uniform token axis = "Y"
+            color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+            double3 xformOp:translate = (1.2, 1, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    # A ramp almost along the sun's rays, its surface at a grazing angle to the light.
+    def Cube "Ramp"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.7, 0.6, 0.5)]
+        double3 xformOp:translate = (2.2, 0.3, -8)
+        float3 xformOp:rotateXYZ = (0, 0, 8)
+        float3 xformOp:scale = (3, 0.05, 2)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+    }
+
+    # The sun low from the left, so shadows fall long across the corridor.
+    def DistantLight "Sun" (
+        prepend apiSchemas = ["ShadowAPI"]
+    )
+    {
+        float inputs:angle = 0.53
+        float inputs:intensity = 3
+        color3f inputs:color = (1, 0.95, 0.88)
+        bool inputs:shadow:enable = 1
+        float3 xformOp:rotateXYZ = (-25, -70, 0)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Corridor"
+    {
+        double3 xformOp:translate = (0, 1.7, 2)
+        float3 xformOp:rotateXYZ = (-3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Side"
+    {
+        double3 xformOp:translate = (8, 4, -12)
+        float3 xformOp:rotateXYZ = (-15, 50, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

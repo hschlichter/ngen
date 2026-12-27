@@ -1,0 +1,41 @@
+#usda 1.0
+(
+    doc = """A reference outside the asset server's directory: /World/Outside references @../../../../outside.usda@, which resolves above the
+    directory the asset server serves. The packer can't give it an asset id and warns (the layer pack's warnings, ngen-packdump --id). A correct run:
+    the reference is left out with that warning shown, and the ground is drawn from /Cameras/Front. Today it hangs (a known problem): the placement is
+    kept with no asset id, which the composer reads as a reference into this layer stack's default prim, /World, which holds /World/Outside, so
+    composing it never ends. The view warns that the scene has been in ComposeOnce for 5 s and never gets ready, and ngen-worldcheck doesn't return."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (8, 0.1, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Xform "Outside" (
+        prepend references = @../../../../outside.usda@
+    )
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 2, 8)
+        float3 xformOp:rotateXYZ = (-10, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

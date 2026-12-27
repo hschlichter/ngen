@@ -497,8 +497,10 @@ sense of a map; that is a scene.
 - **Roadmap** — `docs/roadmap.md`: planned, open and parked work. Items *parked* with a *trigger* that would bring them back.
 - **Runtime access and visibility** — the standing rule that everything is reachable by an agent (records, methods, console commands) and visible to a
   human (a window, view or overlay).
-- **Test scenes** — `assets/three_cubes.usda` (smoke test), `assets/layered/root.usda` (composition), Intel's New Sponza (materials), the test
-  world (streaming), Caldera (large; no longer the streaming target).
+- **Test scene** — a small, standalone USD scene in `assets/tests/<name>/` showing one feature, whose layer doc says what a correct run shows in
+  the view's records; its viewpoints are `Camera` prims under `/Cameras` (`assets/tests/README.md`). First called *example scene*. Older ones:
+  `assets/three_cubes.usda` (smoke test), `assets/layered/root.usda` (composition). The large scenes are *benchmarks*, git-ignored: Intel's New
+  Sponza (materials), the test world (streaming), Caldera (large; no longer the streaming target).
 - **Vertical slice** — the roadmap's order of work: the thinnest working version of every piece (streaming, meshlets, editor, gameplay,
   physics, animation, rendering gaps, a first game) before depth.
 - **Visibility pass** — the check at the end of each vertical-slice step over what it touched: records, methods, console commands, windows, and where it

@@ -1,0 +1,85 @@
+#usda 1.0
+(
+    doc = """Units and axes. The same wedge authored three ways and referenced into this Y-up stage in metres: wedge_yup_m.usda as the scene is,
+    wedge_zup_m.usda Z-up (its height along Z), wedge_yup_cm.usda in centimetres (metersPerUnit 0.01, 100 units to the metre). USD converts neither
+    axes nor units across a reference; the referencing layer corrects them with a transform. Left to right from /Cameras/Front: YUpMetres; ZUp, on its
+    side as authored; ZUpCorrected, rotated -90 about X, upright; CentimetresCorrected, scaled 0.01. Centimetres, uncorrected, stands 100 metres tall
+    behind them (/Cameras/Wide). The view scales the whole scene by the root layer's metersPerUnit only. A correct run: the scene record's
+    metersPerUnit is 1 and meshInstances 6; ngen-usdcheck and ngen-worldcheck print the same transforms, OpenUSD's; no warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (16, 0.1, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # Left to right: the wedge as the scene is; Z-up as authored, and with the rotation that makes it Y-up; in centimetres as authored, and
+    # with the scale that makes it metres. USD converts neither axes nor units across a reference: the referencing layer corrects them.
+    def Xform "YUpMetres" (
+        prepend references = @./wedge_yup_m.usda@
+    )
+    {
+        double3 xformOp:translate = (-6, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "ZUp" (
+        prepend references = @./wedge_zup_m.usda@
+    )
+    {
+        double3 xformOp:translate = (-3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "ZUpCorrected" (
+        prepend references = @./wedge_zup_m.usda@
+    )
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        float3 xformOp:rotateXYZ = (-90, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Xform "Centimetres" (
+        prepend references = @./wedge_yup_cm.usda@
+    )
+    {
+        double3 xformOp:translate = (4, 0, -60)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "CentimetresCorrected" (
+        prepend references = @./wedge_yup_cm.usda@
+    )
+    {
+        double3 xformOp:translate = (6, 0, 0)
+        float3 xformOp:scale = (0.01, 0.01, 0.01)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 3, 12)
+        float3 xformOp:rotateXYZ = (-10, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Wide"
+    {
+        double3 xformOp:translate = (0, 60, 140)
+        float3 xformOp:rotateXYZ = (-22, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

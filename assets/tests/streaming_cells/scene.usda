@@ -1,0 +1,444 @@
+#usda 1.0
+(
+    doc = """Streaming cells: a world of 3x3 authored cells, 20 metres apart, each a streaming root (lod0 cell_lod0.usda, five buildings; lod1
+    cell_lod1.usda, a slab), imaging threshold 20 m, load radius 25, unload 32, from the cell's centre. /Cameras/Overview sees every cell coarse;
+    /Cameras/Path/P0 to P4 go round the world at 14 m, and fly /Cameras/Path 10 flies them at 10 m/s. The streaming record lists the roots in order
+    Cell_0_0 to Cell_2_2 (row, then column; row 0 at -Z, column 0 at -X). A correct run, opening at /Cameras/Overview and then each camera in order
+    with wait-ready: drawn levels (as nine digits, that order) Overview 111111111; P0 111111011; P1 111011111; P2 101111111; P3 111110111; P4
+    111111110; holes 0 and lateNow 0 throughout; no warning or error is logged. A known problem: going P4, P0, P4 again leaves Cell_2_2 drawing 1 for
+    good, its level 0 loaded but never placed (ready false, waiting null in its levels), lateNow 1, while wait-ready answers; the flight from P0 ends
+    the same way."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (64, 0.1, 64)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Xform "Cell_0_0"
+    {
+        double3 xformOp:translate = (-20, 0, -20)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./cell_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./cell_lod1.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [25]
+            custom float[] streaming:unloadThresholds = [32]
+        }
+    }
+
+    def Xform "Cell_0_1"
+    {
+        double3 xformOp:translate = (0, 0, -20)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./cell_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./cell_lod1.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [25]
+            custom float[] streaming:unloadThresholds = [32]
+        }
+    }
+
+    def Xform "Cell_0_2"
+    {
+        double3 xformOp:translate = (20, 0, -20)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./cell_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./cell_lod1.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [25]
+            custom float[] streaming:unloadThresholds = [32]
+        }
+    }
+
+    def Xform "Cell_1_0"
+    {
+        double3 xformOp:translate = (-20, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./cell_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./cell_lod1.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [25]
+            custom float[] streaming:unloadThresholds = [32]
+        }
+    }
+
+    def Xform "Cell_1_1"
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./cell_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./cell_lod1.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [25]
+            custom float[] streaming:unloadThresholds = [32]
+        }
+    }
+
+    def Xform "Cell_1_2"
+    {
+        double3 xformOp:translate = (20, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./cell_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./cell_lod1.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [25]
+            custom float[] streaming:unloadThresholds = [32]
+        }
+    }
+
+    def Xform "Cell_2_0"
+    {
+        double3 xformOp:translate = (-20, 0, 20)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./cell_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./cell_lod1.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [25]
+            custom float[] streaming:unloadThresholds = [32]
+        }
+    }
+
+    def Xform "Cell_2_1"
+    {
+        double3 xformOp:translate = (0, 0, 20)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./cell_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./cell_lod1.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [25]
+            custom float[] streaming:unloadThresholds = [32]
+        }
+    }
+
+    def Xform "Cell_2_2"
+    {
+        double3 xformOp:translate = (20, 0, 20)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = [<../Imaging>, <../Streaming>]
+
+            def "lod0" (
+                prepend payload = @./cell_lod0.usda@
+            )
+            {
+            }
+
+            def "lod1" (
+                prepend payload = @./cell_lod1.usda@
+            )
+            {
+            }
+        }
+
+        def LODDistanceHeuristic "Imaging"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [20]
+        }
+
+        def LODDistanceHeuristic "Streaming"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "streaming"
+            uniform float[] thresholds = [25]
+            custom float[] streaming:unloadThresholds = [32]
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Overview"
+    {
+        double3 xformOp:translate = (0, 70, 60)
+        float3 xformOp:rotateXYZ = (-48, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    # A flight path, in name order: fly /Cameras/Path 10 flies it at 10 m/s.
+    def Scope "Path"
+    {
+        def Camera "P0"
+        {
+            double3 xformOp:translate = (-20, 14, 30)
+            float3 xformOp:rotateXYZ = (-30, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def Camera "P1"
+        {
+            double3 xformOp:translate = (-20, 14, -5)
+            float3 xformOp:rotateXYZ = (-30, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def Camera "P2"
+        {
+            double3 xformOp:translate = (0, 14, -25)
+            float3 xformOp:rotateXYZ = (-30, -90, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def Camera "P3"
+        {
+            double3 xformOp:translate = (20, 14, -5)
+            float3 xformOp:rotateXYZ = (-30, -180, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def Camera "P4"
+        {
+            double3 xformOp:translate = (20, 14, 25)
+            float3 xformOp:rotateXYZ = (-30, -180, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+    }
+}

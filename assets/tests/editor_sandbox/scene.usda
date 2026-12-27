@@ -1,0 +1,89 @@
+#usda 1.0
+(
+    doc = """Edit sandbox: a scene to edit in ngen-editor and throw away. Box to move (prim.setTransform, the gizmo), Lamp to switch (its variant set
+    shape, cube or sphere: prim.setVariant), Ball to hide (prim.setVisible), and override.usda, an empty sublayer, the strongest, to set as the edit
+    target (layer.setEditTarget) instead of the edits layer. Edits go to the editor's edits layer until scene.apply writes them into the scene's
+    files; scene.discard drops them. Run ./ngen-cli editor assets/tests/editor_sandbox/scene.usda. A correct start: the scene record's meshInstances
+    is 4 and the variants record has /World/Lamp's shape at cube; ngen-usdcheck and ngen-worldcheck print the same; no warning or error is logged.
+    After an edit the 3D View shows it, edit.undo takes it back, and scene.pending lists what Apply would write. Apply writes into this file and
+    override.usda: discard, or restore them with git, after trying it."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+    subLayers = [
+        @./override.usda@
+    ]
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (12, 0.1, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # Something to move.
+    def Cube "Box"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.85, 0.6, 0.3)]
+        double3 xformOp:translate = (-3, 0.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # Something to switch: a variant set, shape.
+    def Xform "Lamp" (
+        variants = {
+            string shape = "cube"
+        }
+        prepend variantSets = "shape"
+    )
+    {
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        variantSet "shape" = {
+            "cube" {
+                def Cube "Shade"
+                {
+                    double size = 0.8
+                    color3f[] primvars:displayColor = [(0.9, 0.8, 0.2)]
+                    double3 xformOp:translate = (0, 0.4, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
+            "sphere" {
+                def Sphere "Shade"
+                {
+                    double radius = 0.5
+                    color3f[] primvars:displayColor = [(0.3, 0.5, 0.9)]
+                    double3 xformOp:translate = (0, 0.5, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
+        }
+    }
+
+    # Something to hide.
+    def Sphere "Ball"
+    {
+        double radius = 0.5
+        color3f[] primvars:displayColor = [(0.4, 0.75, 0.4)]
+        double3 xformOp:translate = (3, 0.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 2, 8)
+        float3 xformOp:rotateXYZ = (-10, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

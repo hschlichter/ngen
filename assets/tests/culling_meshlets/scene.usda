@@ -1,0 +1,60 @@
+#usda 1.0
+(
+    doc = """Meshlet culling. sheet.usda is a sheet of 10x10 quads, 200 triangles, facing +Z; a meshlet holds at most 64 vertices and 124 triangles,
+    so the sheet is three meshlets, each with a normal cone pointing +Z. Toward is the sheet as authored, facing /Cameras/Front; Away is the same
+    sheet turned half round. A meshlet whose cone faces away from the camera is culled in the task shader (coneCulled): from Front, Away's three, so
+    Away isn't seen; from /Cameras/Back, Toward's three. A correct run, after wait-ready: the culling record's sceneMeshlets is 7 (the ground's one
+    and three per sheet) and camera.meshlets.tested 7; from Front and from Back alike coneCulled 3 and drawn 4, and camera.drawn 3 instances; no
+    warning or error is logged. A single-sided sheet facing the sun casts no shadow (a known problem), so only one sheet has a shadow."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (12, 0.1, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # The sheet as authored, facing +Z, toward /Cameras/Front.
+    def Xform "Toward" (
+        prepend references = @./sheet.usda@
+    )
+    {
+        double3 xformOp:translate = (-2, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # The same sheet turned half round, facing -Z, away from /Cameras/Front.
+    def Xform "Away" (
+        prepend references = @./sheet.usda@
+    )
+    {
+        double3 xformOp:translate = (2, 0, 0)
+        float3 xformOp:rotateXYZ = (0, 180, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 1.6, 7)
+        float3 xformOp:rotateXYZ = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Camera "Back"
+    {
+        double3 xformOp:translate = (0, 1.6, -7)
+        float3 xformOp:rotateXYZ = (0, 180, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

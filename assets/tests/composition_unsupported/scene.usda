@@ -1,0 +1,123 @@
+#usda 1.0
+(
+    doc = """Composition the engine doesn't do, a gap scene: today's result beside OpenUSD's. Left to right: Plain, a plain reference to rock.usda,
+    for comparison; Inherited, which inherits the class /_Raised (a translate 1 metre up); Specialized, which specializes /World/TemplateSlot/Template
+    (behind, 1 metre up in its slot); Offset, a reference with a layer offset (offset 10, scale 2), which moves time samples only; Resized, a
+    reference with an over that authors geometry (the rock's size 1.6, from 0.8). OpenUSD lifts Inherited and Specialized 1 metre above their slots
+    and draws Resized twice the size; the engine draws Inherited and Specialized on the ground, and Resized at 0.8, lifted (its translate is composed,
+    its size isn't). Today's result: the render record's draws name every Cube (scene.instances 7); ngen-usdcheck --transforms and ngen-worldcheck
+    --transforms differ in two lines, Inherited and Specialized at y 1.4 in OpenUSD's and 0.4 in the engine's; the scene's layer pack holds four
+    warnings, for inherits, specializes, the layer offset and the over (ngen-packdump --id with the scene's id lists them), and the view logs no
+    warning, as it doesn't read a layer pack's warnings. Relocates is not here: it is a layer's metadata, which the packer warns about the same way.
+    As support lands, the doc moves to what OpenUSD gives."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+# A class: what inherits it gets its opinions, and an opinion added to the class later reaches every prim that inherits it.
+class Xform "_Raised"
+{
+    double3 xformOp:translate = (0, 1, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (12, 0.1, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # For comparison: a plain reference, which the engine composes.
+    def "Plain" (
+        prepend references = @./rock.usda@
+    )
+    {
+        double3 xformOp:translate = (-4.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # Inherits: OpenUSD lifts Inherited 1 metre above its slot (the class's translate), as the prim authors none of its own.
+    def Xform "InheritsSlot"
+    {
+        double3 xformOp:translate = (-1.5, 0.4, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Inherited" (
+            inherits = </_Raised>
+        )
+        {
+            double size = 0.8
+            color3f[] primvars:displayColor = [(0.2, 0.6, 0.8)]
+        }
+    }
+
+    # Specializes: as inherits, but the prim's own opinions win over the specialized prim's, whatever layer they come from. OpenUSD lifts
+    # Specialized 1 metre above its slot, as Template is above its own.
+    def Xform "SpecializesSlot"
+    {
+        double3 xformOp:translate = (1.5, 0.4, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Specialized" (
+            specializes = </World/TemplateSlot/Template>
+        )
+        {
+            double size = 0.8
+            color3f[] primvars:displayColor = [(0.8, 0.4, 0.2)]
+        }
+    }
+
+    def Xform "TemplateSlot"
+    {
+        double3 xformOp:translate = (0, 0.4, -3)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Template"
+        {
+            double size = 0.8
+            color3f[] primvars:displayColor = [(0.9, 0.8, 0.6)]
+            double3 xformOp:translate = (0, 1, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    # A layer offset on a reference: it shifts the referenced file's time samples; the rock has none, so OpenUSD draws it as Plain.
+    def "Offset" (
+        prepend references = @./rock.usda@ (offset = 10; scale = 2)
+    )
+    {
+        double3 xformOp:translate = (3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # An over that authors geometry on a referenced mesh: OpenUSD makes the rock twice as large.
+    def "Resized" (
+        prepend references = @./rock.usda@
+    )
+    {
+        double3 xformOp:translate = (4.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        over "Geom"
+        {
+            double size = 1.6
+            double3 xformOp:translate = (0, 0.8, 0)
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Overview"
+    {
+        double3 xformOp:translate = (0, 2.5, 10)
+        float3 xformOp:rotateXYZ = (-10, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

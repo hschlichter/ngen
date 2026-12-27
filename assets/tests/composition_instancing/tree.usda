@@ -1,0 +1,28 @@
+#usda 1.0
+(
+    doc = """A tree asset for the instancing test scene: a trunk and a canopy, the default prim Tree."""
+    defaultPrim = "Tree"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Tree"
+{
+    def Cylinder "Trunk"
+    {
+        double radius = 0.15
+        double height = 1.2
+        uniform token axis = "Y"
+        color3f[] primvars:displayColor = [(0.45, 0.3, 0.15)]
+        double3 xformOp:translate = (0, 0.6, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Sphere "Canopy"
+    {
+        double radius = 0.7
+        color3f[] primvars:displayColor = [(0.2, 0.55, 0.2)]
+        double3 xformOp:translate = (0, 1.7, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

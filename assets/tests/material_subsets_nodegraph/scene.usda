@@ -1,0 +1,136 @@
+#usda 1.0
+(
+    doc = """GeomSubsets and NodeGraphs. /World/Strip is one mesh of three faces: the left face's GeomSubset (familyName materialBind) binds Red, the
+    middle one's binds Wrapped, whose texture (a blue and white checker) sits inside a NodeGraph the surface reads through the graph's output, and the
+    right face is in no subset, so takes the mesh's own binding, Blue. From /Cameras/Front: red, checker, blue. A correct run: the render record's
+    draws name /World/Strip three times, one per submesh, each with its own material (scene.instances 4 with the ground, scene.materials 4,
+    scene.materialsWithTexture 1, the checker 32x32 with 6 mips, R8G8B8A8_SRGB); ngen-usdcheck and ngen-worldcheck print the same; no warning or error
+    is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (12, 0.1, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # One mesh of three faces. The left face's GeomSubset binds Red, the middle one's Wrapped; the right face is in no subset and takes the
+    # mesh's own binding, Blue.
+    def Mesh "Strip" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4, 4, 4]
+        int[] faceVertexIndices = [0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6]
+        point3f[] points = [(-3, 0, 0), (-1, 0, 0), (1, 0, 0), (3, 0, 0), (-3, 2, 0), (-1, 2, 0), (1, 2, 0), (3, 2, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (1, 1), (2, 1), (3, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        uniform token subsetFamily:materialBind:familyType = "nonOverlapping"
+        rel material:binding = </World/Looks/Blue>
+        double3 xformOp:translate = (0, 0.2, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def GeomSubset "Left" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            uniform token elementType = "face"
+            uniform token familyName = "materialBind"
+            int[] indices = [0]
+            rel material:binding = </World/Looks/Red>
+        }
+
+        def GeomSubset "Middle" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            uniform token elementType = "face"
+            uniform token familyName = "materialBind"
+            int[] indices = [1]
+            rel material:binding = </World/Looks/Wrapped>
+        }
+    }
+
+    def Scope "Looks"
+    {
+        def Material "Red"
+        {
+            token outputs:surface.connect = </World/Looks/Red/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.8, 0.15, 0.1)
+                token outputs:surface
+            }
+        }
+
+        def Material "Blue"
+        {
+            token outputs:surface.connect = </World/Looks/Blue/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.15, 0.3, 0.8)
+                token outputs:surface
+            }
+        }
+
+        # The texture is inside a NodeGraph, which the surface reads through the graph's output.
+        def Material "Wrapped"
+        {
+            token outputs:surface.connect = </World/Looks/Wrapped/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </World/Looks/Wrapped/Graph.outputs:color>
+                token outputs:surface
+            }
+
+            def NodeGraph "Graph"
+            {
+                color3f outputs:color.connect = </World/Looks/Wrapped/Graph/Texture.outputs:rgb>
+
+                def Shader "StReader"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float2"
+                    string inputs:varname = "st"
+                    float2 outputs:result
+                }
+
+                def Shader "Texture"
+                {
+                    uniform token info:id = "UsdUVTexture"
+                    asset inputs:file = @./textures/checker.png@
+                    float2 inputs:st.connect = </World/Looks/Wrapped/Graph/StReader.outputs:result>
+                    color3f outputs:rgb
+                }
+            }
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 1.3, 7)
+        float3 xformOp:rotateXYZ = (-5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

@@ -1,0 +1,95 @@
+#usda 1.0
+(
+    doc = """The sun. A DistantLight shines along its -Z; the direction the renderer takes is its +Z, towards the sun. The time of day is a variant
+    set on /World/Sun, time: noon (the default) high in front, dawn low from +X, warm, dusk low from -X, red; each with its colour and intensity, and
+    shadows tinted by ShadowAPI's shadow:color. A post, a box and a wall cast the shadows; switch with variant /World/Sun time dawn (the World
+    window's variants, or the editor). From /Cameras/Overview: short shadows at noon, long ones to -X at dawn, to +X at dusk. A correct run: the
+    render record's scene.hasSun is true and lights 1; sunDirection (0, 0.9397, 0.342) and sunRadiance (1.5, 1.455, 1.38) at noon, (0.9659, 0.2588, 0)
+    and (1.5, 1.125, 0.825) at dawn, (-0.9781, 0.2079, 0) and (1.2, 0.66, 0.42) at dusk (colour times intensity); no warning or error is logged."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (16, 0.1, 16)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cylinder "Post"
+    {
+        double radius = 0.1
+        double height = 3
+        uniform token axis = "Y"
+        color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+        double3 xformOp:translate = (-3, 1.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cube "Box"
+    {
+        double size = 1.0
+        color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+        double3 xformOp:translate = (0, 0.5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cube "Wall"
+    {
+        double size = 1.0
+        color3f[] primvars:displayColor = [(0.75, 0.75, 0.75)]
+        double3 xformOp:translate = (3, 1, 0)
+        float3 xformOp:scale = (0.2, 2, 4)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # A distant light shines along its -Z; its +Z points at the sun. The time of day is a variant set: noon (the default) high in front,
+    # dawn low from +X, dusk low from -X; each its own colour and intensity.
+    def DistantLight "Sun" (
+        prepend apiSchemas = ["ShadowAPI"]
+        variants = {
+            string time = "noon"
+        }
+        prepend variantSets = "time"
+    )
+    {
+        float inputs:angle = 0.53
+        bool inputs:shadow:enable = 1
+        color3f inputs:shadow:color = (0.05, 0.06, 0.1)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+
+        variantSet "time" = {
+        "dawn" {
+            float3 xformOp:rotateXYZ = (-15, 90, 0)
+            color3f inputs:color = (1, 0.75, 0.55)
+            float inputs:intensity = 1.5
+        }
+        "noon" {
+            float3 xformOp:rotateXYZ = (-70, 0, 0)
+            color3f inputs:color = (1, 0.97, 0.92)
+            float inputs:intensity = 1.5
+        }
+        "dusk" {
+            float3 xformOp:rotateXYZ = (-12, -90, 0)
+            color3f inputs:color = (1, 0.55, 0.35)
+            float inputs:intensity = 1.2
+        }
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Overview"
+    {
+        double3 xformOp:translate = (0, 6, 12)
+        float3 xformOp:rotateXYZ = (-25, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

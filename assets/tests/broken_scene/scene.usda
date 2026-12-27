@@ -1,0 +1,90 @@
+#usda 1.0
+(
+    doc = """A broken scene that opens. Its sublayer missing_layer.usda isn't there. Left to right from /Cameras/Front: Good, a reference that loads
+    (a green cube); MissingFile, a reference to a file that isn't there; MissingPrim, a reference to a prim good.usda doesn't have (</Nowhere>);
+    MissingPayload, a payload to a file that isn't there; BadType, a cube whose xformOp:translate is a string, which OpenUSD ignores, so it stands at
+    the origin; TypeOverride, a def Xform referencing good.usda's Cube, whose own type wins: OpenUSD composes an Xform, with nothing to draw. What
+    can't be read is left out and the rest opens. A correct run: four warnings, one each for missing_layer.usda, missing.usda and missing_payload.usda
+    (no such file) and one for /World/MissingPrim (reference target /Nowhere isn't in good.usda); the assets record's failed is 3; ngen-usdcheck and
+    ngen-worldcheck print the same; the render record draws Ground, Good/Box and BadType, and the scene record's meshInstances is 3. Two known
+    problems: TypeOverride is drawn as a cube (meshInstances 4), the engine taking the geometry of a weaker spec whose type the stronger one
+    overrides, and BadType's translate is dropped without a word."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+    subLayers = [
+        @./missing_layer.usda@
+    ]
+)
+
+def Xform "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (16, 0.1, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # Left to right: a reference that loads; one to a file that isn't there; one to a prim the file doesn't have; a payload to a file that
+    # isn't there; a cube whose translate has the wrong type; an Xform referencing a Cube, the Xform's own type overriding it.
+    def Xform "Good" (
+        prepend references = @./good.usda@
+    )
+    {
+        double3 xformOp:translate = (-6, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "MissingFile" (
+        prepend references = @./missing.usda@
+    )
+    {
+        double3 xformOp:translate = (-3.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "MissingPrim" (
+        prepend references = @./good.usda@</Nowhere>
+    )
+    {
+        double3 xformOp:translate = (-1, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "MissingPayload" (
+        prepend payload = @./missing_payload.usda@
+    )
+    {
+        double3 xformOp:translate = (1.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cube "BadType"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.85, 0.4, 0.4)]
+        string xformOp:translate = "four metres right"
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "TypeOverride" (
+        prepend references = @./good.usda@</Cube>
+    )
+    {
+        double3 xformOp:translate = (6, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 2, 10)
+        float3 xformOp:rotateXYZ = (-8, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}
