@@ -103,8 +103,8 @@ the layout from the descriptions. *Reset* (`app.layout.reset`) builds it again. 
 
 A tool nobody touches doesn't draw at the display's rate. `ShellPacing` (`shellpacing.*`), at the top of the loop, keeps the shell *active*
 while a reason holds: `input` (an event, or a mouse button held) and `typing` (a text field has the keyboard) hold it for `idleAfter`
-seconds (1) after the last; `call` (a call to a method not marked `reads` ran) and `tool` (`Tool::wantsFrame`: the editor's new frame
-from its view, its stage at work) hold only the next frame. With none, the shell is *idle*: it waits on SDL's queue and draws `idleFps`
+seconds (1) after the last; `call` (a call to a method not marked `reads` ran) and `tool` (`Tool::wantsFrame`: the editor's view
+sent a frame in the last 100 ms, its stage at work) hold only the next frame; the tool says how long its own reason lasts. With none, the shell is *idle*: it waits on SDL's queue and draws `idleFps`
 frames a second (10), so live data (a console's lines, a process's graph) still moves. Input ends the wait at once. A call the endpoint
 queues wakes it too (`RpcEndpoint::setOnQueued` pushes an event of the pacing's own, which the frame's events leave out); the wait answers
 the calls queued (`RpcEndpoint::drainWoken`), and draws a frame only when one wasn't a read, so an agent reading records costs no frames.
@@ -125,7 +125,7 @@ Every tool in the shell answers these, beside `rpc.describe`, `rpc.ping`, `rpc.v
 
 | Method | Console | What it does |
 |---|---|---|
-| record `app.window` | | the tool, the window's size, frames drawn and the last frame's time (`frames_drawn`, `frame_ms`), the window as the OS has it (`focused`: it has the keyboard; `minimized`; `occluded`: hidden behind others), its `pacing` ("Idle", above), whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
+| record `app.window` | | the tool, the window's size, frames drawn and the last frame's time (`frames_drawn`, `frame_ms`), the window as the OS has it (`focused`: it has the keyboard; `minimized`; `occluded`: hidden behind others), `displayRate` (the refresh rate of the display it is on, in hertz, 0 offscreen; `Shell::displayRate`, which the editor passes to its hosted view), its `pacing` ("Idle", above), whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
 | `app.pane {name, open?}` | `pane <name> [open\|close]` | shows or hides a pane; without `open`, toggles it. The console's name may have spaces (`pane 3D View open`). An unknown name fails and lists the panes |
 | `app.layout.reset` | `layout-reset` | builds the starting layout again |
 | `app.pacing {idleFps?, idleAfter?}` | `pacing [<idle fps> [<idle after seconds>]]` | sets how the shell idles ("Idle", above); answers `app.window`'s `pacing` |

@@ -55,6 +55,8 @@ public:
     auto followSize(RhiOffscreenSwapchain& swapchain) -> RhiExtent2D;
     // The editor that started the view is gone.
     auto editorGone() -> bool;
+    // The refresh rate of the editor's display, as it writes it into the shared frames; 0 when it doesn't know one.
+    auto displayRate() const -> float;
 
     // Main thread, view.host.input: the pane's events, in order, into SDL's queue; seq counts the pane's input messages.
     auto pushInput(std::span<SDL_Event> events, uint64_t seq) -> void;

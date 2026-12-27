@@ -153,6 +153,8 @@ public:
     auto createTexture(uint32_t width, uint32_t height) -> ImTextureID;
     auto updateTexture(ImTextureID texture, const void* pixels, uint32_t pitch) -> bool;
     auto destroyTexture(ImTextureID texture) -> void;
+    // Main thread: the refresh rate of the display the window is on, in hertz; 0 offscreen, or when SDL doesn't know it.
+    auto displayRate() const -> float;
     // Whether the shell idles: nothing held it active, so it draws its idle frames a second.
     auto idle() const -> bool {
         return pacing.idle();
@@ -195,6 +197,7 @@ private:
     bool quitRequested = false;
     std::vector<SDL_Event> events;
     WindowBackend* activeBackend = nullptr;
+    SDL_Window* activeWindow = nullptr; // while run() has it
     // For app.window: the window's size in pixels, the frames drawn and the last frame's time, whether the tool is ready, the clock runs.
     int windowWidth = 0;
     int windowHeight = 0;

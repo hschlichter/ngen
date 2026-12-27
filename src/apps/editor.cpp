@@ -24,6 +24,7 @@
 #include "viewpane.h"
 #include "windowbackendsdl.h"
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <print>
@@ -94,11 +95,17 @@ public:
             PROFILE_ZONE("ViewPaneUpdate", Ui);
             viewPane.update(shell, session.viewSceneId(), session.sceneId().empty() ? std::string() : session.sceneId() + ".cameras.txt");
         }
-        // A new frame from the view, or the stage at work: the next frame comes at the display's rate, so the view's picture and the
-        // progress keep up though nothing is touched.
+        // A new frame from the view within the last viewFrameLinger, or the stage at work: the next frame comes at the display's rate, so
+        // the view's picture and the progress keep up though nothing is touched. The linger keeps the editor active between the frames of
+        // a view that renders at the display's rate, or below it, where a frame of the editor's often finds none new.
+        auto now = std::chrono::steady_clock::now();
         auto viewFrames = viewPane.shownFrames();
-        busyFrame = viewFrames != viewFramesSeen || session.stage().busy().has_value() || assets.serverStarting();
+        if (viewFrames != viewFramesSeen) {
+            lastViewFrame = now;
+        }
         viewFramesSeen = viewFrames;
+        bool viewFrameRecent = lastViewFrame != std::chrono::steady_clock::time_point{} && now - lastViewFrame < viewFrameLinger;
+        busyFrame = viewFrameRecent || session.stage().busy().has_value() || assets.serverStarting();
         {
             PROFILE_ZONE("ControlsUpdate", Io);
             controls.update(views, viewPane.viewPid(), panes.cameraShown());
@@ -178,8 +185,12 @@ private:
     EditorPanes panes;
     ViewPane viewPane;
     appshell::SelectionHistory<std::string> selections;
-    // The view's frames shown at the last update, and whether this frame asks the shell for the next at the display's rate.
+    // The view's frames shown at the last update, when the last new one came, and whether this frame asks the shell for the next at the
+    // display's rate. The linger is the shell's idle frame time (10 a second), so a view rendering at least that often keeps the editor
+    // active; one idling at a frame a second doesn't.
+    static constexpr auto viewFrameLinger = std::chrono::milliseconds(100);
     uint64_t viewFramesSeen = 0;
+    std::chrono::steady_clock::time_point lastViewFrame;
     bool busyFrame = false;
 };
 

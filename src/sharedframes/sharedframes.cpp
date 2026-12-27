@@ -164,9 +164,18 @@ auto Writer::taken() const -> uint32_t {
     return memory.header().taken.load(std::memory_order_acquire);
 }
 
+auto Writer::displayRate() const -> float {
+    return (float) memory.header().displayMilliHz.load(std::memory_order_relaxed) / 1000.0f;
+}
+
 auto Reader::setWanted(uint32_t width, uint32_t height) -> void {
     auto& header = memory.header();
     header.wantedSize.store((uint64_t) width | ((uint64_t) height << 32), std::memory_order_relaxed);
+}
+
+auto Reader::setDisplayRate(float hz) -> void {
+    auto milliHz = hz > 0.0f && hz < 1000.0f ? (uint32_t) (hz * 1000.0f) : 0u;
+    memory.header().displayMilliHz.store(milliHz, std::memory_order_relaxed);
 }
 
 auto Reader::take() -> std::optional<Frame> {

@@ -85,7 +85,8 @@ EditorAssets::EditorAssets() {
         pendingSteps.push_back(message["params"]);
     });
     rpc.setConnectionHandler([this](RpcServer::ConnectionId lost, const std::optional<RpcClosed>& closed) {
-        if (!closed) {
+        // Opened, or closed by the editor's own stop as it ends: nothing was lost.
+        if (!closed || closed->reason == RpcClose::Stopped) {
             return;
         }
         std::lock_guard lock(mutex);
@@ -93,7 +94,7 @@ EditorAssets::EditorAssets() {
             connection.reset();
             state.connected = false;
             // The server closed it, or the editor did: its text says why.
-            if (closed->reason == RpcClose::Peer || closed->reason == RpcClose::Stopped) {
+            if (closed->reason == RpcClose::Peer) {
                 state.error = std::format("the asset server (pid {}) closed the connection", state.pid);
             } else {
                 state.error = std::format("the connection to the asset server (pid {}) was closed: {}", state.pid, closed->text);

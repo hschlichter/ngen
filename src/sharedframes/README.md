@@ -21,7 +21,7 @@ editor passes it as fd 3, `ChildProcess::Options::passFd`) and maps it (`Memory:
 
 | Part | What |
 |---|---|
-| `Header` | the magic, the version, the largest size, the slot size and where the pixels start, the pid of the process that made it (`readerPid`, the editor); one `FrameInfo` per slot; the atomics both sides change |
+| `Header` | the magic, the version, the largest size, the slot size and where the pixels start, the pid of the process that made it (`readerPid`, the editor); one `FrameInfo` per slot; the atomics both sides change (the wanted size and the display's rate the reader's, `middle` both's, `published` the writer's, `taken` the reader's) |
 | slots 0, 1, 2 | `maxWidth * maxHeight * 4` bytes each, rounded up to a page |
 
 The memfd's pages are allocated only as frames are written, so frames sized for a 4K display cost what the frames rendered fill. A
@@ -41,7 +41,9 @@ Each side holds one slot; the third is in the middle (`Header::middle`, with a b
    largest size, more pixels than a slot holds) is taken and refused, and counted (`Reader::refused`): the writer is another process.
 
 The writer never waits for the reader: it publishes at its own rate, overwriting a frame in the middle the reader never took, and the reader
-sees only whole frames. `taken` says which the reader took last, for the records.
+sees only whole frames. `taken` says which the reader took last, for the records. The reader also writes the refresh rate of the display it
+shows the frames on (`Reader::setDisplayRate`, `Header::displayMilliHz`, 0 for none known), which a writer may pace itself by
+(`Writer::displayRate`; ngen-view does with `view.vsync` on).
 
 ## Files
 

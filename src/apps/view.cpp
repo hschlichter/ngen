@@ -684,8 +684,12 @@ auto main(int argc, char* argv[]) -> int {
     while (!frame.quit) {
         PROFILE_FRAME_MARK();
         PROFILE_ZONE("MainFrame", Frame);
-        // The frame starts when it is due: at once while something holds the view active, up to view.fps.max; once a second while idle,
-        // or when input, a call that changes something or the scene wakes it. A hosted view ends with its editor.
+        // The frame starts when it is due: at once while something holds the view active, up to view.fps.max (and a hosted view's editor's
+        // display rate with view.vsync on); once a second while idle, or when input, a call that changes something or the scene wakes it. A
+        // hosted view ends with its editor.
+        if (hosted) {
+            pacing.setDisplayRate(hostedView.displayRate());
+        }
         bool idled = pacing.waitForFrame(
             [&endpoint] {
                 auto drained = endpoint.drainWoken();
@@ -795,6 +799,7 @@ auto main(int argc, char* argv[]) -> int {
         hooks.drawUi(frame);
 
         auto snapshot = frame.buildSnapshot();
+        snapshot.vsync = FramePacing::vsync();
         {
             PROFILE_ZONE_DETAIL("Hooks.fillSnapshot", Frame);
             renderTools.fillSnapshot(snapshot);

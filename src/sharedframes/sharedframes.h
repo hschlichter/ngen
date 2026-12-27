@@ -16,7 +16,7 @@
 namespace sharedframes {
 
 inline constexpr uint32_t slotCount = 3;
-inline constexpr uint32_t version = 3;
+inline constexpr uint32_t version = 4;
 
 // What a frame says besides its pixels. The pixels are BGRA, 8 bits a channel, sRGB-encoded, rows of width * 4 bytes, top row first.
 struct FrameInfo {
@@ -46,6 +46,8 @@ struct Header {
     std::atomic<uint32_t> middle = 0;    // the slot between the two sides; freshBit when the writer put it there and the reader hasn't taken it
     std::atomic<uint32_t> published = 0; // the writer's: the last seq published
     std::atomic<uint32_t> taken = 0;     // the reader's: the seq of the frame it took last
+    // The reader's: the refresh rate of the display it shows the frames on, in millihertz; 0 when it doesn't know one.
+    std::atomic<uint32_t> displayMilliHz = 0;
 };
 
 // The mapping of the memory, owned: made by the reader (create), or by the writer from an fd it inherited (open).
@@ -90,6 +92,8 @@ public:
     // Publishes the slot filled, with what it says; returns its seq. The writer holds another slot from here.
     auto publish(FrameInfo info) -> uint32_t;
     auto taken() const -> uint32_t;
+    // The refresh rate of the reader's display, in hertz; 0 when it doesn't know one.
+    auto displayRate() const -> float;
 
 private:
     Memory& memory;
@@ -108,6 +112,8 @@ public:
     explicit Reader(Memory& memory) : memory(memory) {}
 
     auto setWanted(uint32_t width, uint32_t height) -> void;
+    // The refresh rate of the display the frames are shown on, in hertz; 0 for none known.
+    auto setDisplayRate(float hz) -> void;
     // The newest frame, when one came since the last take; its seq goes in `taken`. A frame whose size doesn't fit the slot (none, larger
     // than the largest size, more pixels than the slot holds) is taken and refused: none is given, and refused() counts it.
     auto take() -> std::optional<Frame>;

@@ -4,7 +4,8 @@ Date: 2026-12-23
 
 ## Status
 
-Accepted
+Accepted; superseded in part: the editor's view frames hold it active for 100 ms, not only the next frame, by
+[112](0112_view_vsync_hosted_view_caps_at_editors_display_rate.md)
 
 ## Context
 

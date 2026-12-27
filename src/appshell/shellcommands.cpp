@@ -108,6 +108,8 @@ auto Shell::windowJson() const -> rpc::Json {
         {"focused", windowFocused},
         {"minimized", windowMinimized},
         {"occluded", windowOccluded},
+        // The refresh rate of the display the window is on, in hertz; 0 offscreen or unknown.
+        {"displayRate", displayRate()},
         // Idle or active, and why: the shell draws idleFps frames a second when nothing holds it.
         {"pacing", pacing.record()},
         {"ready", toolReady},
@@ -130,7 +132,7 @@ auto Shell::windowJson() const -> rpc::Json {
 
 auto Shell::registerShellCommands() -> void {
     auto& registry = rpcRegistry;
-    rpcRecords.add("app.window", "The tool's window: its size, frames and frame time, the window as the OS has it, its pacing (idle or active and why), the script's clock, the panes (open, docked, size), the layout file, back and forward", [this](RpcResponder responder) {
+    rpcRecords.add("app.window", "The tool's window: its size, frames and frame time, the window as the OS has it and its display's refresh rate, its pacing (idle or active and why), the script's clock, the panes (open, docked, size), the layout file, back and forward", [this](RpcResponder responder) {
         responder.respond(windowJson());
     });
     registry.add(

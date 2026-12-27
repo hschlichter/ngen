@@ -20,6 +20,11 @@ public:
     virtual auto extent() -> RhiExtent2D = 0;
     virtual auto image(uint32_t index) -> RhiTexture* = 0;
     virtual auto colorFormat() -> RhiFormat = 0;
+    // Asks for presenting with or without vsync from the next recreate. Without, a frame is shown as soon as it is presented, and may tear;
+    // a surface that can't present so keeps vsync. A swapchain starts with vsync.
+    virtual auto setVsync(bool vsync) -> void = 0;
+    // Whether the swapchain presents with vsync now. An offscreen swapchain presents to no display: false.
+    virtual auto vsync() const -> bool = 0;
 };
 
 // A swapchain with no window (RhiDevice::createOffscreenSwapchain): images the device owns, which a program reads back after the frame (an

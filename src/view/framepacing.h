@@ -36,7 +36,8 @@ struct PacingDrained {
 };
 
 // The view's frame limiter, at the top of the main loop. While a reason holds, and for view.fps.idleAfter after the last one, a frame starts
-// at most view.fps.max a second (0: as soon as the last is submitted); otherwise view.fps.idle a second. The idle wait sleeps on SDL's queue:
+// at most view.fps.max a second (0: as soon as the last is submitted), and with view.vsync on at most the display's rate when the pacing
+// is told it (a hosted view's, from its editor; a window's swapchain waits for its own display); otherwise view.fps.idle a second. The idle wait sleeps on SDL's queue:
 // input wakes it, and so do the RPC endpoint, the scene thread and the asset client through wake(). A call that wakes it is answered at
 // once; a frame follows only when the call wasn't a read, or another reason came. A headless view isn't paced: it has no window and no
 // host, and its users are scripts that count frames.
@@ -52,6 +53,11 @@ public:
     auto hold(PacingReason reason) -> void;
     auto setFocused(bool focused) -> void;
     auto setHovered(bool hovered) -> void;
+    // Main thread, before waitForFrame: the refresh rate of the display the frames are shown on, which caps the active rate with view.vsync
+    // on; 0 when not known, or when the swapchain waits for the display itself (a window).
+    auto setDisplayRate(float hz) -> void;
+    // view.vsync: a window's swapchain presents with vsync, and a hosted view caps at its editor's display rate.
+    static auto vsync() -> bool;
     // Main thread, at the top of the loop: waits until the next frame is due. `drain` runs the queued calls and says what it did;
     // `waiting` says whether a call waits on frames. True when the view idled, so the frame's time step starts over.
     auto waitForFrame(const std::function<PacingDrained()>& drain, const std::function<bool()>& waiting) -> bool;
@@ -67,11 +73,14 @@ private:
     using Clock = std::chrono::steady_clock;
 
     auto waitIdle(Clock::time_point deadline, const std::function<PacingDrained()>& drain, const std::function<bool()>& waiting) -> void;
+    // The active rate's cap in frames a second, the lower of view.fps.max and, with view.vsync on, the display's rate; 0 for none.
+    auto capFps() const -> double;
 
     bool paced = false;
     uint32_t wakeType = 0;
     bool focused = false;
     bool hovered = false;
+    float displayRate = 0.0f;
     uint32_t holding = 0;
     uint32_t lastReasons = 0;
     bool idling = false;

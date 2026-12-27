@@ -482,7 +482,7 @@ void drawPerformanceWindow(bool& show, PerformanceWindowState& state) {
         ImGui::TextDisabled("%s", state.pacing.c_str());
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Idle, the view renders view.fps.idle frames a second; focus, hover, input, a call that changes something, the scene's work, "
-                              "a flight, a waiting call or a script hold it active (view.fps.max caps it then). An idle frame's time is mostly the "
+                              "a flight, a waiting call or a script hold it active (view.fps.max caps it then, and view.vsync at the display's rate). An idle frame's time is mostly the "
                               "FramePacingWait zone.");
         }
     }

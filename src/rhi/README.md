@@ -18,7 +18,7 @@ to the interface or writing code on top of it.
 | `rhitypes.h` | Enums, flag types, descs, the opaque resource classes, barrier and submit structs, `RhiCommandStats`, `RhiDeviceLimits` |
 | `rhidevice.h` | `RhiDevice`: creates and destroys everything, descriptor updates, submission, presentation, mapping, queries, limits |
 | `rhicommandbuffer.h` | `RhiCommandBuffer`: recording (rendering, barriers, copies, draws, indirect draws, dispatch, timestamps, GPU zones, labels) |
-| `rhiswapchain.h` | `RhiSwapchain`: acquire, image access, recreate; `RhiOffscreenSwapchain`, one with no window, and its `resize` |
+| `rhiswapchain.h` | `RhiSwapchain`: acquire, image access, recreate, vsync; `RhiOffscreenSwapchain`, one with no window, and its `resize` |
 | `rhiwindow.h` | `RhiWindow`: the contract with whoever owns the window |
 | `vulkan/` | The Vulkan backend: `RhiDeviceVulkan`, `RhiCommandBufferVulkan`, `RhiSwapchainVulkan`, `RhiSwapchainOffscreenVulkan`, resource structs in `rhiresourcesvulkan.h` |
 | `examples/` | One program per feature plus `common/` (window glue, upload, readback, shader compile, PNG, the `RhiExample` base) |
@@ -267,7 +267,8 @@ program can check.
   semaphore with an empty submit. A fence is waited for only once a present was submitted with it, so a submit that failed leaves no wait that
   can't end. A `recreate` that fails frees the images it made and keeps the extent it had; the next acquire is out of date, so it is tried
   again. `present` on the device sees which kind of swapchain it has.
-- **Swapchain.** FIFO present mode, an sRGB surface format (`B8G8R8A8_SRGB` or `R8G8B8A8_SRGB`, sRGB colour space) when the surface
+- **Swapchain.** FIFO present mode (vsync), or IMMEDIATE after `setVsync(false)` and a `recreate` when the surface has it (else FIFO, with a
+  warning); the message handler says which it took. An sRGB surface format (`B8G8R8A8_SRGB` or `R8G8B8A8_SRGB`, sRGB colour space) when the surface
   offers one, else its first, so a window and a headless surface encode the same; `recreate` rebuilds the images, which
   invalidates earlier `image(i)` pointers.
 - **Validation.** Messages go to the message handler (stderr without one), prefixed `vulkan validation:`; errors and

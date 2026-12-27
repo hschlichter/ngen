@@ -153,6 +153,7 @@ auto ViewPane::record() const -> Json {
         {"shown", shownJson},
         {"framesShown", framesShown},
         {"framesRefused", framesRefused},
+        {"displayRate", displayRate},
         {"framesSkipped", framesSkipped},
         {"inputEventsSent", inputEventsSent},
         {"fixedSize", fixedWidth > 0 ? Json::array({fixedWidth, fixedHeight}) : Json(nullptr)},
@@ -204,6 +205,9 @@ auto ViewPane::takeFrame(appshell::Shell& appShell) -> void {
     if (steady && paneWidth > 0) {
         reader->setWanted(fixedWidth > 0 ? fixedWidth : paneWidth, fixedWidth > 0 ? fixedHeight : paneHeight);
     }
+    // The rate the pane shows frames at, which the view caps its own at with view.vsync on.
+    displayRate = appShell.displayRate();
+    reader->setDisplayRate(displayRate);
     auto refusedBefore = reader->refused();
     auto frame = reader->take();
     if (reader->refused() != refusedBefore) {

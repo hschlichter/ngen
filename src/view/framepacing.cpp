@@ -16,6 +16,7 @@ namespace {
 cvar::Int maxFps{"view.fps.max", 0, "Frames a second while the view is active, at most; 0 for no cap (a window's display still holds it to its rate).", {.min = 0, .max = 1000}};
 cvar::Float idleFps{"view.fps.idle", 1.0, "Frames a second while nothing holds the view active (focus, hover, input, a call, the scene working, flight, a waiting call, a script); 0 never idles.", {.min = 0.0, .max = 240.0}};
 cvar::Float idleAfter{"view.fps.idleAfter", 1.0, "Seconds without a reason before the view idles.", {.min = 0.0, .max = 600.0}};
+cvar::Bool vsyncOn{"view.vsync", false, "Follow the display's refresh while active: a window presents with vsync (off: as soon as a frame is done, which may tear); a hosted view renders at most at its editor's display rate (off: uncapped)."};
 
 constexpr std::array<const char*, 8> reasonNames = {"focus", "hover", "input", "call", "scene", "flight", "waiting", "script"};
 
@@ -46,10 +47,11 @@ auto FramePacing::start(bool pacedView) -> void {
     lastFrameStart = Clock::now();
     lastActive = lastFrameStart;
     LOG_EVENT("Engine", "FramePacingStarted", "view")
-        .text(paced ? std::format("frame pacing: at most {} fps active (0: no cap), {} fps idle after {} s", maxFps.get(), idleFps.get(), idleAfter.get())
+        .text(paced ? std::format("frame pacing: at most {} fps active (0: no cap), vsync {}, {} fps idle after {} s", maxFps.get(), vsyncOn.get() ? "on" : "off", idleFps.get(), idleAfter.get())
                     : std::string("frame pacing: none (headless)"))
         .field("paced", paced)
         .field("max_fps", maxFps.get())
+        .field("vsync", vsyncOn.get())
         .field("idle_fps", idleFps.get())
         .field("idle_after_s", idleAfter.get());
 }
@@ -79,6 +81,22 @@ auto FramePacing::setFocused(bool value) -> void {
 
 auto FramePacing::setHovered(bool value) -> void {
     hovered = value;
+}
+
+auto FramePacing::setDisplayRate(float hz) -> void {
+    displayRate = hz;
+}
+
+auto FramePacing::vsync() -> bool {
+    return vsyncOn.get();
+}
+
+auto FramePacing::capFps() const -> double {
+    double cap = (double) maxFps.get();
+    if (vsyncOn.get() && displayRate > 0.0f && (cap == 0.0 || displayRate < cap)) {
+        cap = displayRate;
+    }
+    return cap;
 }
 
 auto FramePacing::waitForFrame(const std::function<PacingDrained()>& drain, const std::function<bool()>& waiting) -> bool {
@@ -114,8 +132,8 @@ auto FramePacing::waitForFrame(const std::function<PacingDrained()>& drain, cons
         // A reason that came during the wait makes this frame active again.
         idleNow = holding == 0;
         wasIdle = true;
-    } else if (maxFps.get() > 0) {
-        auto due = lastFrameStart + secondsOf(1.0 / (double) maxFps.get());
+    } else if (capFps() > 0.0) {
+        auto due = lastFrameStart + secondsOf(1.0 / capFps());
         if (due > now) {
             PROFILE_ZONE("FramePacingWait", Wait);
             std::this_thread::sleep_until(due);
@@ -210,7 +228,13 @@ auto FramePacing::summary() const -> std::string {
         reasons += reasons.empty() ? "" : ", ";
         reasons += name.get<std::string>();
     }
-    auto cap = maxFps.get() > 0 ? std::format("at most {} fps", maxFps.get()) : std::string("no cap");
+    auto cap = capFps() > 0.0 ? std::format("at most {:.4g} fps", capFps()) : std::string("no cap");
+    // A window's swapchain waits for the display itself; a hosted view caps at the rate its editor told it.
+    if (vsyncOn.get()) {
+        cap += displayRate > 0.0f ? std::format(", vsync {:.4g} Hz", displayRate) : std::string(", vsync");
+    } else {
+        cap += ", no vsync";
+    }
     auto rate = idleFps.get() > 0.0 ? std::format("{:g} fps idle after {:g} s", idleFps.get(), idleAfter.get()) : std::string("never idle");
     if (idling) {
         return std::format("Pacing: idle ({}); active {}", rate, cap);
@@ -231,6 +255,9 @@ auto FramePacing::record(bool brief) const -> nlohmann::json {
     out["focused"] = focused;
     out["hovered"] = hovered;
     out["maxFps"] = maxFps.get();
+    out["vsync"] = vsyncOn.get();
+    out["displayRate"] = displayRate;
+    out["capFps"] = capFps();
     out["idleFps"] = idleFps.get();
     out["idleAfterS"] = idleAfter.get();
     out["framesActive"] = framesActive;

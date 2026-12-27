@@ -66,11 +66,12 @@ EditorConsole::EditorConsole() {
         }
     });
     rpc.setConnectionHandler([this](RpcServer::ConnectionId connection, const std::optional<RpcClosed>& closed) {
-        if (!closed) {
+        // Opened, or closed by the editor's own stop as it ends.
+        if (!closed || closed->reason == RpcClose::Stopped) {
             return;
         }
         // The other end closed it, or the editor did: its text says why.
-        auto why = closed->reason == RpcClose::Peer || closed->reason == RpcClose::Stopped ? std::string("closed the connection") : std::format("lost its connection: {}", closed->text);
+        auto why = closed->reason == RpcClose::Peer ? std::string("closed the connection") : std::format("lost its connection: {}", closed->text);
         std::lock_guard lock(mutex);
         if (viewConnection && *viewConnection == connection) {
             viewConnection.reset();

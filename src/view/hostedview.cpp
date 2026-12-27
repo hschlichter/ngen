@@ -109,6 +109,11 @@ auto HostedView::fillSnapshot(RenderSnapshot& snapshot, uint64_t frame, const st
     snapshot.setExtension(framePublisher.index(), std::move(data));
 }
 
+auto HostedView::displayRate() const -> float {
+    std::lock_guard lock(mutex);
+    return writer ? writer->displayRate() : 0.0f;
+}
+
 auto HostedView::stats() const -> Stats {
     std::lock_guard lock(mutex);
     auto out = counters;

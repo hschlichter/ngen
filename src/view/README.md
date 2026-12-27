@@ -59,8 +59,15 @@ after the commands, so a command that turns the debug camera on shows the frame 
 
 `FramePacing` (`framepacing.*`) decides when the next frame starts, at the top of the main loop, the same for a window's view and a hosted
 one. While a reason holds the view active, and for `view.fps.idleAfter` seconds (1) after the last one, a frame starts as soon as the last
-was submitted, or at most `view.fps.max` a second when that is set (0, no cap, by default; a window's FIFO swapchain still holds it to the
-display). With none, the view **idles**: `view.fps.idle` frames a second (1; 0 never idles).
+was submitted, or at most `view.fps.max` a second when that is set (0, no cap, by default). With none, the view **idles**: `view.fps.idle`
+frames a second (1; 0 never idles).
+
+**Vsync** (`view.vsync`, off by default) makes the active rate follow the display the frames are shown on. In a window the swapchain does it:
+on, it presents with vsync and waits for the display; off, a frame is shown as soon as it is done, and may tear (`RhiSwapchain::setVsync`; the
+renderer recreates the swapchain when the cvar changes, `SwapchainVsync`). A hosted view's frames are shown by the editor, which writes its
+display's refresh rate into the shared frames (`Writer::displayRate`); with vsync on, the pacing caps the active rate at it, as
+`view.fps.max` caps it (the lower of the two wins). The cap isn't locked to the editor's refresh: now and then a frame is shown twice or
+skipped. A headless view ignores it.
 
 | Reason | Holds while |
 |---|---|
@@ -92,7 +99,7 @@ After an idle wait the frame's time step starts over (`ViewFrame::restartTime`: 
 wait. A headless view isn't paced: it has no window and no host, and its scripts count frames.
 
 The `status` record's `pacing` has the state (`active`, `idle`, `unpaced`), the reasons of the last frame, the time since the last reason,
-focus and hover, the three cvars, the frames active and idle, the frames each reason held (`reasonFrames`), the waits' ends by kind (`wakes`:
+focus and hover, the cvars, `displayRate` (a hosted view's editor's) and `capFps` (the active cap in effect, 0 for none), the frames active and idle, the frames each reason held (`reasonFrames`), the waits' ends by kind (`wakes`:
 input, call, scene, waiting, tick) and the calls answered while idle (`idleCalls`), the waits they woke (`idleCallWakes`) and how many of
 those rendered (`idleCallsRendered`);
 `view.status` has the state and the reasons. The Performance window shows a line of it, the editor's 3D View line says `idle`. The wait is a

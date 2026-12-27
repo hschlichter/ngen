@@ -112,6 +112,7 @@ private:
     // How the pane keeps up: frames shown and the view's frames it never showed.
     uint64_t framesShown = 0;
     uint64_t framesRefused = 0; // frames the shared frames' reader refused: their size didn't fit the slot
+    float displayRate = 0.0f;   // the refresh rate of the display the pane is on, told the view through the shared frames
     uint64_t framesSkipped = 0;
     std::chrono::steady_clock::time_point lastShown;
 };

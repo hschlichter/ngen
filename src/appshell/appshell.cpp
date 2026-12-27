@@ -124,6 +124,21 @@ auto Shell::requestScreenshot(std::string path, RpcResponder responder) -> void 
     screenshots.push_back({.path = std::move(path), .responder = std::move(responder)});
 }
 
+auto Shell::displayRate() const -> float {
+    if (activeWindow == nullptr) {
+        return 0.0f;
+    }
+    auto display = SDL_GetDisplayForWindow(activeWindow);
+    if (display == 0) {
+        return 0.0f;
+    }
+    const auto* mode = SDL_GetCurrentDisplayMode(display);
+    if (mode == nullptr) {
+        return 0.0f;
+    }
+    return mode->refresh_rate;
+}
+
 auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     const auto& name = opts.name;
     if (!opts.script.empty()) {
@@ -172,6 +187,7 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
         return 1;
     }
     activeBackend = backend.get();
+    activeWindow = window;
     int pixelWidth = 0;
     int pixelHeight = 0;
     SDL_GetWindowSizeInPixels(window, &pixelWidth, &pixelHeight);
@@ -354,6 +370,7 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
 
     backend->stop();
     activeBackend = nullptr;
+    activeWindow = nullptr;
     ImGui::DestroyContext();
     SDL_DestroyWindow(window);
     SDL_Quit();

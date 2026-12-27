@@ -69,6 +69,12 @@ auto RhiSwapchainVulkan::init(VkPhysicalDevice physicalDevice, VkDevice device, 
     ext.height = std::min(ext.height, capabilities.maxImageExtent.height);
     rhiReport(messageHandler, RhiMessageSeverity::Info, std::format("swapchain extent: {}x{}, format {}", ext.width, ext.height, string_VkFormat(format.format)));
 
+    auto mode = pickPresentMode();
+    if (!mode) {
+        return std::unexpected(mode.error());
+    }
+    presentMode = *mode;
+
     imgCount = capabilities.minImageCount + 1;
     if (capabilities.maxImageCount > 0 && imgCount > capabilities.maxImageCount) {
         imgCount = capabilities.maxImageCount;
@@ -86,7 +92,7 @@ auto RhiSwapchainVulkan::init(VkPhysicalDevice physicalDevice, VkDevice device, 
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = capabilities.currentTransform,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
-        .presentMode = VK_PRESENT_MODE_FIFO_KHR,
+        .presentMode = presentMode,
         .clipped = VK_TRUE,
     };
 
@@ -131,6 +137,31 @@ auto RhiSwapchainVulkan::init(VkPhysicalDevice physicalDevice, VkDevice device, 
     }
 
     return {};
+}
+
+auto RhiSwapchainVulkan::pickPresentMode() -> std::expected<VkPresentModeKHR, RhiError> {
+    if (vsyncWanted) {
+        rhiReport(messageHandler, RhiMessageSeverity::Info, "swapchain present mode: FIFO (vsync)");
+        return VK_PRESENT_MODE_FIFO_KHR;
+    }
+    uint32_t count = 0;
+    auto result = vkGetPhysicalDeviceSurfacePresentModesKHR(vkPhysicalDevice, vkSurface, &count, nullptr);
+    if (result != VK_SUCCESS) {
+        rhiReport(messageHandler, RhiMessageSeverity::Error, std::format("vkGetPhysicalDeviceSurfacePresentModesKHR failed: {}({})", string_VkResult(result), (int) result));
+        return std::unexpected(RhiError::Failed);
+    }
+    std::vector<VkPresentModeKHR> modes(count);
+    result = vkGetPhysicalDeviceSurfacePresentModesKHR(vkPhysicalDevice, vkSurface, &count, modes.data());
+    if (result != VK_SUCCESS) {
+        rhiReport(messageHandler, RhiMessageSeverity::Error, std::format("vkGetPhysicalDeviceSurfacePresentModesKHR failed: {}({})", string_VkResult(result), (int) result));
+        return std::unexpected(RhiError::Failed);
+    }
+    if (std::ranges::find(modes, VK_PRESENT_MODE_IMMEDIATE_KHR) != modes.end()) {
+        rhiReport(messageHandler, RhiMessageSeverity::Info, "swapchain present mode: IMMEDIATE (no vsync)");
+        return VK_PRESENT_MODE_IMMEDIATE_KHR;
+    }
+    rhiReport(messageHandler, RhiMessageSeverity::Warning, "swapchain present mode: FIFO; no vsync was asked for, but the surface can only present with it");
+    return VK_PRESENT_MODE_FIFO_KHR;
 }
 
 auto RhiSwapchainVulkan::recreate(RhiExtent2D extent) -> std::expected<void, RhiError> {

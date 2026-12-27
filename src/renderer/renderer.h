@@ -55,6 +55,7 @@ struct RendererState {
     RhiFormat swapchainFormat = RhiFormat::Undefined;
     uint32_t swapchainImages = 0;
     uint64_t swapchainRecreateFailures = 0; // recreates failed in a row, each frame trying again; 0 once one works
+    bool swapchainVsync = false;            // the swapchain presents with vsync (RhiSwapchain::vsync)
     const GpuScene* gpuScene = nullptr;
     const ChunkedList<GpuInstance>* instances = nullptr; // by instance slot
     uint32_t culledInstances = 0;                        // by the camera, from the latest readback the last frame used
@@ -148,7 +149,8 @@ private:
     RhiTexture* cullDepthTexture = nullptr; // occlusion culling's depth from the culling camera, while it isn't the rendered one
     auto recreateDepthTexture(RhiExtent2D extent) -> void;
     // The swapchain out of date at `at` (acquire, present): recreated at the snapshot's window size.
-    auto recreateSwapchain(const RenderSnapshot& snapshot, const char* at) -> void;
+    // `outOfDate`: acquire or present said so, and it is logged as that; else the caller asked for it and logged why.
+    auto recreateSwapchain(const RenderSnapshot& snapshot, const char* at, bool outOfDate = true) -> void;
     std::vector<RhiBuffer*> uniformBuffers;
     std::vector<void*> uniformBuffersMapped;
 
@@ -207,6 +209,8 @@ private:
     std::vector<uint64_t> slotSubmitNs; // profile::now() at submit, matches GPU zones to CPU frames
     uint32_t currentFrame = 0;
     uint64_t recreateFailures = 0; // swapchain recreates failed in a row
+    bool windowSwapchain = false;  // the swapchain presents to a window, not RhiOffscreenSwapchain
+    bool vsyncAsked = true;        // what setVsync last asked of a window's swapchain; one starts with vsync
 
     GpuUploader uploader;
     DeletionQueue deletionQueue;

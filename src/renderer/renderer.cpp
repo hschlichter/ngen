@@ -55,6 +55,7 @@ auto Renderer::init(RhiDevice* rhiDevice, AssetClient* shaders, RhiSwapchain* gi
     if (swapchain == nullptr) {
         return std::unexpected(1);
     }
+    windowSwapchain = dynamic_cast<RhiOffscreenSwapchain*>(swapchain) == nullptr;
 
     resourcePool.init(device);
     frameGraph.setResourcePool(&resourcePool);
@@ -953,6 +954,14 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         extension->afterFence(*this, currentFrame);
     }
 
+    // A window's swapchain presents with vsync or without, as the snapshot asks: recreated when that changes.
+    if (windowSwapchain && snapshot.vsync != vsyncAsked) {
+        vsyncAsked = snapshot.vsync;
+        swapchain->setVsync(vsyncAsked);
+        LOG_EVENT("Render", "SwapchainVsync", "swapchain").text(std::format("swapchain recreated to present {}", vsyncAsked ? "with vsync" : "without vsync")).field("vsync", vsyncAsked);
+        recreateSwapchain(snapshot, "vsync", false);
+    }
+
     std::expected<uint32_t, RhiError> index;
     {
         PROFILE_ZONE("Acquire", Wait);
@@ -1326,10 +1335,10 @@ auto Renderer::waitForFrame() -> void {
     device->waitForFence(inflightFences[currentFrame]);
 }
 
-auto Renderer::recreateSwapchain(const RenderSnapshot& snapshot, const char* at) -> void {
+auto Renderer::recreateSwapchain(const RenderSnapshot& snapshot, const char* at, bool outOfDate) -> void {
     // A recreate that fails is tried again each frame: the first of a run of failures is logged, the run is counted (RendererState), and
     // its end is logged.
-    if (recreateFailures == 0) {
+    if (recreateFailures == 0 && outOfDate) {
         LOG_EVENT("Render", "SwapchainRecreate", "swapchain").text(std::format("swapchain out of date at {}; recreating", at)).field("reason", std::format("{}_failed", at));
     }
     if (!swapchain->recreate({.width = (uint32_t) snapshot.windowWidth, .height = (uint32_t) snapshot.windowHeight})) {
@@ -1360,6 +1369,7 @@ auto Renderer::state() const -> RendererState {
         .swapchainFormat = swapchain->colorFormat(),
         .swapchainImages = swapchain->imageCount(),
         .swapchainRecreateFailures = recreateFailures,
+        .swapchainVsync = swapchain->vsync(),
         .gpuScene = &gpuScene,
         .instances = &gpuInstances,
         .culledInstances = debugCulledInstances,

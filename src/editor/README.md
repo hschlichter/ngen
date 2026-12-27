@@ -294,7 +294,8 @@ depth, saves, views attached with the selections and previews sent and the selec
 and path in it, the attribute or variant set, before and after; an apply's or a discard's opinions and layers written), and `viewpane`: the pane's view
 (state, pid, how the last one ended, its last line if it never attached, the starts, its log), the shared frames (generation, bytes, largest size), the frame
 shown (its seq, frame, size, camera, the input it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown, skipped and
-refused (a size that doesn't fit the shared frames, logged once as `ViewFrameRefused`), input events sent, the pane's size and a size fixed by
+refused (a size that doesn't fit the shared frames, logged once as `ViewFrameRefused`), `displayRate` (the refresh rate of the pane's
+display, which the view caps its frames at with `view.vsync` on), input events sent, the pane's size and a size fixed by
 `viewpane.resize`, and the camera a new view starts at; `hostedview` (what the editor sets and reads of the 3D View's view: its pid, the tool, its windows
 open, its status, the calls sent and failed), `assetserver` (the link to the asset server: connected, pid, `startedPid` when the editor started it and
 `startError` when that failed, tasks running and queued, packer runs, repacks asked for; the assets heard of by kind (`byKind`: active, failed, changed,
@@ -310,8 +311,8 @@ the selected events and the last copy), `heuristics` (the scene's LOD heuristics
 `3D View input to frame ms`. The editor's frame is zones too: `EditorUpdate` with a zone per thing it polls (`SessionUpdate`, `ViewsUpdate`, `ViewPaneUpdate`,
 `ControlsUpdate`, `AssetsUpdate`, `ConsoleUpdate`, `ProcessesUpdate`), and `EditorDraw` with `EditorToolbar` and a zone per pane (`PaneScene`, `PaneAssets`,
 …), inside the shell's (`src/appshell/README.md`). The editor idles as every tool in the shell does (`src/appshell/README.md`, "Idle"); it asks for frames at
-the display's rate while its view sends new ones and while the stage works (`Tool::wantsFrame`), so an active view is shown at the display's rate and an idle
-one costs the editor a few frames a second. The Processes pane marks the editor's row and the view's `idle` while they idle.
+the display's rate for 100 ms after each new frame from its view and while the stage works (`Tool::wantsFrame`), so a view rendering 10 frames a second or
+more is shown at the display's rate, a view capped at that rate (`view.vsync`) included, and an idle one costs the editor a few frames a second. The Processes pane marks the editor's row and the view's `idle` while they idle.
 
 ```sh
 ./ngen-cli introspect call editor prim.setTransform '{"prim": "/World/Cube", "translate": [0, 3, 0]}'

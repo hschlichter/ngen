@@ -76,6 +76,7 @@ struct RenderDebugSnapshot {
     RhiFormat swapchainFormat = RhiFormat::Undefined;
     uint32_t swapchainImages = 0;
     uint64_t swapchainRecreateFailures = 0;
+    bool swapchainVsync = false; // presents with vsync; a swapchain with no window never does
     uint32_t currentFrameContext = 0;
 
     // Scene

@@ -26,6 +26,9 @@ public:
     auto image(uint32_t index) -> RhiTexture* override { return images[index].texture; }
     auto colorFormat() -> RhiFormat override { return format; }
     auto resize(RhiExtent2D extent) -> void override;
+    // No display to wait for: a program paces its reads itself.
+    auto setVsync(bool) -> void override {}
+    auto vsync() const -> bool override { return false; }
 
     // RhiDevice::present for this swapchain.
     auto present(RhiSemaphore* waitSemaphore, uint32_t index) -> std::expected<void, RhiError>;
