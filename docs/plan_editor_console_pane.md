@@ -1,6 +1,6 @@
 # Editor Console pane: the log easier to read, and the command line a REPL
 
-**Status. Landed on the branch `editor-tools`.**
+**Status. Landed.** Built on the branch `editor-tools`, merged into main with it (#26).
 
 ## Current state
 - `EditorPanes::drawConsole` (`src/editor/editortoolpanes.cpp`) over `EditorConsole` (`editorconsole.*`): a toolbar of three checkboxes

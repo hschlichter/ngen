@@ -55,7 +55,8 @@ so uploading a scene stalled the GPU once per buffer. Making the cost visible at
 Nothing under `src/rhi/` includes SDL, GLFW, xlib, wayland or win32. A backend knows its graphics API and nothing
 else. Whoever owns the window fills in `RhiWindow` (`rhiwindow.h`): the instance extensions the window layer needs and
 a `createSurface` callback that receives and returns backend-native handles as opaque pointers. The header documents
-what each backend expects. ngen's SDL glue is a static function in `src/main.cpp`.
+what each backend expects. ngen-view's SDL glue is a static function in `src/apps/view.cpp` (`makeRhiWindowSdl`); the
+examples have their own (`src/rhi/examples/common/windowsdl.h`).
 
 Swapchain size is passed in (`createSwapchain(extent)`, `recreate(extent)`). The backend never asks the window.
 

@@ -1,6 +1,6 @@
 # Editor Changes and Layers panes: what Apply will do, and the layer stack as a stack
 
-**Status. Landed on the branch `editor-tools`.**
+**Status. Landed.** Built on the branch `editor-tools`, merged into main with it (#26).
 
 ## Current state
 - Changes (`EditorPanes::drawChanges`): a line "N edits not applied" with Apply and Discard, then a three-column table: the prim's full path

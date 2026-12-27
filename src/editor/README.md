@@ -1,8 +1,9 @@
 # Editor
 
-`ngen-editor`, the USD editor: its own process, which holds the scene as an OpenUSD stage, edits it with undo, and saves it. The view it hosts
-shows an edit once its layer is saved and repacked. ngen-view links no OpenUSD, edits nothing of the scene and knows nothing of an editor (`src/view/README.md`); USD lives here. The program's `main` is `src/apps/editor.cpp`; it runs in the app shell
-(`src/appshell/README.md`), which gives it the window, the panes and their layout, `--script`, screenshots and the `app.*` methods.
+`ngen-editor`, the USD editor: its own process, which holds the scene as an OpenUSD stage, edits it with undo, and saves it. The view it hosts shows an edit
+once its layer is saved and repacked. ngen-view links no OpenUSD, edits nothing of the scene and knows nothing of an editor (`src/view/README.md`); USD lives
+here. The program's `main` is `src/apps/editor.cpp`; it runs in the app shell (`src/appshell/README.md`), which gives it the window, the panes and their
+layout, `--script`, screenshots and the `app.*` methods.
 
 Its 3D View pane is an ngen-view running as a process of its own (`--host`), whose frames reach the editor as pixels in shared memory ("The
 3D View", below). The editor starts it; like any view, it needs the asset server running in the directory ("The asset server", below). If
@@ -18,7 +19,7 @@ the view crashes, the editor stands: the pane keeps the last frame, dimmed, with
 
 | File | What |
 |---|---|
-| `editorstage.*` | `EditorStage`: the stage, opened and its payloads loaded on a thread of its own, its layer stack and edit target, prims by path, local transforms and visibility authored into the edit target, a prim's specs in a layer captured and put back (for undo), the edits layer (made, its opinions listed, applied and discarded), saving. The only file that includes OpenUSD; it builds as C++20, as OpenUSD's headers require, and its header has no USD types |
+| `editorstage.*` | `EditorStage`: the stage, opened and its payloads loaded on a thread of its own, its layer stack and edit target, prims by path, local transforms and visibility authored into the edit target, a prim's specs in a layer captured and put back (for undo), the edits layer (made, its opinions listed, applied and discarded), saving. With `usddiagnostics.cpp`, the only file that includes OpenUSD; both build as C++20, as OpenUSD's headers require, and their headers have no USD types |
 | `editorsession.*` | `EditorSession`: the stage, the undo history (Apply and Discard among its edits), the selection, autosave, the pending opinions, the calls queued while the stage is busy, the previews for the views. The panes and the RPC methods call the same functions |
 | `editorcommands.*` | the RPC methods, console commands and the `editor` and `history` records |
 | `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them; calls to a view, with or without an answer |
@@ -37,7 +38,7 @@ the view crashes, the editor stands: the pane keeps the last frame, dimmed, with
 
 ![The editor's processes: ngen-editor holds the OpenUSD stage (EditorStage), the edits and undo (EditorSession), the panes and the 3D View pane; it saves the edits layer and the scene's layers to disk; it calls the hosted ngen-view (view.select, view.setLocalTransform, view.host.input, cvar.set) and gets its notifications (view.selection.changed, view.gizmo.released); the view's offscreen frames reach the 3D View pane through shared frames, a memfd with a header and three slots; the asset server sees the layers change, repacks them and sends the packs to the view, and tells the editor each asset's steps](../../screenshots/editor_processes.svg)
 
-The editor is one of the processes of ADR 34: it owns the authoring state, the USD stage, and nothing it holds lives in a view. An edit goes
+The editor is a process of its own: it owns the authoring state, the USD stage, and nothing it holds lives in a view. An edit goes
 from the editor to the views through files and the asset server, not through a channel of its own:
 
 1. the editor authors the edit into the edits layer (below) and, with autosave, saves it: a small file, saved in under a millisecond;
@@ -177,11 +178,11 @@ An edit is one of:
   the same matrix, read back to check; else as one matrix op;
 - **a prim's visibility**: `inherited` or `invisible`.
 
-Each is one entry in the history (100 deep), as are Apply and Discard (each with the opinions it moved or dropped and the layers it wrote): the prim, the layer it was authored into, the value before and after, and that layer's specs for
-the prim (and everything under it) before and after the edit, copied into anonymous layers (`captureSpecs`). Undo puts the specs from before
-back into that layer, whatever the edit target is now, and removes what the edit created: an opinion it added, and the `over`s it made above
-the prim when the layer had none. Redo puts the specs from after back. So undo leaves the layer exactly as it was, byte for byte once saved, not
-with the old value authored over it. A new edit clears the redo entries.
+Each is one entry in the history (100 deep), as are Apply and Discard (each with the opinions it moved or dropped and the layers it wrote): the prim, the
+layer it was authored into, the value before and after, and that layer's specs for the prim (and everything under it) before and after the edit, copied into
+anonymous layers (`captureSpecs`). Undo puts the specs from before back into that layer, whatever the edit target is now, and removes what the edit created:
+an opinion it added, and the `over`s it made above the prim when the layer had none. Redo puts the specs from after back. So undo leaves the layer exactly as
+it was, byte for byte once saved, not with the old value authored over it. A new edit clears the redo entries.
 
 **Autosave** (on by default): an edit, undo or redo saves the layer it wrote at once (the edits layer on the main thread, any other on the
 stage's thread), so every view shows it about 100 ms later, once the layer is repacked. Autosave never applies: the edits stay in the edits
@@ -263,11 +264,6 @@ command:
 | `scene.filter {text}` | `filter <text>` | set the Scene pane's filter to what `scene.find` finds; empty shows the whole tree. The `editor` record has `filter` and `filterMatches` |
 | `selection.set {prim}` | `select <prim>` | select; answers what was selected |
 | `edit.undo`, `edit.redo` | `undo`, `redo` | answer the edit undone or redone |
-
-The edits, `selection.set`, `prim.load` and undo and redo answer `{queued: true, loading}` instead when the stage is busy or the prim is inside
-a payload not loaded: the call is made once the stage is back, and the log says how it went. While the stage is busy, `prim.get`,
-`prim.children` and `scene.find` fail saying so, and `scene.pending` answers the opinions as the editor last read them. An edit's autosave of a
-scene's own layer starts on the stage's thread once the frame's calls are answered, so an edit's answer reads the stage as the edit left it.
 | `viewpane.reconnect` | `view-reconnect` | start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame |
 | `viewpane.disconnect` | `view-disconnect` | stop the 3D View pane's view and start none until `viewpane.reconnect`; the last frame stays, dimmed |
 | `viewpane.resize {width, height}` | `view-resize <w> <h>` | the size the view renders at, in pixels, for a script; `0 0` follows the pane again |
@@ -278,35 +274,37 @@ scene's own layer starts on the stage's thread once the frame's calls are answer
 | `editor.console {line}` | | runs a console line as the Console pane's command line does; its answer is logged (`ConsoleAnswered`), not returned |
 | `console.view {editor?, view?, asset?, info?, warnings?, errors?, connections?, text?, follow?, details?, detailsHeight?, select?, copy?}` | `console-view key=value,...` | sets what the Console pane shows as its chips, filter, details button and splitter do, selects rows (`[first, last]`, negative from the last) and copies them (`lines`, `json`); the pane does it at its next frame |
 
+The edits, `selection.set`, `prim.load` and undo and redo answer `{queued: true, loading}` instead when the stage is busy or the prim is inside
+a payload not loaded: the call is made once the stage is back, and the log says how it went. While the stage is busy, `prim.get`,
+`prim.children` and `scene.find` fail saying so, and `scene.pending` answers the opinions as the editor last read them. An edit's autosave of a
+scene's own layer starts on the stage's thread once the frame's calls are answered, so an edit's answer reads the stage as the edit left it.
+
 The shell adds `app.window`, `app.pane`, `app.layout.reset`, `app.screenshot`, `app.history.back`, `app.history.forward` and
 `introspect.record` (`record <name> <file>`), as every tool has them.
 
-Records: `editor` (scene, its edits layer and the scene the views open (`editsLayer`, `viewScene`), the opinions not applied (`pending`) and
-stale (`stale`), open, what runs on the stage's thread and for how long (`busy`, `busyMs`), the calls queued, layers with dirty, edit
-target, whether each is in the layer stack and which is the edits layer (`edits`), its nesting (`depth`, `parent`) and the opinions Apply
-moves into it (`pending`), autosave, selection, history depth, saves, views attached with the selections and previews
-sent and the selections and gizmo releases received), `history` (each entry's kind, prim, layer and path in it, the attribute or variant set, before and after; an apply's or a discard's opinions and layers written), and `viewpane`: the pane's view (state, pid, how the last one ended, its last line if it never
-attached, the starts, its log), the shared frames (generation, bytes, largest size), the frame shown (its seq, frame, size, camera, the input
-it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown, skipped and refused (a size that doesn't fit the shared
-frames, logged once as `ViewFrameRefused`), input events sent, the pane's size
-and a size fixed by `viewpane.resize`, and the camera a new view starts at; `hostedview` (what the editor sets and reads of the 3D View's view:
-its pid, the tool, its windows open, its status, the calls sent and failed), `assetserver` (the link to the
-asset server: connected, pid, `startedPid` when the editor started it and `startError` when that failed, tasks running and queued, packer
-runs, repacks asked for; the assets heard of by kind (`byKind`: active, failed,
-changed, packed, cached), the steps received on `asset.activity`, the newest `seq` and the record's; `pane`: the tab, the kinds shown, the filter,
-the selected asset, the details and their height, the rows shown), `console` (the
-Console pane's lines kept, the editor's events it missed, the commands run, its subscriptions to the hosted view and the asset server, and
-`pane`: the chips and filter, follow, whether the details are open and their height, the rows shown and selected, the selected events and the last copy),
-`heuristics` (the scene's LOD heuristics as the LOD and Streaming panes list them, and how long reading them took) and `processes` (the
-Processes pane's rows: each process's kind, pid, label, state and why it doesn't run, name, uptime, `cpuPercent`, `residentBytes`, `gpuPercent`,
-`vramBytes`, `gttBytes`, a packer's `parent`, `program` and `runningMs`; the machine's; how many samples were taken and the last one's time, `sampleMs`). How the pane keeps up is in the profiler's records (`zones`,
-`plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and `3D View input to frame ms`. The editor's frame is zones too:
-`EditorUpdate` with a zone per thing it polls (`SessionUpdate`, `ViewsUpdate`, `ViewPaneUpdate`, `ControlsUpdate`, `AssetsUpdate`,
-`ConsoleUpdate`, `ProcessesUpdate`), and `EditorDraw` with `EditorToolbar` and a zone per pane (`PaneScene`, `PaneAssets`, …), inside the
-shell's (`src/appshell/README.md`). The editor idles as every tool in the shell does (`src/appshell/README.md`, "Idle"); it asks for
-frames at the display's rate while its view sends new ones and while the stage works (`Tool::wantsFrame`), so an active view is shown at
-the display's rate and an idle one costs the editor a few frames a second. The Processes pane marks the editor's row and the view's `idle`
-while they idle.
+Records: `editor` (scene, its edits layer and the scene the views open (`editsLayer`, `viewScene`), the opinions not applied (`pending`) and stale (`stale`),
+open, what runs on the stage's thread and for how long (`busy`, `busyMs`), the calls queued, layers with dirty, edit target, whether each is in the layer
+stack and which is the edits layer (`edits`), its nesting (`depth`, `parent`) and the opinions Apply moves into it (`pending`), autosave, selection, history
+depth, saves, views attached with the selections and previews sent and the selections and gizmo releases received), `history` (each entry's kind, prim, layer
+and path in it, the attribute or variant set, before and after; an apply's or a discard's opinions and layers written), and `viewpane`: the pane's view
+(state, pid, how the last one ended, its last line if it never attached, the starts, its log), the shared frames (generation, bytes, largest size), the frame
+shown (its seq, frame, size, camera, the input it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown, skipped and
+refused (a size that doesn't fit the shared frames, logged once as `ViewFrameRefused`), input events sent, the pane's size and a size fixed by
+`viewpane.resize`, and the camera a new view starts at; `hostedview` (what the editor sets and reads of the 3D View's view: its pid, the tool, its windows
+open, its status, the calls sent and failed), `assetserver` (the link to the asset server: connected, pid, `startedPid` when the editor started it and
+`startError` when that failed, tasks running and queued, packer runs, repacks asked for; the assets heard of by kind (`byKind`: active, failed, changed,
+packed, cached), the steps received on `asset.activity`, the newest `seq` and the record's; `pane`: the tab, the kinds shown, the filter, the selected asset,
+the details and their height, the rows shown), `console` (the Console pane's lines kept, the editor's events it missed, the commands run, its subscriptions to
+the hosted view and the asset server, and `pane`: the chips and filter, follow, whether the details are open and their height, the rows shown and selected,
+the selected events and the last copy), `heuristics` (the scene's LOD heuristics as the LOD and Streaming panes list them, and how long reading them took) and
+`processes` (the Processes pane's rows: each process's kind, pid, label, state and why it doesn't run, name, uptime, `cpuPercent`, `residentBytes`,
+`gpuPercent`, `vramBytes`, `gttBytes`, a packer's `parent`, `program` and `runningMs`; the machine's; how many samples were taken and the last one's time,
+`sampleMs`). How the pane keeps up is in the profiler's records (`zones`, `plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and
+`3D View input to frame ms`. The editor's frame is zones too: `EditorUpdate` with a zone per thing it polls (`SessionUpdate`, `ViewsUpdate`, `ViewPaneUpdate`,
+`ControlsUpdate`, `AssetsUpdate`, `ConsoleUpdate`, `ProcessesUpdate`), and `EditorDraw` with `EditorToolbar` and a zone per pane (`PaneScene`, `PaneAssets`,
+…), inside the shell's (`src/appshell/README.md`). The editor idles as every tool in the shell does (`src/appshell/README.md`, "Idle"); it asks for frames at
+the display's rate while its view sends new ones and while the stage works (`Tool::wantsFrame`), so an active view is shown at the display's rate and an idle
+one costs the editor a few frames a second. The Processes pane marks the editor's row and the view's `idle` while they idle.
 
 ```sh
 ./ngen-cli introspect call editor prim.setTransform '{"prim": "/World/Cube", "translate": [0, 3, 0]}'
@@ -314,18 +312,19 @@ while they idle.
 ./ngen-cli introspect get editor editor
 ```
 
-The log (category `Editor`): `EditsLayerMade`, `EditorSceneOpened` (with its edits layer), `PayloadLoaded` and `PayloadUnloaded` (each with its time), `EditQueued`, `EditAuthored`,
-`EditUndone`, `EditRedone` (each with its kind and its time, `ms`, of which `captureMs` the undo snapshots), `LayerSaved` (with its time), `EditsApplied` and `EditsDiscarded` (the opinions, the layers written, the time), `LayersSaved` (saved on the
-stage's thread, with its time),
+The log (category `Editor`): `EditsLayerMade`, `EditorSceneOpened` (with its edits layer), `PayloadLoaded` and `PayloadUnloaded` (each with its time),
+`EditQueued`, `EditAuthored`, `EditUndone`, `EditRedone` (each with its kind and its time, `ms`, of which `captureMs` the undo snapshots), `LayerSaved` (with
+its time), `EditsApplied` and `EditsDiscarded` (the opinions, the layers written, the time), `LayersSaved` (saved on the stage's thread, with its time),
 `AutosaveChanged`, `SelectionChanged`, `ViewConnected`, `ViewSubscribed`, `ViewDetached`, `ToolChanged`, `AssetServerConnected`, `RepackRequested`,
-`ConsoleCommand` (a line run from the Console, `> line`), `ConsoleAnswered` (its answer; an error when it failed; both with the command's
-number, `command`); warnings
-`EditFailed`, `ApplyFailed` (the field that would compose differently, or the opinion that can't move), `DiscardFailed`, `SaveFailed`, `QueuedCallFailed`, `ViewUnreachable`, `ViewSubscribeFailed`, `ViewSelectFailed`, `ViewSelectionRefused`, `ViewReleaseInvalid`,
-`ViewReleaseRefused`, `ViewPreviewFailed`, `AssetServerLost`, `RepackFailed`; errors `EditorSceneOpenFailed`,
-`LayerSaveFailed`, and OpenUSD's own (`UsdError`, `UsdWarning`). The 3D View pane adds `ViewStarted`, `HostedViewAttached`, `ViewStopRequested`,
-`ViewKilled`, `ViewStopped` (a warning when the view ended badly), the warning `ViewCallFailed` (a call to a view failed), and the errors
-`ViewStartFailed` and `ViewTextureFailed`. The view's side is `RpcSubscribed` (category `Engine`) and `LocalOpinionsDropped` (category
-`Scene`), its `notices` record and `rpc.subscriptions`.
+`ConsoleCommand` (a line run from the Console, `> line`), `ConsoleAnswered` (its answer; an error when it failed; both with the command's number, `command`);
+warnings `EditFailed`, `ApplyFailed` (the field that would compose differently, or the opinion that can't move), `DiscardFailed`, `SaveFailed`,
+`QueuedCallFailed`, `ViewUnreachable`, `ViewSubscribeFailed`, `ViewSelectFailed`, `ViewSelectionRefused`, `ViewReleaseInvalid`, `ViewReleaseRefused`,
+`ViewPreviewFailed`, `AssetServerLost`, `RepackFailed`; errors `EditorSceneOpenFailed`, `LayerSaveFailed`, `AssetServerStartFailed` (no asset server runs in
+the directory and the editor can't start one), and OpenUSD's own (`UsdError`, `UsdWarning`, `UsdFatalError`, and `UsdStatus`, its status messages); the
+warning `AssetActivityRefused` (the asset server refused `asset.activity`). The 3D View pane adds `ViewStarted`, `HostedViewAttached`, `ViewStopRequested`,
+`ViewKilled`, `ViewStopped` (a warning when the view ended badly), the warning `ViewCallFailed` (a call to a view failed), and the errors `ViewStartFailed`
+and `ViewTextureFailed`. The view's side is `RpcSubscribed` (category `Engine`) and `LocalOpinionsDropped` (category `Scene`), its `notices` record and
+`rpc.subscriptions`.
 
 ## The panes
 
@@ -339,23 +338,25 @@ the shortcuts. The view keeps what acts on the picture: flying, picking, the giz
 
 - **Menu bar**: File (Open, Save, Apply edits, Discard edits, Autosave, Quit), Edit (Undo, Redo, Deselect, Frame Selected, Frame Scene), Window (every pane, and Reset
   Layout). It holds what the editor does; what the view does is on the 3D View's line.
-- **Toolbar**: back and forward through the selections (the shell's arrows, Alt+Left and Alt+Right), the gizmo tool (Select, Move, Rotate,
-  Scale, as icon buttons with their names as tooltips; the tool in use drawn pressed), Undo, Redo, Save, a chip counting the edits not applied (a click opens Changes), the scene and its edit target when that isn't the edits layer (or what runs on the stage's thread), and the views attached (hover for each); at
-  the right, the asset server: a dim chip while idle, `packing N · M queued` in the changed colour while it packs, red while the editor
-  isn't connected (hover for its pid, port and packer runs; a click opens Assets). The panes open and close from the Window menu. Ctrl+S, Ctrl+Z, Ctrl+Y and Esc work while no field has the keyboard.
-- **3D View**: the hosted view's newest frame, framed in its colour. Its line, the view's toolbar: three icon buttons, each a popup, then the
-  view's pid (hover for the frame's size and number), its numbers as its own status bar has them (`view.status`: frame rate and time,
-  GPU time, triangles drawn of the scene's, the camera's speed, CPU and GPU memory, its assets with those in flight and failed), each
-  opening the view's window that shows it in full (Performance, Culling, Camera, Memory, Assets) and dropped from the right behind `...`
-  when the pane is narrow, and, at the right, *Disconnect* (a plug pulled from its socket) while a view runs or starts, *Reconnect* (a circular arrow) once none does. **Windows** (two windows): the view's debugging windows by the menu
-  they are in there (`view.ui.windows`), ticked while open, drawn in its frame. **Overlays** (stacked layers): the cvars that switch what the
-  view draws over the picture, under Scene (guides, proxies), Helpers (grid, origin, gizmos, bounds, cull results, cascade frusta), LOD and
-  Streaming (the tools' labels, heuristics and radii) and Frame (the budget, the G-buffer and shadow strips), each with its description as
-  the tooltip, and *Defaults*. **View Mode** (a half-lit sphere): `render.view.mode` and `render.view.debug` by their choices' labels (the
-  `labels` `cvar.get` gives an enum cvar), anti-aliasing and the depth prepass. A button is drawn pressed while a window is open, or an overlay or the shading is not its default. The editor reads
-  every cvar of the view twice a second (`cvar.get`) and sets them with `cvar.set`; the icons are `uiwidgets::Icon`, drawn as shapes. The mouse over the image and the keys while the
-  pane has focus go to the view: fly with the right button and WASD, click to pick, the gizmos. A size fixed by `viewpane.resize` is fitted
-  into the pane, its aspect kept.
+- **Toolbar**: back and forward through the selections (the shell's arrows, Alt+Left and Alt+Right), the gizmo tool (Select, Move, Rotate, Scale, as icon
+  buttons with their names as tooltips; the tool in use drawn pressed), Undo, Redo, Save, a chip counting the edits not applied (a click opens Changes), the
+  scene and its edit target when that isn't the edits layer (or what runs on the stage's thread), and the views attached (hover for each); at the right, the
+  asset server: a dim chip while idle, `packing N · M queued` in the changed colour while it packs, red while the editor isn't connected (hover for its pid,
+  port and packer runs; a click opens Assets). The panes open and close from the Window menu. Ctrl+S, Ctrl+Z, Ctrl+Y and Esc work while no field has the
+  keyboard.
+- **3D View**: the hosted view's newest frame, framed in its colour. Its line, the view's toolbar: three icon buttons, each a popup, then the view's pid
+  (hover for the frame's size and number), its numbers as its own status bar has them (`view.status`: frame rate and time, GPU time, triangles drawn of the
+  scene's, the camera's speed, CPU and GPU memory, its assets with those in flight and failed), each opening the view's window that shows it in full
+  (Performance, Culling, Camera, Memory, Assets) and dropped from the right behind `...` when the pane is narrow, and, at the right, *Disconnect* (a plug
+  pulled from its socket) while a view runs or starts, *Reconnect* (a circular arrow) once none does. **Windows** (two windows): the view's debugging windows
+  by the menu they are in there (`view.ui.windows`), ticked while open, drawn in its frame. **Overlays** (stacked layers): the cvars that switch what the view
+  draws over the picture, under Scene (guides, proxies), Helpers (grid, origin, gizmos, bounds, cull results, cascade frusta), LOD and Streaming (the tools'
+  labels, heuristics and radii) and Frame (the budget, the G-buffer and shadow strips), each with its description as the tooltip, and *Defaults*. **View
+  Mode** (a half-lit sphere): `render.view.mode` and `render.view.debug` by their choices' labels (the `labels` `cvar.get` gives an enum cvar), anti-aliasing
+  and the depth prepass. A button is drawn pressed while a window is open, or an overlay or the shading is not its default. The editor reads every cvar of the
+  view twice a second (`cvar.get`) and sets them with `cvar.set`; the icons are `uiwidgets::Icon`, drawn as shapes. The mouse over the image and the keys
+  while the pane has focus go to the view: fly with the right button and WASD, click to pick, the gizmos. A size fixed by `viewpane.resize` is fitted into the
+  pane, its aspect kept.
 - **Scene**: a filter line over the prim tree (`scene.filter`: the matches and the prims above them, opened down to them, those above
   dimmed). The tree is a table, a prim a row: its kind's icon in its kind's colour (groups, geometry, point instancers, shading, lights,
   cameras, LOD heuristics), its name, its children's count while closed, and chips for its composition: `inst` (an instance), `ref`
@@ -413,13 +414,12 @@ Every tool that changes the scene or manages the project is a pane of the editor
   each step an asset takes there reaches the pane as it happens (`src/asset/README.md`, "Each asset's steps"). Its line: the server (pid,
   port, packing or idle, packer runs: its `status`) and a chip per connected client that named itself, with the assets it received and those
   waiting to stream to it (its `clients`, both read twice a second). Two tabs:
-  - **Activity**: every asset the server has been asked for since it started, one row each, newest step first: its id (a sub-asset's file dim
-    before its `#path`), its state as a chip (in progress in blue, sent and packed green, from the cache and held grey, failed red, changed
-    amber), its last pack (`packed 62 ms`, `from cache`, `failed`), its client, its size and how long ago. A row that took a step in the last
-    second is tinted, fading; the order holds while the mouse is over the list, so a row doesn't move from under a click, and assets new since
-    go on top. The order, the counts and the rows are made again only when an asset takes a step or the filters change
-    (`EditorAssets::generation`), not each frame. Chips with counts show or hide each kind (in progress, failed, changed, packed, from the cache); a filter matches ids, case
-    ignored. A right click repacks an asset or copies its id.
+  - **Activity**: every asset the server has been asked for since it started, one row each, newest step first: its id (a sub-asset's file dim before its
+    `#path`), its state as a chip (in progress in blue, sent and packed green, from the cache and held grey, failed red, changed amber), its last pack
+    (`packed 62 ms`, `from cache`, `failed`), its client, its size and how long ago. A row that took a step in the last second is tinted, fading; the order
+    holds while the mouse is over the list, so a row doesn't move from under a click, and assets new since go on top. The order, the counts and the rows are
+    made again only when an asset takes a step or the filters change (`EditorAssets::generation`), not each frame. Chips with counts show or hide each kind
+    (in progress, failed, changed, packed, from the cache); a filter matches ids, case ignored. A right click repacks an asset or copies its id.
   - **Cache**: the packed files (the server's `cache`, read every two seconds while shown): id, packer, size, inputs, sub-assets.
 
   A selected asset's details sit under a splitter, as the Console's: its state and packer, *Repack* and *Copy id*, its packed file's size and
@@ -427,34 +427,30 @@ Every tool that changes the scene or manages the project is a pane of the editor
   (the packer, the time and hash, the bytes, the error, the files changed). The server's log is in the Console. A repack is a forced
   `asset.request` holding the asset's last hash, so no bytes come back to the editor; every client holding the asset is sent it if it changed.
   The view keeps its Assets window, on its own client's requests.
-- **Console**: the log of the editor (read from its ring), the hosted view and the asset server (each subscribed to with `log.subscribe`, again
-  after a restart from the last event received) as one list in time order (`EditorConsole`, 20,000 lines kept). The toolbar's chips show or
-  hide a process's lines (each in its colour, with its pid, dim while not connected), each severity's (with their counts), and the
-  connection events (`RpcConnected`, `RpcDisconnected`: hidden unless on, since every call an agent makes adds a pair); a filter matches
-  text, category, type, name and a command's answer, case ignored; Follow keeps to the newest line (scrolling up or a click on a row stops it,
-  scrolling back to the bottom starts it again, and a button over the list's bottom counts the lines that came since), Details opens or
-  closes the details under the list, Clear empties the list. The lines are monospace rows with aligned columns: the time,
-  the process in its colour, a mark for a warning or an error, the type, the text. A command is `> line` in the accent with its answer under
-  it (a long JSON answer indented over up to 20 rows, an error in red), marked as its answer is. Rows select as in a text view (drag,
-  Shift-click; Ctrl+C or the right click's menu copies them as shown, or the events as JSON); the details under the list, in a framed panel
-  below a splitter, show one selected line's time with the date, process, severity, category and type, name and fields (with a hint
-  while nothing is selected, so a click never moves the list); dragging the splitter resizes the panel (the list keeps four rows), a
-  double click gives it its first height, its cross closes it. Under that a command line (`>`) runs the editor's console
-  commands, as a `--script` line does: Tab completes a command's name, a list over the line names those that match and the method each
-  calls, Up and Down go through those run, Escape clears it; the line and its answer are logged, so they are in the list and in
-  `ngen-cli introspect log`. `console.view` sets the chips and the filter, selects rows and copies them, for an agent. The view's console commands are not reachable from it:
-  the view has no method that runs one.
-- **Processes**: what runs of ngen around the editor, and what each costs (`EditorProcesses`). Its line is the machine's: CPU as cores' worth
-  busy of the cores there are, memory in use, the GPU's busy percentage, VRAM and GTT used of their size. Then a row per process: the
-  program in its kind's colour (the view teal, the asset server and its packers violet) with its label (the view's scene, the server's
-  variant, a packer's asset; in full in the tooltip, with the server's packer runs and their CPU time), pid, state as a chip (running,
-  starting, not running, disconnected, restarting, exited, failed to start, not started; a packer's time so far), uptime, CPU % and GPU % each with a minute of history as a graph,
-  resident memory, and GPU memory (VRAM and GTT, split in the tooltip). The editor, its 3D View's view and the asset server are listed when
-  they don't run, dimmed, with why: the view's exit (a crash's signal), *disconnected by the editor*, its start's error or the asset server
-  it waits for, the asset server's connection error. The packers the
-  asset server runs now sit under it (its `status` record's `packers`), and every other process with an endpoint in the directory's
-  `.ngen-discovery` (ngen-code, ngen-introspect) is listed while it runs. A click on the view's row focuses the 3D View, on the asset
-  server's opens Assets; a right click copies a pid.
+- **Console**: the log of the editor (read from its ring), the hosted view and the asset server (each subscribed to with `log.subscribe`, again after a
+  restart from the last event received) as one list in time order (`EditorConsole`, 20,000 lines kept). The toolbar's chips show or hide a process's lines
+  (each in its colour, with its pid, dim while not connected), each severity's (with their counts), and the connection events (`RpcConnected`,
+  `RpcDisconnected`: hidden unless on, since every call an agent makes adds a pair); a filter matches text, category, type, name and a command's answer, case
+  ignored; Follow keeps to the newest line (scrolling up or a click on a row stops it, scrolling back to the bottom starts it again, and a button over the
+  list's bottom counts the lines that came since), Details opens or closes the details under the list, Clear empties the list. The lines are monospace rows
+  with aligned columns: the time, the process in its colour, a mark for a warning or an error, the type, the text. A command is `> line` in the accent with
+  its answer under it (a long JSON answer indented over up to 20 rows, an error in red), marked as its answer is. Rows select as in a text view (drag,
+  Shift-click; Ctrl+C or the right click's menu copies them as shown, or the events as JSON); the details under the list, in a framed panel below a splitter,
+  show one selected line's time with the date, process, severity, category and type, name and fields (with a hint while nothing is selected, so a click never
+  moves the list); dragging the splitter resizes the panel (the list keeps four rows), a double click gives it its first height, its cross closes it. Under
+  that a command line (`>`) runs the editor's console commands, as a `--script` line does: Tab completes a command's name, a list over the line names those
+  that match and the method each calls, Up and Down go through those run, Escape clears it; the line and its answer are logged, so they are in the list and in
+  `ngen-cli introspect log`. `console.view` sets the chips and the filter, selects rows and copies them, for an agent. The view's console commands are not
+  reachable from it: the view has no method that runs one.
+- **Processes**: what runs of ngen around the editor, and what each costs (`EditorProcesses`). Its line is the machine's: CPU as cores' worth busy of the
+  cores there are, memory in use, the GPU's busy percentage, VRAM and GTT used of their size. Then a row per process: the program in its kind's colour (the
+  view teal, the asset server and its packers violet) with its label (the view's scene, the server's variant, a packer's asset; in full in the tooltip, with
+  the server's packer runs and their CPU time), pid, state as a chip (running, starting, not running, disconnected, restarting, exited, failed to start, not
+  started; a packer's time so far), uptime, CPU % and GPU % each with a minute of history as a graph, resident memory, and GPU memory (VRAM and GTT, split in
+  the tooltip). The editor, its 3D View's view and the asset server are listed when they don't run, dimmed, with why: the view's exit (a crash's signal),
+  *disconnected by the editor*, its start's error or the asset server it waits for, the asset server's connection error. The packers the asset server runs now
+  sit under it (its `status` record's `packers`), and every other process with an endpoint in the directory's `.ngen-discovery` (ngen-code, ngen-introspect)
+  is listed while it runs. A click on the view's row focuses the 3D View, on the asset server's opens Assets; a right click copies a pid.
 
   The numbers are read from outside, by pid (`src/procstat/README.md`): a process does nothing for them, so one that hangs is measured the
   same. CPU % is per core (one core busy is 100%). The editor's main thread gathers what it knows (the view's process, the asset server's
@@ -477,5 +473,4 @@ The layout is kept in `.ngen-editor/layout.ini` (or `--layout=PATH`; none for a 
   (the editor makes none).
 - The LOD and Streaming panes list the heuristics in what the editor has loaded, not in what the view streams.
 - File > Open takes a typed path; there is no file browser.
-- A GPU reset takes the editor's device too: the editor saves its edited layers and quits (`EditorDeviceLost`).
 - A drag isn't shown in other views until it is released and saved.

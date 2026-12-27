@@ -4,7 +4,7 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted (on the branch `editor-tools`, to be tried before it is merged)
+Accepted
 
 Supersedes the view-side *Author* flow of [ADR 101](0101_editor_authors_attributes_where_their_strongest_opinion_is.md): the view no longer
 keeps per-root LOD overrides or sends them to the editor. ADR 101's rule, an attribute is authored where its strongest opinion is, stays.
@@ -19,7 +19,7 @@ code existed only to carry tuning from the view to the editor. [plan_editor_tool
 
 ## Decision
 
-Decided by Henrik on 2026-12-22, as recommended, on a branch to see how it feels.
+Decided by Henrik on 2026-12-22, as recommended, on a branch to see how it feels; merged into main with the branch.
 
 - **The rule: inside the 3D View's image is the running engine, for debugging; outside it is the editor**, which edits the scene and manages
   the project. Every tool that changes the scene is an editor pane: LOD and Streaming (the scene's heuristics, edited as attributes),
@@ -49,7 +49,7 @@ Decided by Henrik on 2026-12-22, as recommended, on a branch to see how it feels
 
 ## Verification
 
-- Editor: `EditorStage::heuristics`, `EditorPanes::drawHeuristics`, `drawCamera`, `drawAssets`, `drawMenuBar`, `drawStatusLine`
+- Editor: `EditorStage::heuristics`, `EditorPanes::drawHeuristics`, `drawCamera`, `drawAssets`, `drawMenuBar`, `drawViewStatus`
   (`src/editor/editorpanes.cpp`, `editortoolpanes.cpp`); `ViewControls`, `EditorAssets`; `registerEditorToolCommands`.
 - Asset server: `AssetServer::packsRecord`, `taskState`.
 - View: see `src/view/README.md` and `src/tools/README.md` for `view.gizmo.tool`, `view.ui.windows`, `view.ui.window`, `view.status`,

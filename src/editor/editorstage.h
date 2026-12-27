@@ -20,8 +20,8 @@
 // Opening a scene and loading or unloading payloads run on a thread of their own, which holds the stage while it works: every reader on the
 // main thread sees no stage meanwhile (busy() says what runs), and poll() takes it back. Nothing reads the stage while USD changes it.
 //
-// The only file that includes OpenUSD is editorstage.cpp, which builds as C++20 as OpenUSD's headers require; this header has no USD types,
-// so the rest of the editor builds as C++23. Prims are named by their full path.
+// The only files that include OpenUSD are editorstage.cpp and usddiagnostics.cpp, which build as C++20 as OpenUSD's headers require; their
+// headers have no USD types, so the rest of the editor builds as C++23. Prims are named by their full path.
 
 struct EditorLayer {
     std::string identifier; // as USD names it: the file's absolute path

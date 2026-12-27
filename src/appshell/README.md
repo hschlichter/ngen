@@ -4,9 +4,9 @@
 the `--script` clock, screenshots, the panes and their layout kept between runs, and back and forward. A tool brings its data and its drawing.
 `ngen-code`, `ngen-introspect` and `ngen-editor` run in it; ngen-view keeps its own loop on the renderer.
 
-The shell draws through a backend. `WindowBackendSdl` draws with SDL's renderer, which needs no GPU device. A tool shows pixels it got from
-elsewhere as a texture the backend makes (`Shell::createTexture`): the editor's 3D View pane shows a hosted view's frames that way. The widgets a tool draws with (a canvas, a text view) are in [`src/uiwidgets`](../uiwidgets/README.md), and the look is in
-[`src/uistyle`](../uistyle/README.md).
+The shell draws through a backend. `WindowBackendSdl` draws with SDL's renderer, which needs no GPU device. A tool shows pixels it got from elsewhere as a
+texture the backend makes (`Shell::createTexture`): the editor's 3D View pane shows a hosted view's frames that way. The widgets a tool draws with (a canvas,
+a text view) are in [`src/uiwidgets`](../uiwidgets/README.md), and the look is in [`src/uistyle`](../uistyle/README.md).
 
 ## Rules
 
@@ -22,14 +22,16 @@ elsewhere as a texture the backend makes (`Shell::createTexture`): the editor's 
 
 ![One frame of the app shell, top to bottom: SDL's events; the endpoint's drain runs the RPC calls that arrived; Tool::update polls the tool's background work and says Starting, Ready or Failed; the script's commands due at this ready frame run; the backend and ImGui begin a frame; Tool::draw draws the main window and the panes through PaneSet::drawPane; PaneSet::endFrame notes which panes were drawn and docked; ImGui renders and the backend draws it; a requested screenshot is written; the frame is presented; and the ready frame counts up when the tool is ready and its clock runs. Before the first frame the shell starts SDL, ImGui, uistyle, the backend, the shared commands, the tool, the layout file and the endpoint; after the last it saves the layout and stops.](../../screenshots/appshell_frame.svg)
 
-**In the profiler** (`src/profile/README.md`) a frame is marked at the top of the loop, and its steps are zones on the Main track:
-`ShellIdle` (group Wait: the idle wait, "Idle" below), `ShellCalls` (the drain), `ShellNewFrame`, `ImGuiRender`, `ShellRender` (the backend drawing ImGui's lists) and `ShellPresent` (group Wait:
-it waits for the display's refresh while vsync holds it), with the tool's own zones inside `Tool::update` and `Tool::draw`. A tool's `zones`
+The diagram leaves out the wait at the top of the loop: while nothing holds the shell active it waits there, answering calls ("Idle", below).
+
+**In the profiler** (`src/profile/README.md`) a frame is marked at the top of the loop, and its steps are zones on the Main track: `ShellIdle` (group Wait:
+the idle wait, "Idle" below), `ShellCalls` (the drain), `ShellNewFrame`, `ImGuiRender`, `ShellRender` (the backend drawing ImGui's lists) and `ShellPresent`
+(group Wait: it waits for the display's refresh while vsync holds it), with the tool's own zones inside `Tool::update` and `Tool::draw`. A tool's `zones`
 record then says where a frame's time goes while it runs.
 
 A run starts the window and ImGui, then `Tool::start`, where the tool registers its methods, records, console commands and panes. The
-endpoint starts after that, so the first call finds everything registered. `Shell::run` returns 0, 1 when a screenshot failed or a scripted
-tool failed to start, or 3 for a bad script.
+endpoint starts after that, so the first call finds everything registered. `Shell::run` returns 0, 1 when the window or the backend can't be made
+(`WindowFailed`, logged), a screenshot failed or a scripted tool failed to start, or 3 for a bad script.
 
 ## A tool in the shell
 
@@ -87,7 +89,7 @@ What the shell gives a tool beside the panes:
 
 A pane is one of the tool's docked windows. `PaneDock` says where it docks when a layout is built: `Left` or `Right` (beside the centre, by its
 `extent` in pixels), `Centre`, or `Below` the first open pane named in `under`. Panes on the same side share a node as tabs, and so do Below
-panes with the same `under` (ngen-editor's LOD, Streaming and Assets under its 3D View); the first open one
+panes with the same `under` (ngen-editor's LOD, Streaming, Assets, Console and Processes under its 3D View); the first open one
 is in front, and `bringToFront` picks another. A pane closed and opened again docks where it was when it was closed docked. A pane with no open
 flag has no close button (ngen-code's canvas).
 
@@ -111,11 +113,11 @@ looked at input and its deadline, so the idle frames still come. A frame's own d
 too. `Shell::wake` ends the wait with a frame, from any thread (the `tool` reason; its event is told from a call's by its code). A scripted
 run (`--script`, `--frames`) isn't paced: its frames are its clock.
 
-`app.pacing {idleFps?, idleAfter?}` (console `pacing [<idle fps> [<idle after seconds>]]`) sets both, checking both before it sets either:
-0.1 to 240 frames a second, 0 never idles; 0 to 600 seconds.
-`app.window`'s `pacing` has the state (`active`, `idle`, `unpaced`), the last frame's reasons, the rates, the time since the last input, the
-frames active and idle, the frames each reason held, the waits' ends (`wakes`: input, call, tool, tick, and the wake events pushed) and the
-calls answered while idle (`idleCalls`), the waits they woke (`idleCallWakes`) and how many of those drew a frame (`idleCallsRendered`). The wait is the `ShellIdle` zone (group Wait).
+`app.pacing {idleFps?, idleAfter?}` (console `pacing [<idle fps> [<idle after seconds>]]`) sets both, checking both before it sets either: 0.1 to 240 frames a
+second, 0 never idles; 0 to 600 seconds. `app.window`'s `pacing` has the state (`active`, `idle`, `unpaced`), the last frame's reasons, the rates, the time
+since the last input, the frames active and idle, the frames each reason held, the waits' ends (`wakes`: input, call, tool, tick, and the wake events pushed)
+and the calls answered while idle (`idleCalls`), the waits they woke (`idleCallWakes`) and how many of those drew a frame (`idleCallsRendered`). The wait is
+the `ShellIdle` zone (group Wait).
 
 ## Records, methods and console commands
 
@@ -123,13 +125,13 @@ Every tool in the shell answers these, beside `rpc.describe`, `rpc.ping`, `rpc.v
 
 | Method | Console | What it does |
 |---|---|---|
-| record `app.window` | | the tool, the window's size, frames drawn and the last frame's time, the window as the OS has it (`focused`: it has the keyboard; `minimized`; `occluded`: hidden behind others), its `pacing` ("Idle", above), whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
+| record `app.window` | | the tool, the window's size, frames drawn and the last frame's time (`frames_drawn`, `frame_ms`), the window as the OS has it (`focused`: it has the keyboard; `minimized`; `occluded`: hidden behind others), its `pacing` ("Idle", above), whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
 | `app.pane {name, open?}` | `pane <name> [open\|close]` | shows or hides a pane; without `open`, toggles it. The console's name may have spaces (`pane 3D View open`). An unknown name fails and lists the panes |
 | `app.layout.reset` | `layout-reset` | builds the starting layout again |
 | `app.pacing {idleFps?, idleAfter?}` | `pacing [<idle fps> [<idle after seconds>]]` | sets how the shell idles ("Idle", above); answers `app.window`'s `pacing` |
 | `app.screenshot {path}` | `screenshot <path>` | writes the next frame as a PNG, and answers once it is written (or fails saying why it couldn't be) |
 | `app.history.back`, `app.history.forward` | `go-back`, `go-forward` | goes back or forward; fails when the tool keeps no history or there is nothing to go to |
-| `introspect.record {name, path?}` | `record <record> [path]` | appends `{record, frame, value}` to a file as one JSON line, or logs it |
+| `introspect.record {name, path?}` | `record <record> [path]` | appends `{record, requested_frame, frame, ts_ns, value}` to a file as one JSON line (`frame` the script's ready frame when the record was answered, `requested_frame` when it was asked for), or logs it |
 
 | Log event (category `Engine`) | When |
 |---|---|

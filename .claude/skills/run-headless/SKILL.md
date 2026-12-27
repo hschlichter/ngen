@@ -85,51 +85,72 @@ from `./ngen-cli introspect list`).
 
 - `--screenshot=PATH` writes the presented frame as PNG on the last frame of `--frames`; Read the PNG to see it. Screenshots leave the UI out
   (the menu bar, windows and the status bar, whose numbers change every run), so they compare byte for byte; `--show-ui` keeps it in.
-- `--view=lit|albedo|normals|depth|shadowfactor|shadowmap|shadowuv|worldpos|miplevel|cascades|lodlevel|hzb` (hzb: occlusion's depth pyramid at
-  the level `hzb-level <n>` sets, shaded as the depth view, dark red while occlusion is off; miplevel: red level 0 to white
-  level 7+; cascades: red, green, blue, yellow near to far; lodlevel: at half strength over the lit image, the drawn level of the nearest LOD root, red level 0,
-  orange 1, yellow 2, green 3, … white 7+ (an index within that root), or with `lod-show color depth` how many LOD roots deep it is (1 blue,
-  2 green, 3 orange, 4+ magenta), grey under none; shadowmap shows the cascade atlas), `--overlay=grid=on,aabbs=off,...`
-  (grid, origin, gizmo, aabbs, lightgizmos, buffer, shadow, aa), `--camera=x,y,z,yaw,pitch` or `--camera=/camera/prim` (a camera the scene authors; Caldera has 13 under `/cameras`; placed before the scene loads, so the scene first being ready is at that camera), `--camera-frame=scene|/prim` (what the camera frames while the scene arrives), `--select=/prim` (full path, instances expanded).
-- Records at a frame go to a file: a script line `120 record render /tmp/records.jsonl` appends the render debug record (meshes, textures,
-  passes with draw counters and GPU time, culled passes, draw log with prim paths) as one JSON line, `value` holding the record,
-  `requested_frame` the frame asked for and `frame` the frame it was ready (GPU readbacks take a few). Any record works: `render`, `memory`,
-  `counters`, `culling`, `scene`, `assets` (per asset: state, size, times), `lod` (every LOD root: levels and their payloads, heuristic, default, desired, drawn, loaded), `payloads` (every payload placement
-  reached: assets, loaded, extentsHint in world metres), `streaming` (residency: per streaming root `desired` and why, its streaming radii and `state`, `resident` and why, `drawn`, `late`/`hole`, per level requested/loaded/ready/drawn and lead, authoring `findings`; `measured` totals: late switches, holes, root-seconds coarser, loads, reloads, lead, `arrivedUnwanted`), `scenethread` (requests, composes, extracts, assets in flight and held,
-  readiness), `gpuscene` (scene changes, upload queue and budget, geometry pool), `pipelines`, `profile`, `status` (`src/introspect/README.md`); several lines into one file are fine. Read it
-  with `jq 'select(.record == "render") | .value.passes' /tmp/records.jsonl`.
+- `--view=lit|albedo|normals|depth|shadowfactor|shadowmap|shadowuv|worldpos|miplevel|cascades|lodlevel|hzb` (hzb: occlusion's depth pyramid at the level
+  `hzb-level <n>` sets, shaded as the depth view, dark red while occlusion is off; miplevel: red level 0 to white level 7+; cascades: red, green, blue, yellow
+  near to far; lodlevel: at half strength over the lit image, the drawn level of the nearest LOD root, red level 0, orange 1, yellow 2, green 3, … white 7+
+  (an index within that root), or with `lod-show color depth` how many LOD roots deep it is (1 blue, 2 green, 3 orange, 4+ magenta), grey under none;
+  shadowmap shows the cascade atlas), `--overlay=grid=on,aabbs=off,...` (grid, origin, gizmo, aabbs, lightgizmos, buffer, shadow, aa),
+  `--camera=x,y,z,yaw,pitch` or `--camera=/camera/prim` (a camera the scene authors; Caldera has 13 under `/cameras`; placed before the scene loads, so the
+  scene first being ready is at that camera), `--camera-frame=scene|/prim` (what the camera frames while the scene arrives), `--select=/prim` (full path,
+  instances expanded).
+- Records at a frame go to a file: a script line `120 record render /tmp/records.jsonl` appends the render debug record (meshes, textures, passes with draw
+  counters and GPU time, culled passes, draw log with prim paths) as one JSON line, `value` holding the record, `requested_frame` the frame asked for and
+  `frame` the frame it was ready (GPU readbacks take a few). Any record works: `render`, `memory`, `counters`, `culling`, `scene`, `assets` (per asset: state,
+  size, times), `lod` (every LOD root: levels and their payloads, heuristic, default, desired, drawn, loaded), `payloads` (every payload placement reached:
+  assets, loaded, extentsHint in world metres), `streaming` (residency: per streaming root `desired` and why, its streaming radii and `state`, `resident` and
+  why, `drawn`, `late`/`hole`, per level requested/loaded/ready/drawn and lead, authoring `findings`; `measured` totals: late switches, holes, root-seconds
+  coarser, loads, reloads, lead, `arrivedUnwanted`), `scenethread` (requests, composes, extracts, assets in flight and held, readiness), `gpuscene` (scene
+  changes, upload queue and budget, geometry pool), `pipelines`, `profile`, `status` (`src/introspect/README.md`); several lines into one file are fine. Read
+  it with `jq 'select(.record == "render") | .value.passes' /tmp/records.jsonl`.
 - `dump-profile PATH` (console command): the profiler history as a Chrome trace file (`jq '.traceEvents'`, or open in Perfetto).
-- `--script=FILE`: `<frame> <command> [args]` per line, same console commands as the flags plus `quit`, `pick <x> <y>` (select what is drawn at that framebuffer pixel,
-  read back from the GPU; the `Picked` event names it), `translate /prim dx,dy,dz` (a session opinion of the view, never saved),
-  `purposes guide=on|off,proxy=on|off` (draw guide and proxy prims), `repack <id>...|scene` (force the asset server to repack them, and
-  rebuild the scene; a live view takes a source edit by itself, from the asset server's change notice, so this is for repacking an unchanged source),
-  `goto-asset <id> [all]` (move the camera to an asset's next draw, nearest first, and select it; `all` frames every draw),
-  `assets-of [/prim]` (the assets drawn at or under a prim use, or the selection's; `view.assetsOf` answers with them),
-  the hierarchy and the session opinions on composition (generic USD, as usdview's): `prim <path>` and `prims <path> [offset] [count]` (a prim
-  and a page of its children, logged as `PrimQueried`; `view.prims.get/children` answer with them), `variant <path> <set> <variant>` and
-  `variant-reset [<path> <set>]` (a session variant selection), `load <path> [only]`, `unload <path>`, `load-reset [<path>]` and
-  `load-policy all|none` (payload load rules, as `UsdStageLoadRules`; `--unloaded` opens with none loaded; `view.payload.*` and `view.variant.*` also take `paths`; `view.prims.*` give each payload's `payloadState`; `view.prims.get` also transforms, visibility and purpose in force, binding, material and light inputs, LOD state, instancer prototypes and `drawn`),
-  `world-inspect <path>` (the World window at a prim; `window world` opens it), `world-select <path>...` (several selected
-  there, as Ctrl-click does); the `sessionopinions` and `worldwindow` records,
-  `lod <LOD root path> <level>` (the level a LOD root wants; loads it), `lod-reset <LOD root path>` (back to its default), `lod-heuristic on|off` (the LOD heuristic; on by default), `lod-prefer distance|screen|authored` (which heuristic a LOD root naming several measures by; distance first by default), the LOD debug settings (session opinions, never saved: `lod-bias <f>`, `lod-hysteresis <fraction>`, `lod-blending on|off`; thresholds and radii are edited in ngen-editor's LOD and Streaming panes, `attr <prim> thresholds <json>` in an editor script), `lod-show labels|gizmo|gizmo-all|flash on|off`, `lod-show color level|depth` (the LOD tool's layers; `view lodlevel` is the level view; the `lodtool` record inspects the root at or above the selection, `view.lod.inspect {root}` any root), `fly <camera path prefix> <speed m/s>` (fly the camera through the scene's cameras with that prefix, in path order: `fly /cameras/flight_ 30` on the streaming test world; the script holds while it flies; a measurement, its numbers depend on build, cache and machine), `fly-stop`, the debug camera (`debug-camera on|off|place`, `debug-camera control main|debug`, `debug-camera lod|cull|shadows main|debug`, `debug-camera trail on|off|clear`: the view renders from it while the main camera, which `camera`, `camera-use` and `fly` move, drives LOD and streaming, culling and the shadow cascades, each switchable to the debug camera; `camera x,y,z,yaw,pitch debug` places it; the `status` record's `debugCamera`), the camera modes (`camera-follow on|off`, `camera-follow height <m>`: the eye kept that height above the highest drawn surface under it; `camera-orbit x,y,z yaw pitch [debug]`; the `status` record's `cameraModes`), `streaming-reset` (zero the `streaming` record's measured totals), the Streaming tool (`window streaming`, `streaming-show bounds|rings|rings-all|labels on|off`, `debugview streaming`; the `streamingtool` record inspects the streaming root at or above the selection, `view.streaming.inspect {root}` any root; `--show-ui` puts the windows in screenshots) and `cull on|off|freeze|unfreeze|show|hide`
-  (frustum culling toggle, frozen frustum, red/green AABB overlay), `prepass on|off` (depth prepass), `occlusion on|off` (two-phase occlusion culling, on by default; runs the prepass, from the culling camera into its own depth while a debug camera renders or the frustum is frozen), `aa on|off` (anti-aliasing; off to compare images pixel for pixel, a LOD fade's dither unblurred) and
-  `ambient sky=r,g,b ground=r,g,b|reset` (hemisphere ambient), `gpuscene budget=<MiB>,limit=<MiB>` (upload budget, geometry pool limit),
-  `sampler aniso=8,bias=0,minlod=0,mip=linear|nearest` (material sampler), `shadow cascades=3,tile=1024,lambda=0.5,pcf=on|off,distance=200`
-  (cascaded shadows) — these set cvars; `cvar <name> <value>` sets any (`cvar render.shadow.cascades 1`),
-  `cvar-reset [<name or prefix>]` puts values back to their defaults, and the `cvars` record lists every value with its default and
-  description, `inspect <texture> <level>|off` (texture inspector
-  capture) and `dump-texture <texture> <level> <path>` (one mip level as PNG; the texture index as the `render` record's `textures` list it); several screenshots in one run.
-- `--fail-on-validation`: exit code 2 if the validation layer reported anything. `--geometry-limit=<MiB>`: cap each geometry pool buffer
-  below the device's limit, to exercise a full pool on a small scene (the `GeometryPoolFull` warning, the `memory` record's `geometryPool`). `--render-debug`: draw log on without the window.
+- `--script=FILE`: `<frame> <command> [args]` per line, same console commands as the flags plus `quit`, `pick <x> <y>` (select what is drawn at that
+  framebuffer pixel, read back from the GPU; the `Picked` event names it), `translate /prim dx,dy,dz` (a session opinion of the view, never saved),
+  `purposes guide=on|off,proxy=on|off` (draw guide and proxy prims), `repack <id>...|scene` (force the asset server to repack them, and rebuild the scene; a
+  live view takes a source edit by itself, from the asset server's change notice, so this is for repacking an unchanged source), `goto-asset <id> [all]` (move
+  the camera to an asset's next draw, nearest first, and select it; `all` frames every draw), `assets-of [/prim]` (the assets drawn at or under a prim use, or
+  the selection's; `view.assetsOf` answers with them), the hierarchy and the session opinions on composition (generic USD, as usdview's): `prim <path>` and
+  `prims <path> [offset] [count]` (a prim and a page of its children, logged as `PrimQueried`; `view.prims.get/children` answer with them),
+  `variant <path> <set> <variant>` and `variant-reset [<path> <set>]` (a session variant selection), `load <path> [only]`, `unload <path>`,
+  `load-reset [<path>]` and `load-policy all|none` (payload load rules, as `UsdStageLoadRules`; `--unloaded` opens with none loaded; `view.payload.*` and
+  `view.variant.*` also take `paths`; `view.prims.*` give each payload's `payloadState`; `view.prims.get` also transforms, visibility and purpose in force,
+  binding, material and light inputs, LOD state, instancer prototypes and `drawn`), `world-inspect <path>` (the World window at a prim; `window world` opens
+  it), `world-select <path>...` (several selected there, as Ctrl-click does); the `sessionopinions` and `worldwindow` records, `lod <LOD root path> <level>`
+  (the level a LOD root wants; loads it), `lod-reset <LOD root path>` (back to its default), `lod-heuristic on|off` (the LOD heuristic; on by default),
+  `lod-prefer distance|screen|authored` (which heuristic a LOD root naming several measures by; distance first by default), the LOD debug settings (session
+  opinions, never saved: `lod-bias <f>`, `lod-hysteresis <fraction>`, `lod-blending on|off`; thresholds and radii are edited in ngen-editor's LOD and
+  Streaming panes, `attr <prim> thresholds <json>` in an editor script), `lod-show labels|gizmo|gizmo-all|flash on|off`, `lod-show color level|depth` (the LOD
+  tool's layers; `view lodlevel` is the level view; the `lodtool` record inspects the root at or above the selection, `view.lod.inspect {root}` any root),
+  `fly <camera path prefix> <speed m/s>` (fly the camera through the scene's cameras with that prefix, in path order: `fly /cameras/flight_ 30` on the
+  streaming test world; the script holds while it flies; a measurement, its numbers depend on build, cache and machine), `fly-stop`, the debug camera
+  (`debug-camera on|off|place`, `debug-camera control main|debug`, `debug-camera lod|cull|shadows main|debug`, `debug-camera trail on|off|clear`: the view
+  renders from it while the main camera, which `camera`, `camera-use` and `fly` move, drives LOD and streaming, culling and the shadow cascades, each
+  switchable to the debug camera; `camera x,y,z,yaw,pitch debug` places it; the `status` record's `debugCamera`), the camera modes (`camera-follow on|off`,
+  `camera-follow height <m>`: the eye kept that height above the highest drawn surface under it; `camera-orbit x,y,z yaw pitch [debug]`; the `status` record's
+  `cameraModes`), `streaming-reset` (zero the `streaming` record's measured totals), the Streaming tool (`window streaming`,
+  `streaming-show bounds|rings|rings-all|labels on|off`, `debugview streaming`; the `streamingtool` record inspects the streaming root at or above the
+  selection, `view.streaming.inspect {root}` any root; `--show-ui` puts the windows in screenshots) and `cull on|off|freeze|unfreeze|show|hide` (frustum
+  culling toggle, frozen frustum, red/green AABB overlay), `prepass on|off` (depth prepass), `occlusion on|off` (two-phase occlusion culling, on by default;
+  runs the prepass, from the culling camera into its own depth while a debug camera renders or the frustum is frozen), `aa on|off` (anti-aliasing; off to
+  compare images pixel for pixel, a LOD fade's dither unblurred) and `ambient sky=r,g,b ground=r,g,b|reset` (hemisphere ambient),
+  `gpuscene budget=<MiB>,limit=<MiB>` (upload budget, geometry pool limit), `sampler aniso=8,bias=0,minlod=0,mip=linear|nearest` (material sampler),
+  `shadow cascades=3,tile=1024,lambda=0.5,pcf=on|off,distance=200` (cascaded shadows) — these set cvars; `cvar <name> <value>` sets any
+  (`cvar render.shadow.cascades 1`), `cvar-reset [<name or prefix>]` puts values back to their defaults, and the `cvars` record lists every value with its
+  default and description, `inspect <texture> <level>|off` (texture inspector capture) and `dump-texture <texture> <level> <path>` (one mip level as PNG; the
+  texture index as the `render` record's `textures` list it); several screenshots in one run.
+- `--fail-on-validation`: exit code 2 if the validation layer reported anything. `--geometry-limit=<MiB>`: cap each geometry pool buffer below the device's
+  limit, to exercise a full pool on a small scene (the `GeometryPoolFull` warning, the `memory` record's `geometryPool`). `--render-debug`: draw log on
+  without the window.
 - Introspection console commands (debug and release builds; each writes when its data arrives, a few frames after the console command):
   - `capture <pass|-|+> <resource> <path> [x y w h]`: any frame-graph resource right after `<pass>` (`-` = end of frame, also `gpuscene.meshtable`,
-    `gpuscene.materials`; `+` = after the pass that writes it last this frame, or the end of the frame when none does; named in the result). Buffers as JSON rows decoded with their schema; textures as PNG plus `<path>.json` (format, size, channel ranges, and the
-    texel values when the region is 64 texels or fewer).
+    `gpuscene.materials`; `+` = after the pass that writes it last this frame, or the end of the frame when none does; named in the result). Buffers as JSON
+    rows decoded with their schema; textures as PNG plus `<path>.json` (format, size, channel ranges, and the texel values when the region is 64 texels or
+    fewer).
   - `dump-frame DIR`: `DIR/frame.json` (every pass with barriers and their Vulkan stages/layouts, command log, descriptor contents) plus a capture of
     every resource each pass writes.
   - `dump-gpuscene DIR`: the GPU scene tables and culling buffers, and `DIR/instances_joined.json` (per instance: prim, mesh, material, bounds,
     visibility and cull plane per view).
-  - `debugview off|wireframe|trianglesize|overdraw|instance|mesh|material|primitive|uv|streaming|meshlet|meshletcull`: replaces the lit image (meshletcull: each meshlet by the test that culls it, red value 0 kept, 1 frustum, 2 cone, 3 depth); read raw values with
+  - `debugview off|wireframe|trianglesize|overdraw|instance|mesh|material|primitive|uv|streaming|meshlet|meshletcull`: replaces the lit image (meshletcull:
+    each meshlet by the test that culls it, red value 0 kept, 1 frustum, 2 cone, 3 depth); read raw values with
     `capture DebugViewPass debugview.value <path> X Y W H`.
   - `cull view N`: colour the AABB overlay by view N's visibility (0 camera, 1+ cascades); `overlay cascadefrusta=on` draws the cascade frusta.
   - `window memory|capture|framedebugger|gpuscene|counters|shaders|culling|assets|lod|streaming|camera|renderdebug|framegraph|performance|cvars|hierarchy on|off|<tab>`:
@@ -166,8 +187,9 @@ A running ngen-view answers RPC calls (`src/rpc/README.md`). Every console comma
 
 ## Editing the scene
 
-Scene edits go through `ngen-editor` (`src/editor/README.md`), never by writing the scene's files: every edit is a method, with undo. Autosave
-writes the edit target layer at once, so edit a copy of a tracked test scene, or a layer that sublayers it.
+Scene edits go through `ngen-editor` (`src/editor/README.md`), never by writing the scene's files: every edit is a method, with undo. An edit
+goes into the scene's edits layer (`.ngen-editor/edits/<scene>`), which autosave writes at once; `save` and `apply` move its opinions into
+the scene's own layers, so run them only on a copy of a tracked test scene.
 
 ```sh
 SDL_VIDEODRIVER=offscreen ./ngen-cli editor assets/three_cubes.usda &                  # starts its hosted view; its port: .ngen-discovery/editor-<pid>.json
@@ -179,14 +201,14 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli editor assets/three_cubes.usda &           
 ```
 
 A script drives the editor alone: `ngen-editor <scene> --script=FILE` with `select`, `transform <prim> x y z`, `visible <prim> on|off`, `undo`,
-`redo`, `save`, `record editor <file>` and `screenshot <file>` lines.
+`redo`, `pending`, `record editor <file>` and `screenshot <file>` lines.
 
-The editor starts its own 3D view, a hosted ngen-view (`--host`, `src/editor/README.md` "The 3D View"); like any view, it needs the asset
-server running in the directory, and the editor starts one at its start when none runs there (it runs on after the editor ends; stop it by
-pid if the run started it and the next run needs a rebuilt one). The view needs a Vulkan device; the editor doesn't. The hosted view is a view like any other to `introspect`
-(`view:<pid>`; its pid is in the editor's `viewpane` record), so it is driven by its own methods. Offscreen, give the editor SDL's software
-renderer: SDL's GPU renderer has no vsync there, so the editor's loop spins and takes the GPU from the view (frames of 215 ms where 60 is
-normal). Use a fresh `--layout` so the 3D View pane has its starting size.
+The editor starts its own 3D view, a hosted ngen-view (`--host`, `src/editor/README.md` "The 3D View"); like any view, it needs the asset server running in
+the directory, and the editor starts one at its start when none runs there (it runs on after the editor ends; stop it by pid if the run started it and the
+next run needs a rebuilt one). The view needs a Vulkan device; the editor doesn't. The hosted view is a view like any other to `introspect` (`view:<pid>`; its
+pid is in the editor's `viewpane` record), so it is driven by its own methods. Offscreen, give the editor SDL's software renderer: SDL's GPU renderer has no
+vsync there, so the editor's loop spins and takes the GPU from the view (frames of 215 ms where 60 is normal). Use a fresh `--layout` so the 3D View pane has
+its starting size.
 
 ```sh
 SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=software ./ngen-cli editor assets/three_cubes.usda --layout=/tmp/x.ini --validation &
@@ -200,7 +222,8 @@ kill -SEGV <pid>                                                                
 ./ngen-cli introspect call editor viewpane.reconnect                                    # a new view, at the camera of the last frame
 ```
 
-The editor's stage loads every payload: don't open the streaming test world in it on this machine while a view holds it too.
+The editor opens a scene with no payload loaded (`prim.load` loads them, on the stage's thread): don't load the streaming test world's
+payloads in it on this machine while a view holds the world too.
 
 ## Inspect
 
@@ -212,7 +235,8 @@ jq -r '[.process, .type, .text] | @tsv' /tmp/log.jsonl                          
 jq -c 'select(.record == "render") | [.value.textures[] | "\(.width)x\(.height)"] | group_by(.) | map({(.[0]): length}) | add' /tmp/records.jsonl
 ```
 
-If the value under test is not in a record, add it to one (`registerViewRecords` in `src/view/viewcommands.cpp`). If a step of the flow or
+If the value under test is not in a record, add it to one (the view's records are registered by domain in `src/view/*commands.cpp`, as
+`status` in `scenecommands.cpp`). If a step of the flow or
 a failure is not visible in the log, add a `LOG_EVENT`, `LOG_WARNING` or `LOG_ERROR` at that point (conventions in
 `src/log/README.md`: flow and messages, not data; stable field values, no pointers/handles), rebuild, rerun. Events added for a change stay
 in the code — there is no "remove when done" step.
@@ -222,17 +246,17 @@ in the code — there is no "remove when done" step.
 - Minimal: `assets/three_cubes.usda` — cheap smoke test for extraction, lighting, frame graph.
 - Composition: `assets/layered/root.usda` — sublayers, references (one instanced, one internal), a payload, a UsdLod root, bindings on a
   parent and a child, visibility, a guide, a texture. Default: 10 draws; `purposes guide=on` 11; `lod /World/Tree/lod 0` 12.
-- Materials/textures stress test: Intel NewSponza at `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda` (git-ignored; scenes must be
-  under the asset server's directory, since they are assets). Correct result: the `render` record's `textures` hold 25 base colours at
-  4096×4096, 3 at 1×1 (materials without a diffuse map) and the decals' 4096×4096 opacity mask (`opacity: true`), 29 in all, and
-  `SceneUploaded` says 29 textures; `cutoutMaterials` 1, `cutoutInstances` 4. Byte-identical screenshots of three_cubes and
-  Sponza at the default camera (`--frames=80`, headless) are the check that the scene path draws what it always drew. All-1×1 means texturing is broken. It exercises GeomSubset per-face materials, NodeGraph-wrapped textures, backslash
-  asset paths, and indexed faceVarying primvars.
-- Large scene: Caldera at `assets/caldera/caldera.usda` (git-ignored; its own checkout of the fork: branch `usdlod` is UsdLod-converted,
-  branch `textures` the variant release with generated materials; `git -C assets/caldera branch` says which is out). It opens its default
-  lightweight map. Without UsdLod a district goes to full detail by a session variant selection:
-  `variant /world/mp_wz_island/mp_wz_island_paths/mp_wz_island_geo/map_capital districtLod full`; one district at a time on this machine. Its first open after a cache wipe or a move packs thousands of files: give the run minutes, not seconds,
-  and watch the server's `status` record (`tasksQueued`, `packerRuns`).
+- Materials/textures stress test: Intel NewSponza at `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda` (git-ignored; scenes must be under the asset
+  server's directory, since they are assets). Correct result: the `render` record's `textures` hold 25 base colours at 4096×4096, 3 at 1×1 (materials without
+  a diffuse map) and the decals' 4096×4096 opacity mask (`opacity: true`), 29 in all, and `SceneUploaded` says 29 textures; `cutoutMaterials` 1,
+  `cutoutInstances` 4. Byte-identical screenshots of three_cubes and Sponza at the default camera (`--frames=80`, headless) are the check that the scene path
+  draws what it always drew. All-1×1 means texturing is broken. It exercises GeomSubset per-face materials, NodeGraph-wrapped textures, backslash asset paths,
+  and indexed faceVarying primvars.
+- Large scene: Caldera at `assets/caldera/caldera.usda` (git-ignored; its own checkout of the fork: branch `usdlod` is UsdLod-converted, branch `textures` the
+  variant release with generated materials; `git -C assets/caldera branch` says which is out). It opens its default lightweight map. Without UsdLod a district
+  goes to full detail by a session variant selection: `variant /world/mp_wz_island/mp_wz_island_paths/mp_wz_island_geo/map_capital districtLod full`; one
+  district at a time on this machine. Its first open after a cache wipe or a move packs thousands of files: give the run minutes, not seconds, and watch the
+  server's `status` record (`tasksQueued`, `packerRuns`).
 
 ## Machine constraints
 

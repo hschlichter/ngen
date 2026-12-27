@@ -72,6 +72,9 @@ Decided with Henrik on 2026-12-21 ([plan_editor.md](../plan_editor.md)).
   - `view.editor.attach`, `view.editor.select` and the `editorlink` record in `src/view/scenecommands.cpp`;
   - the gizmo release in `src/tools/toolshooks.cpp`.
   - `build.cpp`: the `editor` library and `ngen-editor`.
+  - Since [ADR 105](0105_view_knows_no_editor_editor_subscribes_to_its_hosted_view.md): `ViewEditorLink`, `view.editor.attach`,
+    `view.editor.select`, the `editorlink` record and `EditorViews::attach` are gone; `EditorViews::connect` connects to the view the editor
+    hosts.
 - Checked headless:
   - an edit in the editor shows in the view's `view.transform`;
   - `view.translate` in the view authors in the editor, and the view's opinion is dropped after the repack;

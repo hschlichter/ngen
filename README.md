@@ -93,12 +93,12 @@ the GPU uses all of its 16.7 ms: shadows take 6.0 ms, geometry 4.9 and culling 3
 *The Streaming window's map: every streaming root from above in its state's colour, finer tiles around the camera; behind, the debug camera
 watches the main camera's frustum over what is resident, each streaming root's bounds drawn.*
 
-![Hierarchy window over the castle](screenshots/engine_eldermark_hierarchy_01.png)
+![World window over the castle](screenshots/engine_eldermark_hierarchy_01.png)
 
-*The Hierarchy window (Ctrl+H): the World's prims as a tree, here a tower in the castle under its region's and tile's LOD levels, each row
+*The World window (Ctrl+H): the World's prims as a tree, here a tower in the castle under its region's and tile's LOD levels, each row
 tagged (LOD root, instance) and a prim with a payload coloured by its state; below, the inspector with its variant set, prototype,
 transforms and what is drawn under it. Variant selections and payload load rules set here are session opinions the composer applies
-([`src/view/README.md`](src/view/README.md), "The hierarchy").*
+([`src/view/README.md`](src/view/README.md), "The World window").*
 
 ## The editor
 

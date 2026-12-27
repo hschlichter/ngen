@@ -6,6 +6,9 @@ Date: 2026-12-23
 
 Accepted
 
+Supersedes the part of [ADR 98](0098_editor_owns_the_stage_edits_reach_views_as_saved_layers.md) where the editor authors into the edit
+target, the scene's root by default.
+
 ## Context
 
 [ADR 98](0098_editor_owns_the_stage_edits_reach_views_as_saved_layers.md) has edits reach the views as saved layers: the editor authors into

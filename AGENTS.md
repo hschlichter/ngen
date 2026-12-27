@@ -124,7 +124,7 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
   dumps, screenshots). Rules in `src/rendertools/README.md`.
 - `src/scene/` — the plain types the renderer and ngen-view share for what is drawn (`MeshDesc`, `MaterialDesc`, `Transform`, handles). No USD;
   `src/scene/README.md`.
-- `src/editor/` — `ngen-editor`, the USD editor, in the app shell: the stage (`EditorStage`, the only file with OpenUSD, C++20), edits with
+- `src/editor/` — `ngen-editor`, the USD editor, in the app shell: the stage (`EditorStage`, with `usddiagnostics.cpp` the only files with OpenUSD, C++20), edits with
   undo and autosave (`EditorSession`), the views it hosts (driven through their methods and topics), its panes, and the 3D View pane (`ViewPane`) showing a hosted
   ngen-view. Edits are RPC methods; agents edit through them, not by writing the scene's files. `src/editor/README.md`.
 - `src/sharedframes/` — frames of pixels in memory two processes share: a memfd with a header and three slots that go round as a triple buffer.
@@ -154,6 +154,12 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
   main or render thread). Rules in `src/jobs/README.md`.
 - `src/log/` — the log: structured events (`LOG_EVENT`) in an always-on ring per process, streamed over RPC. Conventions in
   `src/log/README.md`.
+- `src/profile/` — where the time goes: zones on every thread and the GPU, kept in memory for the last seconds, Tracy as a second sink; its
+  records and methods in `rpc/` (the `profilerpc` library). A foundation library like `log`; `src/profile/README.md`.
+- `src/cvar/` — the engine's settings as cvars: typed values with a dotted name, a default and a description, declared by the part that uses
+  them. Standard library only; `src/cvar/README.md`.
+- `src/session/` — the `--script` file and the session commands (`SessionScript`: lines `<frame> <command> [args]`, taken when due), used by
+  ngen-view and the app shell. No README; the header says it.
 - `src/view/` — ngen-view's runtime (the `view` library: `viewscene.*`, the World composed from packs and flattened into the renderer's inputs;
   the camera, its flight and modes; picking; the frame, `ViewFrame`, whose steps the main loop calls in order, and the hooks the tools and the
   UI join it by, `viewhooks.h`) and its engine commands (the `viewcommands` library: RPC methods, console commands and records by domain in
@@ -161,6 +167,8 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
 - `src/tools/` — the tools (LOD and Streaming tools, the debug camera, the overlays, the gizmos): their data, state, viewport layers and their
   part of the frame (`ToolsHooks`; the gizmos' drawing as a render extension, `GizmoRender`), apart from the UI that draws them; nothing here
   includes `src/ui`. Rules in `src/tools/README.md`.
+- `src/ui/` — ngen-view's Dear ImGui windows and overlays (`ViewUI`, the menu bar, the World, LOD, Streaming, Camera and debugging windows)
+  and their commands (`uicommands.*`); it draws the tools' state and sets their requests. No README; `src/view/README.md` covers it.
 - `src/asset/` — the asset system: `ngen-asset-server` (`server/`), `AssetClient`, and packing (`pack/`: the rule type and what every packer
   shares). Assets are the system, packing is the process that makes an asset engine-ready. Asset ids, the server, its cache, the stream, `pack.cpp`
   rules and the packer contract in `src/asset/README.md`. Packers are programs in `src/apps/packer<type>.cpp`; their rules are in the root
@@ -218,13 +226,14 @@ adding platforms/configurations).
 
 ## Verifying changes
 
-Verification runs headless — build, start `./ngen-cli introspect log --until-exit=view --output=…`, run the view with a `--script` that
-records the values the change is about (`120 record render /tmp/records.jsonl`), then read both: the records for the numbers, the log for the
-flow and for warnings and errors (none on a clean run). ngen-view needs its variant's asset server running (`./ngen-cli asset-server &` for the set variant,
-`./_out/<platform>/<config>/ngen-asset-server &` for another), started in the same directory as the view, the repository root, where every run happens, and restarted when out of date (the `run-headless` skill says when); without one it exits at start-up.
-Scenes and textures are assets too: a scene argument is an asset id, a path relative to that directory. The `run-headless` skill
-(`.claude/skills/run-headless/SKILL.md`) has the full procedure, test scenes, and machine constraints; `src/log/README.md` documents the
-event conventions: the log is flow and messages, data is a record. Events added for a change stay in the code — there is no "remove when done" step.
+Verification runs headless — build, start `./ngen-cli introspect log --until-exit=view --output=…`, run the view with a `--script` that records the values the
+change is about (`120 record render /tmp/records.jsonl`), then read both: the records for the numbers, the log for the flow and for warnings and errors (none
+on a clean run). ngen-view needs its variant's asset server running (`./ngen-cli asset-server &` for the set variant,
+`./_out/<platform>/<config>/ngen-asset-server &` for another), started in the same directory as the view, the repository root, where every run happens, and
+restarted when out of date (the `run-headless` skill says when); without one it exits at start-up. Scenes and textures are assets too: a scene argument is an
+asset id, a path relative to that directory. The `run-headless` skill (`.claude/skills/run-headless/SKILL.md`) has the full procedure, test scenes, and
+machine constraints; `src/log/README.md` documents the event conventions: the log is flow and messages, data is a record. Events added for a change stay in
+the code — there is no "remove when done" step.
 
 `ngen-view --headless` renders with no window, into images of its own; it also takes `--screenshot`, `--camera`, `--view` and `--script` (see
 the `run-headless` skill), so a change can be looked at through a PNG, and its numbers read from records the script writes to a file

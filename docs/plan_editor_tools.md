@@ -1,6 +1,6 @@
 # The tools in the editor; ngen-view keeps debugging
 
-**Status. Landed** on the branch `editor-tools`, 2026-12-22, to see how it looks and feels; not merged. Recorded in
+**Status. Landed.** Built on the branch `editor-tools`, 2026-12-22, to see how it looks and feels, and merged into main with it (#26). Recorded in
 [ADR 104](adr/0104_tools_that_change_the_scene_are_the_editors.md).
 
 Supersedes the view-side *Author* flow of [plan_editor_tuning.md](plan_editor_tuning.md) (its decision 1). The editor's attribute and

@@ -1,6 +1,6 @@
 # The view loses its editor link: the editor drives the view it hosts
 
-**Status. Landed on the branch `editor-tools`.**
+**Status. Landed.** Built on the branch `editor-tools`, merged into main with it (#26).
 
 ## Current state
 - `ViewEditorLink` (`src/view/vieweditorlink.*`, held by `ViewFrame`): a view started with `--editor=<port>`, or asked with `view.editor.attach`,

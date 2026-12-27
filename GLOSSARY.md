@@ -99,7 +99,9 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Pane** (the app shell) — one of a tool's docked windows, declared to the shell (`appshell::PaneDesc`). Dragged by its tab it docks
   elsewhere or floats; a closable one closes, and opens again where it was. Open until closed, empty or not; where they are is kept between
   runs in the tool's layout file (`.ngen-code/layout.ini`, `.ngen-introspect/layout.ini`). `ngen-code`'s are Outline, Changes, Canvas, Flow
-  (the flow pane), Code (the code drawer) and Inspector, all but the canvas closable; `ngen-introspect`'s are Processes, Record and Log.
+  (the flow pane), Code (the code drawer) and Inspector, all but the canvas closable; `ngen-introspect`'s are Processes, Record and Log;
+  `ngen-editor`'s are Scene, 3D View, Properties, Changes, Layers, History, LOD, Streaming, Camera, Assets, Console and Processes
+  (`src/editor/README.md`).
 - **Processes** — two panes by that name. `ngen-introspect`'s lists the processes with an endpoint, to read their records and logs.
   ngen-editor's lists the processes of its directory (its view, the asset server and its running packers, the other tools) and those it
   expects that don't run, with what each costs as the OS counts it (CPU %, memory, GPU %, GPU memory; `src/procstat`). *GTT* there is
@@ -161,7 +163,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Packer** — a standalone program for one asset type, run with a fixed argument contract (`--source`, `--out`, `--depfile`, `--param`).
 - **Pack rule** — an entry in the root `pack.cpp`: extensions, packer, parameters and a version to bump on a format change. Compiled into the
   asset server.
-- **Repack** — ask the server to pack assets again even when its cache is up to date (`force`); the view's Assets window, the editor's Assets pane and `repack` console command.
+- **Repack** — ask the server to pack assets again even when its cache is up to date (`force`); the view's Assets window, the editor's Assets pane and
+  `repack` console command.
 - **Scene pack** — the binary `NGPK` format for layer, mesh and material packs: a header, a string table and typed sections.
 - **Sub-asset** — an asset a file's job writes besides the file itself, with the id `<file>#<fragment>`: a USD file's meshes and materials
   are `<file>#<prim path>`.
@@ -348,7 +351,8 @@ sense of a map; that is a scene.
   cascades) unless switched.
 - **Flight** — `fly <prefix> <speed>`: the camera moving through the scene's authored cameras in path order; a test driver for streaming.
 - **Frozen frustum** — culling held at one camera matrix while the camera moves on.
-- **Gizmo** — the transform handles on the selection (translate, rotate, scale) and the corner axis gizmo; drawn by `GizmoRender`. The transform handles show while the tool isn't Select; the editor hosting the view picks it (`view.gizmo.tool`).
+- **Gizmo** — the transform handles on the selection (translate, rotate, scale) and the corner axis gizmo; drawn by `GizmoRender`. The transform handles show
+  while the tool isn't Select; the editor hosting the view picks it (`view.gizmo.tool`).
 - **LOD camera** (`lodCamera`) — the camera LOD and streaming are decided from; the main camera unless switched.
 - **LOD tool / Streaming tool** — the tools' data and state for LOD and streaming inspection, switching and tuning (`LodToolState`,
   `StreamingToolState`); their windows are the LOD and Streaming windows.
@@ -509,6 +513,7 @@ sense of a map; that is a scene.
 | bucket | a culling bucket (single/double-sided × opaque/cutout); nothing else |
 | cell, region, tile | test-world streaming areas; *region* is also a copy region of the RHI (a range of a buffer or a texture), *tile* a shadow-atlas cascade tile |
 | component | a future gameplay component; a UI or software component in prose. The World's data beside its prims is its *tables* |
+| Changes pane | `ngen-code`'s pane of changes against a base (lines and structure); `ngen-editor`'s pane of the opinions in the edits layer, not yet applied to the scene's layers |
 | content | a World content (stage, prototype, level); "content developers" means the people authoring worlds |
 | flow | where a change sits in the engine's flow (the order its steps run in, in a library README); a function's flow in `ngen-code` (its calls, loops and branches in order) |
 | frame | the main thread's `ViewFrame`; a render frame on a frame context; an RPC frame (length-prefixed message); a script's frame number |
@@ -530,9 +535,11 @@ sense of a map; that is a scene.
 | slot | an instance slot; a texture slot; a streaming root's slot (streaming view); one of the three frames in the shared frames |
 | snapshot | `SceneSnapshot` (scene thread → main); `RenderSnapshot` (main → render); a debug snapshot (render tools → main) |
 | state | a resource state (RHI barriers); a streaming state (finest resident level); a tool's state struct; an asset's state in the asset server, its last step |
+| notice | a change notice (`asset.changed`, the asset server telling a client its sources changed); the view's notices (what it changed by its own hand and publishes on its topics: selections, gizmo releases; the `notices` record) |
 | outline | ngen-code's Outline pane, the targets by row; a function's flow outline in `ngen-code`'s flow pane |
 | step | one call of `ViewFrame`'s fixed order; a flow step in `ngen-code` (a call, loop, branch… of a function; its calls numbered through the function); an asset step, what the asset server did with an asset |
 | tag | the LOD tag (normal alpha); a GPU zone's tag (its source location's id) |
+| tool | a program in the app shell (`appshell::Tool`: ngen-code, ngen-editor, ngen-introspect); a part of `src/tools` (LOD, Streaming, debug camera, gizmos); the gizmo tool (move, rotate, scale, `view.gizmo.tool`); "the tools" in prose, every program but ngen-view |
 | variant | a build variant (platform/config); a USD variant (of a variant set) |
 | view | ngen-view; the `view` library; a hosted view (the editor's 3D View); a culling view (camera, cascades, phase 2); a view mode (`view` console command) or debug view (`debugview` console command); a canvas's camera for one frame (`uiwidgets::CanvasView`) |
 | version | a World content's version (each compose); a pack rule's version; the IR and scene-pack format versions |

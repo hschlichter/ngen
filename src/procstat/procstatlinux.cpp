@@ -203,7 +203,8 @@ auto sample(int pid) -> Sample {
         return out;
     }
     out.alive = true;
-    // The executable's name: comm is the main thread's name, which a program may change (the profiler names it Main).
+    // The executable's name: comm is cut to 15 characters (ngen-asset-serv) and is the main thread's name, which a program may change
+    // (the profiler leaves the main thread's as it is).
     std::error_code ec;
     out.name = fs::read_symlink(directory + "/exe", ec).filename().string();
     if (ec || out.name.empty()) {

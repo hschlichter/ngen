@@ -1,6 +1,6 @@
 # Editor Scene and Properties panes: easier to navigate and absorb
 
-**Status. Landed on the branch `editor-tools`.**
+**Status. Landed.** Built on the branch `editor-tools`, merged into main with it (#26).
 
 ## Current state
 - Scene (`EditorPanes::drawTree`): each row is `[load/unload] [visible checkbox] name  (Type, instance, not loaded)`; leading widgets shift

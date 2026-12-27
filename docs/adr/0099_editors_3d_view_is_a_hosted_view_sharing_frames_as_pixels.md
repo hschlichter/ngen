@@ -4,7 +4,11 @@ Date: 2026-12-21
 
 ## Status
 
-Accepted; its pacing ("One frame per frame the editor takes") superseded by [109](0109_view_paces_itself_idles_without_a_reason.md)
+Accepted; superseded in part: the view's menu bar and status bar in its frame by [104](0104_tools_that_change_the_scene_are_the_editors.md)
+(the hosted view draws neither), the link of a view that attaches by [105](0105_view_knows_no_editor_editor_subscribes_to_its_hosted_view.md)
+(the editor subscribes to the view it hosts), its pacing ("One frame per frame the editor takes") by
+[109](0109_view_paces_itself_idles_without_a_reason.md), and the rejection of the editor starting an asset server by
+[111](0111_editor_starts_an_asset_server_when_its_directory_has_none.md)
 
 ## Context
 

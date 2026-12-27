@@ -1,7 +1,7 @@
 # Code browser: ngen's code as one graph on a canvas
 
-**Status. In progress.** Decisions 1–5 locked 2026-12-16, each as recommended. Phases A and B built as a prototype on 2026-12-16; verification 1–6
-passed, 7 is with you. Results and where the code differs from this plan are at the end.
+**Status. Landed.** Decisions 1–5 locked 2026-12-16, each as recommended. Phases A and B built on 2026-12-16; verification 1–6 passed, 7 was
+handed over by hand, and the browser merged into main (#25). Results and where the code differs from this plan are at the end.
 
 `ngen-code` is a standalone program for reading and understanding ngen's C++. It shows the code as one graph on a canvas you can drag and zoom:
 targets, files, types and functions, and the links, includes and references between them. The build's own model of the project is its

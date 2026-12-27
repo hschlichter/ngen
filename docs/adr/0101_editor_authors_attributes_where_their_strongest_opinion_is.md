@@ -62,5 +62,8 @@ Decided by Henrik on 2026-12-22 (option a of the plan's open question; the rest 
   - `src/asset/pack/usd/engineattributes.h`;
   - `authorLodOverrides` (`src/tools/lodtool.*`), `view.lod.author`; `ViewEditorLink::sendAttribute`, `sendVariant`;
   - `ViewScene::dropAuthoredOverrides`; `HierarchyWindowState::variantRequests`.
+  - Since [ADR 104](0104_tools_that_change_the_scene_are_the_editors.md) and [ADR 105](0105_view_knows_no_editor_editor_subscribes_to_its_hosted_view.md):
+    `authorLodOverrides`, `view.lod.author`, `ViewEditorLink` with `sendAttribute` and `sendVariant`, `dropAuthoredOverrides` and
+    `variantRequests` are gone; the editor's LOD and Streaming panes and Properties author through `setAttribute` and `setVariant`.
 - Checked (the plan's "Results"): an override on an oak, authored, changed one line of the oak's file and dropped the override; the same
   through an instanced oak; undo restored the file byte for byte; a variant authored in the scene's layer reached the view.

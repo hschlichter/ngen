@@ -1,6 +1,6 @@
 # The editor's edits layer: edits go to a small layer over the scene; Save applies it to the scene's layers
 
-**Status. Landed on the branch `editor-tools`.**
+**Status. Landed.** Built on the branch `editor-tools`, merged into main with it (#26).
 
 ## Current state
 - Edits go to the edit target layer, the scene's root by default, and autosave saves it (`EditorSession::apply`, `saveLayer`). On Sponza the

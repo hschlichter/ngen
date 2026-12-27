@@ -40,7 +40,7 @@ The entry point for humans and agents. Runs the set variant's binaries.
 | `ngen-cli build [args]` | Run `ngen-build`; `-p`/`-c` default to the set variant, other arguments pass through. |
 | `ngen-cli view [args]` | Run `ngen-view` (replaces the process, so signals and exit codes are the view's). |
 | `ngen-cli asset-server [args]` | Run `ngen-asset-server` in the foreground. |
-| `ngen-cli code [args]` | Run `ngen-code`: no arguments opens the window; `index`, `find`, `node`, `edges`, `source`, `layout` for the command line. |
+| `ngen-cli code [args]` | Run `ngen-code`: no arguments opens the window; `index`, `find`, `node`, `edges`, `source`, `layout`, `flow`, `threads`, `diff` for the command line. |
 | `ngen-cli editor [scene] [args]` | Run `ngen-editor`, the USD editor, on a scene. |
 | `ngen-cli introspect [args]` | Run `ngen-introspect`: no arguments opens the window; `list`, `get`, `describe`, `call`, `log` for the command line. |
 | `ngen-cli pack <scene>...` | Run `ngen-pack`: pack everything a scene can reach, so the view opens it from the cache. |
@@ -274,8 +274,8 @@ or `src/asset/server/`.
 | `asset.changed` (notification) | Sent by the server when the sources of held assets change. |
 | `introspect.list`, `introspect.get` | Its records. |
 
-Records: `status` (pid, variant, clients, pack tasks, packer runs and their CPU time, the packer processes running now), `rules` (pack rules from `pack.cpp`), `cache` (every packed asset),
-`requests` (in flight and recent), `clients` (bytes queued, assets waiting).
+Records: `status` (pid, variant, clients, pack tasks, packer runs and their CPU time, the packer processes running now), `rules` (pack rules from `pack.cpp`),
+`cache` (every packed asset), `requests` (in flight and recent), `clients` (bytes queued, assets waiting).
 
 ## ngen-introspect
 
@@ -428,16 +428,14 @@ its 3D View's ngen-view on the edits layer (`--host`), which needs the asset ser
 | `help` (Console only) | `editor.console {line}` | Run a console line as the Console pane's command line does; the answer is logged (`ConsoleAnswered`). |
 | `console-view key=value,...` | `console.view` | Set the Console pane's chips and filter (`connections=on`, `text=Edits`), the details (`details=off`, `detailsHeight=120`, 0 the first height), select rows (`select=-3:-1`, `select=none`) and copy them (`copy=lines\|json`). |
 
-Records: `editor`, `history`, `viewpane`, `hostedview` (the 3D View's view as the editor drives it), `assetserver` (the link to the asset
-server, and whether the editor started it), `console` (the Console pane's lines and subscriptions), `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them)
-and `processes` (the editor, its view, the asset server and its packers, and the directory's other tools: state, CPU, memory, GPU and GPU
-memory, as the Processes pane lists them). The asset server's `assets` record has
-each asset's steps (queued, checking, packing, packed or up to date or failed, streaming, sent, held, changed) and its topic `asset.activity`
-carries them as they happen; its `packs` record lists its pack tasks: running, queued and the last 200 packed or failed.
-
-Records `editor`, `history`, `viewpane` (the pane's view, the shared frames, the frame shown, frames shown and skipped), and the profiler's
-`zones` and `plots` (the pane's upload, `3D View frame interval ms`, `3D View input to frame ms`). The view's side is its `notices` record,
-`rpc.subscriptions` and, hosted, `status.host` (`src/editor/README.md`, `src/view/README.md`).
+Records: `editor`, `history`, `viewpane` (the pane's view, the shared frames, the frame shown, frames shown, skipped and refused), `hostedview` (the 3D View's
+view as the editor drives it), `assetserver` (the link to the asset server, and whether the editor started it), `console` (the Console pane's lines and
+subscriptions), `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them) and `processes` (the editor, its view, the asset server
+and its packers, and the directory's other tools: state, CPU, memory, GPU and GPU memory, as the Processes pane lists them). The asset server's `assets`
+record has each asset's steps (queued, checking, packing, packed or up to date or failed, streaming, sent, held, changed) and its topic `asset.activity`
+carries them as they happen; its `packs` record lists its pack tasks: running, queued and the last 200 packed or failed. The profiler's `zones` and `plots`
+have the pane's upload, `3D View frame interval ms` and `3D View input to frame ms`. The view's side is its `notices` record, `rpc.subscriptions` and, hosted,
+the `status` record's `host` (`src/editor/README.md`, `src/view/README.md`).
 
 ## Every tool in the app shell
 
