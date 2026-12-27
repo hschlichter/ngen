@@ -79,6 +79,10 @@ public:
         cursor += size;
         return true;
     }
+    // The bytes not read yet.
+    auto left() const -> size_t {
+        return (size_t) (end - cursor);
+    }
     auto raw(void* data, size_t size) -> bool {
         if ((size_t) (end - cursor) < size) {
             return false;
@@ -191,7 +195,9 @@ auto writeBody(Writer& out, const UnitResult& result) -> void {
 
 auto readBody(Reader& in, UnitResult& result) -> bool {
     uint32_t count = 0;
-    if (!in.u32(count)) {
+    // Every string and every element below takes 4 bytes or more: a count larger than the bytes left can only be a damaged file, and is
+    // refused before anything is made that large.
+    if (!in.u32(count) || (uint64_t) count * 4 > in.left()) {
         return false;
     }
     std::vector<std::string> table(count);
@@ -223,12 +229,20 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
         }
         return value;
     };
+    auto elements = [&]() -> uint32_t {
+        auto value = number();
+        if ((uint64_t) value * 4 > in.left()) {
+            ok = false;
+            return 0;
+        }
+        return value;
+    };
 
     string(result.source);
     string(result.target);
     result.errors = number();
     string(result.firstError);
-    result.symbols.resize(number());
+    result.symbols.resize(elements());
     for (auto& symbol : result.symbols) {
         string(symbol.usr);
         symbol.kind = (NodeKind) byte();
@@ -242,7 +256,7 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
         string(symbol.definitionPath);
         symbol.definitionLine = number();
         symbol.definitionEndLine = number();
-        symbol.overrides.resize(number());
+        symbol.overrides.resize(elements());
         if (!ok || symbol.overrides.size() > 4096) {
             return false;
         }
@@ -253,7 +267,7 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
             return false;
         }
     }
-    result.references.resize(number());
+    result.references.resize(elements());
     for (auto& reference : result.references) {
         string(reference.fromUsr);
         string(reference.toUsr);
@@ -263,22 +277,27 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
             return false;
         }
     }
-    result.includes.resize(number());
+    result.includes.resize(elements());
     for (auto& include : result.includes) {
         string(include.from);
         string(include.to);
     }
-    result.flows.resize(number());
+    result.flows.resize(elements());
     for (auto& flow : result.flows) {
         string(flow.functionUsr);
         string(flow.path);
-        flow.items.resize(number());
+        flow.items.resize(elements());
         if (!ok) {
             return false;
         }
-        for (auto& item : flow.items) {
+        for (size_t index = 0; index < flow.items.size(); index++) {
+            auto& item = flow.items[index];
             item.kind = (FlowKind) byte();
             item.parent = (int32_t) number();
+            // An item's parent comes before it, or it has none (-1): the flow's readers index the items by it.
+            if (item.parent < -1 || item.parent >= (int32_t) index) {
+                return false;
+            }
             item.line = number();
             item.endLine = number();
             string(item.calleeUsr);
@@ -291,7 +310,7 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
                 return false;
             }
         }
-        flow.accesses.resize(number());
+        flow.accesses.resize(elements());
         if (!ok) {
             return false;
         }
@@ -300,7 +319,7 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
             access.kind = (AccessKind) byte();
             access.line = number();
             access.atomic = byte() != 0;
-            access.locks.resize(number());
+            access.locks.resize(elements());
             if (!ok || access.locks.size() > 64) {
                 return false;
             }
@@ -309,11 +328,11 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
             }
         }
     }
-    result.files.resize(number());
+    result.files.resize(elements());
     for (auto& file : result.files) {
         string(file);
     }
-    result.dependencies.resize(number());
+    result.dependencies.resize(elements());
     for (auto& dependency : result.dependencies) {
         string(dependency);
     }
@@ -431,10 +450,12 @@ auto IndexCache::store(const UnitResult& result, const std::vector<std::string>&
     out.u32(cacheMagic);
     out.u32(cacheVersion);
     out.u64(keyOf(result.source, arguments));
+    // The hashes of what was parsed, when the parse gives them; a load compares them with the files as they are then.
+    bool parsedHashes = result.dependencyHashes.size() == result.dependencies.size();
     out.u32((uint32_t) result.dependencies.size());
-    for (const auto& dependency : result.dependencies) {
-        out.text(dependency);
-        out.u64(fileHash(dependency));
+    for (size_t i = 0; i < result.dependencies.size(); i++) {
+        out.text(result.dependencies[i]);
+        out.u64(parsedHashes ? result.dependencyHashes[i] : fileHash(result.dependencies[i]));
     }
     writeBody(out, result);
 

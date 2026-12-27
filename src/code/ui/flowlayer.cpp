@@ -344,7 +344,7 @@ auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, c
         float part = chip.width / (float) count;
         int index = 0;
         for (uint32_t t = 0; t < program->threads.size(); t++) {
-            if ((mask & (uint64_t{1} << t)) == 0) {
+            if ((mask & threadBit(t)) == 0) {
                 continue;
             }
             float x = chip.x + part * (float) index;
@@ -362,7 +362,7 @@ auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, c
             float y = chip.y + rules.chipHeader + rules.barRow * (float) row + 2.0f;
             int tick = 0;
             for (uint32_t t = 0; t < program->threads.size(); t++) {
-                if ((symbolIt->second & (uint64_t{1} << t)) == 0) {
+                if ((symbolIt->second & threadBit(t)) == 0) {
                     continue;
                 }
                 float x = chip.x + 1.5f + 2.0f * (float) tick;

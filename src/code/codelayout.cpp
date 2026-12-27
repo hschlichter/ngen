@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <tuple>
 
 namespace {
 
@@ -40,17 +41,16 @@ auto miniatureSymbols(const CodeGraph& graph, NodeId file) -> std::vector<NodeId
             out.push_back(child);
         }
     }
+    // Headers first, then sources, as a reader meets them; then by path, line and name, so the order is the same every time.
+    auto isHeader = [](const std::string& path) {
+        return path.ends_with(".h") || path.ends_with(".hpp");
+    };
     std::ranges::sort(out, [&](NodeId a, NodeId b) {
         const auto& na = graph.node(a);
         const auto& nb = graph.node(b);
-        if (na.declaration.path != nb.declaration.path) {
-            // Header first, then source, as a reader meets them.
-            return na.declaration.path.ends_with(".h") && !nb.declaration.path.ends_with(".h");
-        }
-        if (na.declaration.beginLine != nb.declaration.beginLine) {
-            return na.declaration.beginLine < nb.declaration.beginLine;
-        }
-        return na.fullName < nb.fullName;
+        auto keyA = std::make_tuple(isHeader(na.declaration.path) ? 0 : 1, std::cref(na.declaration.path), na.declaration.beginLine, std::cref(na.fullName));
+        auto keyB = std::make_tuple(isHeader(nb.declaration.path) ? 0 : 1, std::cref(nb.declaration.path), nb.declaration.beginLine, std::cref(nb.fullName));
+        return keyA < keyB;
     });
     return out;
 }

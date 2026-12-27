@@ -16,6 +16,7 @@
 // read nor write .ngen-code/). The variant is the binary's own: _out/<platform>/<config>/ngen-code.
 
 #include "appshell.h"
+#include "canvasremap.h"
 #include "codecommands.h"
 #include "codediff.h"
 #include "codeproject.h"
@@ -144,7 +145,13 @@ public:
     }
 
     auto update(appshell::Shell& shell) -> appshell::ToolState override {
-        if (project.poll() && !ready) {
+        auto before = project.model();
+        bool updated = project.poll();
+        auto after = project.model();
+        if (updated && before != nullptr && after != nullptr && before != after) {
+            remapCanvas(*before, *after, canvas);
+        }
+        if (updated && !ready) {
             ready = true;
             if (!options.select.empty()) {
                 shell.runCommand("select", options.select);

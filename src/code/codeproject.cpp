@@ -538,7 +538,8 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
 
     // One background job per unit: the cache's entry when it is current, else a parse, stored for the next index. This thread is not a
     // frame, so it waits by polling the fences.
-    std::string compiler = units.empty() ? std::string() : resolveOnPath(units.front().arguments->front());
+    // Every unit has arguments, the compiler first (parseBuildModel drops a unit with none).
+    std::string compiler = units.empty() || units.front().arguments->empty() ? std::string() : resolveOnPath(units.front().arguments->front());
     std::optional<IndexCache> cache;
     if (!options.cacheFolder.empty()) {
         auto variantFolder = build->variant;
@@ -710,7 +711,7 @@ auto buildChangeSet(const IndexOptions& options, std::shared_ptr<const CodeModel
         return fail(lines.error());
     }
     if (cache.model == nullptr || cache.revision != resolved->revision) {
-        auto tree = prepareBaseTree(folder, asked);
+        auto tree = prepareBaseTree(folder, *resolved);
         if (!tree) {
             return fail(tree.error());
         }

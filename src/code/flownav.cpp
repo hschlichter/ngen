@@ -257,7 +257,7 @@ auto stepHandsTo(const CodeModel& model, const ProgramThreads& program, NodeId f
     }
     std::set<uint32_t> to;
     for (const auto& handOff : program.handOffs) {
-        if (handOff.shared || (mask & (uint64_t{1} << handOff.from)) == 0 || !reached.contains(handOff.writer)) {
+        if (handOff.shared || (mask & threadBit(handOff.from)) == 0 || !reached.contains(handOff.writer)) {
             continue;
         }
         to.insert(handOff.to);

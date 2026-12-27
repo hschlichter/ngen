@@ -1,5 +1,6 @@
 #pragma once
 
+#include <expected>
 #include <optional>
 #include <string>
 
@@ -17,3 +18,10 @@ struct CommandResult {
     int status = 0;
 };
 auto runCommand(const std::string& command) -> std::optional<CommandResult>;
+
+// Runs `command` as runCommand does, its stderr kept apart in a file so a warning never reads as its output: what it wrote to stdout when
+// it exits 0, else why not, with the start of what it wrote to stderr.
+auto runCommandOutput(const std::string& command) -> std::expected<std::string, std::string>;
+
+// `text` in single quotes for /bin/sh.
+auto shellQuoted(const std::string& text) -> std::string;

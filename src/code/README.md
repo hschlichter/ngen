@@ -104,7 +104,7 @@ or the threads legend.
 | F | Fits the whole graph |
 | C, *Show code*, toolbar *Code* | Opens the selection's code |
 | Escape | Clears the selection |
-| Toolbar arrows, mouse back and forward, Alt+Left, Alt+Right | Go back and forward through earlier selections (`selectionhistory.*`, on the app shell's `SelectionHistory` in `CanvasState::history`); a new selection drops those ahead; 200 are kept |
+| Toolbar arrows, mouse back and forward, Alt+Left, Alt+Right | Go back and forward through earlier selections (`selectionhistory.*`, on the app shell's `SelectionHistory` in `CanvasState::history`); a new selection drops those ahead; 200 are kept. A reindex numbers the nodes again: the selection, drawer, follow, flow columns and history are carried to the new model by kind and full name (`canvasremap.*`, `CodeCanvasRemapped`), and what it no longer has is cleared |
 | Drag in the minimap (bottom right) | Moves the view |
 
 **A selection draws its edges.**
@@ -216,7 +216,8 @@ through the whole function; `step <n>` takes that number. The code stays in the 
 A thread start is a `std::thread` or `std::jthread` that is constructed or put into a container of threads. Its entry and the functions it
 reaches belong to the new thread, not to the thread that started it. The literal given to `profile::registerThread` in what it runs names
 the thread; without one, its entry function does. The job system's workers (`JobSystem::workerLoop`) are one thread, *Workers*, that reaches
-every lambda passed to `JobSystem::submit` or `parallelFor`. Each function holds the set of threads that reach it, as a bit per thread.
+every lambda passed to `JobSystem::submit` or `parallelFor`. Each function holds the set of threads that reach it, as a bit per thread
+(`threadBit`): the first 64 of a program; a thread past them is listed, and no function shows it reaching it.
 
 A **hand-off** is work passed from one thread to another through a member. A function that only thread A reaches writes the member (`=`,
 `+=`, `++`, a non-const method, an element). A function that only thread B reaches reads or takes it (`find`, `std::move`, `std::exchange`,
@@ -293,7 +294,10 @@ Parsing every unit takes about 30 s; reading them back takes well under a second
 - **A seed** is another tree's cache folder, read-only. A base's cache is seeded by the working tree's (see Changes).
 
 A unit with errors is not stored, so the cache never serves a failure. Two `ngen-code` processes can share the folder, because each entry
-is written to a temporary file and then renamed. Nothing is deleted; you can remove the folder at any time.
+is written to a temporary file and then renamed. Nothing is deleted. The cache's folders can be removed while no `ngen-code` runs;
+`.ngen-code/base/tree` is a git worktree (see Changes): removed by hand, git still lists it until `git worktree prune`, and the next diff
+makes it again over the record. A damaged entry (a count larger than the file, a flow step whose parent isn't before it) is read as stale
+and parsed again. The hashes stored are of what libclang parsed, so a file edited during the parse leaves its units stale, not wrong.
 
 Headers outside the project root (the system's, the compiler's) are not checked; libclang's version stands for them. If a system update
 changes them without changing libclang, `--fresh` (or `reindex fresh`) parses every unit and stores them again. *Reindex* in the window
@@ -313,11 +317,14 @@ The comparison runs after the head's index and before the canvas draws. `CodePro
 (`startDiff`, `buildChangeSet`). A later `poll` takes the `ChangeSet`, and the panes draw with it from that frame. `BaseCache` keeps the
 base's model, so a new head model is compared again without indexing the base again. `--script`'s frame count waits while a comparison runs.
 
-1. **The base's tree** (`basetree.*`). `resolveBase` turns `head`, `last`, `branch` or a revision into a commit. `prepareBaseTree` makes or
-   moves a detached git worktree at `.ngen-code/base/tree` in the working directory. In its `external/`:
+1. **The base's tree** (`basetree.*`). `resolveBase` turns `head`, `last`, `branch` or a revision into a commit, once: the line diff and
+   the tree are of that commit. `prepareBaseTree` makes or moves a detached git worktree at `.ngen-code/base/tree` in the working directory;
+   the repository's other worktrees are left alone (no `git worktree prune`). Its git commands quote every argument, and their stderr is
+   kept apart from the output they parse (`runCommandOutput`). In its `external/`:
    - a submodule at the head's commit, and an untracked folder (`openusd_build`), is a symlink to the head's;
    - a submodule at another commit is a worktree of the submodule's repository at that commit;
-   - a commit that the repository lacks is linked, with a warning (`CodeBaseSubmoduleMissing`).
+   - a commit that the repository lacks, or a submodule not checked out as a repository (no `.git`, where `git -C` would find the
+     project's), is linked, with a warning (`CodeBaseSubmoduleMissing`).
 
    git refuses to check out over a symlinked submodule, so the links are removed before a checkout and made again after it.
 2. **The base's model.** The base is indexed as the head is, rooted at the base tree (`IndexOptions::root`), without a layout. Its targets
@@ -487,7 +494,7 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli code --script=canvas.script   # headless, f
 | `--targets=FILE` | Reads a `--dump-targets` output from a file instead of running ngen-build |
 | `--only=TEXT` | Indexes only the units whose source path contains the text; every target is still a box |
 | `--fresh` | Parses every unit past the index cache, and stores them again |
-| `--no-cache` | Neither reads nor writes `.ngen-code/` |
+| `--no-cache` | Neither reads nor writes the index cache; a diff's base still has its worktree and cache in `.ngen-code/base/` |
 | `--frames=N` | Quits N frames after the index is ready |
 | `--screenshot=PATH` | Writes the last frame as PNG |
 | `--script=FILE` | Runs console commands at frames counted from when the index is ready; the count waits while a comparison runs; `quit` ends the run |

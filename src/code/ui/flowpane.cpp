@@ -178,7 +178,7 @@ auto FlowPane::update(const CodeModel& model, const CanvasState& canvas, const C
                 mask = it->second;
             }
             for (uint32_t t = 0; t < program.threads.size(); t++) {
-                if ((mask & (uint64_t{1} << t)) != 0) {
+                if ((mask & threadBit(t)) != 0) {
                     column.runsOn.push_back(t);
                 }
                 if (program.threads[t].startedIn == state.function && program.threads[t].startStep >= 0 &&

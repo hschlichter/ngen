@@ -99,7 +99,8 @@ public:
     // Builds the adjacency lists and the name index; call once, after the last addEdge.
     auto finish() -> void;
 
-    auto node(NodeId id) const -> const Node& { return nodes[id]; }
+    // An id the graph doesn't have (one kept from another index) gives the root, rather than reading past the nodes.
+    auto node(NodeId id) const -> const Node& { return id < nodes.size() ? nodes[id] : nodes[rootNode]; }
     auto nodeCount() const -> size_t { return nodes.size(); }
     auto allNodes() const -> std::span<const Node> { return nodes; }
     auto allEdges() const -> std::span<const Edge> { return edges; }

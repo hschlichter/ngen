@@ -12,6 +12,12 @@
 // threads each program starts, what each thread reaches through calls, and the hand-offs between threads through shared members. Built
 // once per index with the graph, read-only afterwards. See src/code/README.md, "Flow and threads".
 
+// A thread's bit in a mask of threads (ProgramThreads::threadMask and those made from it): one per thread, the first 64 of a program; a
+// thread past them has none, so no mask says it runs anything.
+inline auto threadBit(uint64_t thread) -> uint64_t {
+    return thread < 64 ? uint64_t{1} << thread : 0;
+}
+
 // One step of a function's flow: a FlowItem with its callee resolved to a node.
 struct FlowStep {
     FlowKind kind = FlowKind::Call;
@@ -131,7 +137,7 @@ struct ProgramThreads {
     NodeId main = rootNode;
     std::vector<ThreadInfo> threads;
     std::vector<HandOff> handOffs;
-    // The threads that reach a function, as a bit per thread.
+    // The threads that reach a function, as a bit per thread (threadBit).
     std::unordered_map<NodeId, uint64_t> threadMask;
 };
 

@@ -880,7 +880,7 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
     for (const auto& program : model.flow.programs) {
         if (auto it = program.threadMask.find(id); it != program.threadMask.end()) {
             for (uint32_t t = 0; t < program.threads.size(); t++) {
-                if ((it->second & (uint64_t{1} << t)) != 0) {
+                if ((it->second & threadBit(t)) != 0) {
                     runs.emplace_back(&program, t);
                 }
             }

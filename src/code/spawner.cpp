@@ -7,8 +7,13 @@
 #include <unistd.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 
 namespace {
@@ -161,4 +166,37 @@ auto runCommand(const std::string& command) -> std::optional<CommandResult> {
         return std::nullopt;
     }
     return result;
+}
+
+auto shellQuoted(const std::string& text) -> std::string {
+    std::string out = "'";
+    for (char c : text) {
+        if (c == '\'') {
+            out += "'\\''";
+        } else {
+            out += c;
+        }
+    }
+    out += "'";
+    return out;
+}
+
+auto runCommandOutput(const std::string& command) -> std::expected<std::string, std::string> {
+    static std::atomic<uint64_t> runs = 0;
+    std::error_code error;
+    auto errors = std::filesystem::temp_directory_path(error) / std::format("ngen-code-{}-{}.stderr", getpid(), runs.fetch_add(1));
+    auto result = runCommand(std::format("{} 2>{}", command, shellQuoted(errors.string())));
+    std::string errorText;
+    {
+        std::ifstream file(errors);
+        errorText.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+    std::filesystem::remove(errors, error);
+    if (!result) {
+        return std::unexpected(std::format("cannot run: {}", command));
+    }
+    if (result->status != 0) {
+        return std::unexpected(std::format("{} failed: {}", command, errorText.substr(0, 400)));
+    }
+    return result->output;
 }

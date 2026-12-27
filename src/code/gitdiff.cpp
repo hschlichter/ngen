@@ -35,6 +35,76 @@ auto parseRange(std::string_view text, uint32_t& start, uint32_t& count) -> void
     }
 }
 
+// A path as git writes it in a diff's header lines: in double quotes with C escapes (\t, \", \\, \303 for a byte) when it has a byte git
+// quotes, else as it is, with the tab git puts after a name that has a space. `rest` is moved past the path.
+auto takeGitPath(std::string_view& rest) -> std::string {
+    std::string out;
+    if (rest.empty() || rest.front() != '"') {
+        auto tab = rest.find('\t');
+        out = std::string(rest.substr(0, tab));
+        rest = tab == std::string_view::npos ? std::string_view() : rest.substr(tab + 1);
+        return out;
+    }
+    size_t i = 1;
+    while (i < rest.size() && rest[i] != '"') {
+        char c = rest[i];
+        if (c != '\\' || i + 1 >= rest.size()) {
+            out += c;
+            i++;
+            continue;
+        }
+        char escaped = rest[i + 1];
+        if (escaped >= '0' && escaped <= '7') {
+            int value = 0;
+            size_t digits = 0;
+            while (digits < 3 && i + 1 + digits < rest.size() && rest[i + 1 + digits] >= '0' && rest[i + 1 + digits] <= '7') {
+                value = value * 8 + (rest[i + 1 + digits] - '0');
+                digits++;
+            }
+            out += (char) value;
+            i += 1 + digits;
+            continue;
+        }
+        switch (escaped) {
+            case 'a':
+                out += '\a';
+                break;
+            case 'b':
+                out += '\b';
+                break;
+            case 't':
+                out += '\t';
+                break;
+            case 'n':
+                out += '\n';
+                break;
+            case 'v':
+                out += '\v';
+                break;
+            case 'f':
+                out += '\f';
+                break;
+            case 'r':
+                out += '\r';
+                break;
+            default:
+                out += escaped;
+                break;
+        }
+        i += 2;
+    }
+    rest = i + 1 < rest.size() ? rest.substr(i + 1) : std::string_view();
+    return out;
+}
+
+// A path git wrote with its prefix (a/ or b/), without it; empty for /dev/null.
+auto withoutPrefix(const std::string& path) -> std::string {
+    if (path.starts_with("a/") || path.starts_with("b/")) {
+        return path.substr(2);
+    }
+    return std::string();
+}
+
 auto readText(const std::string& path, std::string& out) -> bool {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
@@ -53,14 +123,7 @@ auto lineCount(const std::string& text) -> uint32_t {
 }
 
 auto runGit(const std::string& command) -> std::expected<std::string, std::string> {
-    auto result = runCommand(command);
-    if (!result) {
-        return std::unexpected(std::format("cannot run: {}", command));
-    }
-    if (result->status != 0) {
-        return std::unexpected(std::format("{} failed: {}", command, result->output.substr(0, 400)));
-    }
-    return result->output;
+    return runCommandOutput(command);
 }
 
 } // namespace
@@ -81,11 +144,22 @@ auto parseGitDiff(const std::string& text) -> std::vector<FileDiff> {
             files.emplace_back();
             file = &files.back();
             inHunk = false;
-            // "diff --git a/<old> b/<new>": the paths are set again by the lines below when git gives them.
-            auto separator = line.find(" b/");
-            if (separator != std::string_view::npos && line.size() > 13) {
-                file->oldPath = std::string(line.substr(13, separator - 13));
-                file->path = std::string(line.substr(separator + 3));
+            // "diff --git a/<old> b/<new>": the paths are set again by the lines below when git gives them. Quoted, each is taken as it
+            // ends; unquoted, they are split at " b/".
+            auto rest = line.substr(11);
+            if (!rest.empty() && rest.front() == '"') {
+                file->oldPath = withoutPrefix(takeGitPath(rest));
+                if (!rest.empty() && rest.front() == ' ') {
+                    rest.remove_prefix(1);
+                }
+                file->path = withoutPrefix(takeGitPath(rest));
+            } else {
+                auto separator = rest.find(" b/");
+                if (separator != std::string_view::npos && rest.starts_with("a/")) {
+                    file->oldPath = std::string(rest.substr(2, separator - 2));
+                    auto newPart = rest.substr(separator + 1);
+                    file->path = withoutPrefix(takeGitPath(newPart));
+                }
             }
             continue;
         }
@@ -98,17 +172,27 @@ auto parseGitDiff(const std::string& text) -> std::vector<FileDiff> {
             } else if (line.starts_with("deleted file mode")) {
                 file->deleted = true;
             } else if (line.starts_with("rename from ")) {
-                file->oldPath = std::string(line.substr(12));
+                auto rest = line.substr(12);
+                file->oldPath = takeGitPath(rest);
             } else if (line.starts_with("rename to ")) {
-                file->path = std::string(line.substr(10));
+                auto rest = line.substr(10);
+                file->path = takeGitPath(rest);
             } else if (line.starts_with("index ") && line.find(" 160000") != std::string_view::npos) {
                 file->submodule = true;
             } else if (line.starts_with("Binary files ")) {
                 file->binary = true;
-            } else if (line.starts_with("--- a/")) {
-                file->oldPath = std::string(line.substr(6));
-            } else if (line.starts_with("+++ b/")) {
-                file->path = std::string(line.substr(6));
+            } else if (line.starts_with("--- ")) {
+                auto rest = line.substr(4);
+                auto path = withoutPrefix(takeGitPath(rest));
+                if (!path.empty()) {
+                    file->oldPath = path;
+                }
+            } else if (line.starts_with("+++ ")) {
+                auto rest = line.substr(4);
+                auto path = withoutPrefix(takeGitPath(rest));
+                if (!path.empty()) {
+                    file->path = path;
+                }
             }
         }
         if (line.starts_with("@@ ")) {

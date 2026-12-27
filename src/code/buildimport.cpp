@@ -27,9 +27,7 @@ auto targetKindOf(const std::string& kind) -> TargetKind {
     return TargetKind::None;
 }
 
-} // namespace
-
-auto parseBuildModel(const std::string& text) -> std::expected<BuildModel, std::string> {
+auto parseBuildModelJson(const std::string& text) -> std::expected<BuildModel, std::string> {
     // The build system prints its own progress when it rebuilds the graph stage; the JSON starts at the first line that is "{".
     size_t start = 0;
     while (start < text.size() && text[start] != '{') {
@@ -45,6 +43,9 @@ auto parseBuildModel(const std::string& text) -> std::expected<BuildModel, std::
     }
     if (json.value("format", 0) != 1) {
         return std::unexpected("the build's target dump has an unknown format");
+    }
+    if (!json.contains("targets") || !json["targets"].is_array()) {
+        return std::unexpected("the build's target dump has no targets");
     }
 
     BuildModel model;
@@ -76,7 +77,12 @@ auto parseBuildModel(const std::string& text) -> std::expected<BuildModel, std::
         }
         if (entry.contains("compile")) {
             for (const auto& [source, arguments] : entry["compile"].items()) {
-                target.compile[source] = arguments.get<std::vector<std::string>>();
+                // A unit is compiled by its arguments, the compiler first: one with none can't be.
+                auto list = arguments.get<std::vector<std::string>>();
+                if (list.empty()) {
+                    continue;
+                }
+                target.compile[source] = std::move(list);
             }
         }
         target.vendored = !target.sources.empty();
@@ -90,24 +96,33 @@ auto parseBuildModel(const std::string& text) -> std::expected<BuildModel, std::
     return model;
 }
 
+} // namespace
+
+auto parseBuildModel(const std::string& text) -> std::expected<BuildModel, std::string> {
+    // A field of the wrong type (a name that isn't a string, arguments that aren't a list) throws while it is read.
+    try {
+        return parseBuildModelJson(text);
+    } catch (const nlohmann::json::exception& error) {
+        return std::unexpected(std::format("the build's target dump is malformed: {}", error.what()));
+    }
+}
+
 auto importBuild(const std::string& platform, const std::string& config, const std::string& root) -> std::expected<BuildModel, std::string> {
+    // Its stderr is kept apart from the targets' JSON on stdout.
     std::string command;
     if (root.empty()) {
-        command = std::format("./_out/ngen-build -p '{}' -c '{}' --dump-targets 2>&1", platform, config);
+        command = std::format("./_out/ngen-build -p {} -c {} --dump-targets", shellQuoted(platform), shellQuoted(config));
     } else {
         // The build system writes its graph stage and runner into the tree's _out/, and needs the folder to exist.
         std::error_code error;
         auto buildSystem = std::filesystem::absolute("_out/ngen-build", error).string();
-        command = std::format("cd '{}' && mkdir -p _out && '{}' -p '{}' -c '{}' --dump-targets 2>&1", root, buildSystem, platform, config);
+        command = std::format("cd {} && mkdir -p _out && {} -p {} -c {} --dump-targets", shellQuoted(root), shellQuoted(buildSystem), shellQuoted(platform), shellQuoted(config));
     }
-    auto result = runCommand(command);
-    if (!result) {
-        return std::unexpected("cannot run ./_out/ngen-build");
+    auto output = runCommandOutput(command);
+    if (!output) {
+        return std::unexpected(output.error());
     }
-    if (result->status != 0) {
-        return std::unexpected(std::format("./_out/ngen-build --dump-targets failed: {}", result->output.substr(0, 400)));
-    }
-    return parseBuildModel(result->output);
+    return parseBuildModel(*output);
 }
 
 auto rebaseBuildModel(const BuildModel& model, const std::string& root, const std::vector<std::string>& extraSources) -> BuildModel {

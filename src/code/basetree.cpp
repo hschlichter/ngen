@@ -10,16 +10,8 @@
 
 namespace {
 
-// Runs a command; its output when it exits 0, else why not.
 auto run(const std::string& command) -> std::expected<std::string, std::string> {
-    auto result = runCommand(command + " 2>&1");
-    if (!result) {
-        return std::unexpected(std::format("cannot run: {}", command));
-    }
-    if (result->status != 0) {
-        return std::unexpected(std::format("{} failed: {}", command, result->output.substr(0, 400)));
-    }
-    return result->output;
+    return runCommandOutput(command);
 }
 
 auto trimmed(std::string text) -> std::string {
@@ -72,6 +64,13 @@ auto isWorktree(const std::filesystem::path& path) -> bool {
     return !std::filesystem::is_symlink(path, error) && std::filesystem::exists(path / ".git", error);
 }
 
+// The working directory's external/<name> is a repository of its own (a submodule checked out): without its .git, `git -C` there would
+// find the project's repository above it.
+auto isSubmoduleRepository(const std::string& name) -> bool {
+    std::error_code error;
+    return std::filesystem::exists(std::filesystem::path("external") / name / ".git", error);
+}
+
 // Makes `path` a symbolic link to the working directory's `external/<name>`, taking away what is there.
 auto linkExternal(const std::filesystem::path& path, const std::string& name) -> std::expected<void, std::string> {
     std::error_code error;
@@ -94,19 +93,6 @@ auto linkExternal(const std::filesystem::path& path, const std::string& name) ->
 }
 
 } // namespace
-
-auto shellQuoted(const std::string& text) -> std::string {
-    std::string out = "'";
-    for (char c : text) {
-        if (c == '\'') {
-            out += "'\\''";
-        } else {
-            out += c;
-        }
-    }
-    out += "'";
-    return out;
-}
 
 auto resolveBase(const std::string& asked) -> std::expected<BaseTree, std::string> {
     BaseTree tree;
@@ -136,25 +122,22 @@ auto resolveBase(const std::string& asked) -> std::expected<BaseTree, std::strin
     return tree;
 }
 
-auto prepareBaseTree(const std::filesystem::path& folder, const std::string& asked) -> std::expected<BaseTree, std::string> {
-    auto tree = resolveBase(asked);
-    if (!tree) {
-        return tree;
-    }
+auto prepareBaseTree(const std::filesystem::path& folder, BaseTree resolved) -> std::expected<BaseTree, std::string> {
+    auto tree = std::move(resolved);
     std::error_code error;
     std::filesystem::create_directories(folder, error);
-    tree->root = std::filesystem::absolute(folder / "tree", error);
-    const auto& root = tree->root;
+    tree.root = std::filesystem::absolute(folder / "tree", error);
+    const auto& root = tree.root;
 
     if (!isWorktree(root)) {
-        // A folder without its worktree (removed by hand, or a run cut short): start again.
-        (void) run("git worktree prune");
+        // A folder without its worktree (removed by hand, or a run cut short): start again. --force takes the path though git still has it
+        // as a worktree that is missing; the repository's other worktrees are left as they are.
         std::filesystem::remove_all(root, error);
-        auto added = run(std::format("git worktree add --detach --force {} {}", shellQuoted(root.string()), tree->revision));
+        auto added = run(std::format("git worktree add --detach --force {} {}", shellQuoted(root.string()), shellQuoted(tree.revision)));
         if (!added) {
             return std::unexpected(added.error());
         }
-        tree->made = true;
+        tree.made = true;
     } else {
         // git will not check out over a submodule's path that is a symbolic link: the links go first, and are made again below.
         for (const auto& entry : std::filesystem::directory_iterator(root / "external", error)) {
@@ -162,13 +145,13 @@ auto prepareBaseTree(const std::filesystem::path& folder, const std::string& ask
                 std::filesystem::remove(entry.path(), error);
             }
         }
-        auto moved = run(std::format("git -C {} checkout --detach --force {}", shellQuoted(root.string()), tree->revision));
+        auto moved = run(std::format("git -C {} checkout --detach --force {}", shellQuoted(root.string()), shellQuoted(tree.revision)));
         if (!moved) {
             return std::unexpected(moved.error());
         }
     }
 
-    auto atBase = externalEntries(tree->revision);
+    auto atBase = externalEntries(tree.revision);
     if (!atBase) {
         return std::unexpected(atBase.error());
     }
@@ -197,10 +180,19 @@ auto prepareBaseTree(const std::filesystem::path& folder, const std::string& ask
             if (auto linked = linkExternal(path, name); !linked) {
                 return std::unexpected(linked.error());
             }
-            tree->linked.push_back(name);
+            tree.linked.push_back(name);
             continue;
         }
         if (base->second.type != "commit") {
+            continue;
+        }
+        if (!isSubmoduleRepository(name)) {
+            LOG_WARNING("Code", "CodeBaseSubmoduleMissing", name)
+                .text(std::format("external/{} isn't checked out as a repository; the base uses the working directory's folder", name));
+            if (auto linked = linkExternal(path, name); !linked) {
+                return std::unexpected(linked.error());
+            }
+            tree.missing.push_back(name);
             continue;
         }
         auto headCommit = run(std::format("git -C {} rev-parse HEAD", shellQuoted("external/" + name)));
@@ -208,18 +200,18 @@ auto prepareBaseTree(const std::filesystem::path& folder, const std::string& ask
             if (auto linked = linkExternal(path, name); !linked) {
                 return std::unexpected(linked.error());
             }
-            tree->linked.push_back(name);
+            tree.linked.push_back(name);
             continue;
         }
         std::expected<std::string, std::string> checkedOut;
         if (isWorktree(path)) {
-            checkedOut = run(std::format("git -C {} checkout --detach --force {}", shellQuoted(path.string()), base->second.object));
+            checkedOut = run(std::format("git -C {} checkout --detach --force {}", shellQuoted(path.string()), shellQuoted(base->second.object)));
         } else {
             std::filesystem::remove_all(path, error);
-            checkedOut = run(std::format("git -C {} worktree add --detach --force {} {}", shellQuoted("external/" + name), shellQuoted(path.string()), base->second.object));
+            checkedOut = run(std::format("git -C {} worktree add --detach --force {} {}", shellQuoted("external/" + name), shellQuoted(path.string()), shellQuoted(base->second.object)));
         }
         if (checkedOut) {
-            tree->checkedOut.push_back(name);
+            tree.checkedOut.push_back(name);
             continue;
         }
         LOG_WARNING("Code", "CodeBaseSubmoduleMissing", name)
@@ -227,20 +219,20 @@ auto prepareBaseTree(const std::filesystem::path& folder, const std::string& ask
         if (auto linked = linkExternal(path, name); !linked) {
             return std::unexpected(linked.error());
         }
-        tree->missing.push_back(name);
+        tree.missing.push_back(name);
     }
 
-    LOG_EVENT("Code", "CodeBasePrepared", tree->revision)
+    LOG_EVENT("Code", "CodeBasePrepared", tree.revision)
         .text(std::format("base {} ({}) {} at {}: external/ {} linked, {} checked out at the base, {} missing",
-                          tree->revision.substr(0, 10),
-                          tree->label,
-                          tree->made ? "checked out" : "moved",
+                          tree.revision.substr(0, 10),
+                          tree.label,
+                          tree.made ? "checked out" : "moved",
                           root.string(),
-                          tree->linked.size(),
-                          tree->checkedOut.size(),
-                          tree->missing.size()))
-        .field("made", tree->made)
-        .field("linked", (uint64_t) tree->linked.size())
-        .field("checked_out", (uint64_t) tree->checkedOut.size());
+                          tree.linked.size(),
+                          tree.checkedOut.size(),
+                          tree.missing.size()))
+        .field("made", tree.made)
+        .field("linked", (uint64_t) tree.linked.size())
+        .field("checked_out", (uint64_t) tree.checkedOut.size());
     return tree;
 }

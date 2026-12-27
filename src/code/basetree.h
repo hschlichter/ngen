@@ -30,8 +30,6 @@ struct BaseTree {
 // committed), `branch` the merge base of HEAD and main (this branch), anything else a revision git resolves.
 auto resolveBase(const std::string& asked) -> std::expected<BaseTree, std::string>;
 
-// Makes the worktree at `folder`/tree, or moves it, to the commit `asked` names, and lays out its `external/`.
-auto prepareBaseTree(const std::filesystem::path& folder, const std::string& asked) -> std::expected<BaseTree, std::string>;
-
-// A shell word: `text` in single quotes.
-auto shellQuoted(const std::string& text) -> std::string;
+// Makes the worktree at `folder`/tree, or moves it, to the commit `resolved` names (resolveBase's, so the diff and the tree are of the same
+// commit), and lays out its `external/`.
+auto prepareBaseTree(const std::filesystem::path& folder, BaseTree resolved) -> std::expected<BaseTree, std::string>;

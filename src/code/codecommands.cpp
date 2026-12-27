@@ -347,7 +347,7 @@ auto threadsReaching(const CodeModel& model, NodeId function) -> Json {
             continue;
         }
         for (size_t t = 0; t < program.threads.size(); t++) {
-            if ((it->second & (uint64_t{1} << t)) != 0) {
+            if ((it->second & threadBit(t)) != 0) {
                 out.push_back(Json{{"program", model.graph.node(program.program).name}, {"thread", program.threads[t].name}});
             }
         }
@@ -802,7 +802,7 @@ auto flowStateJson(const CodeModel* model, const CanvasState& canvas, const Chan
         Json runsOn = Json::array();
         if (auto it = program->threadMask.find(column->function); it != program->threadMask.end()) {
             for (size_t t = 0; t < program->threads.size(); t++) {
-                if ((it->second & (uint64_t{1} << t)) != 0) {
+                if ((it->second & threadBit(t)) != 0) {
                     runsOn.push_back(program->threads[t].name);
                 }
             }

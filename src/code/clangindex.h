@@ -127,6 +127,9 @@ struct UnitResult {
     std::vector<std::string> files;
     // Every file under the project root the unit read, external/ and _out/ included, project-relative: what the index cache checks.
     std::vector<std::string> dependencies;
+    // Per dependency, the hash (FNV-1a 64) of the contents libclang parsed, not of the file as it is later: a file changed during the parse
+    // leaves an entry that is stale.
+    std::vector<uint64_t> dependencyHashes;
 };
 
 // Parses `source` with `arguments` (the compiler first, the source last) and walks it. `compiler` replaces the first argument: the

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <utility>
 #include <vector>
 
 // Back and forward through a tool's selections, as a browser through pages. Plain state with no ImGui, so a tool's commands keep it
@@ -59,6 +60,28 @@ public:
             return std::nullopt;
         }
         return ids[position + 1];
+    }
+    // Renumbers the selections kept, when the ids they are change (a tool's model built again): `map` gives an id's new one, or none when
+    // it is gone, and those go. The one shown stays shown when it is kept, else the one before it.
+    template <typename Map>
+    auto remap(const Map& map) -> void {
+        std::vector<Id> kept;
+        size_t shown = 0;
+        for (size_t i = 0; i < ids.size(); i++) {
+            auto mapped = map(ids[i]);
+            if (!mapped) {
+                continue;
+            }
+            if (!kept.empty() && kept.back() == *mapped) {
+                continue;
+            }
+            kept.push_back(*mapped);
+            if (i <= position) {
+                shown = kept.size() - 1;
+            }
+        }
+        ids = std::move(kept);
+        position = ids.empty() ? 0 : shown;
     }
     // The one shown, from 0, and how many are kept.
     auto at() const -> size_t {

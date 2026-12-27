@@ -1,5 +1,7 @@
 #include "clangindex.h"
 
+#include "assethash.h"
+
 #include <clang-c/Index.h>
 #include <unistd.h>
 
@@ -51,6 +53,8 @@ struct Walk {
     std::set<std::pair<std::string, std::string>> includesSeen;
     std::set<std::string> filesSeen;
     std::set<std::string> dependenciesSeen;
+    // The unit, for the contents of the files it read.
+    CXTranslationUnit unit = nullptr;
 
     auto pathOf(CXFile file) -> const std::string& {
         auto it = paths.find(file);
@@ -66,6 +70,9 @@ struct Walk {
             relative = path.substr(root.size() + 1);
             if (dependenciesSeen.insert(relative).second) {
                 result->dependencies.push_back(relative);
+                size_t size = 0;
+                const char* contents = clang_getFileContents(unit, file, &size);
+                result->dependencyHashes.push_back(contents != nullptr ? fnv1a64(std::string_view(contents, size)) : 0);
             }
             if (relative.starts_with("external/") || relative.starts_with("_out/")) {
                 relative.clear();
@@ -1363,6 +1370,7 @@ auto indexUnit(const std::string& projectRoot, const std::string& target, const 
     Walk walk;
     walk.root = projectRoot;
     walk.result = &result;
+    walk.unit = unit;
     clang_getInclusions(unit, visitInclusion, &walk);
     Scope scope;
     scope.walk = &walk;

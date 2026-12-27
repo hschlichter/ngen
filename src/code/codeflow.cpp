@@ -322,7 +322,7 @@ auto buildThreads(const CodeGraph& graph, const FlowModel& model, NodeId program
 
     for (size_t t = 0; t < out.threads.size(); t++) {
         for (auto function : out.threads[t].reached) {
-            out.threadMask[function] |= uint64_t{1} << t;
+            out.threadMask[function] |= threadBit(t);
         }
     }
 
@@ -361,11 +361,11 @@ auto buildThreads(const CodeGraph& graph, const FlowModel& model, NodeId program
                     continue;
                 }
                 for (uint32_t a = 0; a < out.threads.size(); a++) {
-                    if ((writerMask & (uint64_t{1} << a)) == 0 || (readerMask & (uint64_t{1} << a)) != 0) {
+                    if ((writerMask & threadBit(a)) == 0 || (readerMask & threadBit(a)) != 0) {
                         continue;
                     }
                     for (uint32_t b = 0; b < out.threads.size(); b++) {
-                        if (a == b || (readerMask & (uint64_t{1} << b)) == 0 || (writerMask & (uint64_t{1} << b)) != 0) {
+                        if (a == b || (readerMask & threadBit(b)) == 0 || (writerMask & threadBit(b)) != 0) {
                             continue;
                         }
                         auto& handOff = found[{a, b, writer.function, reader.function}];
