@@ -34,7 +34,7 @@ auto UiHooks::afterScene(ViewFrame& frame) -> void {
         for (const auto& authored : frame.scene.cameras()) {
             Camera placed = frame.cam;
             placed.place(authored.worldTransform);
-            sceneCameras.push_back({.name = authored.path, .pose = {placed.position.x, placed.position.y, placed.position.z, placed.yaw, placed.pitch}});
+            sceneCameras.push_back({.path = authored.path, .pose = {placed.position.x, placed.position.y, placed.position.z, placed.yaw, placed.pitch}});
         }
     }
     tools.afterScene(frame);

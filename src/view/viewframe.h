@@ -146,8 +146,6 @@ public:
     // the whole scene.
     std::string frameTarget;
     CameraModesState cameraModes;
-    // The camera bookmarks (`<scene>.cameras.txt`): the Camera window and view.camera.bookmark* use them.
-    CameraBookmarks bookmarks;
     CameraFlight flight;
     AssetGoToState goTo;
 

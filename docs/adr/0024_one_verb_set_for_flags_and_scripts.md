@@ -11,6 +11,9 @@ method, so scripts and live calls run the same code.
 
 Amended by [ADR 46](0046_records_and_ngen_introspect.md): the CPU-side `--dump-*` flags became records, written with `record <name> <file>`.
 
+Superseded in part by [ADR 113](0113_viewpoints_are_camera_prims_the_editor_authors.md): camera bookmarks and their text file are gone; a
+scene's viewpoints are its `Camera` prims, which the editor authors.
+
 ## Context
 
 Humans had windows; agents had the observation bus's JSONL stats and grep. An agent could not see a frame, place the camera, choose a debug view or

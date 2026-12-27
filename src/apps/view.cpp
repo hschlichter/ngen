@@ -246,8 +246,6 @@ auto main(int argc, char* argv[]) -> int {
     bool headless = false;
     // --host=<fd>: the editor that started this view hosts it; the fd is the frames they share. Headless.
     int hostFd = -1;
-    // --bookmarks=<file>: where the camera bookmarks are kept; <scene>.cameras.txt by default.
-    std::string bookmarksFile;
     auto flagValue = [](std::string_view arg, std::string_view flag) -> std::string {
         return std::string(arg.substr(flag.size()));
     };
@@ -321,8 +319,6 @@ auto main(int argc, char* argv[]) -> int {
                 return 1;
             }
             hostFd = (int) *fd;
-        } else if (arg.starts_with("--bookmarks=")) {
-            bookmarksFile = flagValue(arg, "--bookmarks=");
         } else if (arg.starts_with("--script=")) {
             if (!session.loadFile(flagValue(arg, "--script=").c_str(), sessionError)) {
                 std::println(stderr, "--script: {}", sessionError);
@@ -559,13 +555,8 @@ auto main(int argc, char* argv[]) -> int {
     // The tools and the UI join the frame through their hooks; the UI's windows draw and edit the tools' state and the camera modes'.
     ToolsState tools;
     ViewUI viewUI;
-    if (!bookmarksFile.empty()) {
-        frame.bookmarks.setPath(bookmarksFile);
-    } else if (positional.size() > 1) {
-        frame.bookmarks.setPath(std::string(positional[1]) + ".cameras.txt");
-    }
     viewUI.setAssetPrimCount([&scene](const std::string& assetId) { return scene.primCountUsing(assetId); });
-    viewUI.bindTools(tools, frame.cameraModes, frame.bookmarks);
+    viewUI.bindTools(tools, frame.cameraModes);
     // Hosted, the view's UI is the engine's debugging over the editor's picture: no menu or status bar, the hosted style, and the editor's
     // shortcuts (src/view/README.md, "Hosted by the editor").
     if (hosted) {
@@ -624,7 +615,6 @@ auto main(int argc, char* argv[]) -> int {
         .lodPops = frame.lodPops,
         .flight = frame.flight,
         .cameraModes = frame.cameraModes,
-        .bookmarks = frame.bookmarks,
         .startCamera = frame.startCamera,
         .autoFrame = frame.autoFrame,
         .notices = frame.notices,

@@ -31,7 +31,7 @@ class ViewPane;
 // sections: its transform, visibility, variant sets, the attributes the engine reads with where each comes from, and its opinions), Changes
 // (the edits layer's opinions not applied, Apply, Discard), Layers (the layer stack: edit target, dirty, save; and the assets an attribute edit
 // wrote to), History (the edits, undone ones greyed), LOD and
-// Streaming (the scene's heuristics, their thresholds and radii edited), Camera (the hosted view's camera and bookmarks) and Assets (the
+// Streaming (the scene's heuristics, their thresholds and radii edited), Camera (the hosted view's camera and the scene's cameras) and Assets (the
 // asset server: packing, requests, cache, log). Every edit goes through EditorSession, as the RPC methods' do.
 //
 // The panes read the stage only when it changed (EditorStage::revision) or the selection did, and keep what they read: a frame with nothing
@@ -151,10 +151,11 @@ private:
     std::map<std::string, std::array<char, 1024>> heuristicText;
     std::string heuristicTyping;
 
-    // The Camera pane: the pose being dragged (sent when let go), the new bookmark's name.
+    // The Camera pane: the pose being dragged (sent when let go), the new camera's name.
     std::array<float, 5> cameraEditing = {};
     bool cameraDragging = false;
-    std::array<char, 128> bookmarkName = {};
+    std::array<char, 128> cameraName = {};
+    std::string cameraMessage; // why the last camera added or removed in the Camera pane wasn't
 
     // The Assets pane: the filter as typed, the tab drawn last (assets.view may choose another), the list's order (held while the mouse is
     // over it) and whether it was.

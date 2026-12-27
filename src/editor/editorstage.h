@@ -254,6 +254,19 @@ public:
     // Selects a variant of one of the prim's variant sets, in the edit target layer.
     auto setVariant(const std::string& path, const std::string& set, const std::string& variant) -> std::optional<std::string>;
 
+    // Where the scene's cameras are defined: /Cameras, a Scope at the root.
+    static constexpr const char* camerasPath = "/Cameras";
+    // The path of the camera of this name under /Cameras: the name made a USD identifier (anything else becomes '_'); empty for an empty name.
+    static auto cameraPath(const std::string& name) -> std::string;
+    // Defines /Cameras/<name> (a Camera, its path from cameraPath) in the edit target, with /Cameras (a Scope) when the stage has none, placed
+    // at `transform` in the stage's frame and units (looking down its -Z). A camera there already gets the new transform.
+    auto addCamera(const std::string& path, const glm::mat4& transform) -> std::optional<std::string>;
+    // The layers of the scene's own layer stack that hold specs for a camera, by name, strongest first, into `layers`; an error when the prim
+    // isn't a camera, or a reference or payload brings it (naming that file), as the editor removes only what the scene's own layers say.
+    auto cameraLayers(const std::string& path, std::vector<std::string>& layers) const -> std::optional<std::string>;
+    // Removes a prim's spec, and what is below it, from one layer (by name or identifier).
+    auto removePrim(const std::string& layer, const std::string& path) -> std::optional<std::string>;
+
     // The prim's specs in a layer the stage uses (by name or identifier), as they are now; null when there is no such layer.
     auto captureSpecs(const std::string& layer, const std::string& path) const -> EditorSpecSnapshot;
     // Makes the layer hold for that prim exactly what the snapshot does.

@@ -119,7 +119,7 @@ endpoint's calls; an answer that needs a readback or the scene to be ready waits
 
 | File | Methods | Console commands | Records |
 |---|---|---|---|
-| `cameracommands.cpp` | `view.camera.set/get/orbit/list/use/fly/fly.stop/frame`, `view.camera.bookmarks`, `view.camera.bookmark.add/remove/go` | `camera`, `camera-frame`, `camera-use`, `camera-orbit`, `camera-follow`, `fly`, `fly-stop`, `bookmark-add`, `bookmark-go`, `bookmark-remove` | |
+| `cameracommands.cpp` | `view.camera.set/get/orbit/list/use/fly/fly.stop/frame` | `camera`, `camera-frame`, `camera-use`, `camera-orbit`, `camera-follow`, `fly`, `fly-stop` | `cameras` |
 | `scenecommands.cpp` | `view.select/transform/translate/pick/purposes/waitReady/repack/gotoAsset/assetsOf/quit` | `select`, `translate`, `pick`, `purposes`, `repack`, `goto-asset`, `assets-of`, `wait-ready`, `quit` | `status`, `scene`, `scenethread`, `gpuscene`, `instancers`, `variants`, `payloads`, `assets` |
 | `hierarchycommands.cpp` | `view.prims.get/children`, `view.variant.set/reset`, `view.payload.load/unload/reset/policy` | `prim`, `prims`, `variant`, `variant-reset`, `load`, `unload`, `load-reset`, `load-policy` | `sessionopinions` |
 | `lodcommands.cpp` | `view.lod.set/reset/heuristic/tuning`, `view.lodgroups`, `view.streaming.reset` | `lod`, `lod-*`, `streaming-reset` | `lod`, `streaming`, `lodgroups` |
@@ -252,16 +252,14 @@ do its instances: only where it is placed.
   place, so while the camera moves only the placements a snapshot replaced are walked again. On Eldermark with `/World/Regions` selected:
   10 ms for the first walk; flying at 30 m/s, typically under 0.2 ms for each snapshot after (median 0.09 ms), and a few ms for a snapshot
   that streams in a lot (90th percentile 1.3 ms, 7 ms at most).
-- **Cameras**: every `Camera` prim reached while drawing, by full path with its world transform (`cameras()`). The Camera window lists them
-  and moves the view to one on a click; `--camera=/path`, the `camera-use` console command and `view.camera.use` do the same, and `view.camera.list`
-  lists them with their poses. The view takes a camera's position and the direction it looks (its local -Z); roll, focal length and
-  aperture aren't read (the packer doesn't keep them), so the view's 45° field of view stays.
-- **Camera bookmarks** (`CameraBookmarks` in `camera.*`, held by the `ViewFrame`): named poses (position, yaw, pitch) kept in
-  `<scene>.cameras.txt` beside the scene (or the file `--bookmarks` names: the editor names its scene's, as its view opens the edits layer
-  over it), saved on each change. The Camera window lists them, adds the current pose and goes to one;
-  `view.camera.bookmarks` (`{bookmarks: [{name, x, y, z, yaw, pitch}], file}`), `view.camera.bookmark.add {name}` (the bookmark; a name's
-  spaces become underscores, the same name is replaced), `view.camera.bookmark.remove {name}` (`{removed}`) and `view.camera.bookmark.go
-  {name}` (the pose) do the same for an agent or the editor, as `bookmark-add`, `bookmark-remove` and `bookmark-go` do in a script.
+- **Cameras**: every `Camera` prim reached while drawing, by full path with its world transform (`cameras()`): a scene's viewpoints, its one
+  way of saying where to look. The Camera window lists them and moves the view to one on a click; `--camera=/path`, the `camera-use` console
+  command and `view.camera.use` do the same. The `cameras` record and `view.camera.list` list them in scene order, each with the pose it
+  places the camera at (x, y, z, yaw, pitch) and its transform in the stage's frame and units (4 rows of 4, as USD writes a matrix). The
+  view takes a camera's position and the direction it looks (its local -Z); roll, focal length and aperture aren't read (the packer doesn't
+  keep them), so the view's 45° field of view stays. The view adds none: it writes no USD. The editor adds one where its view's camera is
+  (`camera.add`, `src/editor/README.md`), from `view.camera.get`'s `transform`, the main camera as such a transform (`Camera::transform`,
+  the inverse of `Camera::place`): the view's world is the stage's scaled by its metres per unit, so the position is divided by it.
 - **The default light**: when the scene has no distant light, one is added, upper-front-right in the scene's frame (intensity 1, colour
   (1, 0.95, 0.88), angle 0.53).
 - **The sky**: a drawn dome light takes a prim as a distant light does, and its image is asked for as a material's texture is. After each
@@ -324,7 +322,7 @@ do its instances: only where it is placed.
   so a flight compares the engine with itself under the same conditions.
 - **The debug camera** (`src/tools/debugcamera.*`, its state `DebugCameraState` in the tools' `ToolsState`, the Camera window's Debug camera section,
   `debug-camera on|off|place`, `view.camera.debug`): a second camera to watch the main camera from. `cam` stays the main camera (the player): everything that
-  places the camera (`camera`, `camera-use`, `fly`, `--camera`, scene cameras and bookmarks: "Camera bookmarks", below) moves it, and it drives what is
+  places the camera (`camera`, `camera-use`, `fly`, `--camera`, the scene's cameras: "Cameras", above) moves it, and it drives what is
   decided from a viewpoint: residency, the LOD heuristic and LOD groups (`RenderSnapshot::lodEye`; the LOD and Streaming inspectors and the Streaming map
   measure from the same camera, `lodCamera` in `debugcamera.h`), culling and the shadow cascades. While the debug camera is on, the view renders from it (and
   picks, drags gizmos and places labels through it; the lighting picks each pixel's shadow cascade by its depth from the shadow camera, not the one rendered

@@ -98,7 +98,7 @@ auto drawCameraModes(CameraModesState& modes) -> void {
 
 } // namespace
 
-void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, CameraBookmarks& bookmarks, DebugCameraState& debug, CameraModesState& modes) {
+void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, DebugCameraState& debug, CameraModesState& modes) {
     if (!show) {
         return;
     }
@@ -152,15 +152,15 @@ void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, Came
     ImGui::Separator();
     ImGui::Text("Scene cameras (%zu)", state.sceneCameras.size());
     if (state.sceneCameras.empty()) {
-        ImGui::TextDisabled("(the scene authors none)");
+        ImGui::TextDisabled("(the scene authors none: the editor's Camera pane adds one)");
     } else {
         // Eight rows high, scrolling past that.
         auto rows = (float) std::min<size_t>(state.sceneCameras.size(), 8);
         auto height = (rows * ImGui::GetTextLineHeightWithSpacing()) + (ImGui::GetStyle().FramePadding.y * 2.0f);
         if (ImGui::BeginListBox("##sceneCameras", ImVec2(-FLT_MIN, height))) {
             for (const auto& c : state.sceneCameras) {
-                ImGui::PushID(c.name.c_str());
-                if (ImGui::Selectable(c.name.c_str())) {
+                ImGui::PushID(c.path.c_str());
+                if (ImGui::Selectable(c.path.c_str())) {
                     applyPose(camera, c.pose);
                 }
                 if (ImGui::IsItemHovered()) {
@@ -172,37 +172,6 @@ void drawCameraWindow(bool& show, Camera& camera, CameraWindowState& state, Came
         }
     }
 
-    ImGui::Separator();
-    ImGui::TextUnformatted("Bookmarks");
-    if (bookmarks.path().empty()) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("(no scene file: not saved)");
-    }
-    ImGui::SetNextItemWidth(160.0f);
-    ImGui::InputText("##name", state.newName, sizeof(state.newName));
-    ImGui::SameLine();
-    if (ImGui::Button("Add current") && state.newName[0] != '\0') {
-        bookmarks.add(state.newName, camera);
-        state.newName[0] = '\0';
-    }
-    std::string removeName;
-    for (size_t i = 0; i < bookmarks.list().size(); i++) {
-        const auto& b = bookmarks.list()[i];
-        ImGui::PushID((int) i);
-        if (ImGui::Button("Go")) {
-            CameraBookmarks::apply(camera, b);
-        }
-        ImGui::SameLine();
-        if (ImGui::SmallButton("x")) {
-            removeName = b.name;
-        }
-        ImGui::SameLine();
-        ImGui::Text("%s  %s", b.name.c_str(), formatCameraPose(b.pose).c_str());
-        ImGui::PopID();
-    }
-    if (!removeName.empty()) {
-        bookmarks.remove(removeName);
-    }
     uistyle::endPanel();
     ImGui::End();
 }

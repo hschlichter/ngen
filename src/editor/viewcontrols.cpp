@@ -5,13 +5,14 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <utility>
 
 namespace {
 
 constexpr auto statusInterval = std::chrono::milliseconds(250);
 constexpr auto windowsInterval = std::chrono::seconds(1);
 constexpr auto cameraInterval = std::chrono::milliseconds(250);
-constexpr auto bookmarksInterval = std::chrono::seconds(2);
+constexpr auto camerasInterval = std::chrono::seconds(2);
 constexpr auto cvarsInterval = std::chrono::milliseconds(500);
 
 constexpr std::array<const char*, 4> tools = {"select", "translate", "rotate", "scale"};
@@ -55,8 +56,54 @@ auto ViewControls::ask(const std::string& kind, const std::string& method, const
     return sent;
 }
 
+auto ViewControls::request(const std::string& method, const nlohmann::json& params, Done done) -> bool {
+    int pid = 0;
+    {
+        std::lock_guard lock(mutex);
+        pid = state.pid;
+        if (pid == 0 || views == nullptr) {
+            return false;
+        }
+        state.callsSent++;
+    }
+    return views->request(pid, method, params, [this, method, done = std::move(done)](const nlohmann::json& result, const std::string& error) {
+        std::function<void()> wake;
+        {
+            std::lock_guard lock(mutex);
+            if (!error.empty()) {
+                state.callsFailed++;
+                state.lastError = std::format("{}: {}", method, error);
+            }
+            answered.push_back([done, result, error] {
+                done(result, error);
+            });
+            wake = wakeMain;
+        }
+        if (wake) {
+            wake();
+        }
+    });
+}
+
+auto ViewControls::setWake(std::function<void()> wake) -> void {
+    std::lock_guard lock(mutex);
+    wakeMain = std::move(wake);
+}
+
+auto ViewControls::refreshCameras() -> void {
+    lastCameras = {};
+}
+
 auto ViewControls::update(EditorViews& editorViews, int pid, bool cameraShown) -> void {
     views = &editorViews;
+    std::vector<std::function<void()>> toRun;
+    {
+        std::lock_guard lock(mutex);
+        toRun = std::exchange(answered, {});
+    }
+    for (const auto& run : toRun) {
+        run();
+    }
     std::string toolToSend;
     {
         std::lock_guard lock(mutex);
@@ -66,7 +113,7 @@ auto ViewControls::update(EditorViews& editorViews, int pid, bool cameraShown) -
             lastStatus = {};
             lastWindows = {};
             lastCamera = {};
-            lastBookmarks = {};
+            lastCameras = {};
             lastCvars = {};
         }
         if (pid != 0 && toolSentTo != pid) {
@@ -133,14 +180,8 @@ auto ViewControls::update(EditorViews& editorViews, int pid, bool cameraShown) -
             state.camera = result;
         });
     }
-    if (now - lastBookmarks >= bookmarksInterval) {
-        lastBookmarks = now;
-        ask("bookmarks", "view.camera.bookmarks", nlohmann::json::object(), [this](const nlohmann::json& result) {
-            state.bookmarks.clear();
-            for (const auto& bookmark : result.value("bookmarks", nlohmann::json::array())) {
-                state.bookmarks.push_back({.name = bookmark.value("name", std::string()), .pose = bookmark});
-            }
-        });
+    if (now - lastCameras >= camerasInterval) {
+        lastCameras = now;
         ask("cameras", "view.camera.list", nlohmann::json::object(), [this](const nlohmann::json& result) {
             state.sceneCameras.clear();
             for (const auto& camera : result.value("cameras", nlohmann::json::array())) {
@@ -192,7 +233,6 @@ auto ViewControls::openWindow(const std::string& name, bool open) -> void {
 auto ViewControls::call(const std::string& method, const nlohmann::json& params) -> void {
     ask(method, method, params, [](const nlohmann::json&) {});
     lastCamera = {};
-    lastBookmarks = {};
 }
 
 auto ViewControls::setCvars(const nlohmann::json& values) -> void {
@@ -215,11 +255,16 @@ auto ViewControls::record() const -> nlohmann::json {
             windows.push_back(window.name);
         }
     }
+    auto cameras = nlohmann::json::array();
+    for (const auto& camera : state.sceneCameras) {
+        cameras.push_back(camera.value("path", std::string()));
+    }
     nlohmann::json out = {
         {"pid", state.pid},
         {"tool", state.tool},
         {"windowsOpen", windows},
         {"windowsKnown", state.windows.size()},
+        {"cameras", cameras},
         {"status", state.status},
         {"callsSent", state.callsSent},
         {"callsFailed", state.callsFailed},

@@ -4,6 +4,7 @@
 #include "editorconsole.h"
 #include "editorprocesses.h"
 #include "editorsession.h"
+#include "editorstage.h"
 #include "rpcregistry.h"
 #include "viewcontrols.h"
 
@@ -137,7 +138,70 @@ auto parseAssets(const std::string& args) -> std::expected<Json, std::string> {
     return Json{{"ids", ids}};
 }
 
+// A transform as view.camera.get and camera.add give it, 4 rows of 4 as USD writes a matrix (row i is glm's column i); none when it isn't.
+auto transformOf(const Json& rows) -> std::optional<glm::mat4> {
+    if (!rows.is_array() || rows.size() != 4) {
+        return std::nullopt;
+    }
+    glm::mat4 out(1.0f);
+    for (int i = 0; i < 4; i++) {
+        if (!rows[i].is_array() || rows[i].size() != 4) {
+            return std::nullopt;
+        }
+        for (int j = 0; j < 4; j++) {
+            if (!rows[i][j].is_number()) {
+                return std::nullopt;
+            }
+            out[i][j] = rows[i][j].get<float>();
+        }
+    }
+    return out;
+}
+
+// `<name>`, or `<camera>`: one word.
+auto parseCameraName(const std::string& args, const char* field) -> std::expected<Json, std::string> {
+    std::istringstream in(args);
+    std::string name;
+    if (!(in >> name)) {
+        return std::unexpected(std::format("needs <{}>", field));
+    }
+    return Json{{field, name}};
+}
+
+// The answer of a camera edit the session may queue: `out`, with {queued: true, loading} when it waits for the stage.
+auto answerCamera(RpcResponder& responder, const EditorSession& session, Json out) -> void {
+    if (const auto& reason = session.queued()) {
+        out["queued"] = true;
+        out["loading"] = *reason;
+    }
+    responder.respond(out);
+}
+
 } // namespace
+
+auto addCameraAtView(EditorSession& session, ViewControls& controls, const std::string& name, std::function<void(const std::expected<std::string, std::string>&)> done) -> void {
+    if (name.empty()) {
+        done(std::unexpected(std::string("a camera needs a name")));
+        return;
+    }
+    bool sent = controls.request("view.camera.get", Json::object(), [&session, &controls, name, done](const Json& result, const std::string& error) {
+        if (!error.empty()) {
+            done(std::unexpected(std::format("the 3D View's camera: {}", error)));
+            return;
+        }
+        auto transform = transformOf(result.value("transform", Json()));
+        if (!transform) {
+            done(std::unexpected(std::string("the 3D View's view answered no transform for its camera")));
+            return;
+        }
+        auto added = session.addCamera(name, *transform);
+        controls.refreshCameras();
+        done(added);
+    });
+    if (!sent) {
+        done(std::unexpected(std::string("the 3D View's ngen-view isn't attached: give camera.add a transform")));
+    }
+}
 
 auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, EditorSession& session, ViewControls& controls, EditorAssets& assets, EditorConsole& logConsole, const EditorProcesses& processes) -> void {
     registry.add(
@@ -155,6 +219,61 @@ auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console,
                 }
             }
             responder.respond({{"tool", controls.tool()}});
+        });
+    registry.add(
+        {
+            .name = "camera.add",
+            .summary = "Adds a camera to the scene, /Cameras/<name> (a Camera, under a Scope at the root), as an edit with undo in the edit target: "
+                       "at `transform`, or where the 3D View's camera is (view.camera.get's transform). A camera of that name gets the new transform; "
+                       "Apply moves it into the scene's layer. The view lists it (view.camera.list, its cameras record) once it has the edit.",
+            .params = {
+                requiredField("name", RpcType::String, "the camera's name; what isn't a USD identifier becomes _"),
+                optionalField("transform", RpcType::Array, "4 rows of 4, as USD writes a matrix, in the stage's frame and units, looking down -Z; "
+                                                           "the 3D View's camera when left out"),
+            },
+            .result = "{path}, with {queued: true, loading} when the stage is busy",
+        },
+        [&session, &controls](const Json& p, RpcResponder responder) {
+            auto name = p["name"].get<std::string>();
+            if (p.contains("transform")) {
+                auto transform = transformOf(p["transform"]);
+                if (!transform) {
+                    responder.fail(rpc::invalidParams, "transform needs 4 rows of 4 numbers");
+                    return;
+                }
+                auto added = session.addCamera(name, *transform);
+                if (!added) {
+                    responder.fail(rpc::appError, added.error());
+                    return;
+                }
+                controls.refreshCameras();
+                answerCamera(responder, session, {{"path", *added}});
+                return;
+            }
+            addCameraAtView(session, controls, name, [&session, responder](const std::expected<std::string, std::string>& added) mutable {
+                if (!added) {
+                    responder.fail(rpc::appError, added.error());
+                    return;
+                }
+                answerCamera(responder, session, {{"path", *added}});
+            });
+        });
+    registry.add(
+        {
+            .name = "camera.remove",
+            .summary = "Removes a camera from the scene, as an edit with undo: from every layer of the scene's own that holds it (the edits layer, "
+                       "the scene's, its sublayers). Refused for a camera a reference or payload brings, naming its file.",
+            .params = {requiredField("camera", RpcType::String, "the camera's path, or its name under /Cameras")},
+            .result = "{path}, with {queued: true, loading} when the stage is busy",
+        },
+        [&session, &controls](const Json& p, RpcResponder responder) {
+            auto camera = p["camera"].get<std::string>();
+            if (auto error = session.removeCamera(camera)) {
+                responder.fail(rpc::appError, *error);
+                return;
+            }
+            controls.refreshCameras();
+            answerCamera(responder, session, {{"path", camera.starts_with('/') ? camera : EditorStage::cameraPath(camera)}});
         });
     registry.add(
         {
@@ -208,6 +327,12 @@ auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console,
         });
     console.add("tool", "editor.tool", parseTool);
     console.add("repack", "assets.repack", parseAssets);
+    console.add("camera-add", "camera.add", [](const std::string& args) {
+        return parseCameraName(args, "name");
+    });
+    console.add("camera-remove", "camera.remove", [](const std::string& args) {
+        return parseCameraName(args, "camera");
+    });
     registry.add(
         {
             .name = "console.view",

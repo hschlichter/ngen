@@ -5,6 +5,7 @@
 #include "editorpanes.h"
 
 #include "appshell.h"
+#include "editorcommands.h"
 #include "editorconsole.h"
 #include "editorprocesses.h"
 #include "editorsession.h"
@@ -302,8 +303,9 @@ auto EditorPanes::drawCamera(EditorSession& session, ViewControls& controls) -> 
 
     ImGui::SeparatorText("The scene's cameras");
     if (view.sceneCameras.empty()) {
-        ImGui::TextDisabled("The scene authors none.");
+        ImGui::TextDisabled("The scene authors none: name the 3D View's camera and add it.");
     }
+    std::string removing;
     for (const auto& camera : view.sceneCameras) {
         auto path = camera.value("path", std::string());
         ImGui::PushID(path.c_str());
@@ -311,36 +313,39 @@ auto EditorPanes::drawCamera(EditorSession& session, ViewControls& controls) -> 
             controls.call("view.camera.use", {{"camera", path}});
         }
         ImGui::SameLine();
+        if (ImGui::SmallButton("x")) {
+            removing = path;
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Remove it from the scene's own layers, as an edit (camera.remove); refused for one a reference or payload brings");
+        }
+        ImGui::SameLine();
         ImGui::TextUnformatted(path.c_str());
         ImGui::PopID();
     }
-
-    ImGui::SeparatorText("Bookmarks");
-    if (view.bookmarks.empty()) {
-        ImGui::TextDisabled("None yet: name the camera's pose and add it.");
-    }
-    for (const auto& bookmark : view.bookmarks) {
-        ImGui::PushID(bookmark.name.c_str());
-        if (ImGui::SmallButton("Go")) {
-            controls.call("view.camera.bookmark.go", {{"name", bookmark.name}});
-        }
-        ImGui::SameLine();
-        if (ImGui::SmallButton("x")) {
-            controls.call("view.camera.bookmark.remove", {{"name", bookmark.name}});
-        }
-        ImGui::SameLine();
-        ImGui::TextUnformatted(bookmark.name.c_str());
-        ImGui::PopID();
+    if (!removing.empty()) {
+        auto error = session.removeCamera(removing);
+        cameraMessage = error.value_or(std::string());
+        controls.refreshCameras();
     }
     ImGui::SetNextItemWidth(200.0f);
-    bool entered = ImGui::InputTextWithHint("##bookmark", "name", bookmarkName.data(), bookmarkName.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+    bool entered = ImGui::InputTextWithHint("##cameraname", "name", cameraName.data(), cameraName.size(), ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::SameLine();
-    ImGui::BeginDisabled(bookmarkName[0] == '\0');
-    if ((ImGui::Button("Add current") || entered) && bookmarkName[0] != '\0') {
-        controls.call("view.camera.bookmark.add", {{"name", std::string(bookmarkName.data())}});
-        bookmarkName[0] = '\0';
+    ImGui::BeginDisabled(cameraName[0] == '\0');
+    if ((ImGui::Button("Add current") || entered) && cameraName[0] != '\0') {
+        cameraMessage.clear();
+        addCameraAtView(session, controls, std::string(cameraName.data()), [this](const std::expected<std::string, std::string>& added) {
+            cameraMessage = added ? std::string() : added.error();
+        });
+        cameraName[0] = '\0';
     }
     ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Add the 3D View's camera to the scene as /Cameras/<name>, a Camera prim, as an edit (camera.add)");
+    }
+    if (!cameraMessage.empty()) {
+        ImGui::TextColored(errorText, "%s", cameraMessage.c_str());
+    }
     if (!view.lastError.empty()) {
         ImGui::TextColored(errorText, "%s", view.lastError.c_str());
     }

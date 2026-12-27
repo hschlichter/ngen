@@ -102,20 +102,48 @@ auto namedCamera(ViewContext& view, const Json& p) -> Camera* {
 
 const std::vector<std::string> cameraNames = {"main", "debug"};
 
-auto bookmarkJson(const CameraBookmark& bookmark) -> Json {
-    return {{"name", bookmark.name}, {"x", bookmark.pose[0]}, {"y", bookmark.pose[1]}, {"z", bookmark.pose[2]}, {"yaw", bookmark.pose[3]}, {"pitch", bookmark.pose[4]}};
+// A matrix as USD writes one, rows of four: row i is the matrix's column i (glm's columns are USD's rows).
+auto matrixJson(const glm::dmat4& m) -> Json {
+    auto rows = Json::array();
+    for (int i = 0; i < 4; i++) {
+        rows.push_back({m[i][0], m[i][1], m[i][2], m[i][3]});
+    }
+    return rows;
 }
 
-auto parseBookmarkName(const std::string& args) -> std::expected<Json, std::string> {
-    if (args.empty()) {
-        return std::unexpected(std::string("expected a bookmark name"));
+// A camera's pose in the view's world (metres, the stage's up axis) as a transform in the stage's frame and units: what a Camera prim at the
+// root authors to be placed there. The view's world is the stage's scaled by its metres per unit, so the position is divided by it.
+auto stageTransform(const glm::mat4& world, double metersPerUnit) -> glm::dmat4 {
+    auto out = glm::dmat4(world);
+    if (metersPerUnit > 0.0) {
+        out[3] = glm::dvec4(glm::dvec3(out[3]) / metersPerUnit, 1.0);
     }
-    return Json{{"name", args}};
+    return out;
+}
+
+// The scene's cameras in scene order: each one's path, the pose view.camera.use gives it, and its transform as the stage has it.
+auto camerasJson(const ViewContext& view) -> Json {
+    auto list = Json::array();
+    auto metersPerUnit = view.scene.snapshot().metersPerUnit;
+    for (const auto& camera : view.scene.cameras()) {
+        Camera placed = view.cam;
+        placed.place(camera.worldTransform);
+        list.push_back({
+            {"path", camera.path},
+            {"x", placed.position.x},
+            {"y", placed.position.y},
+            {"z", placed.position.z},
+            {"yaw", placed.yaw},
+            {"pitch", placed.pitch},
+            {"transform", matrixJson(stageTransform(camera.worldTransform, metersPerUnit))},
+        });
+    }
+    return list;
 }
 
 } // namespace
 
-auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, ViewContext& view) -> void {
+auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void {
     registry.add(
         {
             .name = "view.camera.set",
@@ -148,9 +176,10 @@ auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, Vie
     registry.add(
         {
             .name = "view.camera.get",
-            .summary = "A camera's position and yaw/pitch: the main camera unless `camera` is debug.",
+            .summary = "A camera's position and yaw/pitch, and its transform in the stage's frame and units (what a Camera prim at the root "
+                       "authors to be placed there, looking down its -Z): the main camera unless `camera` is debug.",
             .params = {{.name = "camera", .type = RpcType::Enum, .required = false, .description = "which camera, main by default", .enumValues = cameraNames}},
-            .result = "{x, y, z, yaw, pitch}",
+            .result = "{x, y, z, yaw, pitch, transform: 4 rows of 4}",
             .reads = true,
         },
         [&view](const Json& p, RpcResponder responder) {
@@ -159,7 +188,14 @@ auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, Vie
                 responder.fail(rpc::appError, "the debug camera is off (view.camera.debug {on: true})");
                 return;
             }
-            responder.respond({{"x", camera->position.x}, {"y", camera->position.y}, {"z", camera->position.z}, {"yaw", camera->yaw}, {"pitch", camera->pitch}});
+            responder.respond({
+                {"x", camera->position.x},
+                {"y", camera->position.y},
+                {"z", camera->position.z},
+                {"yaw", camera->yaw},
+                {"pitch", camera->pitch},
+                {"transform", matrixJson(stageTransform(camera->transform(), view.scene.snapshot().metersPerUnit))},
+            });
         });
     registry.add(
         {
@@ -181,16 +217,16 @@ auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, Vie
             camera->orbit(pivot, p["yaw"].get<float>(), p["pitch"].get<float>());
             responder.respond({{"x", camera->position.x}, {"y", camera->position.y}, {"z", camera->position.z}, {"yaw", camera->yaw}, {"pitch", camera->pitch}});
         });
-    registry.add({.name = "view.camera.list", .summary = "The cameras the scene authors, in scene order.", .result = "{cameras: [{path, x, y, z, yaw, pitch}]}", .reads = true},
-                 [&view](const Json&, RpcResponder responder) {
-                     auto list = Json::array();
-                     for (const auto& camera : view.scene.cameras()) {
-                         Camera placed = view.cam;
-                         placed.place(camera.worldTransform);
-                         list.push_back({{"path", camera.path}, {"x", placed.position.x}, {"y", placed.position.y}, {"z", placed.position.z}, {"yaw", placed.yaw}, {"pitch", placed.pitch}});
-                     }
-                     responder.respond({{"cameras", list}});
-                 });
+    registry.add(
+        {
+            .name = "view.camera.list",
+            .summary = "The cameras the scene authors, in scene order, as the cameras record has them.",
+            .result = "{cameras: [{path, x, y, z, yaw, pitch, transform}]}",
+            .reads = true,
+        },
+        [&view](const Json&, RpcResponder responder) {
+            responder.respond({{"cameras", camerasJson(view)}});
+        });
     registry.add(
         {
             .name = "view.camera.use",
@@ -256,67 +292,14 @@ auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, Vie
             responder.respond(Json::object());
         });
 
-    registry.add(
-        {
-            .name = "view.camera.bookmarks",
-            .summary = "The camera bookmarks, kept in <scene>.cameras.txt next to the scene (the Camera window's).",
-            .result = "{bookmarks: [{name, x, y, z, yaw, pitch}], file}",
-            .reads = true,
-        },
-        [&view](const Json&, RpcResponder responder) {
-            auto list = Json::array();
-            for (const auto& bookmark : view.bookmarks.list()) {
-                list.push_back(bookmarkJson(bookmark));
-            }
-            responder.respond({{"bookmarks", list}, {"file", view.bookmarks.path()}});
-        });
-    registry.add(
-        {
-            .name = "view.camera.bookmark.add",
-            .summary = "Bookmark the main camera's pose under a name (spaces become underscores); a bookmark of that name is replaced. Saved at once.",
-            .params = {requiredField("name", RpcType::String, "the bookmark's name")},
-            .result = "the bookmark: {name, x, y, z, yaw, pitch}",
-        },
-        [&view](const Json& p, RpcResponder responder) {
-            auto name = p["name"].get<std::string>();
-            if (name.empty()) {
-                responder.fail(rpc::invalidParams, "a bookmark needs a name");
-                return;
-            }
-            responder.respond(bookmarkJson(view.bookmarks.add(name, view.cam)));
-        });
-    registry.add(
-        {
-            .name = "view.camera.bookmark.remove",
-            .summary = "Remove a camera bookmark by name.",
-            .params = {requiredField("name", RpcType::String, "the bookmark's name")},
-            .result = "{removed}",
-        },
-        [&view](const Json& p, RpcResponder responder) {
-            responder.respond({{"removed", view.bookmarks.remove(p["name"].get<std::string>())}});
-        });
-    registry.add(
-        {
-            .name = "view.camera.bookmark.go",
-            .summary = "Move the main camera to a bookmark's pose.",
-            .params = {requiredField("name", RpcType::String, "the bookmark's name")},
-            .result = "the pose: {x, y, z, yaw, pitch}",
-        },
-        [&view](const Json& p, RpcResponder responder) {
-            auto name = p["name"].get<std::string>();
-            const auto* bookmark = view.bookmarks.find(name);
-            if (bookmark == nullptr) {
-                responder.fail(rpc::appError, std::format("no camera bookmark named '{}'", name));
-                return;
-            }
-            CameraBookmarks::apply(view.cam, *bookmark);
-            responder.respond({{"x", view.cam.position.x}, {"y", view.cam.position.y}, {"z", view.cam.position.z}, {"yaw", view.cam.yaw}, {"pitch", view.cam.pitch}});
-        });
+    records.add("cameras",
+                "the cameras the scene authors (Camera prims), in scene order: each one's path, the pose view.camera.use and camera-use give it (x, y, z, "
+                "yaw, pitch), and its transform in the stage's frame and units (4 rows of 4)",
+                [&view](RpcResponder responder) {
+                    responder.respond({{"cameras", camerasJson(view)}});
+                });
 
     console.add("camera", "view.camera.set", parseCamera);
-    console.add("bookmark-add", "view.camera.bookmark.add", parseBookmarkName);
-    console.add("bookmark-go", "view.camera.bookmark.go", parseBookmarkName);
-    console.add("bookmark-remove", "view.camera.bookmark.remove", parseBookmarkName);
     console.add("camera-frame", "view.camera.frame", parseTarget);
     console.add("camera-use", "view.camera.use", parseCameraPath);
     console.add("camera-orbit", "view.camera.orbit", parseCameraOrbit);

@@ -285,8 +285,8 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     }
     {
         PROFILE_ZONE("CameraWindow", Ui);
-        if (tools != nullptr && cameraModes != nullptr && cameraBookmarks != nullptr) {
-            drawCameraWindow(showCameraWindow, camera, cameraState, *cameraBookmarks, tools->debugCamera, *cameraModes);
+        if (tools != nullptr && cameraModes != nullptr) {
+            drawCameraWindow(showCameraWindow, camera, cameraState, tools->debugCamera, *cameraModes);
         }
     }
     {

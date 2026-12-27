@@ -39,9 +39,8 @@ public:
     ~ViewProcess();
 
     // Once a frame: the view's end, its endpoint found and connected to, a scene the editor opened (the view restarts with it), and a start
-    // when one is wanted. `camera` is the one a new view starts with (--camera); `bookmarks` the file it keeps its camera bookmarks in
-    // (--bookmarks), the scene's own when the view opens the edits layer over it.
-    auto update(EditorViews& views, const std::string& scene, const std::string& bookmarks, const std::optional<std::string>& camera) -> void;
+    // when one is wanted. `camera` is the one a new view starts with (--camera).
+    auto update(EditorViews& views, const std::string& scene, const std::optional<std::string>& camera) -> void;
     // A new view, stopping the one there is: it's asked to quit (view.quit, or SIGTERM before it attached), and killed if it hasn't ended
     // 2 s later.
     auto restart(EditorViews& views) -> void;
@@ -90,7 +89,6 @@ private:
     State current = State::Stopped;
     bool wantView = true;
     std::string viewScene;
-    std::string bookmarksFile;
     std::string exit;
     std::string output;
     std::string error;

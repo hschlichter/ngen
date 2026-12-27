@@ -72,6 +72,9 @@ public:
         registerEditorConsoleCommands(shell.console());
         registerEditorRecords(shell.records(), session, views);
         registerEditorToolCommands(shell.registry(), shell.console(), shell.records(), session, controls, assets, console, processes);
+        controls.setWake([&shell] {
+            shell.wake();
+        });
         // The profiler's records: the 3D View pane's upload is a zone, its frames shown and input to shown are plots.
         profile::registerProfileRecords(shell.records());
         panes.declare(shell);
@@ -93,7 +96,7 @@ public:
         // The view starts once the asset server the editor started answers: it exits without one.
         if (!assets.serverStarting()) {
             PROFILE_ZONE("ViewPaneUpdate", Ui);
-            viewPane.update(shell, session.viewSceneId(), session.sceneId().empty() ? std::string() : session.sceneId() + ".cameras.txt");
+            viewPane.update(shell, session.viewSceneId());
         }
         // A new frame from the view within the last viewFrameLinger, or the stage at work: the next frame comes at the display's rate, so
         // the view's picture and the progress keep up though nothing is touched. The linger keeps the editor active between the frames of

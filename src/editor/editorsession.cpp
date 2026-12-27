@@ -10,6 +10,7 @@
 #include <format>
 #include <limits>
 #include <thread>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -35,6 +36,10 @@ auto describe(const EditorEdit& edit) -> std::string {
                 return edit.name.empty() ? std::format("discard the edits on {}", edit.path) : std::format("discard the edit of {}.{}", edit.path, edit.name);
             }
             return std::format("discard {} opinion{}", edit.opinions, edit.opinions == 1 ? "" : "s");
+        case EditorEdit::Kind::CameraAdd:
+            return std::format("add camera {}", edit.path);
+        case EditorEdit::Kind::CameraRemove:
+            return std::format("remove camera {}", edit.path);
         case EditorEdit::Kind::Transform:
             break;
     }
@@ -55,6 +60,10 @@ auto kindName(EditorEdit::Kind kind) -> const char* {
             return "apply";
         case EditorEdit::Kind::Discard:
             return "discard";
+        case EditorEdit::Kind::CameraAdd:
+            return "cameraAdd";
+        case EditorEdit::Kind::CameraRemove:
+            return "cameraRemove";
         case EditorEdit::Kind::Transform:
             break;
     }
@@ -339,6 +348,55 @@ auto EditorSession::setVariant(const std::string& path, const std::string& set, 
     });
 }
 
+auto EditorSession::addCamera(const std::string& name, const glm::mat4& transform) -> std::expected<std::string, std::string> {
+    auto path = EditorStage::cameraPath(name);
+    if (path.empty()) {
+        return std::unexpected(std::string("a camera needs a name"));
+    }
+    auto later = [this, name, transform]() -> std::optional<std::string> {
+        auto added = addCamera(name, transform);
+        if (!added) {
+            return added.error();
+        }
+        return std::nullopt;
+    };
+    if (deferred(path, std::format("add camera {}", path), later)) {
+        return path;
+    }
+    // The specs of /Cameras are what undo puts back: the scope and every camera in it, as the edit target had them.
+    auto error = record({
+        .kind = EditorEdit::Kind::CameraAdd,
+        .path = path,
+        .layer = editorStage.editTarget(),
+        .specPath = EditorStage::camerasPath,
+        .transformAfter = transform,
+    });
+    if (error) {
+        return std::unexpected(*error);
+    }
+    return path;
+}
+
+auto EditorSession::removeCamera(const std::string& camera) -> std::optional<std::string> {
+    auto path = camera.starts_with('/') ? camera : EditorStage::cameraPath(camera);
+    if (path.empty()) {
+        return "which camera: a path, or a name under /Cameras";
+    }
+    if (deferred(path, std::format("remove camera {}", path), [this, path] { return removeCamera(path); })) {
+        return std::nullopt;
+    }
+    std::vector<std::string> layers;
+    if (auto error = editorStage.cameraLayers(path, layers)) {
+        return error;
+    }
+    EditorEdit edit{.kind = EditorEdit::Kind::CameraRemove, .path = path, .specPath = path};
+    for (const auto& layer : layers) {
+        edit.layer += (edit.layer.empty() ? "" : ", ") + layer;
+        edit.removedFrom.push_back({.layer = layer});
+    }
+    return record(std::move(edit));
+}
+
 auto EditorSession::applyEdits() -> std::optional<std::string> {
     if (deferred("/", "apply", [this] { return applyEdits(); })) {
         return std::nullopt;
@@ -447,6 +505,9 @@ auto EditorSession::apply(EditorEdit& edit, bool forward, const char* event) -> 
         }
         return std::nullopt;
     }
+    if (edit.kind == EditorEdit::Kind::CameraRemove) {
+        return applyRemoval(edit, forward, event);
+    }
     if (forward && !edit.specsAfter) {
         edit.specsBefore = editorStage.captureSpecs(edit.layer, edit.specPath);
         captureMs = msSince(start);
@@ -465,6 +526,13 @@ auto EditorSession::apply(EditorEdit& edit, bool forward, const char* event) -> 
                 break;
             case EditorEdit::Kind::Clear:
                 error = editorStage.clearAttribute(edit.path, edit.name, edit.layer, edit.specPath);
+                break;
+            case EditorEdit::Kind::CameraAdd:
+                error = editorStage.addCamera(edit.path, edit.transformAfter);
+                break;
+            case EditorEdit::Kind::Apply:
+            case EditorEdit::Kind::Discard:
+            case EditorEdit::Kind::CameraRemove:
                 break;
         }
         if (!error) {
@@ -499,6 +567,58 @@ auto EditorSession::apply(EditorEdit& edit, bool forward, const char* event) -> 
             saveLayer(edit.layer);
         } else {
             saveOnThread({edit.layer});
+        }
+    }
+    return std::nullopt;
+}
+
+// A camera removal, from each layer that held it: the first time it captures each layer's specs and removes the camera; an undo puts each
+// layer's back, a redo removes it again. With autosave, each layer is saved as an edit's is.
+auto EditorSession::applyRemoval(EditorEdit& edit, bool forward, const char* event) -> std::optional<std::string> {
+    auto start = std::chrono::steady_clock::now();
+    std::optional<std::string> error;
+    if (forward && !edit.removedFrom.empty() && !edit.removedFrom.front().after) {
+        for (auto& layer : edit.removedFrom) {
+            layer.before = editorStage.captureSpecs(layer.layer, edit.path);
+            error = editorStage.removePrim(layer.layer, edit.path);
+            if (error) {
+                break;
+            }
+            layer.after = editorStage.captureSpecs(layer.layer, edit.path);
+        }
+        if (error) {
+            // Those removed already are put back, as no edit is recorded.
+            for (auto& layer : edit.removedFrom) {
+                if (layer.after) {
+                    std::ignore = editorStage.restoreSpecs(layer.before);
+                    layer.after = nullptr;
+                }
+            }
+        }
+    } else {
+        for (auto& layer : edit.removedFrom) {
+            error = editorStage.restoreSpecs(forward ? layer.after : layer.before);
+            if (error) {
+                break;
+            }
+        }
+    }
+    if (error) {
+        LOG_WARNING("Editor", "EditFailed", edit.path).text(std::format("{} failed: {}", describe(edit), *error)).field("kind", kindName(edit.kind));
+        return error;
+    }
+    LOG_EVENT("Editor", event, edit.path)
+        .text(std::format("{}{} from {}", forward ? "" : "undid ", describe(edit), edit.layer))
+        .field("kind", kindName(edit.kind))
+        .field("layer", edit.layer)
+        .field("ms", msSince(start));
+    if (autosaveOn) {
+        for (const auto& layer : edit.removedFrom) {
+            if (layer.layer == edits || edits.empty()) {
+                saveLayer(layer.layer);
+            } else {
+                saveOnThread({layer.layer});
+            }
         }
     }
     return std::nullopt;

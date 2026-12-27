@@ -13,6 +13,7 @@
 #include <pxr/base/gf/vec3i.h>
 #include <pxr/base/gf/vec4d.h>
 #include <pxr/base/gf/vec4f.h>
+#include <pxr/base/tf/stringUtils.h>
 #include <pxr/base/vt/array.h>
 #include <pxr/base/vt/value.h>
 #include <pxr/usd/sdf/assetPath.h>
@@ -30,7 +31,9 @@
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
 #include <pxr/usd/usd/variantSets.h>
+#include <pxr/usd/usdGeom/camera.h>
 #include <pxr/usd/usdGeom/imageable.h>
+#include <pxr/usd/usdGeom/scope.h>
 #include <pxr/usd/usdGeom/tokens.h>
 #include <pxr/usd/usdGeom/xformCommonAPI.h>
 #include <pxr/usd/usdGeom/xformable.h>
@@ -572,6 +575,15 @@ auto anyJson(const VtValue& value) -> Json {
     if (value.IsHolding<TfToken>()) {
         return value.UncheckedGet<TfToken>().GetString();
     }
+    // A matrix (a camera's xformOp:transform) as USD writes one: 4 rows of 4.
+    if (value.IsHolding<GfMatrix4d>()) {
+        const auto& matrix = value.UncheckedGet<GfMatrix4d>();
+        auto rows = Json::array();
+        for (int r = 0; r < 4; r++) {
+            rows.push_back({matrix[r][0], matrix[r][1], matrix[r][2], matrix[r][3]});
+        }
+        return rows;
+    }
     size_t count = 0;
     auto json = valueJson(value, value.GetType(), count);
     return json ? *json : Json(nullptr);
@@ -611,16 +623,24 @@ auto removePrimSpec(const SdfLayerHandle& layer, const SdfPath& path) -> void {
     }
 }
 
-// Removes the overs left with nothing in them, children first, so each goes as an inert spec and the stage recomposes nothing for it.
-auto pruneEmptyOvers(const SdfLayerHandle& layer, const SdfPrimSpecHandle& spec) -> void {
+// Removes the overs left with nothing in them, children first, so each goes as an inert spec and the stage recomposes nothing for it; and
+// the prims the layer defines (a camera the editor added) left with nothing, unless `keepDefined` keeps one.
+auto pruneEmptyOvers(const SdfLayerHandle& layer, const SdfPrimSpecHandle& spec, const std::function<bool(const SdfPath&)>& keepDefined) -> void {
     std::vector<SdfPrimSpecHandle> children;
     for (const auto& child : spec->GetNameChildren()) {
         children.push_back(child);
     }
     for (const auto& child : children) {
-        pruneEmptyOvers(layer, child);
+        pruneEmptyOvers(layer, child, keepDefined);
     }
-    if (spec->GetSpecifier() != SdfSpecifierOver || !spec->GetNameChildren().empty() || !spec->GetProperties().empty() || !spec->GetTypeName().IsEmpty()) {
+    if (!spec->GetNameChildren().empty() || !spec->GetProperties().empty()) {
+        return;
+    }
+    if (spec->GetSpecifier() == SdfSpecifierOver) {
+        if (!spec->GetTypeName().IsEmpty()) {
+            return;
+        }
+    } else if (keepDefined(spec->GetPath())) {
         return;
     }
     for (const auto& field : spec->ListFields()) {
@@ -1894,8 +1914,17 @@ auto EditorStage::applyEdits(EditorApplied& applied) -> std::optional<std::strin
         for (const auto& root : edits->GetRootPrims()) {
             roots.push_back(root);
         }
+        // A prim the edits layer defined is defined in its destination now: the empty def left behind goes.
+        auto stack = impl->layerStack();
+        auto definedBelow = [&edits, &stack](const SdfPath& path) {
+            return std::ranges::any_of(stack, [&edits, &path](const SdfLayerHandle& layer) {
+                return layer != edits && static_cast<bool>(layer->GetPrimAtPath(path));
+            });
+        };
         for (const auto& root : roots) {
-            pruneEmptyOvers(edits, root);
+            pruneEmptyOvers(edits, root, [&definedBelow](const SdfPath& path) {
+                return !definedBelow(path);
+            });
         }
     }
     // Every field moved composes to the value it had: else nothing is kept.
@@ -1958,8 +1987,11 @@ auto EditorStage::discardEdits(EditorApplied& discarded, const std::string& prim
         for (const auto& root : edits->GetRootPrims()) {
             roots.push_back(root);
         }
+        // A prim the edits layer defines with nothing left in it (a camera added, its edits discarded) goes too.
         for (const auto& root : roots) {
-            pruneEmptyOvers(edits, root);
+            pruneEmptyOvers(edits, root, [](const SdfPath&) {
+                return false;
+            });
         }
         // Emptied: what is left (a prim the edits layer defines) goes too.
         if (all) {
@@ -2038,6 +2070,83 @@ auto EditorStage::restoreApplied(const EditorApplySnapshot& snapshot) -> std::op
         }
     }
     impl->heuristicsStale = true;
+    impl->revision++;
+    return std::nullopt;
+}
+
+auto EditorStage::cameraPath(const std::string& name) -> std::string {
+    if (name.empty()) {
+        return {};
+    }
+    return std::format("{}/{}", camerasPath, TfMakeValidIdentifier(name));
+}
+
+auto EditorStage::addCamera(const std::string& path, const glm::mat4& transform) -> std::optional<std::string> {
+    if (!impl->stage) {
+        return "no scene is open";
+    }
+    if (!SdfPath::IsValidPathString(path) || SdfPath(path).GetParentPath() != SdfPath(camerasPath)) {
+        return std::format("{} isn't a camera under {}", path, camerasPath);
+    }
+    UsdEditContext context(impl->stage);
+    auto scope = impl->stage->GetPrimAtPath(SdfPath(camerasPath));
+    if (!scope || !scope.IsDefined()) {
+        if (!UsdGeomScope::Define(impl->stage, SdfPath(camerasPath))) {
+            return std::format("OpenUSD can't define {}", camerasPath);
+        }
+    }
+    auto camera = UsdGeomCamera::Define(impl->stage, SdfPath(path));
+    if (!camera) {
+        return std::format("OpenUSD can't define a camera at {}", path);
+    }
+    // The transform is the camera's world: its local is that under what /Cameras places it at (nothing, as a Scope; an Xform someone made it).
+    auto parentToWorld = camera.ComputeParentToWorldTransform(UsdTimeCode::Default());
+    auto local = toGf(transform) * parentToWorld.GetInverse();
+    camera.ClearXformOpOrder();
+    auto op = camera.AddTransformOp();
+    if (!op || !op.Set(local)) {
+        return std::format("OpenUSD can't author a transform on {}", path);
+    }
+    impl->revision++;
+    return std::nullopt;
+}
+
+auto EditorStage::cameraLayers(const std::string& path, std::vector<std::string>& layers) const -> std::optional<std::string> {
+    layers.clear();
+    auto prim = impl->primAt(path);
+    if (!prim) {
+        return std::format("no prim at {}", path);
+    }
+    if (!UsdGeomCamera(prim)) {
+        return std::format("{} isn't a Camera", path);
+    }
+    if (prim.IsInstanceProxy()) {
+        return std::format("{} is inside an instance: it comes from the instance's prototype", path);
+    }
+    auto stack = impl->stage->GetLayerStack(true);
+    for (const auto& spec : prim.GetPrimStack()) {
+        auto layer = spec->GetLayer();
+        if (std::ranges::find(stack, layer) == stack.end()) {
+            layers.clear();
+            return std::format("{} comes from {} (a reference or payload): remove it in that file", path, layerName(layer->GetIdentifier()));
+        }
+        auto name = layerName(layer->GetIdentifier());
+        if (std::ranges::find(layers, name) == layers.end()) {
+            layers.push_back(name);
+        }
+    }
+    return std::nullopt;
+}
+
+auto EditorStage::removePrim(const std::string& layer, const std::string& path) -> std::optional<std::string> {
+    auto handle = impl->findLayer(layer);
+    if (!handle) {
+        return std::format("the layer {} isn't open", layer);
+    }
+    if (!SdfPath::IsValidPathString(path) || !handle->GetPrimAtPath(SdfPath(path))) {
+        return std::format("{} holds nothing at {}", layer, path);
+    }
+    removePrimSpec(handle, SdfPath(path));
     impl->revision++;
     return std::nullopt;
 }

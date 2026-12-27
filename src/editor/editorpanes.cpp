@@ -38,6 +38,10 @@ auto describe(const EditorEdit& edit) -> std::string {
             return std::format("Apply {} edit{} to the scene", edit.opinions, edit.opinions == 1 ? "" : "s");
         case EditorEdit::Kind::Discard:
             return std::format("Discard {} edit{}", edit.opinions, edit.opinions == 1 ? "" : "s");
+        case EditorEdit::Kind::CameraAdd:
+            return std::format("Add camera {}", edit.path);
+        case EditorEdit::Kind::CameraRemove:
+            return std::format("Remove camera {} from {}", edit.path, edit.layer);
         case EditorEdit::Kind::Transform:
             break;
     }
@@ -199,7 +203,7 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .open = &cameraOpen,
                    .extent = 380.0f,
                    .focusWhenOpened = true,
-                   .tooltip = "The 3D View's camera: its pose, framing, the scene's cameras and the bookmarks"});
+                   .tooltip = "The 3D View's camera: its pose, framing, and the scene's cameras (Use, add, remove)"});
     panes.declare({.name = "Assets",
                    .dock = appshell::PaneDock::Below,
                    .open = &assetsOpen,

@@ -127,6 +127,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [110](0110_app_shell_tools_idle_without_input.md) | 2026-12-23 | The app shell's tools idle without input: a few frames a second, woken by input and calls (`ShellPacing`, `app.pacing`, `Tool::wantsFrame`) | Accepted; superseded in part by 112 |
 | [111](0111_editor_starts_an_asset_server_when_its_directory_has_none.md) | 2026-12-26 | The editor starts an asset server at its start when its directory has none, and never stops it | Accepted |
 | [112](0112_view_vsync_hosted_view_caps_at_editors_display_rate.md) | 2026-12-27 | `view.vsync`: a window presents with vsync, a hosted view caps at its editor's display rate (shared frames), and the editor lingers 100 ms on its view's frames | Accepted |
+| [113](0113_viewpoints_are_camera_prims_the_editor_authors.md) | 2026-12-27 | Viewpoints are `Camera` prims the editor authors (`camera.add`, `camera.remove`, `/Cameras` at the root); camera bookmarks are gone | Accepted |
 
 ## By area
 
@@ -135,7 +136,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 - **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79
 - **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88, 98, 101, 102, 103, 104, 105, 106
 - **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 107, 108, 109, 110, 111, 112
-- **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73
+- **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73, 113
 - **Observability, configuration and layering:** 10, 23, 24, 31, 46, 47, 48, 62, 63, 74, 75, 76, 78, 81, 82, 83, 84, 85
 
 ## Adding a record

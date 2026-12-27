@@ -125,7 +125,7 @@ auto ViewProcess::findEndpoint(EditorViews& views) -> void {
     }
 }
 
-auto ViewProcess::update(EditorViews& views, const std::string& scene, const std::string& bookmarks, const std::optional<std::string>& camera) -> void {
+auto ViewProcess::update(EditorViews& views, const std::string& scene, const std::optional<std::string>& camera) -> void {
     auto now = std::chrono::steady_clock::now();
     std::erase_if(stopping, [&](Stopping& old) {
         if (old.process.poll()) {
@@ -153,7 +153,6 @@ auto ViewProcess::update(EditorViews& views, const std::string& scene, const std
     // A scene opened in the editor: the view restarts with it.
     if (scene != viewScene) {
         viewScene = scene;
-        bookmarksFile = bookmarks;
         if (current != State::Stopped) {
             restart(views);
         }
@@ -207,9 +206,6 @@ auto ViewProcess::spawn(const std::optional<std::string>& camera) -> void {
         args.push_back(viewScene);
     }
     args.push_back(std::format("--host={}", passAs));
-    if (!bookmarksFile.empty()) {
-        args.push_back(std::format("--bookmarks={}", bookmarksFile));
-    }
     if (camera) {
         args.push_back(std::format("--camera={}", *camera));
     }

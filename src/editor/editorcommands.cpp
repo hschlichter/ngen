@@ -130,6 +130,13 @@ auto editJson(const EditorEdit& edit) -> Json {
             out["opinions"] = edit.opinions;
             out["layersWritten"] = edit.layersWritten;
             break;
+        case EditorEdit::Kind::CameraAdd:
+            out["kind"] = "cameraAdd";
+            out["after"] = vec3Json(glm::vec3(edit.transformAfter[3]));
+            break;
+        case EditorEdit::Kind::CameraRemove:
+            out["kind"] = "cameraRemove";
+            break;
         case EditorEdit::Kind::Transform:
             out["kind"] = "transform";
             out["before"] = vec3Json(glm::vec3(edit.transformBefore[3]));

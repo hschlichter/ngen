@@ -63,7 +63,8 @@ Decided with Henrik on 2026-12-23 ([plan_editor_edits_layer.md](../plan_editor_e
     and `Discard` (`src/editor/editorsession.*`);
   - `scene.apply`, `scene.discard`, `scene.pending` (`src/editor/editorcommands.cpp`); `EditorPanes::drawChanges`, the Changes pane (`src/editor/editorpanes.cpp`);
   - `AssetCache::FileHashes`, `AssetCache::upToDate` (`src/asset/server/assetcache.*`), `AssetServer::onFilesChanged`;
-  - ngen-view's `--bookmarks` (`src/apps/view.cpp`), which the editor passes so its view keeps the scene's bookmarks.
+  - ngen-view's `--bookmarks` (`src/apps/view.cpp`), which the editor passed so its view kept the scene's bookmarks; gone with the bookmarks
+    ([ADR 113](0113_viewpoints_are_camera_prims_the_editor_authors.md)).
 - Checked on `assets/layered`: six edits listed by `scene.pending` with destinations `override.usda`, `base.usda` and `root.usda` as the rule
   says, the three layers unchanged until Apply; Apply moved nine opinions, a clear of `base.usda`'s `purpose` removed it there; undo put back
   all three layers with the same content (USD drops their comments when it saves them) and the nine opinions; Discard and its undo; Save

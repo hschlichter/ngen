@@ -38,12 +38,12 @@ public:
     // Registers the viewpane.* methods, console commands and record. The first view starts at the first update.
     auto start(appshell::Shell& shell, EditorViews& views, ViewProcess::Options options) -> void;
     // Once a frame before drawing: the view's process, the newest frame into the texture, the size asked for. `scene` is the scene the editor
-    // has open (the edits layer over the scene); the view restarts when it changes. `bookmarks`: the file the view keeps its camera bookmarks in.
+    // has open (the edits layer over the scene); the view restarts when it changes.
     // The view's frames shown since the pane started: a new one since the last look means the view drew.
     auto shownFrames() const -> uint64_t {
         return framesShown;
     }
-    auto update(appshell::Shell& shell, const std::string& scene, const std::string& bookmarks) -> void;
+    auto update(appshell::Shell& shell, const std::string& scene) -> void;
     // The pane's contents: the frame, the view's state, Reconnect; forwards the input over the image. The texture lives as long as the
     // shell's renderer, and the view ends by itself when the editor has (HostedView watches its parent), so nothing is stopped at the end.
     // `toolbar` draws the buttons at the start of the pane's line, which act on the view (the editor's: its windows, overlays, view mode);

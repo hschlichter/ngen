@@ -113,6 +113,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_editor_processes_pane.md](plan_editor_processes_pane.md) — an editor pane listing the processes in its directory and the ones it expects that aren't running, each with its state, uptime, CPU %, memory, GPU % and GPU memory read from the OS (`src/procstat`), and the asset server's packers with each run's cost (landed)
 - [plan_view_frame_pacing.md](plan_view_frame_pacing.md) — the hosted view runs free of the editor's rate (no lockstep, so no 30 fps lock below 60), and every view with a window or a host drops to 1 fps when no reason holds it active (focus, hover, input, a changing call, the scene working, flight, waiting calls, a script); reads marked in the RPC registry and answered while idle (landed)
 - [plan_appshell_idle.md](plan_appshell_idle.md) — the app shell's tools (the editor, ngen-code, ngen-introspect) draw 10 frames a second when no input, typing, changing call or the tool's own reason holds them active; calls answered in the wait, `app.pacing` and `app.window.pacing` (landed)
+- [plan_viewpoints_as_camera_prims.md](plan_viewpoints_as_camera_prims.md) — one way to say where to look: `Camera` prims, which the editor authors from the hosted view's pose (`camera.add`, `camera.remove`, an edit with undo); camera bookmarks and `<scene>.cameras.txt` go (supersedes ADR 24's bookmark file; landed, ADR 113)
 - [plan_view_vsync.md](plan_view_vsync.md) — `view.vsync`, off by default: a window's view presents with or without vsync, and a hosted view caps its active rate at the editor's display rate, which the editor writes into the shared frames; the editor lingers 100 ms on its view's frames (landed)
 
 ## Infrastructure
@@ -188,6 +189,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 
 ## Developer tools
 
+- [plan_example_scenes.md](plan_example_scenes.md) — a suite of example scenes in `assets/examples/`, one feature each, checked by `expect` lines in their own `--script` and run by `ngen-cli examples`; the editor lists them (File, *Examples*); added as files, no code
 - [plan_code_browser.md](plan_code_browser.md) — `ngen-code`: ngen's C++ as one graph on a canvas you drag and zoom (targets, files, symbols, code), built on a `--dump-targets` build model and libclang; patterns show through one deterministic layout, not a pattern finder (landed)
 - [plan_code_flow.md](plan_code_flow.md) — following a function's flow on `ngen-code`'s canvas: steps in order, stepping into calls, the threads a program starts and the hand-offs between them; graph first, no timings (landed)
 - [plan_code_diff.md](plan_code_diff.md) — what a change does to `ngen-code`'s graph: a base commit indexed in its own worktree through a cache seeded by the head's, compared by file, symbol, edge, call and hand-off, and shown on the canvas, a Changes pane, the code pane's Diff mode and the flow pane (landed)

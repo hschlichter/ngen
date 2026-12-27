@@ -6,8 +6,6 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <optional>
-#include <string>
-#include <vector>
 
 // The view's vertical field of view; the projection is the renderer's (projection.h).
 inline constexpr float cameraFovDegrees = 45.0f;
@@ -47,6 +45,9 @@ struct Camera {
     // Move the camera to where a camera transform is, looking down its local -Z as USD's cameras do. Roll is dropped (the view's up stays
     // worldUp), and pitch is clamped as mouse look clamps it.
     auto place(const glm::mat4& cameraTransform) -> void;
+    // The camera as a transform, the inverse of place(): its position, looking down its local -Z, with its local +X to the right and +Y
+    // the side of worldUp (no roll), so place() of it gives this pose back.
+    auto transform() const -> glm::mat4;
     // Turn to look along a direction, keeping the position; roll dropped and pitch clamped as in place().
     auto lookAlong(glm::vec3 look) -> void;
     // Turn around a pivot by angles, as mouse look turns in place: yaw around worldUp through the pivot, pitch around the camera's right
@@ -54,39 +55,4 @@ struct Camera {
     auto orbit(glm::vec3 pivot, float yawDegrees, float pitchDegrees) -> void;
     // Move toward the pivot (positive steps) or away from it, each step 15% of the distance, never through it.
     auto dolly(glm::vec3 pivot, float steps) -> void;
-};
-
-// A named camera pose: position x, y, z (world units), yaw and pitch (degrees), as the --camera flag gives them.
-struct CameraBookmark {
-    std::string name;
-    float pose[5] = {};
-};
-
-// The view's camera bookmarks, kept in a text file next to the scene (`<scene>.cameras.txt`, one "name x y z yaw pitch" per line): read when
-// the path is set, written on every change. The Camera window and view.camera.bookmark* use them. Without a path they last as long as the
-// view.
-class CameraBookmarks {
-public:
-    // Reads the bookmarks of this file; an empty path keeps them in memory only.
-    auto setPath(std::string path) -> void;
-    auto path() const -> const std::string& {
-        return file;
-    }
-    auto list() const -> const std::vector<CameraBookmark>& {
-        return bookmarks;
-    }
-    // Adds the camera's pose under a name (spaces become underscores); a bookmark of the same name is replaced. Returns what was added.
-    auto add(const std::string& name, const Camera& camera) -> CameraBookmark;
-    // Removes the bookmark of this name; false when there is none.
-    auto remove(const std::string& name) -> bool;
-    // The bookmark of this name; null when there is none.
-    auto find(const std::string& name) const -> const CameraBookmark*;
-    // Moves the camera to a bookmark's pose.
-    static auto apply(Camera& camera, const CameraBookmark& bookmark) -> void;
-
-private:
-    auto save() const -> void;
-
-    std::string file;
-    std::vector<CameraBookmark> bookmarks;
 };

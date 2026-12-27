@@ -24,7 +24,7 @@ the view crashes, the editor stands: the pane keeps the last frame, dimmed, with
 | `editorcommands.*` | the RPC methods, console commands and the `editor` and `history` records |
 | `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them; calls to a view, with or without an answer |
 | `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar and toolbar, and the Scene, 3D View, Properties, Changes, Layers, History, LOD, Streaming, Camera, Assets, Console and Processes panes |
-| `viewcontrols.*` | `ViewControls`: what the editor sets and reads of the hosted view: the gizmo tool, its windows, its status, the camera and bookmarks |
+| `viewcontrols.*` | `ViewControls`: what the editor sets and reads of the hosted view: the gizmo tool, its windows, its status, the camera and the scene's cameras; calls answered on the main thread (`request`, for `camera.add`) |
 | `editorassets.*` | `EditorAssets`: the link to the asset server the Assets pane shows (each asset's steps from `asset.activity`, the server's status, clients and cache), repacks, and the asset server started when the directory has none |
 | `editorconsole.*` | `EditorConsole`: the Console pane's log (the editor's ring, the hosted view's and the asset server's streams) and its command line |
 | `editorprocesses.*` | `EditorProcesses`: the processes the Processes pane lists, sampled from the OS (`procstat`) in a background job twice a second, and the `processes` record |
@@ -162,10 +162,12 @@ over "root"
 **Saving applies it.** `scene.save` (Save, Ctrl+S) first applies the edits layer, then saves every edited layer on the stage's thread
 (`LayersSaved`, with its time: Sponza's file takes 3 s). Apply (`scene.apply`, the Changes pane's *Apply*) moves each opinion into the layer of
 the scene's layer stack that holds the strongest opinion below the edits layer, at the same path; an opinion no layer below holds goes to the
-scene's root layer. It creates the `over`s the destination lacks, keeps the destination's specifiers, removes what it moved, and then checks
+scene's root layer. It creates the `over`s the destination lacks, keeps the destination's specifiers (a prim the edits layer defines, a camera
+added, is defined in the destination), removes what it moved and the prims left empty in the edits layer, and then checks
 that every field it moved composes to the value it had: if one doesn't, nothing is kept (`ApplyFailed`). Apply is one edit in the history:
 undo puts every layer it wrote back as it was (byte for byte once saved) and the opinions back in the edits layer; redo applies again.
-Discard (`scene.discard`) drops every opinion in the edits layer, or a prim's, or one field's, also as one undoable edit. "Saved" therefore means *in the scene's layers*:
+Discard (`scene.discard`) drops every opinion in the edits layer, or a prim's, or one field's, also as one undoable edit; a prim the edits
+layer defines that is left empty goes too, so discarding an added camera's edits removes it. "Saved" therefore means *in the scene's layers*:
 until then the views show an edit (the edits layer is saved with autosave) and the toolbar counts it as not applied.
 
 `scene.pending` lists the edits layer's opinions as Apply would move them: the prim, the field (an attribute, `visibility`,
@@ -181,7 +183,15 @@ not through the edits layer ("Attributes and variants").
 An edit is one of:
 - **a prim's local transform**: authored as translate, rotateXYZ and scale when the prim's ops allow it (`UsdGeomXformCommonAPI`) and they make
   the same matrix, read back to check; else as one matrix op;
-- **a prim's visibility**: `inherited` or `invisible`.
+- **a prim's visibility**: `inherited` or `invisible`;
+- **a camera added**: `/Cameras/<name>`, a `Camera` under a `Scope` at the root (beside the default prim, so a scene placed elsewhere
+  doesn't bring its viewpoints along, and with no transform above it), defined in the edit target with one `xformOp:transform`: the 3D View's
+  camera (`view.camera.get`'s `transform`, in the stage's frame and units) or one given. Its undo puts back `/Cameras` as the layer had it;
+- **a camera removed**: from every layer of the scene's own layer stack that holds it (the edits layer, the scene's, its sublayers), each
+  layer's specs captured so undo puts them back; refused for a camera a reference or payload brings (naming that file), as the scene's own
+  layers are what the editor changes. A camera Apply moved into the scene's layer is removed from there.
+
+Cameras are a scene's viewpoints, the one way it says where to look: the views list them and go to them (`src/view/README.md`, "Cameras").
 
 Each is one entry in the history (100 deep), as are Apply and Discard (each with the opinions it moved or dropped and the layers it wrote): the prim, the
 layer it was authored into, the value before and after, and that layer's specs for the prim (and everything under it) before and after the edit, copied into
@@ -267,6 +277,8 @@ command:
 | `prim.setVariant {prim, set, variant}` | `variant <prim> <set> <variant>` | select a variant, in the edit target |
 | `scene.find {text, limit?}` | `find <text>` | the loaded prims whose name or type holds the text, case ignored: `{paths, total}`; no payload is opened, an instance's children aren't searched |
 | `scene.filter {text}` | `filter <text>` | set the Scene pane's filter to what `scene.find` finds; empty shows the whole tree. The `editor` record has `filter` and `filterMatches` |
+| `camera.add {name, transform?}` | `camera-add <name>` | add `/Cameras/<name>` (a name made a USD identifier) where the 3D View's camera is, or at `transform` (4 rows of 4, as USD writes a matrix, the stage's frame and units); a camera of that name gets the new transform; answers `{path}` |
+| `camera.remove {camera}` | `camera-remove <camera>` | remove a camera, by path or by its name under `/Cameras`, from the scene's own layers; refused for one a reference or payload brings |
 | `selection.set {prim}` | `select <prim>` | select; answers what was selected |
 | `edit.undo`, `edit.redo` | `undo`, `redo` | answer the edit undone or redone |
 | `viewpane.reconnect` | `view-reconnect` | start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame |
@@ -297,7 +309,7 @@ shown (its seq, frame, size, camera, the input it took, the mouse cursor the vie
 refused (a size that doesn't fit the shared frames, logged once as `ViewFrameRefused`), `displayRate` (the refresh rate of the pane's
 display, which the view caps its frames at with `view.vsync` on), input events sent, the pane's size and a size fixed by
 `viewpane.resize`, and the camera a new view starts at; `hostedview` (what the editor sets and reads of the 3D View's view: its pid, the tool, its windows
-open, its status, the calls sent and failed), `assetserver` (the link to the asset server: connected, pid, `startedPid` when the editor started it and
+open, the scene's cameras it lists (`cameras`, while the Camera pane is shown), its status, the calls sent and failed), `assetserver` (the link to the asset server: connected, pid, `startedPid` when the editor started it and
 `startError` when that failed, tasks running and queued, packer runs, repacks asked for; the assets heard of by kind (`byKind`: active, failed, changed,
 packed, cached), the steps received on `asset.activity`, the newest `seq` and the record's; `pane`: the tab, the kinds shown, the filter, the selected asset,
 the details and their height, the rows shown, `cacheOffset`; `cachePage`: the Cache tab's page as last answered, total, matched, offset,
@@ -417,8 +429,10 @@ Every tool that changes the scene or manages the project is a pane of the editor
   the main thread never reads every prim); an edit reads again only the values at or under its prim, and a variant selection, which may change
   which heuristics there are, the whole list when it is next shown.
 - **Camera**: the 3D View's main camera (its pose, edited when a field is let go; Copy as flag), Frame scene and Frame selected, follow
-  ground and the debug camera (their cvars), the scene's cameras (*Use*), and the bookmarks the view keeps (*Go*, remove, *Add current*):
-  `view.camera.*` and `cvar.*` on the hosted view (`ViewControls`). The view's own Camera window does the same.
+  ground and the debug camera (their cvars): `view.camera.*` and `cvar.*` on the hosted view (`ViewControls`), as the view's own Camera
+  window does. Then the scene's cameras, as the view lists them (`view.camera.list`, every 2 s while the pane is shown): *Use* goes to one,
+  *x* removes it (`camera.remove`, the error shown under the list when refused), and a name with *Add current* adds the 3D View's camera
+  (`camera.add`).
 - **Assets**: the asset server in the editor's directory (`EditorAssets`, found in `.ngen-discovery`, connected again when it restarts), as it
   works. The editor names itself (`asset.hello`), subscribes to `asset.activity`, then reads the server's `assets` record once; from then on
   each step an asset takes there reaches the pane as it happens (`src/asset/README.md`, "Each asset's steps"). Its line: the server (pid,

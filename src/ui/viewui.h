@@ -150,10 +150,9 @@ public:
     auto setStatusBar(const StatusBarData& data) -> void { statusBarData = data; }
     auto cameraWindow() -> CameraWindowState& { return cameraState; }
     // The tools' state and the camera modes' the windows draw and edit; the application owns them. Windows over them are drawn once bound.
-    auto bindTools(ToolsState& state, CameraModesState& modes, CameraBookmarks& bookmarks) -> void {
+    auto bindTools(ToolsState& state, CameraModesState& modes) -> void {
         tools = &state;
         cameraModes = &modes;
-        cameraBookmarks = &bookmarks;
     }
     auto wantsStreamingWindow() const -> bool { return showStreamingWindow; }
     // Whether the LOD and Camera windows are open: their lists are built from the scene only then.
@@ -205,7 +204,6 @@ private:
     StreamingWindowState streamingWindowState;
     ToolsState* tools = nullptr;
     CameraModesState* cameraModes = nullptr;
-    CameraBookmarks* cameraBookmarks = nullptr;
     std::vector<AssetLogEntry> assetLog;
     AssetsWindowState assetsState;
     static inline const CullResult noCullResult = {};

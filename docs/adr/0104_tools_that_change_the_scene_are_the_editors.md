@@ -9,6 +9,9 @@ Accepted
 Supersedes the view-side *Author* flow of [ADR 101](0101_editor_authors_attributes_where_their_strongest_opinion_is.md): the view no longer
 keeps per-root LOD overrides or sends them to the editor. ADR 101's rule, an attribute is authored where its strongest opinion is, stays.
 
+Camera bookmarks (`view.camera.bookmark*`, named below) are gone since [ADR 113](0113_viewpoints_are_camera_prims_the_editor_authors.md): the
+editor's Camera pane adds and removes the scene's `Camera` prims instead.
+
 ## Context
 
 The editor hosts an ngen-view in its 3D View pane ([ADR 99](0099_editors_3d_view_is_a_hosted_view_sharing_frames_as_pixels.md)). The view drew

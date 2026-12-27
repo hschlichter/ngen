@@ -106,7 +106,6 @@ substring of a library, program, tool or alias name.
 | `--no-rpc` | No RPC endpoint and no discovery file. |
 | `--headless` | No window: render into images of the view's own (an offscreen swapchain) at 2560x1440, byte-identical to a window's. No SDL video driver is needed. |
 | `--host=<fd>` | A hosted view, the editor's 3D View: headless, copying each frame into the shared frames behind this inherited fd, at the size the editor asks; input from the editor; quit when the editor ends. The editor passes it. |
-| `--bookmarks=<file>` | The file the camera bookmarks are kept in; `<scene>.cameras.txt` by default. The editor passes the scene's own, as its view opens the edits layer. |
 
 ### Keys
 
@@ -155,7 +154,7 @@ live.
 | Console command | Method | Does |
 |---|---|---|
 | `camera x,y,z,yaw,pitch [debug]` | `view.camera.set` | Place the main camera, or the debug camera (turn it on first: `debug-camera on`). |
-| `camera-use /camera/prim` | `view.camera.use` | Move to a camera the scene authors. |
+| `camera-use /camera/prim` | `view.camera.use` | Move to a camera the scene authors (a `Camera` prim: the scene's viewpoints; the editor adds them, `camera-add`). |
 | `camera-frame [scene\|/prim]` | `view.camera.frame` | Frame the scene or a prim. |
 | `camera-orbit x,y,z yaw pitch [debug]` | `view.camera.orbit` | Turn around a pivot by angles, the distance kept. |
 | `camera-follow on\|off`, `camera-follow height <m>` | `cvar.set` | Keep the eye a height above the highest drawn surface under it. |
@@ -165,10 +164,6 @@ live.
 | `debug-camera control main\|debug` | `view.camera.debug` | Which camera the controls move. |
 | `debug-camera lod\|cull\|shadows main\|debug` | `view.camera.debug` | Which camera drives LOD, culling or shadow cascades. |
 | `debug-camera trail on\|off\|clear` | `view.camera.debug` | The main camera's trail. |
-| `bookmark-add <name>` | `view.camera.bookmark.add` | Bookmark the main camera's pose under a name (spaces become `_`), in `<scene>.cameras.txt`. |
-| `bookmark-go <name>` | `view.camera.bookmark.go` | Move the main camera to a bookmark. |
-| `bookmark-remove <name>` | `view.camera.bookmark.remove` | Drop a bookmark. |
-| | `view.camera.bookmarks` | Every bookmark: `{bookmarks: [{name, x, y, z, yaw, pitch}], file}`. |
 
 ### LOD and streaming
 
@@ -241,8 +236,8 @@ The asset server serves only its own methods (next section), and no `rpc.*`.
 | `cvar.get` | One value by name, or every one under a prefix; an enum's `choices` and their display `labels`. |
 | `cvar.set` | One value, or several as `{values: {name: value}}`; nothing is set when one fails. |
 | `cvar.reset` | Reset a value, a prefix, or all. |
-| `view.camera.get` | A camera's position and yaw/pitch. |
-| `view.camera.list` | The cameras the scene authors. |
+| `view.camera.get` | A camera's position and yaw/pitch, and its `transform` in the stage's frame and units (what `camera.add` authors). |
+| `view.camera.list` | The cameras the scene authors, as the `cameras` record has them. |
 | `view.transform` | A prim's local and world transform. |
 | `view.lod.inspect` | One LOD root as the LOD window's inspector shows it. |
 | `view.streaming.inspect` | One streaming root as the Streaming window shows it. |
@@ -324,6 +319,7 @@ frames later; record them at steady state (frame 120 or later).
 | `status` | Frame counter, scene, selection, main camera, camera modes, the hosted view's side (`host`), the frame pacing (`pacing`: active or idle, the reasons, frames and wakes counted). |
 | `cvars` | Every cvar: type, value, default, description, range or choices. |
 | `scene` | Layer stack, up axis and units, prims, prototypes, instances, lights, LOD levels set. |
+| `cameras` | The cameras the scene authors, in scene order: path, the pose `camera-use` gives (x, y, z, yaw, pitch), the transform in the stage's frame and units. |
 | `environment` | The dome light, its image and the light it casts. |
 | `scenethread` | Requests, composes, placement passes, assets in flight and held, readiness. |
 | `gpuscene` | Scene changes, upload queue and budget, geometry pool. |
@@ -417,6 +413,8 @@ its 3D View's ngen-view on the edits layer (`--host`), which needs the asset ser
 | `variant <prim> <set> <variant>` | `prim.setVariant {prim, set, variant}` | Select a variant, in the edit target. |
 | `find <text>` | `scene.find {text, limit?}` | The loaded prims whose name or type holds the text. |
 | `filter <text>` | `scene.filter {text}` | The Scene pane's filter; empty shows the whole tree. |
+| `camera-add <name>` | `camera.add {name, transform?}` | Add `/Cameras/<name>`, a `Camera` prim, where the 3D View's camera is (or at `transform`, 4 rows of 4), as an edit. |
+| `camera-remove <camera>` | `camera.remove {camera}` | Remove a camera (a path, or a name under `/Cameras`) from the scene's own layers; refused for one a reference brings. |
 | `select <prim>` | `selection.set {prim}` | Select, in the editor and the views it hosts. |
 | `undo`, `redo` | `edit.undo`, `edit.redo` | Undo or redo the last edit. |
 | `view-reconnect` | `viewpane.reconnect` | Start a new view in the 3D View pane, stopping the one there is, at the camera of the last frame. |

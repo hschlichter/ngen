@@ -92,7 +92,6 @@ struct ViewContext {
     const uint64_t& lodPops; // LOD-group pops (a drawn level changed without a fade) counted over the readbacks seen
     CameraFlight& flight;
     CameraModesState& cameraModes;  // the camera modes' state (ground.h)
-    CameraBookmarks& bookmarks;     // the camera bookmarks (camera.h)
     const std::string& startCamera; // the start camera not placed yet (ViewFrame::startCamera); empty once placed
     const bool& autoFrame;          // the camera follows the scene as it arrives, until it is first ready or moved
     ViewNotices& notices;
@@ -111,7 +110,7 @@ struct ViewContext {
 // src/ui/uicommands.h). `records` must outlive the registry.
 auto registerViewCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;
 
-auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, ViewContext& view) -> void;
+auto registerCameraCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;
 auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;
 auto registerHierarchyCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;
 auto registerLodCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void;

@@ -19,9 +19,11 @@ struct EditorEdit {
         Visibility,
         Attribute,
         Variant,
-        Clear,   // an attribute's opinion removed from the layer of its strongest opinion, or cleared in the edits layer
-        Apply,   // the edits layer's opinions moved into the scene's layers
-        Discard, // the edits layer's opinions dropped
+        Clear,        // an attribute's opinion removed from the layer of its strongest opinion, or cleared in the edits layer
+        Apply,        // the edits layer's opinions moved into the scene's layers
+        Discard,      // the edits layer's opinions dropped
+        CameraAdd,    // a Camera defined under /Cameras, at transformAfter
+        CameraRemove, // a camera removed from every layer of the scene's own that holds it (removedFrom)
     };
     Kind kind = Kind::Transform;
     std::string path;
@@ -42,6 +44,13 @@ struct EditorEdit {
     EditorApplySnapshot applied;
     size_t opinions = 0;
     std::vector<std::string> layersWritten;
+    // A camera removal's: each layer it removed the camera from, with that layer's specs for it before and after.
+    struct LayerSpecs {
+        std::string layer;
+        EditorSpecSnapshot before;
+        EditorSpecSnapshot after;
+    };
+    std::vector<LayerSpecs> removedFrom;
 };
 
 // The editor's state and every edit it makes: the stage, the undo history, the selection, and saving. The windows and the RPC methods call
@@ -103,6 +112,12 @@ public:
     auto clearAttribute(const std::string& path, const std::string& name) -> std::optional<std::string>;
     // A variant selection, in the edit target.
     auto setVariant(const std::string& path, const std::string& set, const std::string& variant) -> std::optional<std::string>;
+    // Adds a camera, /Cameras/<name> (EditorStage::cameraPath), in the edit target at a transform in the stage's frame and units, as one edit;
+    // a camera of that name gets the new transform. Returns the camera's path, or the error.
+    auto addCamera(const std::string& name, const glm::mat4& transform) -> std::expected<std::string, std::string>;
+    // Removes a camera (a path, or a name under /Cameras) from every layer of the scene's own that holds it, as one edit. Refused for one a
+    // reference or payload brings (EditorStage::cameraLayers).
+    auto removeCamera(const std::string& camera) -> std::optional<std::string>;
     // Moves the edits layer's opinions into the scene's layers (EditorStage::applyEdits), as one edit; with autosave, saves what it wrote on
     // the stage's thread.
     auto applyEdits() -> std::optional<std::string>;
@@ -158,6 +173,7 @@ private:
     auto deferred(const std::string& path, const std::string& what, std::function<std::optional<std::string>()> call) -> bool;
     // `event` is the log event it is told as: EditAuthored, EditUndone or EditRedone.
     auto apply(EditorEdit& edit, bool forward, const char* event) -> std::optional<std::string>;
+    auto applyRemoval(EditorEdit& edit, bool forward, const char* event) -> std::optional<std::string>;
     // Applies a new edit and puts it on the undo stack, dropping the redo stack.
     auto record(EditorEdit edit) -> std::optional<std::string>;
     auto saveLayer(const std::string& layer) -> void;
