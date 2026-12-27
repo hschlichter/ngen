@@ -150,6 +150,23 @@ Engine problems a scene shows, to fix in their own change; the scene's doc says 
   as in OpenUSD, but nothing warns. Fix: a layer pack warning, with the others.
 - **Raw colour textures pack as sRGB.** `sourceColorSpace = "raw"` is honoured only for opacity; `material_base_colour`'s raw quad shows darker
   than authored.
+- **What some scenes show is in no record, only in their pixels.** A check reads the records and the log; these outcomes were found in
+  screenshots, so a scene's doc can't state them as values. The fix records the fact behind the pixels, not the pixels, as pixels depend on
+  the GPU and the resolution; each item is small and can be its own change, ahead of the problem it shows:
+  - *A material's values.* The `render` record's draws give a material's index and its texture slot; nothing gives its base colour factor,
+    opacity threshold or which of its inputs it ignored (`MaterialDesc`). `composition_variants`' BlueSphere drawn red (`displayColor`)
+    and `material_pbr_unsupported`'s dropped inputs show only as colour; that `material_instances`' Blue and BlueAgain share a material shows,
+    as the same index, but not what it holds. Fix: a material list in the `render` record, each material's factors, textures and ignored
+    inputs, and the prims bound to it.
+  - *An instance's facing.* Whether an instance's transform mirrors it (a negative determinant) and whether its mesh is double-sided aren't
+    recorded, nor how each pass culls it. `geometry_topology`'s Mirrored drawn inside out and `material_cutout`'s single-sided cards casting no
+    shadow show only in pixels. Fix: per draw, the face culled (back, front, none) and whether the instance is mirrored.
+  - *How a mesh was built.* The `render` record's `meshes` give vertices, triangles and meshlets, by mesh index only. Whether its normals were
+    authored, or computed flat or smooth, and which faces the packer dropped or kept (holes, faces of no area) aren't recorded.
+    `geometry_topology`'s FlatNormals against SmoothNormals and its Holes show only in pixels. Fix: per mesh, its prim, its normals' source
+    and its faces authored, dropped (with why) and kept.
+  - Already listed above: the cascade splits, and a layer pack's warnings (which `ngen-packdump` shows and the view doesn't). The texture
+    colour space is recorded: the `render` record's `textures` give each `format` (`R8G8B8A8_SRGB` for the raw quad's texture).
 
 ## Visibility
 
