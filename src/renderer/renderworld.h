@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -249,6 +250,23 @@ struct SceneChanges {
             }
             into.insert(into.end(), std::make_move_iterator(from.begin()), std::make_move_iterator(from.end()));
         };
+        // What `later` removes and this adds never reached the renderer: the addition goes, as applying the batch removes before it adds
+        // and would keep it. The removal stays, as harmless for what the renderer doesn't hold, and needed for a material this changes.
+        auto dropRemoved = [](auto& added, const auto& removed) {
+            if (added.empty() || removed.empty()) {
+                return;
+            }
+            std::unordered_set<uint32_t> gone;
+            for (auto handle : removed) {
+                gone.insert(handle.index);
+            }
+            std::erase_if(added, [&gone](const auto& entry) {
+                return gone.contains(entry.first.index);
+            });
+        };
+        dropRemoved(meshesAdded, later.meshesRemoved);
+        dropRemoved(texturesAdded, later.texturesRemoved);
+        dropRemoved(materialsChanged, later.materialsRemoved);
         join(meshesAdded, later.meshesAdded);
         join(meshesRemoved, later.meshesRemoved);
         join(texturesAdded, later.texturesAdded);

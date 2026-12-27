@@ -168,6 +168,8 @@ image, because present consumes it per image.
 `GpuScene` owns the scene's GPU tables, and changes them piece by piece. The view hands the renderer `SceneChanges` (`renderworld.h`): meshes,
 textures and materials added and removed, instance slots changed, the lights. `Renderer::applySceneChanges` applies them in a fixed order:
 - **Removals first**, so what is added reuses their pool ranges, table entries and texture slots. A whole-scene repack then doesn't grow the pool.
+  Two lists joined before the renderer took the first (`SceneChanges::append`) are one list: a mesh, texture or material the later one removes
+  leaves the earlier one's additions, as applying it removes first and would then add it and keep it for good.
 - **Then textures, meshes and materials**, before the draws that name them.
 - **Then the instance slots.**
 
