@@ -8,9 +8,12 @@
 
 #include <array>
 #include <cerrno>
+#include <cstring>
+#include <format>
 #include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
+#include <tuple>
 #include <unistd.h>
 
 struct RpcServer::Connection {
@@ -19,7 +22,56 @@ struct RpcServer::Connection {
     std::vector<std::byte> outgoing; // guarded by RpcServer::mutex
     size_t outgoingOffset = 0;
     bool closing = false;
+    RpcClosed closingWhy; // why, once `closing`
 };
+
+namespace {
+
+auto megabytes(size_t bytes) -> double {
+    return (double) bytes / (1024.0 * 1024.0);
+}
+
+} // namespace
+
+auto rpcSendFailureName(RpcSendFailure failure) -> const char* {
+    switch (failure) {
+        case RpcSendFailure::Gone:
+            return "gone";
+        case RpcSendFailure::TooLarge:
+            return "tooLarge";
+        case RpcSendFailure::QueueFull:
+            return "queueFull";
+    }
+    return "";
+}
+
+auto rpcSendErrorText(const RpcSendError& error) -> std::string {
+    switch (error.failure) {
+        case RpcSendFailure::Gone:
+            return "the connection is closed";
+        case RpcSendFailure::TooLarge:
+            return std::format("the message is {:.0f} MB, over the {:.0f} MB a connection may queue", megabytes(error.bytes), megabytes(RpcServer::maxQueuedBytes));
+        case RpcSendFailure::QueueFull:
+            return std::format("the client stopped reading: {:.1f} MB more would pass the {:.0f} MB a connection may queue; the connection is closed", megabytes(error.bytes), megabytes(RpcServer::maxQueuedBytes));
+    }
+    return "";
+}
+
+auto rpcCloseName(RpcClose reason) -> const char* {
+    switch (reason) {
+        case RpcClose::Peer:
+            return "peer";
+        case RpcClose::Stopped:
+            return "stopped";
+        case RpcClose::QueueFull:
+            return "queueFull";
+        case RpcClose::WriteFailed:
+            return "writeFailed";
+        case RpcClose::BadFrame:
+            return "badFrame";
+    }
+    return "";
+}
 
 RpcServer::RpcServer() = default;
 
@@ -44,6 +96,15 @@ auto RpcServer::setDrainHandler(DrainHandler handler, size_t threshold) -> void 
     drainThreshold = threshold;
 }
 
+auto RpcServer::counts() const -> Counts {
+    Counts result;
+    result.tooLarge = tooLarge.load();
+    for (size_t i = 0; i < rpcCloseCount; i++) {
+        result.closed[i] = closedCounts[i].load();
+    }
+    return result;
+}
+
 auto RpcServer::startWithoutListening() -> void {
     wakeFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     running = true;
@@ -65,7 +126,7 @@ auto RpcServer::connect(uint16_t port) -> std::expected<ConnectionId, std::strin
         connections[id] = std::move(connection);
     }
     if (connectionHandler) {
-        connectionHandler(id, true);
+        connectionHandler(id, std::nullopt);
     }
     wake();
     return id;
@@ -110,8 +171,9 @@ auto RpcServer::stop() -> void {
         }
     }
     for (auto id : ids) {
-        closeConnection(id);
+        closeConnection(id, RpcClosed{.reason = RpcClose::Stopped});
     }
+    deliverFailedCalls();
     rpc::closeSocket(listenFd);
     rpc::closeSocket(wakeFd);
     listenFd = -1;
@@ -121,27 +183,47 @@ auto RpcServer::stop() -> void {
 auto RpcServer::wake() -> void {
     if (wakeFd >= 0) {
         uint64_t one = 1;
-        [[maybe_unused]] auto written = write(wakeFd, &one, sizeof(one));
+        // Fails only when the counter is full, and then the I/O thread is woken already.
+        std::ignore = write(wakeFd, &one, sizeof(one));
     }
 }
 
-auto RpcServer::send(ConnectionId id, const rpc::Json& message, std::span<const std::byte> attachment) -> void {
+auto RpcServer::send(ConnectionId id, const rpc::Json& message, std::span<const std::byte> attachment) -> std::expected<void, RpcSendError> {
     auto bytes = encodeRpcFrame(message.dump(), attachment);
+    std::optional<RpcSendError> refused;
+    if (bytes.size() > maxQueuedBytes) {
+        // One message larger than a connection may queue: no client is at fault, so the connection stays. An answer becomes an error, so
+        // the call fails saying why instead of waiting for an answer that never comes.
+        refused = RpcSendError{.failure = RpcSendFailure::TooLarge, .bytes = bytes.size()};
+        tooLarge++;
+        if (rpc::messageKind(message) != rpc::MessageKind::Response) {
+            return std::unexpected(*refused);
+        }
+        bytes = encodeRpcFrame(rpc::makeError(message["id"], rpc::internalError, "the answer was not sent: " + rpcSendErrorText(*refused)).dump(), {});
+    }
     {
         std::lock_guard lock(mutex);
         auto it = connections.find(id);
         if (it == connections.end() || it->second->closing) {
-            return;
+            return std::unexpected(RpcSendError{.failure = RpcSendFailure::Gone, .bytes = bytes.size()});
         }
         auto& connection = *it->second;
-        if (connection.outgoing.size() - connection.outgoingOffset + bytes.size() > maxQueuedBytes) {
+        auto queued = connection.outgoing.size() - connection.outgoingOffset;
+        if (queued + bytes.size() > maxQueuedBytes) {
             // The client stopped reading; drop it rather than grow without bound.
+            RpcSendError error{.failure = RpcSendFailure::QueueFull, .bytes = bytes.size()};
             connection.closing = true;
+            connection.closingWhy = RpcClosed{.reason = RpcClose::QueueFull, .text = std::format("the client stopped reading: {:.0f} MB queued", megabytes(queued))};
+            refused = error;
         } else {
             connection.outgoing.insert(connection.outgoing.end(), bytes.begin(), bytes.end());
         }
     }
     wake();
+    if (refused) {
+        return std::unexpected(*refused);
+    }
+    return {};
 }
 
 auto RpcServer::call(ConnectionId id, std::string_view method, const rpc::Json& params, ResponseHandler onResponse) -> void {
@@ -151,10 +233,35 @@ auto RpcServer::call(ConnectionId id, std::string_view method, const rpc::Json& 
         callId = nextCallId++;
         pendingCalls[{id, callId}] = std::move(onResponse);
     }
-    send(id, rpc::makeRequest(callId, method, params));
+    auto sent = send(id, rpc::makeRequest(callId, method, params));
+    if (sent) {
+        return;
+    }
+    // Not sent: the handler runs with the reason, on the I/O thread as an answer would, unless the connection's close took it first.
+    {
+        std::lock_guard lock(mutex);
+        auto it = pendingCalls.find({id, callId});
+        if (it == pendingCalls.end()) {
+            return;
+        }
+        failedCalls.emplace_back(std::move(it->second), std::format("{} was not sent: {}", method, rpcSendErrorText(sent.error())));
+        pendingCalls.erase(it);
+    }
+    wake();
 }
 
-auto RpcServer::closeConnection(ConnectionId id) -> void {
+auto RpcServer::deliverFailedCalls() -> void {
+    std::vector<std::pair<ResponseHandler, std::string>> failed;
+    {
+        std::lock_guard lock(mutex);
+        failed.swap(failedCalls);
+    }
+    for (auto& [handler, text] : failed) {
+        handler(rpc::makeError(nullptr, rpc::internalError, text), {});
+    }
+}
+
+auto RpcServer::closeConnection(ConnectionId id, const RpcClosed& why) -> void {
     std::unique_ptr<Connection> connection;
     std::vector<ResponseHandler> orphaned;
     {
@@ -175,18 +282,20 @@ auto RpcServer::closeConnection(ConnectionId id) -> void {
         }
     }
     rpc::closeSocket(connection->fd);
+    closedCounts[(size_t) why.reason]++;
     for (auto& handler : orphaned) {
         handler(rpc::makeError(nullptr, rpc::internalError, "connection closed"), {});
     }
     if (connectionHandler) {
-        connectionHandler(id, false);
+        connectionHandler(id, why);
     }
 }
 
 auto RpcServer::handleFrame(ConnectionId id, std::string json, std::vector<std::byte> attachment) -> void {
     auto message = rpc::Json::parse(json, nullptr, false);
     if (message.is_discarded()) {
-        send(id, rpc::makeError(nullptr, rpc::parseError, "invalid JSON"));
+        // A small answer: unsent only when the connection is gone or no longer read, and its close says so.
+        std::ignore = send(id, rpc::makeError(nullptr, rpc::parseError, "invalid JSON"));
         return;
     }
     auto kind = rpc::messageKind(message);
@@ -208,7 +317,8 @@ auto RpcServer::handleFrame(ConnectionId id, std::string json, std::vector<std::
         return;
     }
     if (kind == rpc::MessageKind::Invalid) {
-        send(id, rpc::makeError(message.contains("id") ? message["id"] : rpc::Json(), rpc::invalidRequest, "not a JSON-RPC request"));
+        // A small answer, as above.
+        std::ignore = send(id, rpc::makeError(message.contains("id") ? message["id"] : rpc::Json(), rpc::invalidRequest, "not a JSON-RPC request"));
         return;
     }
     if (requestHandler) {
@@ -220,16 +330,17 @@ auto RpcServer::ioLoop() -> void {
     profile::registerThread(threadName.c_str());
     std::array<std::byte, 64 * 1024> readBuffer = {};
     while (running) {
+        deliverFailedCalls();
         std::vector<pollfd> fds;
         std::vector<ConnectionId> ids;
         fds.push_back({.fd = listenFd, .events = POLLIN, .revents = 0});
         fds.push_back({.fd = wakeFd, .events = POLLIN, .revents = 0});
-        std::vector<ConnectionId> toClose;
+        std::vector<std::pair<ConnectionId, RpcClosed>> toClose;
         {
             std::lock_guard lock(mutex);
             for (const auto& [id, connection] : connections) {
                 if (connection->closing) {
-                    toClose.push_back(id);
+                    toClose.emplace_back(id, connection->closingWhy);
                     continue;
                 }
                 short events = POLLIN;
@@ -240,8 +351,8 @@ auto RpcServer::ioLoop() -> void {
                 ids.push_back(id);
             }
         }
-        for (auto id : toClose) {
-            closeConnection(id);
+        for (const auto& [id, why] : toClose) {
+            closeConnection(id, why);
         }
         int polled = 0;
         {
@@ -257,7 +368,8 @@ auto RpcServer::ioLoop() -> void {
         }
         if ((fds[1].revents & POLLIN) != 0) {
             uint64_t value = 0;
-            [[maybe_unused]] auto consumed = read(wakeFd, &value, sizeof(value));
+            // Only empties the counter: the wake itself is what mattered.
+            std::ignore = read(wakeFd, &value, sizeof(value));
         }
         if ((fds[0].revents & POLLIN) != 0) {
             PROFILE_ZONE_DETAIL("RpcAccept", Io);
@@ -275,7 +387,7 @@ auto RpcServer::ioLoop() -> void {
                     connections[id] = std::move(connection);
                 }
                 if (connectionHandler) {
-                    connectionHandler(id, true);
+                    connectionHandler(id, std::nullopt);
                 }
             }
         }
@@ -301,6 +413,7 @@ auto RpcServer::ioLoop() -> void {
                             drained = connection.outgoing.size() - connection.outgoingOffset <= drainThreshold;
                         } else if (written < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
                             connection.closing = true;
+                            connection.closingWhy = RpcClosed{.reason = RpcClose::WriteFailed, .text = std::format("writing to the socket failed: {}", std::strerror(errno))};
                         }
                     }
                 }
@@ -316,7 +429,7 @@ auto RpcServer::ioLoop() -> void {
             int fd = fds[i + 2].fd;
             auto received = recv(fd, readBuffer.data(), readBuffer.size(), 0);
             if (received == 0 || (received < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
-                closeConnection(id);
+                closeConnection(id, RpcClosed{.reason = RpcClose::Peer});
                 continue;
             }
             if (received < 0) {
@@ -340,7 +453,7 @@ auto RpcServer::ioLoop() -> void {
                 handleFrame(id, std::move(frame->json), std::move(frame->attachment));
             }
             if (!error.empty()) {
-                closeConnection(id);
+                closeConnection(id, RpcClosed{.reason = RpcClose::BadFrame, .text = std::format("a frame couldn't be read: {}", error)});
             }
         }
     }

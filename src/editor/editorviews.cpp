@@ -50,16 +50,17 @@ EditorViews::EditorViews() {
             }
         }
     });
-    rpc.setConnectionHandler([this](RpcServer::ConnectionId connection, bool connected) {
-        if (connected) {
+    rpc.setConnectionHandler([this](RpcServer::ConnectionId connection, const std::optional<RpcClosed>& closed) {
+        if (!closed) {
             return;
         }
         std::lock_guard lock(mutex);
         for (auto it = links.begin(); it != links.end(); ++it) {
             if (it->second.connection == connection) {
                 LOG_EVENT("Editor", "ViewDetached", "editor")
-                    .text(std::format("view pid {} detached", it->first))
-                    .field("pid", (int64_t) it->first);
+                    .text(closed->text.empty() ? std::format("view pid {} detached", it->first) : std::format("view pid {} detached: {}", it->first, closed->text))
+                    .field("pid", (int64_t) it->first)
+                    .field("reason", rpcCloseName(closed->reason));
                 links.erase(it);
                 return;
             }

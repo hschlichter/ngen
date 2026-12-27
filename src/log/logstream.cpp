@@ -1,10 +1,13 @@
 #include "logstream.h"
 
+#include "log.h"
 #include "logring.h"
 #include "profile.h"
 
 #include <nlohmann/json.hpp>
 
+#include <format>
+#include <tuple>
 #include <vector>
 
 namespace logging {
@@ -70,14 +73,18 @@ auto LogStream::handle(RpcServer::ConnectionId connection, const rpc::Json& mess
             std::lock_guard lock(mutex);
             subscribers.erase(connection);
         }
-        server.send(connection, rpc::makeResult(id, rpc::Json::object()));
+        // A small answer: unsent only when the connection is gone or no longer read, and its close says so.
+        std::ignore = server.send(connection, rpc::makeResult(id, rpc::Json::object()));
         return true;
     }
     auto params = message.contains("params") && message["params"].is_object() ? message["params"] : rpc::Json::object();
     auto sinceNs = params.value("since_ns", (uint64_t) 0);
     auto cursor = sinceNs > 0 ? ring().firstAtOrAfter(sinceNs) : ring().oldest();
-    // Answered before the subscription starts, so the reply comes ahead of the first batch.
-    server.send(connection, rpc::makeResult(id, {{"process", process}, {"from", cursor}, {"head", ring().head()}}));
+    // Answered before the subscription starts, so the reply comes ahead of the first batch. Not sent, there is nothing to stream to.
+    auto sent = server.send(connection, rpc::makeResult(id, {{"process", process}, {"from", cursor}, {"head", ring().head()}}));
+    if (!sent) {
+        return true;
+    }
     {
         std::lock_guard lock(mutex);
         subscribers[connection] = Subscriber{.cursor = cursor};
@@ -91,7 +98,28 @@ auto LogStream::disconnected(RpcServer::ConnectionId connection) -> void {
 }
 
 auto LogStream::pump() -> bool {
-    std::lock_guard lock(mutex);
+    bool caughtUp = true;
+    // Subscribers a batch couldn't be sent to: they get no more, and the failure is logged once the lock is released.
+    std::vector<std::pair<RpcServer::ConnectionId, RpcSendError>> failed;
+    {
+        std::lock_guard lock(mutex);
+        caughtUp = pumpLocked(failed);
+        for (const auto& [connection, error] : failed) {
+            subscribers.erase(connection);
+        }
+    }
+    for (const auto& [connection, error] : failed) {
+        if (error.failure != RpcSendFailure::Gone) {
+            LOG_WARNING("Engine", "LogStreamStopped", "log")
+                .text(std::format("log: connection {} gets no more events: {}", connection, rpcSendErrorText(error)))
+                .field("connection", (int64_t) connection)
+                .field("failure", rpcSendFailureName(error.failure));
+        }
+    }
+    return caughtUp;
+}
+
+auto LogStream::pumpLocked(std::vector<std::pair<RpcServer::ConnectionId, RpcSendError>>& failed) -> bool {
     bool caughtUp = true;
     std::vector<Event> events;
     for (auto& [connection, subscriber] : subscribers) {
@@ -107,7 +135,11 @@ auto LogStream::pump() -> bool {
             for (const auto& event : events) {
                 list.push_back(eventJson(event));
             }
-            server.send(connection, rpc::makeNotification("log.events", {{"process", process}, {"dropped", read.dropped}, {"events", std::move(list)}}));
+            auto sent = server.send(connection, rpc::makeNotification("log.events", {{"process", process}, {"dropped", read.dropped}, {"events", std::move(list)}}));
+            if (!sent) {
+                failed.emplace_back(connection, sent.error());
+                break;
+            }
         }
     }
     return caughtUp;

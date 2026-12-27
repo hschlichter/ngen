@@ -3,9 +3,11 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -54,8 +56,29 @@ public:
     // How many assets have a record, sub-assets included.
     auto size() -> size_t;
 
-    // Every job's record, by its primary asset id, sorted.
-    auto entries() -> std::vector<std::pair<std::string, Record>>;
+    // A page of the records: those whose primary id holds `text`, case ignored (all when it is empty), sorted by id, at most `limit` of
+    // them from `offset`. Only the page's records are copied: a cache of a large world holds hundreds of thousands, too many to answer whole.
+    struct Page {
+        size_t total = 0;   // every record
+        size_t matched = 0; // those `text` lets through
+        uint64_t generation = 0;
+        std::vector<std::pair<std::string, Record>> records;
+    };
+    auto page(std::string_view text, size_t offset, size_t limit) -> Page;
+    // The records holding these assets (a sub-asset's is its job's), each by its primary id, once however many of its ids were asked for;
+    // an id with no record is left out.
+    auto lookup(const std::vector<std::string>& ids) -> std::vector<std::pair<std::string, Record>>;
+    // The cache in numbers.
+    struct Summary {
+        size_t records = 0;
+        size_t subAssets = 0;
+        uint64_t outputBytes = 0;               // the packed files', sub-assets' included
+        std::map<std::string, size_t> byPacker; // records by their packer's file name
+        uint64_t generation = 0;
+    };
+    auto summary() -> Summary;
+    // Counts every change to the records: the file loaded, or a job recorded.
+    auto generation() -> uint64_t;
 
     // The contents' hash of each file a check found changed on disk (its size or modification time differs from the record), by path;
     // nullopt when it can't be read. One check of many assets passes the same map, so a file many assets were packed from, changed, is
@@ -92,6 +115,7 @@ private:
     std::unordered_map<std::string, Record> records;         // by primary id
     std::unordered_map<std::string, std::string> subAssetOf; // sub-asset id to its job's primary id
     bool dirty = false;
+    uint64_t changes = 0; // generation()
     bool stopping = false;
     std::condition_variable changed;
     std::mutex saveMutex; // one save at a time

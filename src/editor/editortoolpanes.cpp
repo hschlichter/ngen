@@ -726,6 +726,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
         if (ImGui::InputTextWithHint("##assetfilter", "filter assets", assetFilter.data(), assetFilter.size())) {
             shown.text = assetFilter.data();
+            shown.cacheOffset = 0;
         }
     };
     auto filter = lowered(assetFilter.data());
@@ -1045,20 +1046,55 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
         if (!tabChanged) {
             shown.tab = "cache";
         }
-        const auto& cache = assets.cache();
-        if (!cache.is_object() || !cache.contains("assets") || !cache["assets"].is_array()) {
-            ImGui::TextDisabled("Asking the server for its cache...");
+        // A page of the cache, as asset.cache answers it: the server filters by the text and sorts by id, as a cache of a large world holds
+        // hundreds of thousands of packed files.
+        const auto& page = assets.cachePage();
+        auto cacheError = assets.cacheError();
+        if (!page.is_object() || !page.contains("entries") || !page["entries"].is_array()) {
+            if (cacheError.empty()) {
+                ImGui::TextDisabled("Asking the server for its cache...");
+            } else {
+                ImGui::TextColored(errorText, "The asset server failed the cache: %s; asked again in 30 s", cacheError.c_str());
+            }
         } else {
-            // By reference: the record holds every packed file with its inputs, too much to copy a frame.
-            const auto& list = cache["assets"];
+            const auto& list = page["entries"];
+            auto matched = page.value("matched", (size_t) 0);
+            auto total = page.value("total", (size_t) 0);
+            auto offset = page.value("offset", (size_t) 0);
             filterField();
             ImGui::SameLine();
-            ImGui::TextDisabled("%zu packed files in %s", list.size(), cache.value("directory", std::string()).c_str());
+            if (list.empty()) {
+                ImGui::TextDisabled("%zu of %zu packed files in %s", matched, total, page.value("directory", std::string()).c_str());
+            } else {
+                ImGui::TextDisabled("%zu to %zu of %zu", offset + 1, offset + list.size(), matched);
+                if (matched != total) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(of %zu)", total);
+                }
+                ImGui::SameLine();
+                ImGui::TextDisabled("packed files in %s", page.value("directory", std::string()).c_str());
+            }
+            if (matched > EditorAssets::cachePageSize) {
+                ImGui::SameLine();
+                ImGui::BeginDisabled(shown.cacheOffset == 0);
+                if (ImGui::SmallButton("Previous")) {
+                    shown.cacheOffset = shown.cacheOffset > EditorAssets::cachePageSize ? shown.cacheOffset - EditorAssets::cachePageSize : 0;
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ImGui::BeginDisabled(shown.cacheOffset + EditorAssets::cachePageSize >= matched);
+                if (ImGui::SmallButton("Next")) {
+                    shown.cacheOffset += EditorAssets::cachePageSize;
+                }
+                ImGui::EndDisabled();
+            }
+            if (!cacheError.empty()) {
+                ImGui::SameLine();
+                ImGui::TextColored(errorText, "failed: %s", cacheError.c_str());
+            }
             std::vector<const nlohmann::json*> rows;
             for (const auto& entry : list) {
-                if (filter.empty() || (entry.contains("id") && entry["id"].is_string() && holds(entry["id"].get_ref<const std::string&>(), filter))) {
-                    rows.push_back(&entry);
-                }
+                rows.push_back(&entry);
             }
             float detailsHeight = 0.0f;
             float height = listHeight(detailsHeight);
@@ -1094,7 +1130,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
                         ImGui::TableNextColumn();
                         ImGui::TextDisabled("%zu", entry.contains("inputs") ? entry["inputs"].size() : (size_t) 0);
                         ImGui::TableNextColumn();
-                        auto subAssets = entry.contains("subAssets") ? entry["subAssets"].size() : (size_t) 0;
+                        auto subAssets = entry.value("subAssetCount", (size_t) 0);
                         if (subAssets > 0) {
                             ImGui::TextDisabled("%zu", subAssets);
                         }

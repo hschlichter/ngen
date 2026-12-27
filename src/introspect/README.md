@@ -42,7 +42,7 @@ records with `registerRpcRecords` (engine layer); the asset server answers the t
 | view | `counters` | one frame's GPU zones and pipeline statistics per pass (next frames) |
 | asset | `status` | pid, variant, directory, clients, pack tasks running and queued, packer runs |
 | asset | `rules` | the pack rules from `pack.cpp` |
-| asset | `cache` | every packed asset: hash, packer, inputs, packed file |
+| asset | `cache` | the cache in numbers: records, sub-assets, the packed files' bytes, records by packer, its generation (`asset.cache` gives the entries) |
 | asset | `requests` | requests in flight and the 64 most recent finished ones |
 | asset | `clients` | connected clients, bytes queued, assets waiting to stream |
 | introspect | `app.window` | the window: size, frames, its panes (open, docked, size), the layout file and whether it was restored (the app shell's, as in every tool on it) |

@@ -15,14 +15,19 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <deque>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -168,6 +173,16 @@ private:
     };
 
     auto onMessage(RpcServer::ConnectionId connection, const rpc::Json& message) -> void;
+    // Sends a message to a client; false when it wasn't queued, logged (RpcNotSent) unless the connection was gone. `what` names it.
+    auto tell(RpcServer::ConnectionId connection, const rpc::Json& message, std::string_view what, std::span<const std::byte> attachment = {}) -> bool;
+    // The calls answered on the calls thread, not the I/O thread: the records, asset.cache and the profiler's methods build JSON for a while
+    // (a large cache, a profile), and the I/O thread reads every request and streams every client's assets meanwhile.
+    auto answerCall(const std::string& method, const rpc::Json& params, RpcResponder responder) -> void;
+    auto callLoop() -> void;
+    // asset.cache: the cache's entries by id, or a page of them; the error for bad params.
+    auto cachePage(const rpc::Json& params) -> std::expected<rpc::Json, std::string>;
+    // One record as asset.cache gives it: its sub-assets counted, and listed when `withSubAssets` (an entry asked for by id).
+    static auto cacheEntryJson(const std::string& id, const AssetCache::Record& record, bool withSubAssets) -> rpc::Json;
     auto onAssetRequest(RpcServer::ConnectionId connection, const rpc::Json& id, const rpc::Json& params) -> void;
     auto addRecords() -> void;
     auto delaysJson() -> rpc::Json;
@@ -244,6 +259,14 @@ private:
 
     // The data introspect.list and introspect.get serve.
     RpcRecords records;
+
+    // The calls thread: the calls answerCall() answers, in arrival order.
+    std::thread callThread;
+    std::mutex callMutex;
+    std::condition_variable callWake;
+    std::deque<std::function<void()>> calls;
+    bool callsStopping = false;
+    std::atomic<uint64_t> callsAnswered{0};
 
     std::mutex requestMutex;
     std::unordered_map<int64_t, RequestLog> requests;

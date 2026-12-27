@@ -89,6 +89,16 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
     failed, or a `<file>#<fragment>` id the file's job didn't write
 - **`asset.changed`** `{ids: [...]}`, a notification the server sends by itself: the sources of these assets, which the connection received,
   changed (below, "Change notices").
+- **`asset.cache`** `{ids}` answers the cache's entries for these asset ids (a sub-asset's is its file's, once), each with its packer, inputs,
+  packed file and sub-assets listed; `{text, offset, limit}` a page of the entries whose id holds the text, case ignored, sorted by id, at most
+  `limit` (500 by default, 5000 at most) from `offset`, each with its sub-assets counted (`subAssetCount`, as a layer of a large world has
+  thousands), and `total` and `matched`. Either with `since`, the `generation` of an earlier answer, answers `{generation, unchanged: true}`
+  when the cache didn't change. The `cache` record is the cache in numbers: a cache of a large world holds over a hundred thousand files
+  with over a million sub-assets, hundreds of megabytes as JSON.
+- **The calls thread.** `introspect.list`, `introspect.get`, `asset.cache`, `introspect.plot` and `introspect.profile` are answered on a thread
+  of their own ("Calls" in the profiler, `AnswerCall` its zone), in arrival order, not on the I/O thread: they build JSON for a while, and
+  the I/O thread reads every request and streams every client's assets meanwhile. `asset.request`, `asset.hello` and `asset.delay.set` are
+  answered on the I/O thread.
 - **`asset.hello`** `{process, pid}` answers `{connection}`: a client names itself, first on its connection (`AssetClient::connect` takes the
   program's name). The `clients` record, the steps below and the log (`client 4 is ngen-view 3195136`) say it in place of the connection's
   number; a client that doesn't is `client <connection>`.
@@ -145,7 +155,10 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
 - **Records** (`introspect.list`, `introspect.get`; [`src/introspect/README.md`](../introspect/README.md)): `status` (pid, variant, clients,
   tasks running and queued, `packerRuns`, the number of packer processes run so far, and `packerCpuMs`, their CPU time; `packers`, the packer
   processes running now (`pid`, `asset`, `packer`, `ms` so far), each listed from its spawn until `wait4` reaps it; `watchedDirectories` and
-  `polledDirectories`, and `changeNotices` sent), `rules`, `cache` (every packed asset with its inputs), `requests` (in flight and recently finished) and `clients` (bytes
+  `polledDirectories`, `changeNotices` sent, `callsAnswered` and `callsQueued` on the calls thread, and `rpc`: the messages too large to send
+  (`tooLarge`) and the connections closed by why (`closed`: `peer`, `stopped`, `queueFull`, `writeFailed`, `badFrame`); each message not sent
+  is logged as `RpcNotSent`, each connection the server closed on its own as `RpcDisconnected`, a warning with its reason), `rules`, `cache` (the cache in numbers: its `records`, `subAssets`, the packed
+  files' `outputBytes`, the records `byPacker` and its `generation`; `asset.cache` gives the entries), `requests` (in flight and recently finished) and `clients` (bytes
   queued and peak queued, assets waiting to stream, `received`, the assets it is watched for, and the `process` and `pid` it named), `assets`
   (each asset's steps, above), and `packs`: the pack tasks, one per asset
   id in flight, running (`checking` the cache or waiting for its file's job, `packing` while its packer runs) and `queued` for a worker, each

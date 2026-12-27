@@ -100,6 +100,11 @@ in the editor's working directory, its output in `.ngen-editor/asset-server.log`
 The `assetserver` record has `startedPid` when the editor started the server it is connected to, and `startError` when the start failed or
 that server ended; the toolbar chip's tooltip says "started by the editor".
 
+**A call the server fails is not asked again in a loop.** It waits 30 s, or, for the cache, until the pane wants another page or entry;
+connecting to another server (a new pid) forgets the failures. A record or page that keeps failing (too large to answer, a server that drops
+the connection when asked, one older than `asset.cache`) is logged once (`AssetServerCallFailed`), listed in the record's `callErrors`, and
+shown in the pane.
+
 ## The scene
 
 The editor opens a USD file from its working directory with OpenUSD's default resolver: the path is the scene's asset id, as the view and the
@@ -269,7 +274,7 @@ command:
 | `viewpane.resize {width, height}` | `view-resize <w> <h>` | the size the view renders at, in pixels, for a script; `0 0` follows the pane again |
 | `editor.tool {tool?}` | `tool [select\|translate\|rotate\|scale]` | the gizmo tool the 3D View draws; without one answers it |
 | `assets.repack {ids}` | `repack <asset>...` | has the asset server pack the assets again, though their cache is up to date |
-| `assets.view {active?, failed?, changed?, packed?, cached?, text?, tab?, select?, details?, detailsHeight?}` | `assets-view key=value,...` | sets what the Assets pane shows as its tabs, chips, filter, details button and splitter do, and selects an asset for its steps (an id the editor has heard of; empty clears); answers the `assetserver` record |
+| `assets.view {active?, failed?, changed?, packed?, cached?, text?, tab?, select?, details?, detailsHeight?, cacheOffset?}` | `assets-view key=value,...` | sets what the Assets pane shows as its tabs, chips, filter, details button and splitter do, and selects an asset for its steps (an id the editor has heard of; empty clears); answers the `assetserver` record |
 | `editor.debugWindow {name, open}` | | opens or closes one of the 3D View's debugging windows, as its Windows button does |
 | `editor.console {line}` | | runs a console line as the Console pane's command line does; its answer is logged (`ConsoleAnswered`), not returned |
 | `console.view {editor?, view?, asset?, info?, warnings?, errors?, connections?, text?, follow?, details?, detailsHeight?, select?, copy?}` | `console-view key=value,...` | sets what the Console pane shows as its chips, filter, details button and splitter do, selects rows (`[first, last]`, negative from the last) and copies them (`lines`, `json`); the pane does it at its next frame |
@@ -294,7 +299,9 @@ refused (a size that doesn't fit the shared frames, logged once as `ViewFrameRef
 open, its status, the calls sent and failed), `assetserver` (the link to the asset server: connected, pid, `startedPid` when the editor started it and
 `startError` when that failed, tasks running and queued, packer runs, repacks asked for; the assets heard of by kind (`byKind`: active, failed, changed,
 packed, cached), the steps received on `asset.activity`, the newest `seq` and the record's; `pane`: the tab, the kinds shown, the filter, the selected asset,
-the details and their height, the rows shown), `console` (the Console pane's lines kept, the editor's events it missed, the commands run, its subscriptions to
+the details and their height, the rows shown, `cacheOffset`; `cachePage`: the Cache tab's page as last answered, total, matched, offset,
+entries and generation; `cacheEntry`: the selected asset's file and whether the cache has it; `callErrors`: the calls the server failed, by
+call (a record's name, `cache page`, `cache entry`), each asked again after 30 s), `console` (the Console pane's lines kept, the editor's events it missed, the commands run, its subscriptions to
 the hosted view and the asset server, and `pane`: the chips and filter, follow, whether the details are open and their height, the rows shown and selected,
 the selected events and the last copy), `heuristics` (the scene's LOD heuristics as the LOD and Streaming panes list them, and how long reading them took) and
 `processes` (the Processes pane's rows: each process's kind, pid, label, state and why it doesn't run, name, uptime, `cpuPercent`, `residentBytes`,
@@ -319,7 +326,9 @@ its time), `EditsApplied` and `EditsDiscarded` (the opinions, the layers written
 `ConsoleCommand` (a line run from the Console, `> line`), `ConsoleAnswered` (its answer; an error when it failed; both with the command's number, `command`);
 warnings `EditFailed`, `ApplyFailed` (the field that would compose differently, or the opinion that can't move), `DiscardFailed`, `SaveFailed`,
 `QueuedCallFailed`, `ViewUnreachable`, `ViewSubscribeFailed`, `ViewSelectFailed`, `ViewSelectionRefused`, `ViewReleaseInvalid`, `ViewReleaseRefused`,
-`ViewPreviewFailed`, `AssetServerLost`, `RepackFailed`; errors `EditorSceneOpenFailed`, `LayerSaveFailed`, `AssetServerStartFailed` (no asset server runs in
+`ViewPreviewFailed`, `AssetServerLost` (with its `reason`: the server closed the connection, or the editor did and why),
+`AssetServerCallFailed` (a call to the asset server failed: logged once until it answers again,
+`AssetServerCallAnswered`, and asked again after 30 s), `RepackFailed`; errors `EditorSceneOpenFailed`, `LayerSaveFailed`, `AssetServerStartFailed` (no asset server runs in
 the directory and the editor can't start one), and OpenUSD's own (`UsdError`, `UsdWarning`, `UsdFatalError`, and `UsdStatus`, its status messages); the
 warning `AssetActivityRefused` (the asset server refused `asset.activity`). The 3D View pane adds `ViewStarted`, `HostedViewAttached`, `ViewStopRequested`,
 `ViewKilled`, `ViewStopped` (a warning when the view ended badly), the warning `ViewCallFailed` (a call to a view failed), and the errors `ViewStartFailed`
@@ -420,10 +429,14 @@ Every tool that changes the scene or manages the project is a pane of the editor
     holds while the mouse is over the list, so a row doesn't move from under a click, and assets new since go on top. The order, the counts and the rows are
     made again only when an asset takes a step or the filters change (`EditorAssets::generation`), not each frame. Chips with counts show or hide each kind
     (in progress, failed, changed, packed, from the cache); a filter matches ids, case ignored. A right click repacks an asset or copies its id.
-  - **Cache**: the packed files (the server's `cache`, read every two seconds while shown): id, packer, size, inputs, sub-assets.
+  - **Cache**: the packed files, 500 a page sorted by id (`asset.cache`, the server filtering by the pane's text; *Previous* and *Next* move
+    a page, `assets.view`'s `cacheOffset` too), each with its packer, size, inputs and sub-assets, and how many the text lets through of
+    how many there are. The page is asked for again every two seconds while shown, and at once when the text or the page changes; the
+    server answers `unchanged` when its cache didn't change. A cache of a large world holds over a hundred thousand files, too many to
+    read whole: the editor asked for all of them every two seconds once, which took the server seconds a time and dropped the connection.
 
   A selected asset's details sit under a splitter, as the Console's: its state and packer, *Repack* and *Copy id*, its packed file's size and
-  the files it was packed from (from the cache), and its last 32 steps, newest first, each with its time, client, request and what it says
+  the files it was packed from (its file's cache entry, `asset.cache` by id), and its last 32 steps, newest first, each with its time, client, request and what it says
   (the packer, the time and hash, the bytes, the error, the files changed). The server's log is in the Console. A repack is a forced
   `asset.request` holding the asset's last hash, so no bytes come back to the editor; every client holding the asset is sent it if it changed.
   The view keeps its Assets window, on its own client's requests.

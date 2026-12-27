@@ -1,6 +1,7 @@
 #include "rpctopics.h"
 
 #include "log.h"
+#include "rpclog.h"
 
 #include <nlohmann/json.hpp>
 
@@ -31,26 +32,32 @@ auto RpcTopics::handle(RpcServer::ConnectionId connection, const rpc::Json& mess
         return false;
     }
     const auto& id = message["id"];
+    auto answer = [&](const rpc::Json& reply) {
+        auto sent = server.send(connection, reply);
+        if (!sent) {
+            logNotSent("Engine", "rpc", connection, std::format("the answer to {}", method.get<std::string>()), sent.error());
+        }
+    };
     if (method == "rpc.subscriptions") {
-        server.send(connection, rpc::makeResult(id, json()));
+        answer(rpc::makeResult(id, json()));
         return true;
     }
     auto params = message.contains("params") && message["params"].is_object() ? message["params"] : rpc::Json::object();
     std::vector<std::string> asked;
     if (params.contains("topics")) {
         if (!params["topics"].is_array()) {
-            server.send(connection, rpc::makeError(id, rpc::invalidParams, "topics must be an array of strings"));
+            answer(rpc::makeError(id, rpc::invalidParams, "topics must be an array of strings"));
             return true;
         }
         for (const auto& topic : params["topics"]) {
             if (!topic.is_string() || topic.get<std::string>().empty()) {
-                server.send(connection, rpc::makeError(id, rpc::invalidParams, "topics must be an array of strings"));
+                answer(rpc::makeError(id, rpc::invalidParams, "topics must be an array of strings"));
                 return true;
             }
             asked.push_back(topic.get<std::string>());
         }
     } else if (method == "rpc.subscribe") {
-        server.send(connection, rpc::makeError(id, rpc::invalidParams, "rpc.subscribe needs topics"));
+        answer(rpc::makeError(id, rpc::invalidParams, "rpc.subscribe needs topics"));
         return true;
     }
     rpc::Json topics;
@@ -71,7 +78,7 @@ auto RpcTopics::handle(RpcServer::ConnectionId connection, const rpc::Json& mess
             subscribers.erase(connection);
         }
     }
-    server.send(connection, rpc::makeResult(id, {{"topics", topics}}));
+    answer(rpc::makeResult(id, {{"topics", topics}}));
     LOG_EVENT("Engine", method == "rpc.subscribe" ? "RpcSubscribed" : "RpcUnsubscribed", "rpc")
         .text(std::format("rpc: connection {} {} to {}", connection, method == "rpc.subscribe" ? "subscribed" : "unsubscribed", topics.dump()))
         .field("connection", (int64_t) connection);
@@ -99,7 +106,10 @@ auto RpcTopics::publish(const std::string& topic, const rpc::Json& params) -> si
     }
     auto notification = rpc::makeNotification(topic, params);
     for (auto connection : to) {
-        server.send(connection, notification);
+        auto sent = server.send(connection, notification);
+        if (!sent) {
+            logNotSent("Engine", "rpc", connection, std::format("a {} notification", topic), sent.error());
+        }
     }
     return to.size();
 }

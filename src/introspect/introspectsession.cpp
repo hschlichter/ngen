@@ -13,8 +13,8 @@ IntrospectSession::IntrospectSession(Options sessionOptions) : options(std::move
             onLogEvents(message["params"]);
         }
     });
-    rpc.setConnectionHandler([this](RpcServer::ConnectionId connection, bool isConnected) {
-        if (!isConnected) {
+    rpc.setConnectionHandler([this](RpcServer::ConnectionId connection, const std::optional<RpcClosed>& closed) {
+        if (closed) {
             onDisconnected(connection);
         }
     });

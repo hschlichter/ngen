@@ -43,7 +43,7 @@ public:
     auto draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console, const EditorProcesses& processes) -> void;
     // What the panes want read this frame: whether the Assets pane shows the asset server's cache (its Cache tab, or a selected asset's
     // details), and whether the Camera pane is open.
-    auto assetsCacheWanted(const EditorAssets& assets) const -> bool;
+    auto assetsCacheWanted(const EditorAssets& assets) const -> EditorAssets::CacheWanted;
     auto cameraShown() const -> bool {
         return cameraOpen;
     }

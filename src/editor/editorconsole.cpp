@@ -65,20 +65,22 @@ EditorConsole::EditorConsole() {
             });
         }
     });
-    rpc.setConnectionHandler([this](RpcServer::ConnectionId closed, bool connected) {
-        if (connected) {
+    rpc.setConnectionHandler([this](RpcServer::ConnectionId connection, const std::optional<RpcClosed>& closed) {
+        if (!closed) {
             return;
         }
+        // The other end closed it, or the editor did: its text says why.
+        auto why = closed->reason == RpcClose::Peer || closed->reason == RpcClose::Stopped ? std::string("closed the connection") : std::format("lost its connection: {}", closed->text);
         std::lock_guard lock(mutex);
-        if (viewConnection && *viewConnection == closed) {
+        if (viewConnection && *viewConnection == connection) {
             viewConnection.reset();
             view.subscribed = false;
-            view.error = std::format("ngen-view {} closed the connection", view.pid);
+            view.error = std::format("ngen-view {} {}", view.pid, why);
         }
-        if (assetConnection && *assetConnection == closed) {
+        if (assetConnection && *assetConnection == connection) {
             assetConnection.reset();
             asset.subscribed = false;
-            asset.error = std::format("the asset server (pid {}) closed the connection", asset.pid);
+            asset.error = std::format("the asset server (pid {}) {}", asset.pid, why);
         }
     });
     view.kind = "view";

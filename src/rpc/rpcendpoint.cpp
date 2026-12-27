@@ -2,6 +2,7 @@
 
 #include "log.h"
 #include "rpcdiscovery.h"
+#include "rpclog.h"
 
 #include <nlohmann/json.hpp>
 
@@ -50,14 +51,14 @@ auto RpcEndpoint::start(const RpcRegistry* methods, std::string endpointKind, st
             onQueued();
         }
     });
-    server->setConnectionHandler([this](RpcServer::ConnectionId connection, bool connected) {
-        if (connected) {
+    server->setConnectionHandler([this](RpcServer::ConnectionId connection, const std::optional<RpcClosed>& closed) {
+        if (!closed) {
             LOG_EVENT("Engine", "RpcConnected", kind).text(std::format("rpc: connection {} opened", connection)).field("connection", (int64_t) connection);
-        } else {
-            logStream->disconnected(connection);
-            topics->disconnected(connection);
-            LOG_EVENT("Engine", "RpcDisconnected", kind).text(std::format("rpc: connection {} closed", connection)).field("connection", (int64_t) connection);
+            return;
         }
+        logStream->disconnected(connection);
+        topics->disconnected(connection);
+        logDisconnected("Engine", kind, connection, *closed);
     });
     auto port = server->start(0);
     if (!port) {
@@ -148,10 +149,9 @@ auto RpcEndpoint::drain() -> RpcDrained {
             if (notification || srv == nullptr) {
                 return;
             }
-            if (reply.ok) {
-                srv->send(connection, rpc::makeResult(id, *reply.result), reply.attachment);
-            } else {
-                srv->send(connection, rpc::makeError(id, reply.code, reply.message));
+            auto sent = reply.ok ? srv->send(connection, rpc::makeResult(id, *reply.result), reply.attachment) : srv->send(connection, rpc::makeError(id, reply.code, reply.message));
+            if (!sent) {
+                logNotSent("Engine", method, connection, std::format("the answer to {}", method), sent.error());
             }
         });
         drained.calls++;

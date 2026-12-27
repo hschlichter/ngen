@@ -223,12 +223,21 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .tooltip = "The processes the editor works with, running or not, and what each costs: CPU, memory, GPU and GPU memory"});
 }
 
-auto EditorPanes::assetsCacheWanted(const EditorAssets& assets) const -> bool {
+auto EditorPanes::assetsCacheWanted(const EditorAssets& assets) const -> EditorAssets::CacheWanted {
+    EditorAssets::CacheWanted wanted;
     if (!assetsOpen) {
-        return false;
+        return wanted;
     }
     auto shown = assets.shownNow();
-    return shown.tab == "cache" || (shown.details && !shown.selected.empty());
+    if (shown.tab == "cache") {
+        wanted.page = true;
+        wanted.text = shown.text;
+        wanted.offset = shown.cacheOffset;
+    }
+    if (shown.details) {
+        wanted.entry = shown.selected;
+    }
+    return wanted;
 }
 
 auto EditorPanes::refresh(EditorSession& session) -> void {

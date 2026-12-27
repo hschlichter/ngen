@@ -17,6 +17,16 @@ constexpr auto startingConnectInterval = std::chrono::milliseconds(50);
 constexpr auto startTimeout = std::chrono::seconds(60);
 constexpr auto statusInterval = std::chrono::milliseconds(500);
 constexpr auto cacheInterval = std::chrono::seconds(2);
+// A call the server failed waits this long before it is asked again.
+constexpr auto retryAfter = std::chrono::seconds(30);
+
+// Why a call's answer is an error, from the response.
+auto errorText(const nlohmann::json& response) -> std::string {
+    if (response.contains("error") && response["error"].is_object()) {
+        return response["error"].value("message", std::string("no reason given"));
+    }
+    return "no answer";
+}
 
 auto stepFrom(const nlohmann::json& json) -> EditorAssets::Step {
     EditorAssets::Step step;
@@ -74,16 +84,21 @@ EditorAssets::EditorAssets() {
         std::lock_guard lock(mutex);
         pendingSteps.push_back(message["params"]);
     });
-    rpc.setConnectionHandler([this](RpcServer::ConnectionId closed, bool connected) {
-        if (connected) {
+    rpc.setConnectionHandler([this](RpcServer::ConnectionId lost, const std::optional<RpcClosed>& closed) {
+        if (!closed) {
             return;
         }
         std::lock_guard lock(mutex);
-        if (connection && *connection == closed) {
+        if (connection && *connection == lost) {
             connection.reset();
             state.connected = false;
-            state.error = std::format("the asset server (pid {}) closed the connection", state.pid);
-            LOG_WARNING("Editor", "AssetServerLost", "editor").text(state.error).field("pid", (int64_t) state.pid);
+            // The server closed it, or the editor did: its text says why.
+            if (closed->reason == RpcClose::Peer || closed->reason == RpcClose::Stopped) {
+                state.error = std::format("the asset server (pid {}) closed the connection", state.pid);
+            } else {
+                state.error = std::format("the connection to the asset server (pid {}) was closed: {}", state.pid, closed->text);
+            }
+            LOG_WARNING("Editor", "AssetServerLost", "editor").text(state.error).field("pid", (int64_t) state.pid).field("reason", rpcCloseName(closed->reason));
         }
     });
     rpc.startWithoutListening();
@@ -139,6 +154,10 @@ auto EditorAssets::connect() -> void {
     }
     {
         std::lock_guard lock(mutex);
+        // Another server than the one that failed the calls: it may answer them. The same one, connected again, still holds them off.
+        if (server->pid != state.pid) {
+            failures.clear();
+        }
         connection = *opened;
         state.connected = true;
         state.pid = server->pid;
@@ -148,7 +167,10 @@ auto EditorAssets::connect() -> void {
         state.clients = nullptr;
         pendingSteps.clear();
         pendingRecord = nullptr;
-        pendingCache = nullptr;
+        pendingPage = nullptr;
+        pendingEntry = nullptr;
+        pageHeld = false;
+        entryHeld = false;
         pendingReset = true;
     }
     // In this order on the connection: the server knows the editor by name, sends each step from now on, then its record of the steps
@@ -166,40 +188,166 @@ auto EditorAssets::connect() -> void {
         .field("port", (int64_t) server->port);
 }
 
+auto EditorAssets::failed(const std::string& call, const std::string& message) -> void {
+    auto [it, fresh] = failures.try_emplace(call);
+    if (fresh) {
+        LOG_WARNING("Editor", "AssetServerCallFailed", "editor").text(std::format("the asset server failed {}: {}; asked again in 30 s", call, message)).field("call", call);
+    }
+    it->second = Failure{.message = message, .at = std::chrono::steady_clock::now()};
+}
+
+auto EditorAssets::answered(const std::string& call) -> void {
+    if (failures.erase(call) > 0) {
+        LOG_EVENT("Editor", "AssetServerCallAnswered", "editor").text(std::format("the asset server answered {} again", call)).field("call", call);
+    }
+}
+
+auto EditorAssets::holdingOff(const std::string& call, std::chrono::steady_clock::time_point now) const -> bool {
+    auto found = failures.find(call);
+    return found != failures.end() && now - found->second.at < retryAfter;
+}
+
 auto EditorAssets::ask(const std::string& record) -> void {
     RpcServer::ConnectionId to = 0;
     {
         std::lock_guard lock(mutex);
-        if (!connection) {
+        if (!connection || holdingOff(record, std::chrono::steady_clock::now())) {
             return;
         }
         to = *connection;
     }
     rpc.call(to, "introspect.get", {{"name", record}}, [this, record](const rpc::Json& response, std::vector<std::byte>) {
         if (!response.contains("result")) {
+            auto message = errorText(response);
+            // The connection's end is AssetServerLost's, and the next connection asks again: it closed while the call waited, or before it
+            // was sent.
+            if (message == "connection closed" || message.ends_with("the connection is closed")) {
+                return;
+            }
+            std::lock_guard lock(mutex);
+            failed(record, message);
             return;
         }
-        // Copied before the lock: the cache and assets records are large, and the main thread takes the lock every frame.
+        // Copied before the lock: the assets record is large, and the main thread takes the lock every frame.
         auto result = response["result"];
         std::lock_guard lock(mutex);
+        answered(record);
         if (record == "status") {
             state.status = std::move(result);
         } else if (record == "clients") {
             state.clients = std::move(result);
         } else if (record == "assets") {
             pendingRecord = std::move(result);
-        } else if (record == "cache") {
-            pendingCache = std::move(result);
         }
     });
 }
 
-auto EditorAssets::update(bool cache) -> void {
+auto EditorAssets::askCache(const CacheWanted& wanted, std::chrono::steady_clock::time_point now) -> void {
+    RpcServer::ConnectionId to = 0;
+    std::optional<nlohmann::json> pageParams;
+    std::optional<nlohmann::json> entryParams;
+    {
+        std::lock_guard lock(mutex);
+        if (!connection) {
+            return;
+        }
+        to = *connection;
+        // A failed call is asked again at once only when the pane wants something else of the cache; the same one waits out retryAfter.
+        if (wanted.page && !pageInFlight) {
+            bool same = pageAsked.page && pageAsked.text == wanted.text && pageAsked.offset == wanted.offset;
+            bool due = !same || !pageHeld || now - lastPage >= cacheInterval;
+            if (due && !(same && holdingOff("cache page", now))) {
+                nlohmann::json params = {{"text", wanted.text}, {"offset", wanted.offset}, {"limit", cachePageSize}};
+                if (same && pageHeld) {
+                    params["since"] = pageGeneration;
+                }
+                pageParams = std::move(params);
+                pageAsked = wanted;
+                pageInFlight = true;
+                lastPage = now;
+            }
+        }
+        if (!wanted.entry.empty() && !entryInFlight) {
+            auto primary = wanted.entry.substr(0, wanted.entry.find('#'));
+            bool same = entryAsked == primary;
+            bool due = !same || !entryHeld || now - lastEntry >= cacheInterval;
+            if (due && !(same && holdingOff("cache entry", now))) {
+                nlohmann::json params = {{"ids", {primary}}};
+                if (same && entryHeld) {
+                    params["since"] = entryGeneration;
+                }
+                entryParams = std::move(params);
+                entryAsked = primary;
+                entryInFlight = true;
+                lastEntry = now;
+            }
+        }
+    }
+    // Every failure counts here, a closed connection's too: a server that drops the connection for this call would otherwise be asked again
+    // at each reconnect.
+    if (pageParams) {
+        rpc.call(to, "asset.cache", *pageParams, [this](const rpc::Json& response, std::vector<std::byte>) {
+            if (!response.contains("result")) {
+                auto message = errorText(response);
+                std::lock_guard lock(mutex);
+                pageInFlight = false;
+                pageHeld = false;
+                failed("cache page", message);
+                return;
+            }
+            auto result = response["result"];
+            std::lock_guard lock(mutex);
+            pageInFlight = false;
+            answered("cache page");
+            pageGeneration = result.value("generation", (uint64_t) 0);
+            pageHeld = true;
+            if (!result.value("unchanged", false)) {
+                pendingPage = std::move(result);
+            }
+        });
+    }
+    if (entryParams) {
+        rpc.call(to, "asset.cache", *entryParams, [this](const rpc::Json& response, std::vector<std::byte>) {
+            if (!response.contains("result")) {
+                auto message = errorText(response);
+                std::lock_guard lock(mutex);
+                entryInFlight = false;
+                entryHeld = false;
+                failed("cache entry", message);
+                return;
+            }
+            auto result = response["result"];
+            std::lock_guard lock(mutex);
+            entryInFlight = false;
+            answered("cache entry");
+            entryGeneration = result.value("generation", (uint64_t) 0);
+            entryHeld = true;
+            if (!result.value("unchanged", false)) {
+                result["asked"] = entryAsked;
+                pendingEntry = std::move(result);
+            }
+        });
+    }
+}
+
+auto EditorAssets::cacheError() const -> std::string {
+    std::lock_guard lock(mutex);
+    for (const char* call : {"cache page", "cache entry"}) {
+        auto found = failures.find(call);
+        if (found != failures.end()) {
+            return found->second.message;
+        }
+    }
+    return {};
+}
+
+auto EditorAssets::update(const CacheWanted& cache) -> void {
     auto now = std::chrono::steady_clock::now();
     bool connected = false;
     std::vector<nlohmann::json> steps;
     nlohmann::json assetsRecord;
-    nlohmann::json cacheRead;
+    nlohmann::json pageRead;
+    nlohmann::json entryRead;
     bool reset = false;
     {
         std::lock_guard lock(mutex);
@@ -207,8 +355,10 @@ auto EditorAssets::update(bool cache) -> void {
         steps.swap(pendingSteps);
         assetsRecord = std::move(pendingRecord);
         pendingRecord = nullptr;
-        cacheRead = std::move(pendingCache);
-        pendingCache = nullptr;
+        pageRead = std::move(pendingPage);
+        pendingPage = nullptr;
+        entryRead = std::move(pendingEntry);
+        pendingEntry = nullptr;
         reset = pendingReset;
         pendingReset = false;
     }
@@ -218,15 +368,25 @@ auto EditorAssets::update(bool cache) -> void {
         stepsReceived = 0;
         newestSeq = 0;
         recordSeq = 0;
-        cacheRecord = nullptr;
+        cachePageRecord = nullptr;
+        cacheEntry = nullptr;
         cacheIndex.clear();
     }
-    if (cacheRead.is_object()) {
-        cacheRecord = std::move(cacheRead);
+    if (pageRead.is_object()) {
+        cachePageRecord = std::move(pageRead);
         cacheIndex.clear();
-        const auto& entries = cacheRecord["assets"];
+        const auto& entries = cachePageRecord["entries"];
         for (size_t i = 0; i < entries.size(); i++) {
             cacheIndex[entries[i].value("id", std::string())] = i;
+        }
+    }
+    if (entryRead.is_object()) {
+        // The entry of the file asked for; none when the cache has no record of it.
+        const auto& entries = entryRead["entries"];
+        if (entries.is_array() && !entries.empty()) {
+            cacheEntry = entries[0];
+        } else {
+            cacheEntry = {{"id", entryRead.value("asked", std::string())}, {"missing", true}};
         }
     }
     // The record first: the steps received before it that it already has are dropped by their seq.
@@ -279,10 +439,7 @@ auto EditorAssets::update(bool cache) -> void {
         ask("status");
         ask("clients");
     }
-    if (cache && now - lastCache >= cacheInterval) {
-        lastCache = now;
-        ask("cache");
-    }
+    askCache(cache, now);
 }
 
 auto EditorAssets::apply(const std::string& id, Step step, std::chrono::steady_clock::time_point now) -> void {
@@ -370,11 +527,18 @@ auto EditorAssets::repack(const std::vector<std::string>& ids) -> std::optional<
 }
 
 auto EditorAssets::cached(const std::string& id) const -> const nlohmann::json* {
-    auto found = cacheIndex.find(id.substr(0, id.find('#')));
+    auto primary = id.substr(0, id.find('#'));
+    if (cacheEntry.is_object() && cacheEntry.value("id", std::string()) == primary) {
+        if (cacheEntry.value("missing", false)) {
+            return nullptr;
+        }
+        return &cacheEntry;
+    }
+    auto found = cacheIndex.find(primary);
     if (found == cacheIndex.end()) {
         return nullptr;
     }
-    return &cacheRecord["assets"][found->second];
+    return &cachePageRecord["entries"][found->second];
 }
 
 auto EditorAssets::shownNow() const -> Shown {
@@ -398,6 +562,13 @@ auto EditorAssets::setView(const nlohmann::json& params) -> std::optional<std::s
     }
     if (params.contains("text")) {
         next.text = params["text"].get<std::string>();
+        next.cacheOffset = 0;
+    }
+    if (params.contains("cacheOffset")) {
+        if (!params["cacheOffset"].is_number_unsigned()) {
+            return std::string("cacheOffset is the first entry the Cache tab shows, 0 or more");
+        }
+        next.cacheOffset = params["cacheOffset"].get<size_t>();
     }
     if (params.contains("tab")) {
         next.tab = params["tab"].get<std::string>();
@@ -470,6 +641,25 @@ auto EditorAssets::record() const -> nlohmann::json {
         {"details", shown.details},
         {"detailsHeight", shown.detailsHeight},
         {"rows", shown.rows},
+        {"cacheOffset", shown.cacheOffset},
     };
+    // The cache as the pane has it: the Cache tab's page, and the selected asset's entry; the calls the server failed, asked again after 30 s.
+    if (cachePageRecord.is_object()) {
+        out["cachePage"] = {
+            {"total", cachePageRecord.value("total", (uint64_t) 0)},
+            {"matched", cachePageRecord.value("matched", (uint64_t) 0)},
+            {"offset", cachePageRecord.value("offset", (uint64_t) 0)},
+            {"entries", cachePageRecord.contains("entries") ? cachePageRecord["entries"].size() : (size_t) 0},
+            {"generation", pageGeneration},
+        };
+    }
+    if (cacheEntry.is_object()) {
+        out["cacheEntry"] = {{"id", cacheEntry.value("id", std::string())}, {"found", !cacheEntry.value("missing", false)}};
+    }
+    auto callErrors = nlohmann::json::object();
+    for (const auto& [call, failure] : failures) {
+        callErrors[call] = failure.message;
+    }
+    out["callErrors"] = callErrors;
     return out;
 }

@@ -11,6 +11,8 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace logging {
 
@@ -48,8 +50,11 @@ private:
     };
 
     auto loop() -> void;
-    // Sends what is waiting to every subscriber whose connection has room. True when every subscriber is caught up.
+    // Sends what is waiting to every subscriber whose connection has room. True when every subscriber is caught up. A subscriber a batch
+    // can't be sent to (its connection gone, or the batch refused) gets no more; LogStreamStopped says why, unless the connection was gone.
     auto pump() -> bool;
+    // pump()'s loop over the subscribers, with the lock held; the subscribers a batch couldn't be sent to go into `failed`.
+    auto pumpLocked(std::vector<std::pair<RpcServer::ConnectionId, RpcSendError>>& failed) -> bool;
 
     RpcServer& server;
     std::string process;

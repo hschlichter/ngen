@@ -95,7 +95,7 @@ auto parseConsoleView(const std::string& args) -> std::expected<Json, std::strin
 }
 
 // `key=value` items: on|off for the kinds (active, failed, changed, packed, cached) and details, text=, tab=activity|cache, select=<asset id>
-// (none clears), detailsHeight=<pixels> (0 the first).
+// (none clears), detailsHeight=<pixels> (0 the first), cacheOffset=<entry> (the Cache tab's page).
 auto parseAssetsView(const std::string& args) -> std::expected<Json, std::string> {
     auto params = Json::object();
     for (const auto& [key, value] : ConsoleCommands::items(args)) {
@@ -108,6 +108,12 @@ auto parseAssetsView(const std::string& args) -> std::expected<Json, std::string
                 params["detailsHeight"] = std::stof(value);
             } catch (const std::exception&) {
                 return std::unexpected(std::format("detailsHeight={}: a height in pixels, 0 for the first", value));
+            }
+        } else if (key == "cacheOffset") {
+            try {
+                params["cacheOffset"] = (uint64_t) std::stoull(value);
+            } catch (const std::exception&) {
+                return std::unexpected(std::format("cacheOffset={}: the first entry the Cache tab shows, 0 or more", value));
             }
         } else if (value == "on" || value == "off") {
             params[key] = value == "on";
@@ -239,7 +245,8 @@ auto registerEditorToolCommands(RpcRegistry& registry, ConsoleCommands& console,
                        {.name = "tab", .type = RpcType::Enum, .required = false, .description = "the tab: the assets' activity, or the packed assets in the cache", .enumValues = {"activity", "cache"}},
                        optionalField("select", RpcType::String, "an asset id the editor has heard of, whose steps the details show; empty clears"),
                        optionalField("details", RpcType::Bool, "open the details under the list, or close them"),
-                       optionalField("detailsHeight", RpcType::Float, "the height of the details under the list, in pixels; 0 is their first height")},
+                       optionalField("detailsHeight", RpcType::Float, "the height of the details under the list, in pixels; 0 is their first height"),
+                       optionalField("cacheOffset", RpcType::Int, "the Cache tab's page: the first of the entries the text lets through, sorted by id, it shows (500 a page); a text resets it to 0")},
             .result = "the assetserver record after the change; the pane draws it at its next frame",
         },
         [&assets](const Json& params, RpcResponder responder) {

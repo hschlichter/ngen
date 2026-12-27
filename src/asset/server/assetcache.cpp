@@ -4,6 +4,7 @@
 #include "profile.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <format>
 #include <fstream>
@@ -113,6 +114,7 @@ auto AssetCache::load(const fs::path& path) -> void {
         file = path;
         records.clear();
         subAssetOf.clear();
+        changes++;
         std::ifstream in(path);
         std::string line;
         // Version 1 kept a record per sub-asset; its records are dropped, and their assets packed again.
@@ -176,14 +178,88 @@ auto AssetCache::size() -> size_t {
     return records.size() + subAssetOf.size();
 }
 
-auto AssetCache::entries() -> std::vector<std::pair<std::string, Record>> {
-    std::vector<std::pair<std::string, Record>> result;
+auto AssetCache::page(std::string_view text, size_t offset, size_t limit) -> Page {
+    std::string needle;
+    for (char c : text) {
+        needle += (char) std::tolower((unsigned char) c);
+    }
+    auto holds = [&needle](const std::string& id) {
+        if (needle.empty()) {
+            return true;
+        }
+        auto found = std::search(id.begin(), id.end(), needle.begin(), needle.end(), [](char a, char b) {
+            return std::tolower((unsigned char) a) == b;
+        });
+        return found != id.end();
+    };
+    Page result;
+    // The ids are copied and sorted outside the lock, so packing waits only for the scan; the page's records are copied after.
+    std::vector<std::string> ids;
     {
         std::lock_guard lock(mutex);
-        result.assign(records.begin(), records.end());
+        result.total = records.size();
+        result.generation = changes;
+        for (const auto& [id, record] : records) {
+            if (holds(id)) {
+                ids.push_back(id);
+            }
+        }
     }
-    std::ranges::sort(result, [](const auto& a, const auto& b) { return a.first < b.first; });
+    result.matched = ids.size();
+    if (offset >= ids.size() || limit == 0) {
+        return result;
+    }
+    auto end = ids.begin() + (std::ptrdiff_t) std::min(ids.size(), offset + limit);
+    std::partial_sort(ids.begin(), end, ids.end());
+    std::lock_guard lock(mutex);
+    for (auto it = ids.begin() + (std::ptrdiff_t) offset; it != end; ++it) {
+        auto found = records.find(*it);
+        if (found != records.end()) {
+            result.records.emplace_back(*it, found->second);
+        }
+    }
     return result;
+}
+
+auto AssetCache::lookup(const std::vector<std::string>& ids) -> std::vector<std::pair<std::string, Record>> {
+    std::vector<std::pair<std::string, Record>> result;
+    std::lock_guard lock(mutex);
+    for (const auto& id : ids) {
+        auto primary = id;
+        if (!records.contains(id)) {
+            auto owner = subAssetOf.find(id);
+            if (owner == subAssetOf.end()) {
+                continue;
+            }
+            primary = owner->second;
+        }
+        auto listed = std::ranges::any_of(result, [&primary](const auto& entry) { return entry.first == primary; });
+        if (!listed) {
+            result.emplace_back(primary, records.at(primary));
+        }
+    }
+    return result;
+}
+
+auto AssetCache::summary() -> Summary {
+    Summary result;
+    std::lock_guard lock(mutex);
+    result.records = records.size();
+    result.subAssets = subAssetOf.size();
+    result.generation = changes;
+    for (const auto& [id, record] : records) {
+        result.outputBytes += (uint64_t) record.output.size;
+        for (const auto& [subAssetId, subAssetFile] : record.subAssets) {
+            result.outputBytes += (uint64_t) subAssetFile.size;
+        }
+        result.byPacker[fs::path(record.packer.path).filename().string()]++;
+    }
+    return result;
+}
+
+auto AssetCache::generation() -> uint64_t {
+    std::lock_guard lock(mutex);
+    return changes;
 }
 
 auto AssetCache::find(const std::string& id) -> std::pair<const Record*, const File*> {
@@ -270,6 +346,7 @@ auto AssetCache::record(const std::string& id,
         }
         records[id] = std::move(record);
         dirty = true;
+        changes++;
     }
     changed.notify_all();
     return hash;

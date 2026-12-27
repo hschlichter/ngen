@@ -271,11 +271,12 @@ or `src/asset/server/`.
 |---|---|
 | `asset.request {ids, have, force}` | Request assets; answers `{request}`, then streams `asset.data` chunks and `asset.ready` or `asset.failed`. |
 | `asset.delay.set {pattern, ms}` | Change a test delay at runtime; 0 ms removes it. |
+| `asset.cache {ids}` or `{text, offset, limit}`, `since` | The cache's entries for these ids, or a page of them sorted by id and filtered by the text; `unchanged` when `since` is the cache's generation. |
 | `asset.changed` (notification) | Sent by the server when the sources of held assets change. |
 | `introspect.list`, `introspect.get` | Its records. |
 
 Records: `status` (pid, variant, clients, pack tasks, packer runs and their CPU time, the packer processes running now), `rules` (pack rules from `pack.cpp`),
-`cache` (every packed asset), `requests` (in flight and recent), `clients` (bytes queued, assets waiting).
+`cache` (the cache in numbers; `asset.cache` gives its entries), `requests` (in flight and recent), `clients` (bytes queued, assets waiting).
 
 ## ngen-introspect
 

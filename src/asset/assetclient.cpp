@@ -182,8 +182,8 @@ auto AssetClient::connect(const std::string& variant, const std::string& process
     state->rpc.setRequestHandler([this](RpcServer::ConnectionId, const rpc::Json& message, std::vector<std::byte> attachment) {
         state->onMessage(message, std::move(attachment));
     });
-    state->rpc.setConnectionHandler([this](RpcServer::ConnectionId, bool connected) {
-        if (connected) {
+    state->rpc.setConnectionHandler([this](RpcServer::ConnectionId, const std::optional<RpcClosed>& closed) {
+        if (!closed) {
             return;
         }
         // Everything still pending fails: the server is gone.

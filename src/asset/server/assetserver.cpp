@@ -5,6 +5,7 @@
 #include "profile.h"
 #include "profilecommands.h"
 #include "rpcdiscovery.h"
+#include "rpclog.h"
 
 #include <nlohmann/json.hpp>
 
@@ -147,8 +148,16 @@ auto AssetServer::start(const Options& startOptions) -> std::expected<void, std:
     rpc.setRequestHandler([this](RpcServer::ConnectionId connection, const rpc::Json& message, std::vector<std::byte>) {
         onMessage(connection, message);
     });
-    rpc.setConnectionHandler([this](RpcServer::ConnectionId connection, bool connected) {
-        logLine("client {} {}", connection, connected ? "connected" : "disconnected");
+    rpc.setConnectionHandler([this](RpcServer::ConnectionId connection, const std::optional<RpcClosed>& closed) {
+        bool connected = !closed.has_value();
+        if (connected) {
+            logLine("client {} connected", connection);
+        } else if (closed->reason == RpcClose::Peer || closed->reason == RpcClose::Stopped) {
+            logLine("client {} disconnected", connection);
+        } else {
+            // Closed by the server on its own: a client that stopped reading, a failed write, a frame it couldn't read.
+            logDisconnected("Asset", "asset-server", connection, *closed);
+        }
         if (!connected) {
             logStream->disconnected(connection);
             topics->disconnected(connection);
@@ -165,6 +174,7 @@ auto AssetServer::start(const Options& startOptions) -> std::expected<void, std:
         }
     });
     rpc.setDrainHandler([this](RpcServer::ConnectionId connection) { pump(connection); }, packWindow / 2);
+    callThread = std::thread([this] { callLoop(); });
     auto port = rpc.start(0);
     if (!port) {
         return std::unexpected(port.error());
@@ -194,6 +204,14 @@ auto AssetServer::stop() -> void {
         logStream->finish(std::chrono::seconds(1));
     }
     rpc.stop();
+    {
+        std::lock_guard lock(callMutex);
+        callsStopping = true;
+    }
+    callWake.notify_all();
+    if (callThread.joinable()) {
+        callThread.join();
+    }
     logStream.reset();
     topics.reset();
     jobs.reset();
@@ -217,12 +235,9 @@ auto AssetServer::onMessage(RpcServer::ConnectionId connection, const rpc::Json&
     const auto& id = message["id"];
     auto method = message["method"].get<std::string>();
     auto params = message.contains("params") ? message["params"] : rpc::Json::object();
-    RpcResponder responder([this, connection, id](const RpcReply& reply) {
-        if (reply.ok) {
-            rpc.send(connection, rpc::makeResult(id, *reply.result));
-        } else {
-            rpc.send(connection, rpc::makeError(id, reply.code, reply.message));
-        }
+    RpcResponder responder([this, connection, id, method](const RpcReply& reply) {
+        auto answer = reply.ok ? rpc::makeResult(id, *reply.result) : rpc::makeError(id, reply.code, reply.message);
+        tell(connection, answer, std::format("the answer to {}", method));
     });
     if (method == "asset.request") {
         onAssetRequest(connection, id, params);
@@ -260,6 +275,56 @@ auto AssetServer::onMessage(RpcServer::ConnectionId connection, const rpc::Json&
             logLine("test aid: answers for {} are no longer held", pattern);
         }
         responder.respond(rpc::Json::object());
+    } else if (method == "asset.cache" || method == "introspect.plot" || method == "introspect.profile" || method == "introspect.list" || method == "introspect.get") {
+        {
+            std::lock_guard lock(callMutex);
+            calls.push_back([this, method, params, responder] { answerCall(method, params, responder); });
+        }
+        callWake.notify_one();
+    } else {
+        logWarning("client {}: unknown method {}", connection, method);
+        tell(connection, rpc::makeError(id, rpc::methodNotFound, std::format("no method {}", method)), std::format("the answer to {}", method));
+    }
+}
+
+auto AssetServer::tell(RpcServer::ConnectionId connection, const rpc::Json& message, std::string_view what, std::span<const std::byte> attachment) -> bool {
+    auto sent = rpc.send(connection, message, attachment);
+    if (!sent) {
+        logNotSent("Asset", "asset-server", connection, what, sent.error());
+    }
+    return sent.has_value();
+}
+
+auto AssetServer::callLoop() -> void {
+    profile::registerThread("Calls");
+    while (true) {
+        std::function<void()> call;
+        {
+            std::unique_lock lock(callMutex);
+            {
+                PROFILE_ZONE_DETAIL("Idle", Wait);
+                callWake.wait(lock, [this] { return callsStopping || !calls.empty(); });
+            }
+            if (callsStopping) {
+                return;
+            }
+            call = std::move(calls.front());
+            calls.pop_front();
+        }
+        call();
+        callsAnswered++;
+    }
+}
+
+auto AssetServer::answerCall(const std::string& method, const rpc::Json& params, RpcResponder responder) -> void {
+    PROFILE_ZONE_DETAIL("AnswerCall", Io);
+    if (method == "asset.cache") {
+        auto result = cachePage(params);
+        if (!result) {
+            responder.fail(rpc::invalidParams, result.error());
+            return;
+        }
+        responder.respond(*result);
     } else if (method == "introspect.plot") {
         auto result = profile::plotSamples(params);
         if (!result) {
@@ -275,11 +340,8 @@ auto AssetServer::onMessage(RpcServer::ConnectionId connection, const rpc::Json&
             return;
         }
         responder.respond(*result);
-    } else if (serveRecordsCall(records, method, params, responder)) {
-        return;
     } else {
-        logWarning("client {}: unknown method {}", connection, method);
-        rpc.send(connection, rpc::makeError(id, rpc::methodNotFound, std::format("no method {}", method)));
+        serveRecordsCall(records, method, params, responder);
     }
 }
 
@@ -287,13 +349,13 @@ auto AssetServer::onAssetRequest(RpcServer::ConnectionId connection, const rpc::
     PROFILE_ZONE_DETAIL("AssetRequest", Assets);
     if (!params.contains("ids") || !params["ids"].is_array()) {
         logWarning("client {}: asset.request without an \"ids\" array", connection);
-        rpc.send(connection, rpc::makeError(id, rpc::invalidParams, "asset.request needs \"ids\", an array of asset ids"));
+        tell(connection, rpc::makeError(id, rpc::invalidParams, "asset.request needs \"ids\", an array of asset ids"), "the answer to asset.request");
         return;
     }
     std::vector<std::string> ids;
     for (const auto& value : params["ids"]) {
         if (!value.is_string()) {
-            rpc.send(connection, rpc::makeError(id, rpc::invalidParams, "asset ids are strings"));
+            tell(connection, rpc::makeError(id, rpc::invalidParams, "asset ids are strings"), "the answer to asset.request");
             return;
         }
         ids.push_back(value.get<std::string>());
@@ -312,7 +374,7 @@ auto AssetServer::onAssetRequest(RpcServer::ConnectionId connection, const rpc::
         std::lock_guard lock(requestMutex);
         requests[request] = RequestLog{.connection = connection, .assets = ids.size(), .remaining = ids.size(), .start = std::chrono::steady_clock::now()};
     }
-    rpc.send(connection, rpc::makeResult(id, {{"request", request}}));
+    tell(connection, rpc::makeResult(id, {{"request", request}}), "the answer to asset.request");
     for (const auto& asset : ids) {
         Subscriber subscriber;
         subscriber.connection = connection;
@@ -326,13 +388,13 @@ auto AssetServer::onAssetRequest(RpcServer::ConnectionId connection, const rpc::
 
 auto AssetServer::addRecords() -> void {
     profile::registerProfileRecords(records);
-    records.add("status", "pid, variant, directory, clients connected, pack tasks running and queued, packer runs and their CPU time, the packer processes running now (pid, asset, packer, ms)", [this](RpcResponder responder) {
+    records.add("status", "pid, variant, directory, clients connected, pack tasks running and queued, packer runs and their CPU time, the packer processes running now (pid, asset, packer, ms), the calls answered on the calls thread and queued for it, and the RPC server's counts (rpc: messages too large to send, connections closed by why)", [this](RpcResponder responder) {
         responder.respond(status());
     });
     records.add("rules", "the pack rules from pack.cpp: extensions, packer, parameters, version", [this](RpcResponder responder) {
         responder.respond(rulesRecord());
     });
-    records.add("cache", "every packed asset: hash, packer, inputs, the packed file and its sub-assets", [this](RpcResponder responder) {
+    records.add("cache", "the cache in numbers: its directory, records (one per packed file), sub-assets, the packed files' bytes, the records by packer and its generation; asset.cache gives the entries, by id or a page at a time", [this](RpcResponder responder) {
         responder.respond(cacheRecord());
     });
     records.add("requests", "asset requests in flight, and the most recent finished ones", [this](RpcResponder responder) {
@@ -460,6 +522,18 @@ auto AssetServer::status() -> rpc::Json {
         std::lock_guard lock(streamMutex);
         clients = connections.size();
     }
+    size_t callsQueued = 0;
+    {
+        std::lock_guard lock(callMutex);
+        callsQueued = calls.size();
+    }
+    // What the RPC server counted: messages too large to send, and connections closed by why.
+    auto counts = rpc.counts();
+    auto closed = rpc::Json::object();
+    for (size_t i = 0; i < rpcCloseCount; i++) {
+        closed[rpcCloseName((RpcClose) i)] = counts.closed[i];
+    }
+    auto rpcCounts = rpc::Json{{"tooLarge", counts.tooLarge}, {"closed", closed}};
     return {
         {"pid", getpid()},
         {"variant", variant()},
@@ -474,6 +548,9 @@ auto AssetServer::status() -> rpc::Json {
         {"polledDirectories", watcher.polledDirectories()},
         {"changeNotices", noticesSent.load()},
         {"delays", delaysJson()},
+        {"callsAnswered", callsAnswered.load()},
+        {"callsQueued", callsQueued},
+        {"rpc", rpcCounts},
     };
 }
 
@@ -547,30 +624,104 @@ auto AssetServer::requestsRecord() -> rpc::Json {
     return {{"inFlight", inFlightRequests}, {"finished", finished}};
 }
 
-auto AssetServer::cacheRecord() -> rpc::Json {
+auto AssetServer::cacheEntryJson(const std::string& id, const AssetCache::Record& record, bool withSubAssets) -> rpc::Json {
     auto fileJson = [](const AssetCache::File& file) -> rpc::Json {
         return {{"path", file.path}, {"size", file.size}, {"hash", hashText(file.hash)}};
     };
-    auto assets = rpc::Json::array();
-    for (const auto& [id, record] : cache.entries()) {
-        auto inputs = rpc::Json::array();
-        for (const auto& input : record.inputs) {
-            inputs.push_back(fileJson(input));
-        }
+    auto inputs = rpc::Json::array();
+    for (const auto& input : record.inputs) {
+        inputs.push_back(fileJson(input));
+    }
+    auto entry = rpc::Json{
+        {"id", id},
+        {"hash", hashText(record.output.hash)},
+        {"packer", fileJson(record.packer)},
+        {"inputs", inputs},
+        {"output", fileJson(record.output)},
+        {"subAssetCount", record.subAssets.size()},
+    };
+    if (withSubAssets) {
         auto subAssets = rpc::Json::array();
         for (const auto& [subAssetId, subAssetFile] : record.subAssets) {
             subAssets.push_back({{"id", subAssetId}, {"hash", hashText(subAssetFile.hash)}, {"output", fileJson(subAssetFile)}});
         }
-        assets.push_back({
-            {"id", id},
-            {"hash", hashText(record.output.hash)},
-            {"packer", fileJson(record.packer)},
-            {"inputs", inputs},
-            {"output", fileJson(record.output)},
-            {"subAssets", subAssets},
-        });
+        entry["subAssets"] = subAssets;
     }
-    return {{"directory", cacheDirectory.string()}, {"assets", assets}};
+    return entry;
+}
+
+auto AssetServer::cacheRecord() -> rpc::Json {
+    auto summary = cache.summary();
+    auto byPacker = rpc::Json::object();
+    for (const auto& [packer, count] : summary.byPacker) {
+        byPacker[packer] = count;
+    }
+    return {
+        {"directory", cacheDirectory.string()},
+        {"records", summary.records},
+        {"subAssets", summary.subAssets},
+        {"outputBytes", summary.outputBytes},
+        {"byPacker", byPacker},
+        {"generation", summary.generation},
+    };
+}
+
+auto AssetServer::cachePage(const rpc::Json& params) -> std::expected<rpc::Json, std::string> {
+    constexpr size_t defaultLimit = 500;
+    constexpr size_t mostLimit = 5000;
+    if (!params.is_object()) {
+        return std::unexpected("asset.cache takes an object: {ids} or {text, offset, limit}, and since");
+    }
+    auto generation = cache.generation();
+    // Nothing changed since the caller's last answer, as `since` names it: the entries it has are still the cache's.
+    if (params.contains("since") && params["since"].is_number_unsigned() && params["since"].get<uint64_t>() == generation) {
+        return rpc::Json{{"generation", generation}, {"unchanged", true}};
+    }
+    auto entries = rpc::Json::array();
+    if (params.contains("ids")) {
+        if (!params["ids"].is_array()) {
+            return std::unexpected("asset.cache's \"ids\" is an array of asset ids");
+        }
+        std::vector<std::string> ids;
+        for (const auto& value : params["ids"]) {
+            if (!value.is_string()) {
+                return std::unexpected("asset ids are strings");
+            }
+            ids.push_back(value.get<std::string>());
+        }
+        if (ids.size() > mostLimit) {
+            return std::unexpected(std::format("asset.cache answers at most {} ids at once", mostLimit));
+        }
+        for (const auto& [id, record] : cache.lookup(ids)) {
+            entries.push_back(cacheEntryJson(id, record, true));
+        }
+        return rpc::Json{{"directory", cacheDirectory.string()}, {"generation", generation}, {"entries", entries}};
+    }
+    if (params.contains("text") && !params["text"].is_string()) {
+        return std::unexpected("asset.cache's \"text\" is a string");
+    }
+    for (const char* name : {"offset", "limit"}) {
+        if (params.contains(name) && !params[name].is_number_unsigned()) {
+            return std::unexpected(std::format("asset.cache's \"{}\" is a number, 0 or more", name));
+        }
+    }
+    auto text = params.value("text", std::string());
+    auto offset = params.value("offset", (size_t) 0);
+    auto limit = std::min(params.value("limit", defaultLimit), mostLimit);
+    auto page = cache.page(text, offset, limit);
+    // Without their sub-assets: a layer of a large world has thousands, and a page lists files.
+    for (const auto& [id, record] : page.records) {
+        entries.push_back(cacheEntryJson(id, record, false));
+    }
+    return rpc::Json{
+        {"directory", cacheDirectory.string()},
+        {"generation", page.generation},
+        {"total", page.total},
+        {"matched", page.matched},
+        {"offset", offset},
+        {"limit", limit},
+        {"entries", entries},
+    };
 }
 
 auto AssetServer::rulesRecord() const -> rpc::Json {
@@ -888,15 +1039,16 @@ auto AssetServer::deliver(const std::string& id, const Outcome& outcome) -> void
         // Answered, sent, held or failed: a failed repack leaves the client with what it had, and a fix to the source is a change too.
         received(subscriber.connection, id, !outcome.ok);
         if (!outcome.ok) {
-            rpc.send(subscriber.connection, rpc::makeNotification("asset.failed", {{"request", subscriber.request}, {"id", id}, {"errors", outcome.errors}, {"ms", outcome.ms}}));
+            tell(subscriber.connection, rpc::makeNotification("asset.failed", {{"request", subscriber.request}, {"id", id}, {"errors", outcome.errors}, {"ms", outcome.ms}}), std::format("asset.failed for {}", id));
             answered(subscriber.request, Answer::Failed, 0);
             continue;
         }
         if (subscriber.held == hash) {
             std::error_code ec;
             auto size = fs::file_size(outcome.path, ec);
-            rpc.send(subscriber.connection,
-                     rpc::makeNotification("asset.ready", {{"request", subscriber.request}, {"id", id}, {"hash", hash}, {"size", ec ? 0 : size}, {"sent", false}, {"packed", outcome.packed}, {"ms", outcome.ms}}));
+            tell(subscriber.connection,
+                 rpc::makeNotification("asset.ready", {{"request", subscriber.request}, {"id", id}, {"hash", hash}, {"size", ec ? 0 : size}, {"sent", false}, {"packed", outcome.packed}, {"ms", outcome.ms}}),
+                 std::format("asset.ready for {}", id));
             answered(subscriber.request, Answer::Held, 0);
             activityStep(id, "held", {{"bytes", ec ? 0 : size}, {"hash", hash}}, subscriber.connection, subscriber.request);
             continue;
@@ -905,8 +1057,9 @@ auto AssetServer::deliver(const std::string& id, const Outcome& outcome) -> void
             PROFILE_ZONE_DETAIL("ReadPacked", Io);
             auto read = readBytes(outcome.path);
             if (!read) {
-                rpc.send(subscriber.connection,
-                         rpc::makeNotification("asset.failed", {{"request", subscriber.request}, {"id", id}, {"errors", {std::format("cannot read {}", outcome.path)}}, {"ms", outcome.ms}}));
+                tell(subscriber.connection,
+                     rpc::makeNotification("asset.failed", {{"request", subscriber.request}, {"id", id}, {"errors", {std::format("cannot read {}", outcome.path)}}, {"ms", outcome.ms}}),
+                     std::format("asset.failed for {}", id));
                 logWarning("  {}  failed: cannot read {}", id, outcome.path);
                 activityStep(id, "failed", {{"error", std::format("cannot read {}", outcome.path)}}, subscriber.connection, subscriber.request);
                 answered(subscriber.request, Answer::Failed, 0);
@@ -952,23 +1105,25 @@ auto AssetServer::pump(RpcServer::ConnectionId connection) -> void {
         const auto& bytes = *outgoing.bytes;
         auto count = std::min(packChunk, bytes.size() - outgoing.offset);
         if (count > 0) {
-            rpc.send(connection,
-                     rpc::makeNotification("asset.data",
-                                           {
-                                               {"request", outgoing.request},
-                                               {"id", outgoing.id},
-                                               {"hash", outgoing.hash},
-                                               {"offset", outgoing.offset},
-                                               {"total", bytes.size()},
-                                           }),
-                     std::span(bytes.data() + outgoing.offset, count));
+            auto data = rpc::makeNotification("asset.data",
+                                              {
+                                                  {"request", outgoing.request},
+                                                  {"id", outgoing.id},
+                                                  {"hash", outgoing.hash},
+                                                  {"offset", outgoing.offset},
+                                                  {"total", bytes.size()},
+                                              });
+            // Not sent, the connection is gone or going: its close drops the stream.
+            if (!tell(connection, data, std::format("asset.data for {}", outgoing.id), std::span(bytes.data() + outgoing.offset, count))) {
+                return;
+            }
             outgoing.offset += count;
             stream.peakQueued = std::max(stream.peakQueued, rpc.queuedBytes(connection));
         }
         if (outgoing.offset == bytes.size()) {
-            rpc.send(connection,
-                     rpc::makeNotification("asset.ready",
-                                           {{"request", outgoing.request}, {"id", outgoing.id}, {"hash", outgoing.hash}, {"size", bytes.size()}, {"sent", true}, {"packed", outgoing.packed}, {"ms", outgoing.ms}}));
+            tell(connection,
+                 rpc::makeNotification("asset.ready", {{"request", outgoing.request}, {"id", outgoing.id}, {"hash", outgoing.hash}, {"size", bytes.size()}, {"sent", true}, {"packed", outgoing.packed}, {"ms", outgoing.ms}}),
+                 std::format("asset.ready for {}", outgoing.id));
             answered(outgoing.request, Answer::Sent, bytes.size());
             activityStep(outgoing.id, "sent", {{"bytes", bytes.size()}, {"hash", outgoing.hash}}, connection, outgoing.request);
             stream.queue.pop_front();
@@ -1139,8 +1294,9 @@ auto AssetServer::onFilesChanged(std::vector<fs::path> files) -> void {
         return;
     }
     for (const auto& [connection, ids] : notices) {
-        rpc.send(connection, rpc::makeNotification("asset.changed", {{"ids", ids}}));
-        noticesSent++;
+        if (tell(connection, rpc::makeNotification("asset.changed", {{"ids", ids}}), "asset.changed")) {
+            noticesSent++;
+        }
     }
     auto changedFiles = rpc::Json::array();
     for (const auto& file : files) {
