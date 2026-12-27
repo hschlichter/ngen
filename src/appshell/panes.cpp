@@ -157,7 +157,8 @@ auto PaneSet::dockspace(ImVec2 size) -> void {
         const char* file = ImGui::GetIO().IniFilename;
         LOG_EVENT("Engine", "LayoutRestored", file != nullptr ? file : "").text(std::format("layout restored from {}", file != nullptr ? file : ""));
     }
-    if (!layoutBuilt || resetRequested) {
+    // Built once the dock space has a size: a window minimized or not yet laid out has none, and the splits are shares of it.
+    if ((!layoutBuilt || resetRequested) && size.x >= 1.0f && size.y >= 1.0f) {
         buildLayout(id, size);
     }
     dockOpenedPanes(id);
@@ -184,14 +185,18 @@ auto PaneSet::buildLayout(ImGuiID dockspace, ImVec2 size) -> void {
     ImGuiID left = 0;
     ImGuiID rest = dockspace;
     float leftWidth = 0.0f;
+    // A side's share of the width, kept short of all of it in a window narrower than the panes' widths.
+    auto share = [](float width, float of) {
+        return std::clamp(width / std::max(of, 1.0f), 0.05f, 0.8f);
+    };
     if (firstLeft != nullptr) {
-        leftWidth = firstLeft->desc.extent;
-        ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Left, leftWidth / size.x, &left, &rest);
+        leftWidth = std::min(firstLeft->desc.extent, size.x * share(firstLeft->desc.extent, size.x));
+        ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Left, share(firstLeft->desc.extent, size.x), &left, &rest);
     }
     ImGuiID right = 0;
     ImGuiID centre = rest;
     if (firstRight != nullptr) {
-        ImGui::DockBuilderSplitNode(rest, ImGuiDir_Right, firstRight->desc.extent / std::max(1.0f, size.x - leftWidth), &right, &centre);
+        ImGui::DockBuilderSplitNode(rest, ImGuiDir_Right, share(firstRight->desc.extent, size.x - leftWidth), &right, &centre);
     }
     for (const auto& pane : panes) {
         if (pane.desc.dock == PaneDock::Left) {

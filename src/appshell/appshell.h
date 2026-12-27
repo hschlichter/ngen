@@ -135,8 +135,8 @@ public:
     }
     // Runs a console command at once, as a script's line does.
     auto runCommand(const std::string& name, const std::string& args) -> void;
-    // Writes the frame being drawn as a PNG once it is rendered.
-    auto requestScreenshot(std::string path) -> void;
+    // Writes the frame being drawn as a PNG once it is rendered; `responder`, when valid, is answered then: {path}, or the error.
+    auto requestScreenshot(std::string path, RpcResponder responder = {}) -> void;
     // Ends the run after this frame, as closing the window does (a tool's Quit).
     auto requestQuit() -> void {
         quitRequested = true;
@@ -184,7 +184,11 @@ private:
     RpcEndpoint endpoint;
     ShellPacing pacing;
     SessionScript script;
-    std::vector<std::string> screenshots;
+    struct PendingScreenshot {
+        std::string path;
+        RpcResponder responder;
+    };
+    std::vector<PendingScreenshot> screenshots;
     uint64_t readyFrame = 0;
     PaneSet paneSet;
     History* selections = nullptr;

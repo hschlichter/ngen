@@ -108,15 +108,21 @@ public:
     explicit Reader(Memory& memory) : memory(memory) {}
 
     auto setWanted(uint32_t width, uint32_t height) -> void;
-    // The newest frame, when one came since the last take; its seq goes in `taken`.
+    // The newest frame, when one came since the last take; its seq goes in `taken`. A frame whose size doesn't fit the slot (none, larger
+    // than the largest size, more pixels than the slot holds) is taken and refused: none is given, and refused() counts it.
     auto take() -> std::optional<Frame>;
     // The frame taken last, while nothing newer is taken.
     auto current() const -> std::optional<Frame>;
+    // Frames taken whose size didn't fit the slot.
+    auto refused() const -> uint64_t {
+        return refusedFrames;
+    }
 
 private:
     Memory& memory;
     uint32_t front = 2;
     bool holding = false;
+    uint64_t refusedFrames = 0;
 };
 
 } // namespace sharedframes

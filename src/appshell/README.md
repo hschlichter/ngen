@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
 
 | Part | What the tool gives | What the shell does |
 |---|---|---|
-| `ShellOptions` | name, window size, docking, the default layout file | `--frames`, `--screenshot`, `--script`, `--layout` (`takeShellFlag`) |
+| `ShellOptions` | name, window size, docking, the default layout file | `--frames`, `--screenshot` (written at the run's last frame: the `--frames`th, or the one a quit ends the run after), `--script`, `--layout` (`takeShellFlag`) |
 | `Tool::update` | `Starting` while its data loads, `Ready`, or `Failed` | holds the script's clock until `Ready`; a scripted run that fails exits with 1 |
 | `Tool::clockRuns` | false while the clock must wait (ngen-code: while a diff is made) | holds the clock |
 | `PaneDesc` | name, where it docks at the start, its open flag (none: always open), what opening does, its size, flags, tooltip | the dock layout, a closed pane docking where it was, the buttons, Reset, the ini section, `app.pane` |
@@ -111,7 +111,8 @@ looked at input and its deadline, so the idle frames still come. A frame's own d
 too. `Shell::wake` ends the wait with a frame, from any thread (the `tool` reason; its event is told from a call's by its code). A scripted
 run (`--script`, `--frames`) isn't paced: its frames are its clock.
 
-`app.pacing {idleFps?, idleAfter?}` (console `pacing [<idle fps> [<idle after seconds>]]`) sets both; 0 frames a second never idles.
+`app.pacing {idleFps?, idleAfter?}` (console `pacing [<idle fps> [<idle after seconds>]]`) sets both, checking both before it sets either:
+0.1 to 240 frames a second, 0 never idles; 0 to 600 seconds.
 `app.window`'s `pacing` has the state (`active`, `idle`, `unpaced`), the last frame's reasons, the rates, the time since the last input, the
 frames active and idle, the frames each reason held, the waits' ends (`wakes`: input, call, tool, tick, and the wake events pushed) and the
 calls answered while idle (`idleCalls`), the waits they woke (`idleCallWakes`) and how many of those drew a frame (`idleCallsRendered`). The wait is the `ShellIdle` zone (group Wait).
@@ -123,17 +124,17 @@ Every tool in the shell answers these, beside `rpc.describe`, `rpc.ping`, `rpc.v
 | Method | Console | What it does |
 |---|---|---|
 | record `app.window` | | the tool, the window's size, frames drawn and the last frame's time, the window as the OS has it (`focused`: it has the keyboard; `minimized`; `occluded`: hidden behind others), its `pacing` ("Idle", above), whether the tool is ready, the script (file, ready frame, whether its clock runs), the panes (name, open, closable, docked, size), the layout file and whether it was restored, the history (position, count, what back and forward select) |
-| `app.pane {name, open?}` | `pane <name> [open\|close]` | shows or hides a pane; without `open`, toggles it. An unknown name fails and lists the panes |
+| `app.pane {name, open?}` | `pane <name> [open\|close]` | shows or hides a pane; without `open`, toggles it. The console's name may have spaces (`pane 3D View open`). An unknown name fails and lists the panes |
 | `app.layout.reset` | `layout-reset` | builds the starting layout again |
 | `app.pacing {idleFps?, idleAfter?}` | `pacing [<idle fps> [<idle after seconds>]]` | sets how the shell idles ("Idle", above); answers `app.window`'s `pacing` |
-| `app.screenshot {path}` | `screenshot <path>` | writes the next frame as a PNG |
+| `app.screenshot {path}` | `screenshot <path>` | writes the next frame as a PNG, and answers once it is written (or fails saying why it couldn't be) |
 | `app.history.back`, `app.history.forward` | `go-back`, `go-forward` | goes back or forward; fails when the tool keeps no history or there is nothing to go to |
 | `introspect.record {name, path?}` | `record <record> [path]` | appends `{record, frame, value}` to a file as one JSON line, or logs it |
 
 | Log event (category `Engine`) | When |
 |---|---|
 | `WindowCreated`, `MainLoopStarted` | the window and the backend started; the endpoint started and the first frame begins |
-| `LayoutRestored`, `LayoutSaved` | the layout file was read at the start, or written at the end |
+| `LayoutRestored`, `LayoutSaved`, `LayoutSaveFailed` (an error) | the layout file was read at the start, or written at the end, or could not be |
 | `ScreenshotWritten`, `ScreenshotFailed` (an error) | a screenshot was written, or could not be |
 | `Record`, `RecordWritten` | `introspect.record` logged a record, or wrote it to a file |
 

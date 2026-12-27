@@ -287,7 +287,8 @@ target, whether each is in the layer stack and which is the edits layer (`edits`
 moves into it (`pending`), autosave, selection, history depth, saves, views attached with the selections and previews
 sent and the selections and gizmo releases received), `history` (each entry's kind, prim, layer and path in it, the attribute or variant set, before and after; an apply's or a discard's opinions and layers written), and `viewpane`: the pane's view (state, pid, how the last one ended, its last line if it never
 attached, the starts, its log), the shared frames (generation, bytes, largest size), the frame shown (its seq, frame, size, camera, the input
-it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown and skipped, input events sent, the pane's size
+it took, the mouse cursor the view's ImGui asks for and whether it wants text), frames shown, skipped and refused (a size that doesn't fit the shared
+frames, logged once as `ViewFrameRefused`), input events sent, the pane's size
 and a size fixed by `viewpane.resize`, and the camera a new view starts at; `hostedview` (what the editor sets and reads of the 3D View's view:
 its pid, the tool, its windows open, its status, the calls sent and failed), `assetserver` (the link to the
 asset server: connected, pid, `startedPid` when the editor started it and `startError` when that failed, tasks running and queued, packer

@@ -176,8 +176,17 @@ auto Reader::take() -> std::optional<Frame> {
     }
     auto old = header.middle.exchange(front, std::memory_order_acq_rel);
     front = old & slotMask;
+    const auto& info = header.slots[front];
+    header.taken.store(info.seq, std::memory_order_release);
+    // The writer is another process: its size is checked against the memory before the pixels are read.
+    bool fits = info.width > 0 && info.height > 0 && info.width <= header.maxWidth && info.height <= header.maxHeight &&
+                (uint64_t) info.width * info.height * 4 <= header.slotBytes;
+    if (!fits) {
+        refusedFrames++;
+        holding = false;
+        return std::nullopt;
+    }
     holding = true;
-    header.taken.store(header.slots[front].seq, std::memory_order_release);
     return current();
 }
 

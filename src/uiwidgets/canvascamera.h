@@ -36,10 +36,14 @@ struct CanvasCamera {
         centreY = y + height * 0.5f;
     }
 
-    // Shows the whole of a world rectangle, nearly filling the viewport: the overview.
+    // Shows the whole of a world rectangle, nearly filling the viewport: the overview. It may zoom out past minZoom to show it all, never in
+    // past maxZoom; an empty rectangle or viewport (a collapsed pane) keeps a zoom that can be divided by.
     auto fitRect(float viewWidth, float viewHeight, float x, float y, float width, float height) -> void {
         frameRect(viewWidth, viewHeight, x, y, width, height, maxZoom);
-        zoom = std::min(viewWidth / width, viewHeight / height) * 0.97f;
+        float fit = std::min(viewWidth / std::max(width, 1.0f), viewHeight / std::max(height, 1.0f)) * 0.97f;
+        if (std::isfinite(fit) && fit > 0.0f) {
+            zoom = std::min(fit, maxZoom);
+        }
     }
 
     // Starts a flight to a world point and zoom, over flyFrameCount frames.

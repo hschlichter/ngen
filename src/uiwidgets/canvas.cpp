@@ -41,15 +41,19 @@ auto Canvas::input(CanvasCamera& camera, const MinimapDesc& minimap) -> CanvasIn
     auto origin = canvasOrigin;
     auto size = canvasSize;
 
-    // The minimap's rectangle, bottom right: the world's shape, at most minimapWidth by minimapHeight.
-    worldWidth = minimap.worldWidth;
-    worldHeight = minimap.worldHeight;
+    // The minimap's rectangle, bottom right: the world's shape, at most minimapWidth by minimapHeight. An empty world is drawn as one unit
+    // square, so nothing divides by zero.
+    worldWidth = std::max(minimap.worldWidth, 1.0f);
+    worldHeight = std::max(minimap.worldHeight, 1.0f);
     miniWidth = minimapWidth;
-    miniHeight = miniWidth * worldHeight / std::max(worldWidth, 1.0f);
+    miniHeight = miniWidth * worldHeight / worldWidth;
     if (miniHeight > minimapHeight) {
         miniHeight = minimapHeight;
-        miniWidth = miniHeight * worldWidth / std::max(worldHeight, 1.0f);
+        miniWidth = miniHeight * worldWidth / worldHeight;
     }
+    // A world much wider than tall: at least a pixel high, as the minimap's drag divides by it.
+    miniWidth = std::max(miniWidth, 1.0f);
+    miniHeight = std::max(miniHeight, 1.0f);
     miniMin = ImVec2(origin.x + size.x - miniWidth - minimapMargin, origin.y + size.y - miniHeight - minimapMargin);
     miniMax = miniMin + ImVec2(miniWidth, miniHeight);
 

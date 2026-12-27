@@ -37,7 +37,8 @@ Each side holds one slot; the third is in the middle (`Header::middle`, with a b
 2. The writer fills the slot it holds (`Writer::pixels`), then publishes it (`Writer::publish`): the slot's info is written, the slot swapped
    with the middle one, marked fresh, and `published` counts it. The writer holds the slot that was in the middle.
 3. The reader takes the frame when the middle one is fresh (`Reader::take`): it swaps the middle slot for its own and stores the frame's seq
-   in `taken`, waking the writer. Until a fresher frame comes, `Reader::current` gives the one it holds.
+   in `taken`. Until a fresher frame comes, `Reader::current` gives the one it holds. A frame whose size doesn't fit (none, larger than the
+   largest size, more pixels than a slot holds) is taken and refused, and counted (`Reader::refused`): the writer is another process.
 
 The writer never waits for the reader: it publishes at its own rate, overwriting a frame in the middle the reader never took, and the reader
 sees only whole frames. `taken` says which the reader took last, for the records.

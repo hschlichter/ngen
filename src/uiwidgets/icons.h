@@ -13,7 +13,7 @@ enum class Icon {
     Disconnect, // a plug pulled out of its socket: stop it
     Select,     // a mouse pointer: pick, nothing to drag
     Move,       // arrows to the four sides: the move gizmo
-    Rotate,     // two curved arrows round a centre: the rotate gizmo
+    Rotate,     // an upright axis with an orbit round it ending in an arrowhead: the rotate gizmo
     Scale,      // a small box in a large one, an arrow from one corner to the other: the scale gizmo
     // A prim's kind, in the editor's Scene and Properties panes.
     Xform,     // three axes from a corner: a transform

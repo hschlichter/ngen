@@ -152,6 +152,7 @@ auto ViewPane::record() const -> Json {
         {"frames", {{"generation", p.framesGeneration()}, {"bytes", p.framesBytes()}, {"max", Json::array({max[0], max[1]})}}},
         {"shown", shownJson},
         {"framesShown", framesShown},
+        {"framesRefused", framesRefused},
         {"framesSkipped", framesSkipped},
         {"inputEventsSent", inputEventsSent},
         {"fixedSize", fixedWidth > 0 ? Json::array({fixedWidth, fixedHeight}) : Json(nullptr)},
@@ -203,7 +204,15 @@ auto ViewPane::takeFrame(appshell::Shell& appShell) -> void {
     if (steady && paneWidth > 0) {
         reader->setWanted(fixedWidth > 0 ? fixedWidth : paneWidth, fixedWidth > 0 ? fixedHeight : paneHeight);
     }
+    auto refusedBefore = reader->refused();
     auto frame = reader->take();
+    if (reader->refused() != refusedBefore) {
+        framesRefused++;
+        if (framesRefused == 1) {
+            LOG_ERROR("Editor", "ViewFrameRefused", "viewpane")
+                .text("a frame from the view has a size that doesn't fit the shared frames; refused, and counted in the viewpane record's framesRefused");
+        }
+    }
     if (!frame) {
         return;
     }

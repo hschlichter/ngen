@@ -7,6 +7,7 @@
 #include <cmath>
 #include <format>
 #include <fstream>
+#include <optional>
 
 // The methods, console commands and record every tool in the shell answers, under app.* (the window) and introspect.record (a record
 // taken at a frame, as ngen-view names it).
@@ -26,23 +27,29 @@ auto trim(const std::string& text) -> std::string {
     return text.substr(begin, end - begin + 1);
 }
 
-// "<name>", "<name> open", "<name> close"
+// "<name>", "<name> open", "<name> close"; a name may have spaces ("3D View"), so the state is the last word when it is one.
 auto paneParser(const std::string& args) -> std::expected<Json, std::string> {
     auto text = trim(args);
     Json out = Json::object();
-    auto space = text.find(' ');
-    out["name"] = text.substr(0, space);
+    auto space = text.rfind(' ');
+    std::string name = text;
     if (space != std::string::npos) {
-        auto state = trim(text.substr(space + 1));
-        if (state != "open" && state != "close") {
-            return std::unexpected("pane <name> [open|close]");
+        auto state = text.substr(space + 1);
+        if (state == "open" || state == "close") {
+            name = trim(text.substr(0, space));
+            out["open"] = state == "open";
         }
-        out["open"] = state == "open";
     }
-    if (out["name"].get<std::string>().empty()) {
+    if (name.empty()) {
         return std::unexpected("pane <name> [open|close]");
     }
+    out["name"] = name;
     return out;
+}
+
+// A parameter given and not null: the registry checks its type, and takes null for not given.
+auto given(const Json& params, const char* name) -> bool {
+    return params.contains(name) && !params[name].is_null();
 }
 
 // "", "<idleFps>", "<idleFps> <idleAfter>"
@@ -144,7 +151,7 @@ auto Shell::registerShellCommands() -> void {
                 responder.fail(rpc::appError, std::format("no pane {}: {}", name, known));
                 return;
             }
-            bool wanted = params.value("open", !paneSet.isOpen(name));
+            bool wanted = given(params, "open") ? params["open"].get<bool>() : !paneSet.isOpen(name);
             if (!paneSet.setOpen(name, wanted)) {
                 responder.fail(rpc::appError, std::format("the {} pane is always open", name));
                 return;
@@ -156,26 +163,35 @@ auto Shell::registerShellCommands() -> void {
             .name = "app.pacing",
             .summary = "Set how the shell idles: the frames a second it draws when nothing holds it active (0 never idles), and the seconds after "
                        "the last input before it does; no params answers them",
-            .params = {optionalField("idleFps", RpcType::Float, "frames a second while idle, 0 to 240; 0 never idles"),
+            .params = {optionalField("idleFps", RpcType::Float, "frames a second while idle, 0.1 to 240; 0 never idles"),
                        optionalField("idleAfter", RpcType::Float, "seconds after the last input or typing, 0 to 600")},
             .result = "app.window's pacing",
         },
         [this](const rpc::Json& params, RpcResponder responder) {
-            if (params.contains("idleFps")) {
-                auto fps = params["idleFps"].get<double>();
-                if (fps < 0.0 || fps > 240.0) {
-                    responder.fail(rpc::invalidParams, "idleFps is 0 to 240");
+            // Both are checked before either is set, so a call that fails changes nothing.
+            std::optional<double> fps;
+            std::optional<double> seconds;
+            if (given(params, "idleFps")) {
+                fps = params["idleFps"].get<double>();
+                // Below a tenth of a frame a second, an idle frame's time doesn't fit the clock.
+                bool valid = std::isfinite(*fps) && (*fps == 0.0 || (*fps >= 0.1 && *fps <= 240.0));
+                if (!valid) {
+                    responder.fail(rpc::invalidParams, "idleFps is 0, or 0.1 to 240");
                     return;
                 }
-                pacing.setIdleFps(fps);
             }
-            if (params.contains("idleAfter")) {
-                auto seconds = params["idleAfter"].get<double>();
-                if (seconds < 0.0 || seconds > 600.0) {
+            if (given(params, "idleAfter")) {
+                seconds = params["idleAfter"].get<double>();
+                if (!std::isfinite(*seconds) || *seconds < 0.0 || *seconds > 600.0) {
                     responder.fail(rpc::invalidParams, "idleAfter is 0 to 600 seconds");
                     return;
                 }
-                pacing.setIdleAfterSeconds(seconds);
+            }
+            if (fps) {
+                pacing.setIdleFps(*fps);
+            }
+            if (seconds) {
+                pacing.setIdleAfterSeconds(*seconds);
             }
             responder.respond(pacing.record());
         });
@@ -193,14 +209,17 @@ auto Shell::registerShellCommands() -> void {
     registry.add(
         {
             .name = "app.screenshot",
-            .summary = "Write the window as a PNG after the next frame",
+            .summary = "Write the window as a PNG after the next frame; answers once it is written, or fails saying why it couldn't be",
             .params = {requiredField("path", RpcType::String, "the PNG to write")},
             .result = "{path}",
         },
         [this](const rpc::Json& params, RpcResponder responder) {
             auto path = params.value("path", "");
-            requestScreenshot(path);
-            responder.respond(Json{{"path", path}});
+            if (path.empty()) {
+                responder.fail(rpc::invalidParams, "path is empty");
+                return;
+            }
+            requestScreenshot(path, std::move(responder));
         });
     auto move = [this](bool back) {
         return [this, back](const rpc::Json& /*params*/, RpcResponder responder) {

@@ -13,6 +13,7 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <print>
 
 namespace appshell {
@@ -119,8 +120,8 @@ auto Shell::runCommand(const std::string& name, const std::string& args) -> void
     consoleCommands.run(rpcRegistry, name, args);
 }
 
-auto Shell::requestScreenshot(std::string path) -> void {
-    screenshots.push_back(std::move(path));
+auto Shell::requestScreenshot(std::string path, RpcResponder responder) -> void {
+    screenshots.push_back({.path = std::move(path), .responder = std::move(responder)});
 }
 
 auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
@@ -291,16 +292,26 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
             backend->render();
         }
 
-        bool last = ready && opts.frames > 0 && readyFrame + 1 >= opts.frames;
+        // The last frame: --frames counted, or the run ends after it (the script's quit, the window closed, a tool's Quit, a tool that
+        // failed), so --screenshot is written with or without --frames.
+        bool last = (ready && opts.frames > 0 && readyFrame + 1 >= opts.frames) || quit || quitRequested;
         if (last && !opts.screenshot.empty()) {
-            screenshots.push_back(opts.screenshot);
+            requestScreenshot(opts.screenshot);
         }
-        for (const auto& path : screenshots) {
+        for (auto& screenshot : screenshots) {
+            const auto& path = screenshot.path;
             auto written = backend->writeScreenshot(path);
             if (written) {
                 LOG_EVENT("Engine", "ScreenshotWritten", path).text(std::format("screenshot written: {}", path));
+                if (screenshot.responder.valid()) {
+                    screenshot.responder.respond(rpc::Json{{"path", path}});
+                }
             } else {
-                LOG_ERROR("Engine", "ScreenshotFailed", path).text(std::format("cannot write {}: {}", path, written.error()));
+                // The backend's error names the file.
+                LOG_ERROR("Engine", "ScreenshotFailed", path).text(written.error());
+                if (screenshot.responder.valid()) {
+                    screenshot.responder.fail(rpc::appError, written.error());
+                }
                 status = 1;
             }
         }
@@ -326,9 +337,17 @@ auto Shell::run(Tool& tool, std::unique_ptr<WindowBackend> backend) -> int {
     }
     // The layout is written while the tool, which its settings handlers read, is alive; not again when the context goes.
     if (io.IniFilename != nullptr) {
-        ImGui::SaveIniSettingsToDisk(io.IniFilename);
+        size_t bytes = 0;
+        const char* settings = ImGui::SaveIniSettingsToMemory(&bytes);
+        std::ofstream file(io.IniFilename, std::ios::binary | std::ios::trunc);
+        file.write(settings, (std::streamsize) bytes);
+        file.close();
+        if (file) {
+            LOG_EVENT("Engine", "LayoutSaved", layout).text(std::format("layout saved to {}", layout));
+        } else {
+            LOG_ERROR("Engine", "LayoutSaveFailed", layout).text(std::format("cannot write the layout to {}", layout));
+        }
         io.IniFilename = nullptr;
-        LOG_EVENT("Engine", "LayoutSaved", layout).text(std::format("layout saved to {}", layout));
     }
     endpoint.finishLog(std::chrono::seconds(1));
     endpoint.stop();
