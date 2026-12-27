@@ -28,6 +28,11 @@ public:
     auto showLog() -> void;
     // Events kept in the Log tab; the oldest go first.
     static constexpr size_t maxLogRows = 200'000;
+    // A table's sorted row order, and the value it was sorted for.
+    struct TableOrder {
+        std::vector<int> order;
+        uint64_t generation = 0;
+    };
 
 private:
     struct LogRow {
@@ -55,15 +60,17 @@ private:
     bool autoRefresh = false;
     int refreshIntervalMs = 500;
     std::chrono::steady_clock::time_point lastFetch;
-    // Sorted row order per table, by ImGui id; rebuilt when the sort or the row count changes.
-    std::unordered_map<uint32_t, std::vector<int>> tableOrders;
+    // Sorted row order per table, by ImGui id; rebuilt when the sort changes or the value shown is another one (`generation`).
+    std::unordered_map<uint32_t, TableOrder> tableOrders;
+    // Counts the events selected, so a table in the one shown now is sorted again.
+    uint64_t selectedEventGeneration = 0;
 
     bool openLogTab = false;
     std::vector<IntrospectSession::LogEvent> incoming;
     std::vector<LogRow> logRows; // sorted by time
     std::vector<int> logVisible; // indices into logRows that pass the filters
     bool logVisibleStale = true;
-    uint64_t logOriginNs = 0; // the first event's time; the table's times count from it
+    uint64_t logOriginNs = 0; // the first event received's time; the table's times count from it, an older event's negative
     bool logPaused = false;
     bool logFollow = true;
     float logFollowScrollY = -1.0f; // where following last put the scroll; -1 after the rows changed under it

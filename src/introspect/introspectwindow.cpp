@@ -69,7 +69,9 @@ auto cellText(const Json& row, const std::string& column) -> std::string {
 
 class JsonView {
 public:
-    explicit JsonView(std::unordered_map<uint32_t, std::vector<int>>& tableOrders) : tableOrders(tableOrders) {
+    // `generation` names the value shown: a table's sorted order is rebuilt when it changes (a record refreshed, another event), as rows
+    // replaced by as many others keep their count.
+    JsonView(std::unordered_map<uint32_t, IntrospectWindow::TableOrder>& tableOrders, uint64_t generation) : tableOrders(tableOrders), generation(generation) {
     }
 
     auto draw(const std::string& label, const Json& value, bool open) -> void {
@@ -150,12 +152,14 @@ private:
 
     // The row order for the table's current sort. Rebuilt when the sort changes or the rows were replaced.
     auto sortedOrder(uint32_t id, const Json& rows, const std::vector<std::string>& columns) -> const std::vector<int>& {
-        auto& order = tableOrders[id];
+        auto& kept = tableOrders[id];
+        auto& order = kept.order;
         auto* specs = ImGui::TableGetSortSpecs();
-        bool stale = order.size() != rows.size() || (specs != nullptr && specs->SpecsDirty);
+        bool stale = kept.generation != generation || order.size() != rows.size() || (specs != nullptr && specs->SpecsDirty);
         if (!stale) {
             return order;
         }
+        kept.generation = generation;
         order.resize(rows.size());
         std::iota(order.begin(), order.end(), 0);
         if (specs != nullptr && specs->SpecsCount > 0) {
@@ -177,7 +181,8 @@ private:
         return order;
     }
 
-    std::unordered_map<uint32_t, std::vector<int>>& tableOrders;
+    std::unordered_map<uint32_t, IntrospectWindow::TableOrder>& tableOrders;
+    uint64_t generation = 0;
 };
 
 } // namespace
@@ -373,7 +378,7 @@ auto IntrospectWindow::drawRecord() -> void {
     }
     ImGui::PushID(selectedProcess.c_str());
     ImGui::PushID(selectedRecord.c_str());
-    JsonView view(tableOrders);
+    JsonView view(tableOrders, (uint64_t) value.received.time_since_epoch().count());
     view.draw(selectedRecord, *value.value, true);
     ImGui::PopID();
     ImGui::PopID();
@@ -385,6 +390,10 @@ auto IntrospectWindow::takeLog() -> void {
     }
     incoming.clear();
     session.takeLogEvents(incoming);
+    // Batches from different processes overlap in time, though most events still land at the end: the batch is appended, and when any of
+    // it is older than the rows before it, sorted and merged in once.
+    auto oldCount = logRows.size();
+    bool inOrder = true;
     for (auto& event : incoming) {
         LogRow row;
         row.tsNs = event.tsNs;
@@ -396,17 +405,22 @@ auto IntrospectWindow::takeLog() -> void {
         if (logOriginNs == 0) {
             logOriginNs = row.tsNs;
         }
-        // Batches from different processes overlap in time; most events still land at the end.
-        if (logRows.empty() || row.tsNs >= logRows.back().tsNs) {
-            if (!logVisibleStale && logRowVisible(row)) {
-                logVisible.push_back((int) logRows.size());
-            }
-            logRows.push_back(std::move(row));
-        } else {
-            auto at = std::ranges::upper_bound(logRows, row.tsNs, {}, &LogRow::tsNs);
-            logRows.insert(at, std::move(row));
-            logVisibleStale = true;
+        if (!logRows.empty() && row.tsNs < logRows.back().tsNs) {
+            inOrder = false;
         }
+        if (inOrder && !logVisibleStale && logRowVisible(row)) {
+            logVisible.push_back((int) logRows.size());
+        }
+        logRows.push_back(std::move(row));
+    }
+    if (!inOrder) {
+        auto middle = logRows.begin() + (std::ptrdiff_t) oldCount;
+        auto byTime = [](const LogRow& a, const LogRow& b) {
+            return a.tsNs < b.tsNs;
+        };
+        std::stable_sort(middle, logRows.end(), byTime);
+        std::inplace_merge(logRows.begin(), middle, logRows.end(), byTime);
+        logVisibleStale = true;
     }
     if (logRows.size() > maxLogRows) {
         auto excess = logRows.size() - maxLogRows + maxLogRows / 10;
@@ -521,10 +535,12 @@ auto IntrospectWindow::drawLog(const std::vector<IntrospectSession::Process>& pr
                 }
                 ImGui::TableSetColumnIndex(0);
                 ImGui::PushID(i);
-                auto time = std::format("{:.4f}", (double) (row.tsNs - logOriginNs) * 1e-9);
+                // Signed: an event older than the first one received (another process's backlog) shows a negative time.
+                auto time = std::format("{:.4f}", (double) ((int64_t) row.tsNs - (int64_t) logOriginNs) * 1e-9);
                 bool selected = selectedEvent == row.event;
                 if (ImGui::Selectable(time.c_str(), selected, ImGuiSelectableFlags_SpanAllColumns)) {
                     selectedEvent = row.event;
+                    selectedEventGeneration++;
                     selectedEventProcess = row.process;
                     logFollow = false;
                 }
@@ -575,7 +591,7 @@ auto IntrospectWindow::drawLog(const std::vector<IntrospectSession::Process>& pr
         if (ImGui::SmallButton("Close")) {
             selectedEvent.reset();
         } else {
-            JsonView view(tableOrders);
+            JsonView view(tableOrders, selectedEventGeneration);
             view.draw(selectedEvent->value("type", "event"), *selectedEvent, true);
         }
         ImGui::EndChild();

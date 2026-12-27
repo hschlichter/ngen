@@ -87,8 +87,9 @@ A target is a kind (`view`), `kind:pid`, or a pid; a kind with several live proc
 the left, with each process's records; Record, the selected record; and Log, every process's events, as a tab beside Record, with any process
 the tool can't reach named in its toolbar. The buttons at the top right show or hide each pane, and *Reset* puts them back; a pane dragged by
 its tab docks elsewhere or floats. Objects show as a tree, arrays of objects as tables (click a header to sort, again to reverse, a third time for the record's own
-order). Refresh fetches the record again; Auto refreshes it on an interval. The Log pane holds the last 200,000 events of every process, merged by
-time, with a severity column (warnings yellow, errors red), filters by severity, process, category, type and name, text or fields, Pause, Follow, and
+order; a refresh sorts again). Refresh fetches the record again; Auto refreshes it on an interval. The Log pane holds the last 200,000 events of
+every process, merged by time, their times in seconds from the first event received (an older one, another process's backlog, is negative),
+with a severity column (warnings yellow, errors red), filters by severity, process, category, type and name, text or fields, Pause, Follow, and
 the selected event below. It is drawn with SDL's
 renderer and Dear ImGui — no Vulkan device, nothing of the renderer. The panes' layout is kept in `.ngen-introspect/layout.ini` in the working
 directory; a run with `--script` or `--frames` keeps none unless `--layout=PATH` names a file.
