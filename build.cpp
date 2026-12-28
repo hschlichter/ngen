@@ -160,6 +160,12 @@ auto main(int argc, char** argv) -> int {
             .sources(glob({.include = "src/procstat/*.cpp"}))
             .public_include({"src/procstat"});
 
+    // Programs a tool starts and watches end (src/process/README.md): the editor's hosted view and asset server, ngen-test's view.
+    auto process =
+        cxx::static_library("process")
+            .sources(glob({.include = "src/process/*.cpp"}))
+            .public_include({"src/process"});
+
     // The profiler's records and dump (src/profile/README.md) for any process with an RPC endpoint: ngen-view and the asset server.
     auto profileRpc =
         cxx::static_library("profilerpc")
@@ -714,6 +720,16 @@ auto main(int argc, char** argv) -> int {
             .link(freetype)
             .link(imgui);
 
+    // The test runner (src/testrunner/README.md): a test's expect.json, its run against a view over a TestLink, and ngen-test, which runs
+    // the tests the asset catalog lists in one headless view it starts.
+    auto testrunner =
+        cxx::static_library("testrunner")
+            .sources(glob({.include = "src/testrunner/*.cpp"}))
+            .public_include({"src/testrunner"})
+            .link(rpccore)
+            .link(logLib);
+    auto testTool = cxx::program("ngen-test").sources({"src/apps/test.cpp"}).link(testrunner).link(process).link(logLib).link(rpccore).link(profile).link(tracy).link(cvar);
+
     // ngen-introspect (src/introspect/README.md): sees into and calls the running processes, as a window in the app shell, or from the
     // command line. An RPC client, with an endpoint of its own for its window; nothing of the engine.
     auto introspectLib =
@@ -805,6 +821,7 @@ auto main(int argc, char** argv) -> int {
             .link(appshell)
             .link(sharedframes)
             .link(procstat)
+            .link(process)
             .link(jobs)
             .link(rpc)
             .link(rpccore)
@@ -820,6 +837,7 @@ auto main(int argc, char** argv) -> int {
             .link(editorLib)
             .link(sharedframes)
             .link(procstat)
+            .link(process)
             .link(jobs)
             .link(profileRpc)
             .link(session)
@@ -934,6 +952,7 @@ auto main(int argc, char** argv) -> int {
     p.target(exampleMipChain);
     p.target(cli);
     p.target(introspectTool);
+    p.target(testTool);
     p.target(codeTool);
     p.target(editorTool);
     p.target(packerShader);

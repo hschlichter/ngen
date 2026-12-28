@@ -1,0 +1,128 @@
+# testrunner
+
+The engine's tests: a test is an `expect.json` beside a test scene (`assets/tests/<name>/`), the steps to take in a view and the record values a
+correct run shows. The `testrunner` library reads a test, runs it against a view through a `TestLink`, and compares; `ngen-test`
+(`src/apps/test.cpp`) runs every test the asset catalog lists in one headless view. The view has no test code: a test calls the methods and reads
+the records any caller can.
+
+| File | Holds |
+|---|---|
+| `testcase.*` | `TestCase`, `TestStep`, `LogAllowance`: an `expect.json` as read, `readTestCase`, `parseTestCase` |
+| `expectation.*` | Paths into a record (`resolvePath`) and comparisons (`compareValue`), with the errors that name a bad one |
+| `testrun.*` | `TestLink`, what a host gives a run; `TestRun`, one test's run as a state machine; `TestResult`, `CheckResult` |
+| `rpctestlink.*` | `RpcTestLink`: a `TestLink` over a connection of its own to a view's endpoint, ngen-test's |
+| `selftest.*` | The paths, comparisons and reading against cases with known answers: `ngen-test --self-test` |
+
+## Running
+
+```sh
+./ngen-cli asset-server &                 # in the repository root, as for the view
+./ngen-cli test                           # every test, in a headless view ngen-test starts
+./ngen-cli test lod_groups material_failures --validation
+./ngen-cli test --view=<pid>              # in a running view instead (one in this directory)
+./ngen-cli test --self-test               # the comparisons against known answers; no view, no server
+```
+
+`ngen-test [names...] [--view=<pid>] [--output=FILE] [--validation] [--self-test]`. The tests are the `expect.json` files the asset catalog lists
+(`asset.catalog {match: "expect.json"}`), or the named ones (a test's name is its folder's). It needs the asset server running in its working
+directory, as the view does. It logs a line per test and one per check that failed (its path, expected, actual), per known check and per fixed
+one; writes the results to `test-results.json` (or `--output`), every check with its actual value; and writes each test's screenshots and each
+view's output under `.ngen-test/<run>/`. Exit 0 when no test failed or timed out (known checks count as passing), 1 when one did, 2 when the tests
+couldn't run (no asset server, a named test the catalog doesn't list, a view that doesn't start), 3 on a usage error.
+
+A headless view renders at 2560 by 1440, the window's default; occlusion and meshlet counts depend on the size, so each screenshot in the results
+states it, and a host running the tests elsewhere (the editor's hosted view) renders at the same size.
+
+## expect.json
+
+```json
+{
+    "scene": "scene.usda",
+    "timeLimit": 60,
+    "steps": [
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Near"}},
+        {"call": "view.waitReady"},
+        {"record": "lodgroups", "expect": {"groups.alive": {"eq": 5}, "gpu.drawingLevel[0]": {"eq": 1}}},
+        {"record": "render", "known": "<the engine problem>", "expect": {"scene.materials": {"eq": 5}}},
+        {"screenshot": "near"}
+    ],
+    "log": {"allow": [{"type": "SceneAssetFailed", "count": {"eq": 2}}, {"type": "GrowthBehind", "known": "<the engine problem>"}]}
+}
+```
+
+- **`scene`**: the scene the test opens, relative to the file; `scene.usda` when left out. **`timeLimit`**: seconds for the whole test, 60 when
+  left out.
+- **A call step** sends the method with its params (an object, `{}` when left out) and waits for its answer. Any method of the view: the runner
+  knows no feature. A call that fails ends the steps, as the ones after it count on it; the log is still checked.
+- **A check step** reads the record (`introspect.get {name}`) and compares each path's value. Every comparison of a path must hold.
+- **A screenshot step** writes `<name>.png` through `view.screenshot`. Screenshots are kept and shown, not judged.
+- **`log.allow`**: the warnings and errors the test's log may hold, by event type. Every warning and error logged between the test's start and
+  end must be allowed, or the test fails once per type, naming how many and the first one's text. `count` is a comparison the number logged
+  must meet, any number when left out.
+- **A known problem is marked, not left out.** A check (or an allowance) that today's engine fails because of a problem the test scenes plan
+  lists has `"known": "<the problem>"` and the correct value: it reports *known* while it fails, and *fixed* once it passes, so the fix is seen.
+  A known allowance reports known while the type is logged, fixed once it isn't.
+- **What stays between tests**: the view keeps its camera, selection and settings across scene opens, so a test sets the camera and every
+  setting its values depend on, and resets a setting it changes. Records that count since the view started (`assets`: what the view asked
+  for and received) hold the earlier tests' entries too: check them with `contains`, or through the log, which is the test's own.
+
+### Paths
+
+| Path | Gives |
+|---|---|
+| `camera.meshlets.coneCulled` | A key, then a key in that |
+| `cascades[1].drawn` | An entry of a list by index |
+| `draws[pass=GeometryPass].prim` | The entries of a list whose field has the value (a string as written, a number or `true` as JSON writes it), as a list |
+| `cascades.drawn` | A key after a list: the key of every entry, as a list |
+| `variants["/World/Shape"].shape` | A key with dots or brackets in it, quoted |
+
+A path that doesn't resolve fails every comparison but `absent`, and its actual value names where it stopped (`groups has no nothere`).
+
+### Comparisons
+
+| Comparison | Holds when |
+|---|---|
+| `{"eq": v}`, `{"ne": v}` | Equal, or not, as JSON (numbers by value: 5 equals 5.0) |
+| `{"lt": n}`, `{"le": n}`, `{"gt": n}`, `{"ge": n}` | A number less, at most, greater, at least |
+| `{"between": [lo, hi]}` | A number in the closed range |
+| `{"approx": {"value": v, "tolerance": t}}` | A number within `t` of `v`, or a list of numbers each within `t` |
+| `{"contains": v}` | A list holds `v`, or each of a list of values; a string holds `v` as a substring |
+| `{"same": [...]}` | A list equal to the values in any order |
+| `{"count": {comparison}}` | The length of a list, object or string meets the comparison |
+| `{"present": true}`, `{"absent": true}` | The path resolves, or doesn't |
+
+## The run
+
+A `TestRun` takes these in order, each call sent once the one before was answered:
+
+1. `log.mark {text: "test <name> started (<n>)"}`: the view logs a `LogMark` event.
+2. `view.scene.open {scene}`, answered when the scene is ready.
+3. Each step: its call, `introspect.get` for a check, `view.screenshot` for a screenshot.
+4. `log.mark {text: "test <name> ended (<n>)"}`.
+5. It waits until the end mark's event has arrived in the log stream, then checks the events between the two marks against `log.allow`.
+
+`TestRun::update()` never waits: it takes what the link has received, and sends the next call once the last was answered, so a host calls it
+each frame (the editor) or in a loop (`ngen-test`). The test's log is the view's events between its two marks (`log.mark`, `src/log/README.md`),
+found by their text, which carries a number of the run's own: the window is exact, whatever the view logged before or after, with no timed wait.
+Past its time limit a run ends as *timed out*, answers still out going nowhere; the host decides what to do with the view.
+
+`TestLink` is what a host gives: `call(method, params, answered)`, `openScene(scene, answered)` and `takeLog()`, with answers given on the host's
+thread. `RpcTestLink` is ngen-test's: an `RpcServer` that only connects out, subscribed to the view's log (`log.subscribe` from the connection on);
+answers and log batches wait for `poll()` on the thread that runs the tests.
+
+`ngen-test` starts one headless view (`ChildProcess`, `src/process/`) and opens each test's scene in it in turn. After a test that times out or ends
+the view, it stops that view and starts another for the next test; a view named by `--view` isn't its to stop, and the tests after go on in it.
+
+## Where it sits
+
+Outside the engine's frame: a test drives a running view through the methods and records any agent uses, so what it checks is what an agent sees.
+In the view, a test is RPC calls on the main thread's call queue and a `log.subscribe` stream; nothing else runs for it.
+
+## Runtime access and visibility
+
+- `ngen-test` runs and ends; it has no endpoint, so a run can't be read live but through the view it drives (its records and log) and ngen-test's
+  own log lines. Its events: `TestsListed`, `ViewStarted`, `TestStarted`, `TestPassed`, `TestFailed`, `TestTimedOut`, `TestCheckFailed`,
+  `TestCheckKnown`, `TestCheckFixed`, `ViewRestarted`, `ViewBroken`, `TestsRun`, and the errors that stop a run (`NoAssetServer`,
+  `TestsNotListed`, `TestNotFound`, `ViewNotStarted`). The results file holds every check.
+- One method is added, which every endpoint answers for any caller: `log.mark {text?}` (`src/log/README.md`). No view method, record or
+  window is added for tests; the editor's Tests pane is where a run will be watched.

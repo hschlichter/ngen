@@ -1,6 +1,7 @@
 # Plan: test runner
 
-**Status. Draft.**
+**Status. In progress.** Built on the `test-runner-impl` branch in two commits: the runner, `ngen-test` and four tests, then the other scenes'
+tests.
 
 The third of four plans for automated tests, on the `test-runner` branch. It needs a view that opens scenes one after another
 ([plan_scene_switching.md](plan_scene_switching.md)) and finds its tests in the asset catalog ([plan_asset_scanner.md](plan_asset_scanner.md));
@@ -59,6 +60,23 @@ calls; screenshots are shown, not judged.
 8. **The runner is a state machine over a link.** `TestLink` is what a host gives: send a call with a callback, deliver log events, open a
    scene. `ngen-test` implements it over its own `RpcServer` connection; the editor over its hosted view's (plan_editor_tests.md).
 
+Decided while building (2026-12-28), pushback welcome:
+
+9. **A test's log is bounded by marks it writes.** A new method every endpoint answers, `log.mark {text?}`, logs an info `LogMark` event with
+   the text and answers `{seq}`. A run marks its start and its end with text carrying a number of its own, and checks the events between the
+   two once the end mark has arrived in the log stream. The window is exact with no timed wait, and the same test twice in one view finds its
+   own. Rejected: a window by time (events from another test's tail, or a wait to guess when the last one arrived); the open's answer as the
+   start (what the open itself logs would fall outside).
+10. **ngen-test's link is its own.** `RpcTestLink` in the testrunner library: an `RpcServer` started without listening, as `IntrospectSession`
+    does, not `IntrospectSession` itself, whose library links the app shell, ImGui and FreeType. The catalog is read once at start with the
+    blocking `RpcClient`.
+11. **A test that can't be read fails, the rest run.** Its error names the line (a JSON parse error) or the field (`steps[0].expect.groups.alive:
+    equals isn't a comparison`). Exit 2 stays for a run that can't start: no asset server, a named test the catalog doesn't list, a view that
+    doesn't start.
+12. **`scene.meshInstances` counts live instances.** The scene switching follow-up "slot lists don't shrink" counted dead slots in it, so a
+    scene's count depended on the scenes opened before it in the view; the tests open scenes one after another, and need the count a fresh view
+    gives. `culling.instances` still counts slots.
+
 ## Steps
 
 1. **`ChildProcess` moves to a library of its own**, `src/process/` (standard library only, `childprocesslinux.cpp`), used by the editor and
@@ -109,8 +127,10 @@ calls; screenshots are shown, not judged.
 
 ## Visibility
 
-- `ngen-test` runs and ends; it has no endpoint. Its log events (`TestStarted`, `TestPassed`, `TestFailed`, `TestKnown`, `TestFixed`,
-  `TestTimedOut`, `ViewRestarted`) go to its log and its results file holds every check. Gap, stated: a run can't be watched live by an agent
+- `ngen-test` runs and ends; it has no endpoint. Its log events (category `Test`: `TestStarted`, `TestPassed`, `TestFailed`, `TestTimedOut`,
+  per check `TestCheckFailed`, `TestCheckKnown`, `TestCheckFixed`, and `ViewStarted`, `ViewRestarted`) go to its log and its results file holds
+  every check.
+- Every endpoint answers `log.mark {text?}` (decision 9). Gap, stated: a run can't be watched live by an agent
   except through the view's records and the log; the editor's pane is where a run is watched (plan_editor_tests.md).
 - No view method, record or window is added for tests.
 
@@ -130,8 +150,8 @@ calls; screenshots are shown, not judged.
 
 ## Open questions
 
-- **`./ngen-cli test`.** `ngen-cli` is the entry point for every tool; a `test` subcommand passing on to `ngen-test` follows that. The earlier
-  `ngen-cli examples` was part of a rejected shape, so: add it? I lean yes, as a pass-through like `view`.
-- **The output size.** A headless view renders at its window's default size (`view.cpp:245`), and occlusion and meshlet counts depend on it.
-  The results state the size; should `expect.json` be able to ask for one (a view flag or method that doesn't exist for a headless view)?
-  I lean to one fixed size, stated in the results, and the editor run matching it (plan_editor_tests.md).
+None open. Resolved with Henrik on 2026-12-28:
+
+- **`./ngen-cli test`**: added, a pass-through to `ngen-test` like `view`.
+- **The output size**: one fixed size, the headless view's 2560 by 1440, stated with each screenshot in the results; the editor's run matches it
+  (plan_editor_tests.md).

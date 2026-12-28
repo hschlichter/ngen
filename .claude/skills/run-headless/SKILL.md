@@ -247,6 +247,9 @@ in the code — there is no "remove when done" step.
   `geometry_`, `editor_`, `broken_`). Each root layer's `doc` says what it shows and what a correct run shows in which records, and its
   cameras are under `/Cameras` (`camera-use /Cameras/<name>`, then `wait-ready`, then `record`); a doc that names a known problem gives
   today's result. Conventions in `assets/tests/README.md`; the problems found in `docs/plan_test_scenes.md`.
+- A test scene with an `expect.json` beside it is a test: `./ngen-cli test [names] --validation` runs them in a headless view it starts, with the
+  asset server running, and exits nonzero when one fails; each failed check is logged with its path, expected and actual, and
+  `test-results.json` holds every check. Run it after a change that touches what a test scene shows; the format in `src/testrunner/README.md`.
 - Minimal: `assets/three_cubes.usda` — cheap smoke test for extraction, lighting, frame graph.
 - Composition: `assets/layered/root.usda` — sublayers, references (one instanced, one internal), a payload, a UsdLod root, bindings on a
   parent and a child, visibility, a guide, a texture. Default: 10 draws; `purposes guide=on` 11; `lod /World/Tree/lod 0` 12.

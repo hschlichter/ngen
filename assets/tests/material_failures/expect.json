@@ -1,0 +1,31 @@
+{
+    "steps": [
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Front"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "render",
+            "expect": {
+                "scene.materials": {"eq": 5},
+                "scene.materialsWithTexture": {"eq": 1},
+                "textures[width=16].height": {"eq": [16]},
+                "textures[width=16].mips": {"eq": [5]}
+            }
+        },
+        {
+            "record": "assets",
+            "expect": {
+                "assets[state=failed].id": {"contains": [
+                    "assets/tests/material_failures/textures/missing.png",
+                    "assets/tests/material_failures/textures/corrupt.png"
+                ]}
+            }
+        },
+        {"screenshot": "front"}
+    ],
+    "log": {
+        "allow": [
+            {"type": "CompositionMessage", "count": {"eq": 1}},
+            {"type": "SceneAssetFailed", "count": {"eq": 2}}
+        ]
+    }
+}

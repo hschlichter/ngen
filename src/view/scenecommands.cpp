@@ -310,7 +310,7 @@ auto sceneRecord(const ViewContext& view) -> Json {
         {"up", Json(view.scene.worldUp())},
         {"prims", snapshot.prims},
         {"prototypes", snapshot.prototypes},
-        {"meshInstances", view.scene.renderWorld().meshInstances.size()},
+        {"meshInstances", std::ranges::count_if(view.scene.renderWorld().meshInstances, [](const RenderMeshInstance& instance) { return instance.alive; })},
         {"instancers", view.scene.instancers().size()},
         {"instancerPoints", std::ranges::fold_left(view.scene.instancers(), (uint64_t) 0, [](uint64_t sum, const SceneInstancer& instancer) { return sum + instancer.points; })},
         {"primsWithVariants", view.scene.variantPrims().size()},

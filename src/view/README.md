@@ -185,8 +185,8 @@ empty scene. Both are the start-up's `ViewScene::open`, and what goes with the s
   open after it, it answers when that one is ready; the `status` record names the scene open.
 
 The camera, the selection and the view's settings (cvars, windows) stay, and the tools rebuild from the new scene's snapshots. The instance and
-LOD-group slot lists keep the longest scene's length, as after an edit that removes prims: the released slots are reused, lowest first, and the
-records that count slots (`scene.meshInstances`, `culling.instances`) count them. A root layer that fails shows as any failed asset does
+LOD-group slot lists keep the longest scene's length, as after an edit that removes prims: the released slots are reused, lowest first. `culling.instances`
+counts slots, the dead ones too; `scene.meshInstances` counts the live instances, so a scene's count is the same however it was opened. A root layer that fails shows as any failed asset does
 (`SceneAssetFailed`, the `assets` record).
 
 ### The placement tree

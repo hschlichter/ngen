@@ -169,6 +169,8 @@ Each library documents its design and rules in a README next to the code:
 - [`src/uiwidgets/README.md`](src/uiwidgets/README.md) — the widgets a tool draws with: the canvas and the text view.
 - [`src/introspect/README.md`](src/introspect/README.md) — `ngen-introspect`: every running process's records in a window or on the command line, and calling their methods.
 - [`src/code/README.md`](src/code/README.md) — `ngen-code`: the code as a graph from the build's targets and libclang, its layout, the canvas and its commands.
+- [`src/testrunner/README.md`](src/testrunner/README.md) — the engine's tests: `expect.json` beside a test scene, its run against a view, and `ngen-test`.
+- [`src/process/README.md`](src/process/README.md) — starting a program as a child: its own session, its output to a file, its end polled, let go rather than killed.
 - [`src/build/README.md`](src/build/README.md) — the self-hosted build system: framework, IR, runner, bootstrap.
 - [`src/scene/README.md`](src/scene/README.md) — the plain types the renderer and ngen-view share for what is drawn.
 - [`src/editor/README.md`](src/editor/README.md) — `ngen-editor`, the USD editor: the stage, edits with undo, saving, the views attached to it, the 3D View pane.
@@ -289,6 +291,7 @@ on your `PATH`). It works from any directory: `../ngen-cli` from `src/` behaves 
 | `ngen-cli editor [scene] [args]` | Run the set variant's `ngen-editor`, the USD editor, on a scene, with the view it hosts in its 3D View pane (`src/editor/README.md`). |
 | `ngen-cli code [args]` | Run the set variant's `ngen-code`: with no arguments its window; `index`, `find`, `node`, `edges`, `source`, `layout` answer on the command line (`src/code/README.md`). |
 | `ngen-cli pack <scene>...` | Run the set variant's `ngen-pack`: the asset server packs everything the scenes can reach (every LOD level and variant), so a view opens them from a full cache (`src/asset/README.md`). |
+| `ngen-cli test [names] [args]` | Run the set variant's `ngen-test`: the tests (each `expect.json` beside a test scene) in a headless view, with the asset server running; exits nonzero when one fails (`src/testrunner/README.md`). |
 | `ngen-cli help` | The commands, the set variant, and which tools are built for it. |
 
 Forwarded tools replace the cli process, so their output, signals and exit code are exactly those of running the tool directly.

@@ -35,7 +35,7 @@ public:
     auto operator=(const LogStream&) -> LogStream& = delete;
     ~LogStream();
 
-    // Answers log.subscribe and log.unsubscribe, on whatever thread the message arrived; false for any other
+    // Answers log.subscribe, log.unsubscribe and log.mark, on whatever thread the message arrived; false for any other
     // message, which the caller handles.
     auto handle(RpcServer::ConnectionId connection, const rpc::Json& message) -> bool;
     // Forgets a closed connection's subscription.

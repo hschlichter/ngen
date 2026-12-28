@@ -7,6 +7,7 @@ editor) to look at the feature, or to verify it.
 ```
 assets/tests/<name>/
     scene.usda          the scene; its layer doc says what it shows and what a correct run shows
+    expect.json         the test: what the doc says a correct run shows, as steps and record values ngen-test checks
     *.usda, textures/   what the scene references
 ```
 
@@ -24,3 +25,16 @@ assets/tests/<name>/
 - A scene that shows a gap (something the engine doesn't do yet) says so in its doc, with today's result.
 - A scene that shows an engine problem (something the engine does wrong) says so in its doc, with today's result and what a correct
   run shows; the problem is fixed in a change of its own.
+
+## Tests
+
+A scene's `expect.json` makes it a test: `./ngen-cli test <name>` opens the scene in a headless view, takes the steps, and compares the records
+with what the file expects (the format in `src/testrunner/README.md`). To add one:
+
+1. Take every value the doc states that a record holds, from each camera the doc names: a step `view.camera.use` and `view.waitReady`, then a
+   check of the record. A value only the pixels show waits for its record; a screenshot step keeps the picture.
+2. Allow each warning the doc says is logged, by its event type and count (`log.allow`); every other warning or error fails the test.
+3. For a problem the doc names, state the correct value and mark it `"known"` with the problem's title: it reports known, and fixed once it
+   passes. Don't state today's wrong value.
+4. Set what the values depend on: the camera and any setting a step changes stay in the view for the next test.
+5. Run it (`./ngen-cli test <name> --validation`): it passes or is known, and a value changed by hand fails it.

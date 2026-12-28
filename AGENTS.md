@@ -150,6 +150,11 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
   in the app shell and a command line. Records and the tool in `src/introspect/README.md`.
 - `src/code/` — `ngen-code`, the code browser: the code as one graph from the build's targets (`ngen-build --dump-targets`) and libclang
   (`code` library), its layout, and the canvas window (`ui/`, the `codeui` library); a window and a command line. `src/code/README.md`.
+- `src/process/` — starting a program as a child (`ChildProcess`): its own session, its output to a file, its end polled from a pidfd, let go
+  rather than killed. Standard library only; platform files by suffix. Used by the editor and `ngen-test`; `src/process/README.md`.
+- `src/testrunner/` — the engine's tests: an `expect.json` beside a test scene (steps as method calls, record values with comparisons, the log's
+  allowed warnings), run against a view through a `TestLink`; `ngen-test` (`src/apps/test.cpp`) runs them in one headless view.
+  `src/testrunner/README.md`.
 - `src/jobs/` — the job system: workers running frame jobs (waited for, `parallelFor`) and background jobs (polled, never waited for on the
   main or render thread). Rules in `src/jobs/README.md`.
 - `src/log/` — the log: structured events (`LOG_EVENT`) in an always-on ring per process, streamed over RPC. Conventions in
@@ -210,6 +215,8 @@ section documents it:
   server, all in the same directory (`src/editor/README.md`)
 - `./ngen-cli introspect list|get|describe|call …` — read the records of, and call, a running ngen-view or asset server (live investigation;
   see the `run-headless` skill and `src/introspect/README.md`)
+- `./ngen-cli test [names] [--validation]` — run the tests (each `expect.json` beside a test scene) in a headless view, with the asset server
+  running; exits nonzero when one fails (`src/testrunner/README.md`)
 - After changing `src/apps/cli.cpp`: `./ngen-cli build ngen-cli`
 
 The tools underneath are there when the work needs them: debugging the cli or the build system, or a variant other than the set one:

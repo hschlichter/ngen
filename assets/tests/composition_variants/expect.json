@@ -1,0 +1,36 @@
+{
+    "steps": [
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Overview"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "variants",
+            "expect": {
+                "count": {"eq": 4},
+                "prims[path=/World/Default].selections": {"eq": [{"post": "short", "shape": "cube"}]},
+                "prims[path=/World/Sphere].selections": {"eq": [{"color": "red", "post": "short", "shape": "sphere"}]},
+                "prims[path=/World/BlueSphere].selections": {"eq": [{"color": "blue", "post": "short", "shape": "sphere"}]},
+                "prims[path=/World/Tall].selections": {"eq": [{"post": "tall", "shape": "cube"}]},
+                "sets": {"eq": {"shape": {"cube": 2, "sphere": 2}, "post": {"short": 3, "tall": 1}, "color": {"red": 1, "blue": 1}}}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"contains": [
+                    "/World/Default/Post", "/World/Default/Head/Shade",
+                    "/World/Sphere/Post", "/World/Sphere/Head/Shade",
+                    "/World/BlueSphere/Post", "/World/BlueSphere/Head/Shade",
+                    "/World/Tall/Post", "/World/Tall/Head/Shade"
+                ]}
+            }
+        },
+        {
+            "record": "render",
+            "known": "BlueSphere's shade is drawn red: displayColor comes from the mesh pack, packed with only the shape variant selected",
+            "expect": {
+                "scene.materials": {"eq": 5}
+            }
+        },
+        {"screenshot": "overview"}
+    ]
+}

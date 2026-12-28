@@ -6,17 +6,17 @@
 #include <sys/types.h>
 #include <vector>
 
-// A program the editor starts (the view its 3D View pane hosts, the asset server it needs): in a session of its own, so a signal to the
-// editor's process group (Ctrl-C in its terminal) doesn't reach it, its output into a file, and one fd of the editor's passed at a number.
-// Its end is read from a pidfd once a frame, never waited for. A ChildProcess that goes away leaves its program running (one that has
-// ended is reaped).
+// A program a tool starts (the view the editor's 3D View pane hosts, the asset server the editor needs, the view ngen-test runs its tests
+// in): in a session of its own, so a signal to the tool's process group (Ctrl-C in its terminal) doesn't reach it, its output into a file,
+// and one fd of the tool's passed at a number. Its end is read from a pidfd when polled, never waited for. A ChildProcess that goes away
+// leaves its program running (one that has ended is reaped). See src/process/README.md.
 class ChildProcess {
 public:
     struct Options {
         std::string binary;
         std::vector<std::string> args;
         std::string logPath;
-        int passFd = -1; // an fd of the editor's the child gets as passAs (the shared frames' memfd)
+        int passFd = -1; // an fd of the tool's the child gets as passAs (the editor's shared frames' memfd)
         int passAs = 3;
     };
 

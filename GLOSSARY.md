@@ -37,6 +37,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   `build.cpp`) and `ngen-build-run` (the runner).
 - **ngen-pack** — asks the asset server to pack everything a scene can reach (every LOD level and variant), to fill the cache ahead of a view.
 - **ngen-packdump** — prints scene packs as JSON.
+- **ngen-test** — runs the *tests* in one headless view it starts, or a running one (`--view`); writes `test-results.json`
+  (`src/testrunner/README.md`).
 - **ngen-worldcheck** / **ngen-usdcheck** — print a scene's *fingerprint* from the engine's World and from OpenUSD, to compare as files.
 - **ngen-packer-\*** — one packer program per asset type: `usd`, `texture`, `exr`, `shader`, `copy`. Run by the asset server, never by hand.
 - **ngen-example-\*** — the RHI example programs, one feature each, with `--check --validation`.
@@ -509,6 +511,9 @@ sense of a map; that is a scene.
 - **Roadmap** — `docs/roadmap.md`: planned, open and parked work. Items *parked* with a *trigger* that would bring them back.
 - **Runtime access and visibility** — the standing rule that everything is reachable by an agent (records, methods, console commands) and visible to a
   human (a window, view or overlay).
+- **Test** — an `expect.json` beside a *test scene*: the steps to take in a view (method calls), the record values a correct run shows (a path
+  and a comparison each) and the warnings its log may hold; its name is its folder's. A check marked *known* names the engine problem it fails
+  by and reports *known* while it fails and *fixed* once it passes (`src/testrunner/README.md`). Not an RHI *example*'s `--check`.
 - **Test scene** — a small, standalone USD scene in `assets/tests/<name>/` showing one feature, whose layer doc says what a correct run shows in
   the view's records; its viewpoints are `Camera` prims under `/Cameras` (`assets/tests/README.md`). First called *example scene*. Older ones:
   `assets/three_cubes.usda` (smoke test), `assets/layered/root.usda` (composition). The large scenes are *benchmarks*, git-ignored: Intel's New
