@@ -161,8 +161,9 @@ from `./ngen-cli introspect list`).
 - Where the numbers are: the device and swapchain, scene tables, passes and draws in `render`; camera, anti-aliasing and sampler in `status`;
   instances drawn and culled per view in `culling`; CPU and GPU frame times in `profile`; GPU zones and pipeline statistics in `counters`
   (asking for it turns them on; it answers a few frames later); every buffer and texture in `memory`.
-- Culling runs on the GPU (`src/renderer/README.md`). The `culling` record, per-pass `draws`/`primitives` and the draw log are read back and
-  lag a few frames: record them at steady state (frame 120 or later), not right after a camera or scene change.
+- Culling runs on the GPU (`src/renderer/README.md`). The `culling` and `lodgroups` records answer once a readback of a frame drawn after the
+  request has arrived, so they hold what the calls before them changed (a camera moved, a scene opened); `render` answers from a frame after
+  the request too.
 
 ## Live investigation over RPC
 

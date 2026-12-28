@@ -29,7 +29,7 @@ public:
 
     auto call(const std::string& method, const nlohmann::json& params, Answered answered) -> void override;
     // view.scene.open, which answers once the scene is ready.
-    auto openScene(const std::string& sceneId, Answered answered) -> void override;
+    auto openScene(const std::string& sceneId, const std::string& camera, Answered answered) -> void override;
     auto takeLog() -> std::vector<nlohmann::json> override;
 
 private:

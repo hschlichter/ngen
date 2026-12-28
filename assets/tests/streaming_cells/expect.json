@@ -1,0 +1,87 @@
+{
+    "camera": "/Cameras/Overview",
+    "steps": [
+        {
+            "record": "streaming",
+            "expect": {
+                "roots.path": {"eq": [
+                    "/World/Cell_0_0/lod", "/World/Cell_0_1/lod", "/World/Cell_0_2/lod",
+                    "/World/Cell_1_0/lod", "/World/Cell_1_1/lod", "/World/Cell_1_2/lod",
+                    "/World/Cell_2_0/lod", "/World/Cell_2_1/lod", "/World/Cell_2_2/lod"
+                ]},
+                "roots.drawn": {"eq": [1, 1, 1, 1, 1, 1, 1, 1, 1]},
+                "measured.holes": {"eq": 0},
+                "measured.lateNow": {"eq": 0}
+            }
+        },
+        {"screenshot": "overview"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Path/P0"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots.drawn": {"eq": [1, 1, 1, 1, 1, 1, 0, 1, 1]},
+                "measured.holes": {"eq": 0},
+                "measured.lateNow": {"eq": 0}
+            }
+        },
+        {"screenshot": "p0"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Path/P1"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots.drawn": {"eq": [1, 1, 1, 0, 1, 1, 1, 1, 1]},
+                "measured.holes": {"eq": 0},
+                "measured.lateNow": {"eq": 0}
+            }
+        },
+        {"screenshot": "p1"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Path/P2"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots.drawn": {"eq": [1, 0, 1, 1, 1, 1, 1, 1, 1]},
+                "measured.holes": {"eq": 0},
+                "measured.lateNow": {"eq": 0}
+            }
+        },
+        {"screenshot": "p2"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Path/P3"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots.drawn": {"eq": [1, 1, 1, 1, 1, 0, 1, 1, 1]},
+                "measured.holes": {"eq": 0},
+                "measured.lateNow": {"eq": 0}
+            }
+        },
+        {"screenshot": "p3"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Path/P4"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots.drawn": {"eq": [1, 1, 1, 1, 1, 1, 1, 1, 0]},
+                "measured.holes": {"eq": 0},
+                "measured.lateNow": {"eq": 0}
+            }
+        },
+        {"screenshot": "p4"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Path/P0"}},
+        {"call": "view.waitReady"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Path/P4"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "known": "A streaming level loaded again is never placed when its pack is shared",
+            "expect": {
+                "roots.drawn": {"eq": [1, 1, 1, 1, 1, 1, 1, 1, 0]},
+                "measured.lateNow": {"eq": 0}
+            }
+        },
+        {"screenshot": "p4_again"}
+    ]
+}

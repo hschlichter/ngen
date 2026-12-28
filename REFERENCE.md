@@ -141,7 +141,7 @@ live.
 
 | Console command | Method | Does |
 |---|---|---|
-| `scene-open <path>` | `view.scene.open {scene}` | Open a scene in place of the one open (its asset id); the camera stays. Answers once the view is ready; holds the script until then. |
+| `scene-open <path> [camera]` | `view.scene.open {scene, camera?}` | Open a scene in place of the one open (its asset id); the camera stays, or goes to the camera the scene authors at `camera`, the scene evaluated without a camera until then. Answers once the view is ready; holds the script until then. |
 | `scene-close` | `view.scene.close` | Open the empty scene in place of the one open; answers once the view is ready. |
 | `select /prim` | `view.select {prim, ifDrawn?}` | Select a prim; an empty path deselects, and with `ifDrawn` so does a prim with nothing drawn. Not told to subscribers. |
 | `pick <x> <y>` | `view.pick` | Select what is drawn at a framebuffer pixel (GPU readback; the `Picked` event names it). |
@@ -337,7 +337,7 @@ frames later; record them at steady state (frame 120 or later).
 | `variants` | Every prim with variant sets: the variant composed, counts per variant. |
 | `payloads` | Every payload placement: prim, asset ids, loaded, extentsHint. |
 | `assets` | What the view asked the asset server for: per asset state, size, times. |
-| `culling` | Per view: instances drawn and culled, meshlets culled by frustum, cone and depth, triangles. |
+| `culling` | Per view: instances drawn and culled, meshlets culled by frustum, cone and depth, triangles; from a frame drawn after the request (next frames). |
 | `pipelines` | Every pipeline: state, shaders and hashes, last error. |
 | `render` | Device, swapchain, scene tables, per-pass stats, draw log (next frames). |
 | `memory` | Every allocation and memory heap (next frames). |

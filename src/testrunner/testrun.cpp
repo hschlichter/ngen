@@ -72,12 +72,16 @@ auto TestResult::json() const -> Json {
     if (!error.empty()) {
         out["error"] = error;
     }
+    if (!known.empty()) {
+        out["known"] = known;
+    }
     return out;
 }
 
 TestRun::TestRun(TestCase testCase, TestLink& testLink, std::string screenshots) : test(std::move(testCase)), link(testLink), screenshotDir(std::move(screenshots)) {
     outcome.name = test.name;
     outcome.scene = test.sceneId;
+    outcome.known = test.known;
     auto number = nextMarkNumber();
     startMark = std::format("test {} started ({})", test.name, number);
     endMark = std::format("test {} ended ({})", test.name, number);
@@ -95,7 +99,7 @@ auto TestRun::send(const std::string& method, const Json& params, std::function<
         answered(answer);
     };
     if (method == "view.scene.open") {
-        link.openScene(params.value("scene", std::string()), std::move(take));
+        link.openScene(params.value("scene", std::string()), params.value("camera", std::string()), std::move(take));
     } else {
         link.call(method, params, std::move(take));
     }
@@ -136,7 +140,7 @@ auto TestRun::update() -> void {
             });
             break;
         case Phase::Open:
-            send("view.scene.open", {{"scene", test.sceneId}}, [this](const TestLink::Answer& answer) {
+            send("view.scene.open", {{"scene", test.sceneId}, {"camera", test.camera}}, [this](const TestLink::Answer& answer) {
                 if (!answer) {
                     outcome.checks.push_back(CheckResult{.where = std::format("open {}", test.sceneId), .state = CheckResult::State::Failed, .expected = "the scene opened", .actual = answer.error(), .known = {}});
                     outcome.error = std::format("{} didn't open", test.sceneId);

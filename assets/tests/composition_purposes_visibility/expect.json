@@ -1,0 +1,36 @@
+{
+    "camera": "/Cameras/Overview",
+    "steps": [
+        {"call": "view.purposes", "params": {"guide": false, "proxy": false}},
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": ["/World/Ground", "/World/Default", "/World/Render", "/World/Mixed/Visible"]},
+                "scene.instances": {"eq": 4}
+            }
+        },
+        {"screenshot": "default"},
+        {"call": "view.purposes", "params": {"guide": true}},
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": [
+                    "/World/Ground", "/World/Default", "/World/Render", "/World/Mixed/Visible",
+                    "/World/Guide", "/World/GuideGroup/Child"
+                ]},
+                "scene.instances": {"eq": 6}
+            }
+        },
+        {"screenshot": "guides"},
+        {"call": "view.purposes", "params": {"guide": false, "proxy": true}},
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": ["/World/Ground", "/World/Default", "/World/Render", "/World/Mixed/Visible", "/World/Proxy"]},
+                "scene.instances": {"eq": 5}
+            }
+        },
+        {"screenshot": "proxies"},
+        {"call": "view.purposes", "params": {"guide": false, "proxy": false}}
+    ]
+}

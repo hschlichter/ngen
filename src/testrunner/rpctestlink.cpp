@@ -92,8 +92,12 @@ auto RpcTestLink::call(const std::string& method, const Json& params, Answered a
     });
 }
 
-auto RpcTestLink::openScene(const std::string& sceneId, Answered answered) -> void {
-    call("view.scene.open", {{"scene", sceneId}}, std::move(answered));
+auto RpcTestLink::openScene(const std::string& sceneId, const std::string& camera, Answered answered) -> void {
+    auto params = Json{{"scene", sceneId}};
+    if (!camera.empty()) {
+        params["camera"] = camera;
+    }
+    call("view.scene.open", params, std::move(answered));
 }
 
 auto RpcTestLink::takeLog() -> std::vector<Json> {

@@ -1,0 +1,64 @@
+{
+    "camera": "/Cameras/Far",
+    "steps": [
+        {
+            "record": "streaming",
+            "expect": {
+                "roots[path=/World/Tower/lod][0].state": {"eq": 2},
+                "roots[path=/World/Tower/lod][0].resident": {"eq": [2]},
+                "roots[path=/World/Tower/lod][0].drawn": {"eq": 2},
+                "roots[path=/World/Tower/lod][0].findings": {"eq": []}
+            }
+        },
+        {
+            "record": "lod",
+            "expect": {
+                "roots[path=/World/Tower/lod][0].levels": {"eq": ["lod0", "lod1", "lod2"]},
+                "roots[path=/World/Tower/lod][0].heuristics": {"count": {"eq": 2}}
+            }
+        },
+        {"screenshot": "far"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Edge"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots[path=/World/Tower/lod][0].state": {"eq": 1},
+                "roots[path=/World/Tower/lod][0].resident": {"eq": [1, 2]},
+                "roots[path=/World/Tower/lod][0].drawn": {"eq": 1}
+            }
+        },
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Near"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots[path=/World/Tower/lod][0].state": {"eq": 0},
+                "roots[path=/World/Tower/lod][0].resident": {"eq": [0, 1, 2]},
+                "roots[path=/World/Tower/lod][0].drawn": {"eq": 0}
+            }
+        },
+        {"screenshot": "near"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Edge"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots[path=/World/Tower/lod][0].state": {"eq": 0},
+                "roots[path=/World/Tower/lod][0].resident": {"eq": [0, 1, 2]},
+                "roots[path=/World/Tower/lod][0].drawn": {"eq": 1}
+            }
+        },
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Far"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots[path=/World/Tower/lod][0].state": {"eq": 2},
+                "roots[path=/World/Tower/lod][0].resident": {"eq": [2]},
+                "roots[path=/World/Tower/lod][0].drawn": {"eq": 2},
+                "measured.holes": {"eq": 0}
+            }
+        }
+    ]
+}

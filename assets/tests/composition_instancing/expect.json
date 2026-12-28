@@ -1,0 +1,25 @@
+{
+    "camera": "/Cameras/Overview",
+    "steps": [
+        {
+            "record": "scene",
+            "expect": {
+                "prototypes": {"eq": 1},
+                "meshInstances": {"eq": 7}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": [
+                    "/World/Ground",
+                    "/World/Plain/Trunk", "/World/Plain/Canopy",
+                    "/World/InstanceA/Trunk", "/World/InstanceA/Canopy",
+                    "/World/InstanceB/Trunk", "/World/InstanceB/Canopy"
+                ]},
+                "scene.materials": {"eq": 3}
+            }
+        },
+        {"screenshot": "overview"}
+    ]
+}

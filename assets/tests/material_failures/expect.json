@@ -1,7 +1,6 @@
 {
+    "camera": "/Cameras/Front",
     "steps": [
-        {"call": "view.camera.use", "params": {"camera": "/Cameras/Front"}},
-        {"call": "view.waitReady"},
         {
             "record": "render",
             "expect": {

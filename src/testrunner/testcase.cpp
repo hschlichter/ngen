@@ -75,6 +75,14 @@ auto parseTestCase(const Json& json, const std::string& expectId) -> std::expect
         }
         test.timeLimit = std::chrono::seconds(json["timeLimit"].get<int64_t>());
     }
+    if (json.contains("camera") && !json["camera"].is_string()) {
+        return std::unexpected(std::format("{}: camera: a camera's prim path in the scene", expectId));
+    }
+    test.camera = json.value("camera", std::string());
+    if (json.contains("known") && !json["known"].is_string()) {
+        return std::unexpected(std::format("{}: known: the engine problem's title", expectId));
+    }
+    test.known = json.value("known", std::string());
     if (!json.contains("steps") || !json["steps"].is_array()) {
         return std::unexpected(std::format("{}: steps: a list", expectId));
     }

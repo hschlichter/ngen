@@ -1,7 +1,7 @@
 # Plan: test runner
 
-**Status. In progress.** Built on the `test-runner-impl` branch in two commits: the runner, `ngen-test` and four tests, then the other scenes'
-tests.
+**Status. Landed.** Built on the `test-runner-impl` branch in two commits: the runner, `ngen-test` and four tests, then the other scenes'
+tests with what writing them needed (decisions 13 to 15). Recorded in [ADR 115](adr/0115_tests_are_expect_json_run_through_a_view_s_methods_and_records.md).
 
 The third of four plans for automated tests, on the `test-runner` branch. It needs a view that opens scenes one after another
 ([plan_scene_switching.md](plan_scene_switching.md)) and finds its tests in the asset catalog ([plan_asset_scanner.md](plan_asset_scanner.md));
@@ -77,6 +77,22 @@ Decided while building (2026-12-28), pushback welcome:
     scene's count depended on the scenes opened before it in the view; the tests open scenes one after another, and need the count a fresh view
     gives. `culling.instances` still counts slots.
 
+Decided with Henrik on 2026-12-28, while writing the other tests:
+
+13. **The `culling` record answers from a frame drawn after the request.** It answered with the latest readback at once, so right after
+    `view.camera.use` and `view.waitReady` it held the camera before (8 drawn from `culling_frustum`'s Outside, 37 correct). Like the `lodgroups`
+    record it now waits (`ReadbackRequest`, which `LodGroupRequest` became), and both count from the frames submitted when asked, which the
+    renderer's readbacks count too: a readback of a later frame was drawn after the calls before the request. Rejected: a `view.waitFrames`
+    step (a guess at the latency); `view.waitReady` waiting for a readback (every caller pays).
+14. **`view.scene.open` takes a `camera`**, and a test's `camera` opens its scene there. A test opened its scene where the test before had left
+    the camera: `streaming_cells` opened near the origin, loaded a cell's lod0 there, dropped it at Overview and loaded it again at P0, which
+    is the known problem's trigger, so its first round failed by the order of the tests. As `--camera` at start-up, the scene thread forgets the
+    camera it had, the new scene is evaluated without one, and the view places the camera from the new scene's first snapshot that names it
+    (`ViewFrame::openScene`). With it the first round passed in every run (6 of 6 alone, every full run).
+15. **A whole test can be known.** `broken_outside_reference` hangs composing, so its test times out; `"known"` on the test makes it report
+    known and count as passing, fixed once it passes. The view is still restarted after it. Rejected: leaving it to fail every run; leaving the
+    scene without a test.
+
 ## Steps
 
 1. **`ChildProcess` moves to a library of its own**, `src/process/` (standard library only, `childprocesslinux.cpp`), used by the editor and
@@ -132,7 +148,20 @@ Decided while building (2026-12-28), pushback welcome:
   every check.
 - Every endpoint answers `log.mark {text?}` (decision 9). Gap, stated: a run can't be watched live by an agent
   except through the view's records and the log; the editor's pane is where a run is watched (plan_editor_tests.md).
-- No view method, record or window is added for tests.
+- For every caller, not tests alone: `view.scene.open {scene, camera?}` (console `scene-open <path> [camera]`), and the `culling` record
+  answering from a frame drawn after the request (decisions 13, 14). No window is added.
+
+## Results
+
+Every test scene has an `expect.json`, written from its doc. Run in the repository root with `--validation` against a cold cache: 33 tests,
+32 passed and `broken_outside_reference` known (timed out at 20 s, the view stopped and another started), exit 0, in 67 s; of 264 checks, eight known
+across six tests (TypeOverride drawn, `displayColor` not composed, the GPU scene's growth warnings, raw textures as sRGB, the reloaded
+streaming level). The two views' logs hold only warnings a test allows, and no validation message.
+
+What the tests can't check yet, each a problem in plan_test_scenes.md: what only pixels show (the mirrored wedge, the hole, flat against smooth
+normals, the cutout's missing shadow, the precision scene's jitter; screenshots are kept for them), and a warning that should be logged but
+isn't (BadType's dropped translate, the dropped PBR inputs and local lights, a layer pack's warnings): `log.allow` allows warnings, it can't
+require one. `material_instances` can't say two draws share a material (only that the scene has four), as a check compares a value, not two.
 
 ## Verification
 
@@ -146,6 +175,9 @@ Decided while building (2026-12-28), pushback welcome:
 ## Deferred / follow-ups
 
 - **Judging screenshots** (reference images or pixel probes): when a result exists only in pixels and a record can't say it.
+- **A required warning**: a log entry that must be logged (`"require"` beside `"allow"`), known while it isn't; when the first of the "without
+  a word" problems is fixed, as its test then needs to see the warning.
+- **Comparing two values of a record** (two draws' materials equal): when a scene's doc states a relation a value can't.
 - **Tests in CI**: when there is a machine to run them on.
 
 ## Open questions

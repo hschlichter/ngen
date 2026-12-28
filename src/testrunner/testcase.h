@@ -43,9 +43,13 @@ struct TestCase {
     std::string name;    // its folder's name
     std::string expect;  // expect.json's asset id
     std::string sceneId; // the scene beside expect.json, scene.usda unless "scene" names another
+    std::string camera;  // a camera the scene authors to open it at; empty: where the view's camera is
     std::chrono::seconds timeLimit{60};
     std::vector<TestStep> steps;
     std::vector<LogAllowance> allowed;
+    // The engine problem that keeps the whole test from passing (a scene that never opens): failing or timing out, it reports known;
+    // passing, fixed.
+    std::string known;
 };
 
 // Reads a test from its expect.json, an asset id read from the working directory (the asset server's). An error names the line, or the

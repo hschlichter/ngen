@@ -53,10 +53,17 @@ auto parsePick(const std::string& args) -> std::expected<Json, std::string> {
 }
 
 auto parseSceneOpen(const std::string& args) -> std::expected<Json, std::string> {
-    if (args.empty()) {
-        return std::unexpected(std::string("expected the scene's path, relative to the asset server's directory"));
+    std::istringstream in(args);
+    std::string scene;
+    std::string camera;
+    in >> scene >> camera;
+    if (scene.empty()) {
+        return std::unexpected(std::string("expected the scene's path, relative to the asset server's directory, and a camera it authors if wanted"));
     }
-    return Json{{"scene", args}};
+    if (camera.empty()) {
+        return Json{{"scene", scene}};
+    }
+    return Json{{"scene", scene}, {"camera", camera}};
 }
 
 auto parseRepack(const std::string& args) -> std::expected<Json, std::string> {
@@ -568,9 +575,12 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
         {
             .name = "view.scene.open",
             .summary = "Opens a scene in place of the one open: its asset id, a path relative to the asset server's directory. Everything of the scene before goes; "
-                       "the camera and the view's settings stay. Answers once the view is ready (with a scene opened after it, once that one is); the status "
-                       "record names the scene open, and a root layer that fails shows in the log (SceneAssetFailed) and the assets record.",
-            .params = {requiredField("scene", RpcType::String, "the scene's asset id (its root layer), a path relative to the asset server's directory")},
+                       "the camera and the view's settings stay, or with `camera` the view goes to that camera the scene authors as soon as the scene names "
+                       "it, the scene evaluated without a camera until then, as at start-up with --camera. Answers once the view is ready (with a scene "
+                       "opened after it, once that one is); the status record names the scene open, and a root layer that fails shows in the log "
+                       "(SceneAssetFailed) and the assets record.",
+            .params = {requiredField("scene", RpcType::String, "the scene's asset id (its root layer), a path relative to the asset server's directory"),
+                       optionalField("camera", RpcType::String, "a camera the scene authors, its prim path, to open at")},
             .result = "{}",
         },
         [&view](const Json& params, RpcResponder responder) {
@@ -580,7 +590,7 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
                 responder.fail(rpc::invalidParams, std::format("'{}' is not an asset id: give the scene's path relative to the asset server's directory", path));
                 return;
             }
-            view.scene.open(sceneId);
+            view.openScene(sceneId, params.value("camera", std::string()));
             view.readyWaiters.push_back({.responder = std::move(responder), .result = Json::object()});
         });
     registry.add(

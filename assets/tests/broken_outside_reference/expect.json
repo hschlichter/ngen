@@ -1,0 +1,14 @@
+{
+    "known": "A reference outside the asset server's directory hangs composition",
+    "timeLimit": 20,
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"eq": ["/World/Ground"]}
+            }
+        },
+        {"screenshot": "front"}
+    ]
+}

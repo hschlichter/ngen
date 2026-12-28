@@ -57,10 +57,13 @@ struct ScriptClock {
     uint64_t frame = 0;
 };
 
-// An answer waiting for a culling readback with every LOD group's state (frames later): the `lodgroups` record, view.lodgroups, and
-// the LOD tool's inspection and record. `answer` runs once a readback taken after `askedAt` has arrived.
-struct LodGroupRequest {
+// An answer waiting for GPU culling's readback of a frame submitted after it was asked (frames later), so it holds what the calls before it
+// changed: the `culling` record, and with every LOD group's state (`lodStates`) the `lodgroups` record, view.lodgroups, and the LOD tool's
+// inspection and record. `askedAt` is the frames submitted when asked (ViewContext::framesSubmitted); `answer` runs once a readback of a
+// later frame has arrived.
+struct ReadbackRequest {
     uint64_t askedAt = 0;
+    bool lodStates = false;
     std::function<void()> answer;
 };
 
@@ -82,12 +85,16 @@ struct ViewContext {
     const CullResult& latestCull;
     const AssetClient& assets;
     std::function<void()> frameSceneView;
+    // Opens a scene, at a camera it authors when one is named (ViewFrame::openScene).
+    std::function<void(const std::string& sceneId, const std::string& camera)> openScene;
     bool& quit;
     const uint64_t& frameCounter;
     std::vector<ReadyWaiter>& readyWaiters;
     const SceneReadiness& readiness;
     ScriptClock& script;
-    std::vector<LodGroupRequest>& lodGroupRequests;
+    std::vector<ReadbackRequest>& readbackRequests;
+    // Frames submitted to the render thread, each rendered in turn: the renderer's frame index of the last one, as readbacks count frames.
+    const uint64_t& framesSubmitted;
     const float& viewAspect; // the view's width over height, as the LOD heuristic and the GPU's pick measure it
     const uint64_t& lodPops; // LOD-group pops (a drawn level changed without a fade) counted over the readbacks seen
     CameraFlight& flight;
@@ -128,9 +135,9 @@ auto runFrameCommands(ViewContext& view, SessionScript& session, const RpcRegist
 // Answers the methods waiting for the scene to be ready once it is; once a frame, after readiness is updated.
 auto answerReadyWaiters(ViewContext& view) -> void;
 
-// Answers the LOD-group requests whose readback has arrived; once a frame, after the culling readback is taken. True while some still
-// wait, so the next frames read the states back.
-auto serviceLodGroupRequests(ViewContext& view) -> bool;
+// Answers the readback requests whose readback has arrived; once a frame, after the culling readback is taken. True while some wait for
+// LOD-group states, so the next frames read them back.
+auto serviceReadbackRequests(ViewContext& view) -> bool;
 
 // The view's LOD tuning as the records give it: bias, hysteresis, blending, and every override by authored root and heuristic.
 auto lodTuningJson(const LodTuning& tuning) -> rpc::Json;

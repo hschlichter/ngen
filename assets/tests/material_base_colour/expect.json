@@ -1,0 +1,29 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "render",
+            "expect": {
+                "scene.instances": {"eq": 4},
+                "scene.materials": {"eq": 4},
+                "scene.materialsWithTexture": {"eq": 3},
+                "textures": {"count": {"eq": 4}},
+                "textures[width=1].height": {"eq": [1]},
+                "textures[width=64].mips": {"eq": [7]},
+                "textures[width=32].mips": {"eq": [6]},
+                "textures[width=16].mips": {"eq": [5]},
+                "textures[width=1].format": {"eq": ["R8G8B8A8_SRGB"]},
+                "textures[width=64].format": {"eq": ["R8G8B8A8_SRGB"]},
+                "textures[width=32].format": {"eq": ["R8G8B8A8_SRGB"]}
+            }
+        },
+        {
+            "record": "render",
+            "known": "Raw colour textures pack as sRGB",
+            "expect": {
+                "textures[width=16].format": {"eq": ["R8G8B8A8_UNORM"]}
+            }
+        },
+        {"screenshot": "front"}
+    ]
+}

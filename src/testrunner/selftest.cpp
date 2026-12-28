@@ -62,6 +62,10 @@ auto runSelfTest() -> std::vector<std::string> {
     if (!test || test->name != "one" || test->sceneId != "assets/tests/one/scene.usda" || test->steps.size() != 1 || test->allowed.size() != 1) {
         failures.push_back(std::format("parseTestCase: {}", test ? std::string("read wrong") : test.error()));
     }
+    auto knownTest = parseTestCase(Json::parse(R"({"known": "a hang", "timeLimit": 20, "steps": []})"), "assets/tests/one/expect.json");
+    if (!knownTest || knownTest->known != "a hang" || knownTest->timeLimit != std::chrono::seconds(20)) {
+        failures.push_back("parseTestCase: a test's known problem or time limit isn't read");
+    }
     auto broken = parseTestCase(Json::parse(R"({"steps": [{"record": "scene", "expect": {"a": {"eqq": 1}}}]})"), "assets/tests/one/expect.json");
     if (broken || broken.error().find("steps[0].expect.a") == std::string::npos) {
         failures.push_back("parseTestCase: a bad comparison isn't named by its field");

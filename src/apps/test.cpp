@@ -199,6 +199,14 @@ auto report(const TestResult& result) -> void {
     }
     auto counts = std::format("{} checks, {} failed, {} known, {} fixed, {:.1f} s", result.checks.size(), failed, known, fixed, result.ms / 1000.0);
     auto error = result.error.empty() ? std::string() : std::format("; {}", result.error);
+    if (!result.known.empty() && result.state == TestResult::State::Passed) {
+        LOG_EVENT("Test", "TestFixed", result.name).text(std::format("fixed {}: it passes ({}): {}", result.name, result.known, counts));
+        return;
+    }
+    if (!result.known.empty()) {
+        LOG_EVENT("Test", "TestKnown", result.name).text(std::format("known {}: {} ({}): {}{}", result.name, testStateName(result.state), result.known, counts, error));
+        return;
+    }
     switch (result.state) {
         case TestResult::State::Passed:
             LOG_EVENT("Test", "TestPassed", result.name).text(std::format("passed {}: {}", result.name, counts)).field("checks", (int64_t) result.checks.size()).field("known", (int64_t) known).field("fixed", (int64_t) fixed);
@@ -279,6 +287,7 @@ auto main(int argc, char** argv) -> int {
     size_t passed = 0;
     size_t failed = 0;
     size_t timedOut = 0;
+    size_t knownTests = 0; // failed or timed out by a known problem (TestCase::known)
     for (const auto& result : unreadable) {
         report(result);
         results.push_back(result.json());
@@ -306,6 +315,8 @@ auto main(int argc, char** argv) -> int {
         results.push_back(result.json());
         if (result.state == TestResult::State::Passed) {
             passed++;
+        } else if (!result.known.empty()) {
+            knownTests++;
         } else if (result.state == TestResult::State::TimedOut) {
             timedOut++;
         } else {
@@ -324,12 +335,13 @@ auto main(int argc, char** argv) -> int {
     if (view && options->viewPid == 0) {
         stopView(*view);
     }
-    auto summary = Json{{"tests", results.size()}, {"passed", passed}, {"failed", failed}, {"timedOut", timedOut}};
+    auto summary = Json{{"tests", results.size()}, {"passed", passed}, {"failed", failed}, {"timedOut", timedOut}, {"known", knownTests}};
     std::ofstream file(options->output);
     file << Json{{"run", runDir.string()}, {"validation", options->validation}, {"summary", summary}, {"tests", results}}.dump(2) << "\n";
     LOG_EVENT("Test", "TestsRun", "ngen-test")
-        .text(std::format("{} tests: {} passed, {} failed, {} timed out; results in {}", results.size(), passed, failed, timedOut, options->output))
+        .text(std::format("{} tests: {} passed, {} failed, {} timed out, {} known; results in {}", results.size(), passed, failed, timedOut, knownTests, options->output))
         .field("passed", (int64_t) passed)
+        .field("known", (int64_t) knownTests)
         .field("failed", (int64_t) failed)
         .field("timedOut", (int64_t) timedOut);
     return failed + timedOut == 0 ? exitPassed : exitFailed;

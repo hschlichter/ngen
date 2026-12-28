@@ -1,0 +1,14 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "culling",
+            "expect": {
+                "sceneTriangles": {"eq": 145},
+                "sceneMeshlets": {"eq": 5},
+                "camera.drawn": {"eq": 3}
+            }
+        },
+        {"screenshot": "front"}
+    ]
+}

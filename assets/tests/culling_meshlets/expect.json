@@ -1,0 +1,28 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "culling",
+            "expect": {
+                "sceneMeshlets": {"eq": 7},
+                "camera.meshlets.tested": {"eq": 7},
+                "camera.meshlets.coneCulled": {"eq": 3},
+                "camera.meshlets.drawn": {"eq": 4},
+                "camera.drawn": {"eq": 3}
+            }
+        },
+        {"screenshot": "front"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Back"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "culling",
+            "expect": {
+                "camera.meshlets.tested": {"eq": 7},
+                "camera.meshlets.coneCulled": {"eq": 3},
+                "camera.meshlets.drawn": {"eq": 4},
+                "camera.drawn": {"eq": 3}
+            }
+        },
+        {"screenshot": "back"}
+    ]
+}

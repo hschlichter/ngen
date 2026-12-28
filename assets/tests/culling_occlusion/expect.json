@@ -1,0 +1,31 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "culling",
+            "expect": {
+                "instances": {"eq": 502},
+                "camera.drawn": {"eq": 12},
+                "camera.occluded": {"eq": 490},
+                "camera.culled": {"eq": 0}
+            }
+        },
+        {"screenshot": "front"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Above"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "culling",
+            "expect": {
+                "camera.drawn": {"eq": 468},
+                "camera.occluded": {"eq": 34},
+                "camera.culled": {"eq": 0}
+            }
+        },
+        {"screenshot": "above"}
+    ],
+    "log": {
+        "allow": [
+            {"type": "GrowthBehind", "known": "A scene past the GPU scene's first capacities warns as it opens"}
+        ]
+    }
+}

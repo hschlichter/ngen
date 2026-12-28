@@ -100,7 +100,7 @@ auto ViewFrame::sendSceneInputs() -> void {
     PROFILE_ZONE_DETAIL("SendSceneInputs", Frame);
     // The camera for the LOD heuristic, when it moved: once it has been placed (by hand, a script, or the framing when the scene was first
     // ready), not while it follows what has arrived.
-    bool cameraPlaced = readiness.everReady || !autoFrame;
+    bool cameraPlaced = (readiness.everReady || !autoFrame) && !startCameraOnOpen;
     const auto& lodCam = *cameras.lod;
     if (cameraPlaced && (lodCam.position != postedCameraPosition || width != postedCameraWidth || height != postedCameraHeight)) {
         postedCameraPosition = lodCam.position;
@@ -163,13 +163,14 @@ auto ViewFrame::updateReadiness() -> void {
     profile::beginZone(readinessZoneId);
     bool ready = scene.idle() && renderThread.sceneDrawn();
     if (ready && !readiness.ready) {
+        if (!startCamera.empty()) {
+            LOG_WARNING("Scene", "StartCameraNotFound", startCamera)
+                .text(std::format("the scene authors no camera at {}; the view {}", startCamera, readiness.everReady ? "stays where it was" : "starts framing the scene"));
+            startCamera.clear();
+            startCameraOnOpen = false;
+        }
         if (!readiness.everReady) {
             readiness.everReady = true;
-            if (!startCamera.empty()) {
-                LOG_WARNING("Scene", "StartCameraNotFound", startCamera)
-                    .text(std::format("the scene authors no camera at {}; the view starts framing the scene", startCamera));
-                startCamera.clear();
-            }
             if (autoFrame) {
                 frameArrived();
             }
@@ -310,19 +311,35 @@ auto ViewFrame::frameArrived() -> void {
     frameScene();
 }
 
+auto ViewFrame::openScene(const std::string& sceneId, const std::string& camera) -> void {
+    if (!camera.empty()) {
+        startCamera = camera;
+        startCameraOnOpen = true;
+        startCameraScene = sceneId;
+        // Posted again once placed, even at the same position.
+        postedCameraPosition = glm::vec3(std::numeric_limits<float>::quiet_NaN());
+    }
+    scene.open(sceneId, !camera.empty());
+}
+
 auto ViewFrame::placeStartCamera() -> void {
     if (startCamera.empty()) {
         return;
     }
-    if (!autoFrame) {
+    if (!autoFrame && !startCameraOnOpen) {
         LOG_EVENT("Scene", "StartCameraDropped", startCamera).text(std::format("start camera {} dropped: the camera was moved first", startCamera));
         startCamera.clear();
+        return;
+    }
+    // An open's camera is the opened scene's: a snapshot of the scene before may author one at the same path.
+    if (startCameraOnOpen && scene.sceneId() != startCameraScene) {
         return;
     }
     for (const auto& camera : scene.cameras()) {
         if (camera.path == startCamera) {
             cam.place(camera.worldTransform);
             autoFrame = false;
+            startCameraOnOpen = false;
             LOG_EVENT("Scene", "StartCameraPlaced", startCamera)
                 .text(std::format("start camera {} placed at frame {}, {:.0f} ms after start", startCamera, frameCounter, logging::msSinceStart()))
                 .field("frame", (int64_t) frameCounter)

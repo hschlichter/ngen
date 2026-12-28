@@ -1,0 +1,14 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "render",
+            "expect": {
+                "scene.materials": {"eq": 4},
+                "scene.materialsWithTexture": {"eq": 3},
+                "textures[width=32].mips": {"eq": [6, 6, 6]}
+            }
+        },
+        {"screenshot": "front"}
+    ]
+}

@@ -1,0 +1,30 @@
+{
+    "camera": "/Cameras/Corridor",
+    "steps": [
+        {
+            "record": "culling",
+            "expect": {
+                "cascades.drawn": {"eq": [10, 12, 14]},
+                "cascades.culled": {"eq": [4, 2, 0]},
+                "camera.drawn": {"eq": 14}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "scene.shadowMap": {"eq": [2048, 2048]}
+            }
+        },
+        {"screenshot": "corridor"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Side"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "culling",
+            "expect": {
+                "camera.drawn": {"eq": 5},
+                "camera.culled": {"eq": 9}
+            }
+        },
+        {"screenshot": "side"}
+    ]
+}

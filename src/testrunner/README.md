@@ -27,8 +27,8 @@ the records any caller can.
 (`asset.catalog {match: "expect.json"}`), or the named ones (a test's name is its folder's). It needs the asset server running in its working
 directory, as the view does. It logs a line per test and one per check that failed (its path, expected, actual), per known check and per fixed
 one; writes the results to `test-results.json` (or `--output`), every check with its actual value; and writes each test's screenshots and each
-view's output under `.ngen-test/<run>/`. Exit 0 when no test failed or timed out (known checks count as passing), 1 when one did, 2 when the tests
-couldn't run (no asset server, a named test the catalog doesn't list, a view that doesn't start), 3 on a usage error.
+view's output under `.ngen-test/<run>/`. Exit 0 when no test failed or timed out (known checks, and tests known to fail, count as passing), 1 when
+one did, 2 when the tests couldn't run (no asset server, a named test the catalog doesn't list, a view that doesn't start), 3 on a usage error.
 
 A headless view renders at 2560 by 1440, the window's default; occlusion and meshlet counts depend on the size, so each screenshot in the results
 states it, and a host running the tests elsewhere (the editor's hosted view) renders at the same size.
@@ -38,20 +38,24 @@ states it, and a host running the tests elsewhere (the editor's hosted view) ren
 ```json
 {
     "scene": "scene.usda",
+    "camera": "/Cameras/Near",
     "timeLimit": 60,
     "steps": [
-        {"call": "view.camera.use", "params": {"camera": "/Cameras/Near"}},
-        {"call": "view.waitReady"},
         {"record": "lodgroups", "expect": {"groups.alive": {"eq": 5}, "gpu.drawingLevel[0]": {"eq": 1}}},
         {"record": "render", "known": "<the engine problem>", "expect": {"scene.materials": {"eq": 5}}},
-        {"screenshot": "near"}
+        {"screenshot": "near"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Far"}},
+        {"call": "view.waitReady"},
+        {"record": "lodgroups", "expect": {"gpu.drawingLevel[2]": {"eq": 5}}}
     ],
     "log": {"allow": [{"type": "SceneAssetFailed", "count": {"eq": 2}}, {"type": "GrowthBehind", "known": "<the engine problem>"}]}
 }
 ```
 
-- **`scene`**: the scene the test opens, relative to the file; `scene.usda` when left out. **`timeLimit`**: seconds for the whole test, 60 when
-  left out.
+- **`scene`**: the scene the test opens, relative to the file; `scene.usda` when left out. **`camera`**: a camera the scene authors, which the
+  scene opens at (`view.scene.open {scene, camera}`): what streams in first is what it sees, whatever the test before left the camera at.
+  **`timeLimit`**: seconds for the whole test, 60 when left out. **`known`**: the engine problem that keeps the whole test from passing (a
+  scene that never opens): failing or timing out, the test reports *known* and counts as passing; passing, *fixed*.
 - **A call step** sends the method with its params (an object, `{}` when left out) and waits for its answer. Any method of the view: the runner
   knows no feature. A call that fails ends the steps, as the ones after it count on it; the log is still checked.
 - **A check step** reads the record (`introspect.get {name}`) and compares each path's value. Every comparison of a path must hold.
@@ -62,9 +66,13 @@ states it, and a host running the tests elsewhere (the editor's hosted view) ren
 - **A known problem is marked, not left out.** A check (or an allowance) that today's engine fails because of a problem the test scenes plan
   lists has `"known": "<the problem>"` and the correct value: it reports *known* while it fails, and *fixed* once it passes, so the fix is seen.
   A known allowance reports known while the type is logged, fixed once it isn't.
-- **What stays between tests**: the view keeps its camera, selection and settings across scene opens, so a test sets the camera and every
-  setting its values depend on, and resets a setting it changes. Records that count since the view started (`assets`: what the view asked
-  for and received) hold the earlier tests' entries too: check them with `contains`, or through the log, which is the test's own.
+- **What stays between tests**: the view keeps its selection and settings across scene opens (purposes, cvars, and the session's variant
+  selections when the same scene opens again), so a test resets a setting it changes. Records that count since the view started (`assets`: what
+  the view asked for and received) hold the earlier tests' entries too: check them with `contains`, or through the log, which is the test's
+  own. The GPU scene's capacities stay grown, so a growth warning (`GrowthBehind`) is logged by the first test that needs more.
+- **Records after a change**: a step's call answers once its change is in (`view.camera.use` at once, `view.waitReady`, `view.purposes` and
+  `view.variant.set` once the scene is ready again), and the records the GPU writes (`culling`, `lodgroups`, `render`) answer from a frame drawn
+  after the request, so a check holds what the calls before it did.
 
 ### Paths
 
@@ -96,7 +104,7 @@ A path that doesn't resolve fails every comparison but `absent`, and its actual 
 A `TestRun` takes these in order, each call sent once the one before was answered:
 
 1. `log.mark {text: "test <name> started (<n>)"}`: the view logs a `LogMark` event.
-2. `view.scene.open {scene}`, answered when the scene is ready.
+2. `view.scene.open {scene, camera}`, answered when the scene is ready.
 3. Each step: its call, `introspect.get` for a check, `view.screenshot` for a screenshot.
 4. `log.mark {text: "test <name> ended (<n>)"}`.
 5. It waits until the end mark's event has arrived in the log stream, then checks the events between the two marks against `log.allow`.

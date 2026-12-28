@@ -1,7 +1,6 @@
 {
+    "camera": "/Cameras/Near",
     "steps": [
-        {"call": "view.camera.use", "params": {"camera": "/Cameras/Near"}},
-        {"call": "view.waitReady"},
         {
             "record": "lodgroups",
             "expect": {

@@ -1,0 +1,16 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "scene",
+            "expect": {
+                "metersPerUnit": {"eq": 1},
+                "meshInstances": {"eq": 6}
+            }
+        },
+        {"screenshot": "front"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Wide"}},
+        {"call": "view.waitReady"},
+        {"screenshot": "wide"}
+    ]
+}

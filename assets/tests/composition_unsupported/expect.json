@@ -1,0 +1,21 @@
+{
+    "camera": "/Cameras/Overview",
+    "steps": [
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": [
+                    "/World/Ground",
+                    "/World/Plain/Geom",
+                    "/World/InheritsSlot/Inherited",
+                    "/World/SpecializesSlot/Specialized",
+                    "/World/TemplateSlot/Template",
+                    "/World/Offset/Geom",
+                    "/World/Resized/Geom"
+                ]},
+                "scene.instances": {"eq": 7}
+            }
+        },
+        {"screenshot": "overview"}
+    ]
+}

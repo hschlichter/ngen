@@ -287,10 +287,10 @@ auto registerDisplayCommands(RpcRegistry& registry, ConsoleCommands& console, Rp
     console.add("renderdoc-capture", "renderdoc.capture", ConsoleCommands::none);
 
     records.add("culling",
-                "GPU culling's latest readback, per view: instances drawn and culled, meshlets tested and culled by frustum, cone and depth, triangles "
-                "drawn after meshlet culling (instanceTriangles: before it)",
+                "GPU culling's readback of a frame drawn after the request, per view: instances drawn and culled, meshlets tested and culled by "
+                "frustum, cone and depth, triangles drawn after meshlet culling (instanceTriangles: before it) (next frames)",
                 [&view](RpcResponder responder) {
-                    responder.respond(cullingRecord(view));
+                    view.readbackRequests.push_back({.askedAt = view.framesSubmitted, .lodStates = false, .answer = [&view, responder]() mutable { responder.respond(cullingRecord(view)); }});
                 });
     records.add("pipelines", "every pipeline the renderer registered: start-up or first use, state, shaders and their hashes, the last error", [&view](RpcResponder responder) {
         responder.respond(pipelinesRecord(view));

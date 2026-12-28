@@ -1,7 +1,6 @@
 {
+    "camera": "/Cameras/Overview",
     "steps": [
-        {"call": "view.camera.use", "params": {"camera": "/Cameras/Overview"}},
-        {"call": "view.waitReady"},
         {
             "record": "variants",
             "expect": {
@@ -26,7 +25,7 @@
         },
         {
             "record": "render",
-            "known": "BlueSphere's shade is drawn red: displayColor comes from the mesh pack, packed with only the shape variant selected",
+            "known": "`displayColor` isn't composed",
             "expect": {
                 "scene.materials": {"eq": 5}
             }

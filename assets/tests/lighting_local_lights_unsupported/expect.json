@@ -1,0 +1,19 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "scene",
+            "expect": {
+                "lights": {"eq": 1}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "scene.lights": {"eq": 1},
+                "scene.hasSun": {"eq": true}
+            }
+        },
+        {"screenshot": "front"}
+    ]
+}

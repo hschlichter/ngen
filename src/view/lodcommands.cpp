@@ -494,11 +494,12 @@ auto lodTuningJson(const LodTuning& tuning) -> Json {
     return {{"bias", tuning.bias}, {"hysteresis", tuning.hysteresis}, {"blending", tuning.blending}};
 }
 
-auto serviceLodGroupRequests(ViewContext& view) -> bool {
+auto serviceReadbackRequests(ViewContext& view) -> bool {
     // The answers due are taken out before any runs, so an answer may ask for another readback.
     std::vector<std::function<void()>> due;
-    std::erase_if(view.lodGroupRequests, [&](LodGroupRequest& request) {
-        if (view.latestCull.lodFrame > request.askedAt && view.latestCull.lodHasStates) {
+    std::erase_if(view.readbackRequests, [&](ReadbackRequest& request) {
+        bool arrived = request.lodStates ? view.latestCull.lodFrame > request.askedAt && view.latestCull.lodHasStates : view.latestCull.frame > request.askedAt;
+        if (arrived) {
             due.push_back(std::move(request.answer));
             return true;
         }
@@ -507,7 +508,7 @@ auto serviceLodGroupRequests(ViewContext& view) -> bool {
     for (auto& answer : due) {
         answer();
     }
-    return !view.lodGroupRequests.empty();
+    return std::ranges::any_of(view.readbackRequests, [](const ReadbackRequest& request) { return request.lodStates; });
 }
 
 auto registerLodCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRecords& records, ViewContext& view) -> void {
@@ -591,7 +592,7 @@ auto registerLodCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRec
         },
         [&view](const Json& p, RpcResponder responder) {
             auto path = p["path"].get<std::string>();
-            view.lodGroupRequests.push_back({.askedAt = view.latestCull.lodFrame, .answer = [&view, responder, path]() mutable { responder.respond(lodGroupsRecord(view, path)); }});
+            view.readbackRequests.push_back({.askedAt = view.framesSubmitted, .lodStates = true, .answer = [&view, responder, path]() mutable { responder.respond(lodGroupsRecord(view, path)); }});
         });
     registry.add({.name = "view.streaming.reset", .summary = "Zeroes the streaming counters (late switches, root-seconds coarser, loads, reloads, leads, arrivals unwanted), for a run measured from a known start.", .result = "{}"},
                  [&view](const Json&, RpcResponder responder) {
@@ -617,6 +618,6 @@ auto registerLodCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRec
     records.add("lodgroups",
                 "LOD groups: the groups placed and their slots per level, what the GPU picked (levels drawn, fallbacks, forced), and that pick checked against the view's heuristic at the view's camera (next frames)",
                 [&view](RpcResponder responder) {
-                    view.lodGroupRequests.push_back({.askedAt = view.latestCull.lodFrame, .answer = [&view, responder]() mutable { responder.respond(lodGroupsRecord(view, std::nullopt)); }});
+                    view.readbackRequests.push_back({.askedAt = view.framesSubmitted, .lodStates = true, .answer = [&view, responder]() mutable { responder.respond(lodGroupsRecord(view, std::nullopt)); }});
                 });
 }

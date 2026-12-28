@@ -1,0 +1,42 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"contains": ["/World/Ground", "/World/Good/Box", "/World/BadType"]}
+            }
+        },
+        {
+            "record": "render",
+            "known": "A referenced prim's geometry is drawn under a type that overrides it",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": ["/World/Ground", "/World/Good/Box", "/World/BadType"]}
+            }
+        },
+        {
+            "record": "scene",
+            "known": "A referenced prim's geometry is drawn under a type that overrides it",
+            "expect": {
+                "meshInstances": {"eq": 3}
+            }
+        },
+        {
+            "record": "assets",
+            "expect": {
+                "assets[state=failed].id": {"contains": [
+                    "assets/tests/broken_scene/missing_layer.usda",
+                    "assets/tests/broken_scene/missing.usda",
+                    "assets/tests/broken_scene/missing_payload.usda"
+                ]}
+            }
+        },
+        {"screenshot": "front"}
+    ],
+    "log": {
+        "allow": [
+            {"type": "CompositionMessage", "count": {"eq": 1}},
+            {"type": "SceneAssetFailed", "count": {"eq": 3}}
+        ]
+    }
+}

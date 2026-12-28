@@ -22,8 +22,8 @@ public:
     virtual ~TestLink() = default;
     // Calls a method of the view.
     virtual auto call(const std::string& method, const nlohmann::json& params, Answered answered) -> void = 0;
-    // Opens a scene in the view, answered when it is ready.
-    virtual auto openScene(const std::string& sceneId, Answered answered) -> void = 0;
+    // Opens a scene in the view, at a camera it authors unless `camera` is empty, answered when it is ready.
+    virtual auto openScene(const std::string& sceneId, const std::string& camera, Answered answered) -> void = 0;
     // The view's log events received since the last take, in seq order, as log.events gives them ({seq, severity, type, text, …}).
     virtual auto takeLog() -> std::vector<nlohmann::json> = 0;
 };
@@ -54,6 +54,7 @@ struct TestResult {
     std::string scene;
     State state = State::Running;
     std::string error; // why it stopped before its last step: a call that failed, its time limit
+    std::string known; // the test's known problem (TestCase::known): a test that fails or times out with one counts as passing
     std::vector<CheckResult> checks;
     nlohmann::json screenshots = nlohmann::json::array(); // the files written: {path, width, height}, the size the view rendered at
     double ms = 0.0;

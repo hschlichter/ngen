@@ -1,0 +1,22 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "culling",
+            "expect": {
+                "sceneTriangles": {"eq": 170},
+                "camera.drawn": {"eq": 8}
+            }
+        },
+        {"screenshot": "front"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Back"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "culling",
+            "expect": {
+                "camera.drawn": {"eq": 8}
+            }
+        },
+        {"screenshot": "back"}
+    ]
+}

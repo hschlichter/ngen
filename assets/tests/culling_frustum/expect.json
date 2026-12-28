@@ -1,0 +1,26 @@
+{
+    "camera": "/Cameras/Centre",
+    "steps": [
+        {
+            "record": "culling",
+            "expect": {
+                "instances": {"eq": 37},
+                "camera.drawn": {"eq": 8},
+                "camera.culled": {"eq": 29},
+                "camera.occluded": {"eq": 0}
+            }
+        },
+        {"screenshot": "centre"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Outside"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "culling",
+            "expect": {
+                "camera.drawn": {"eq": 37},
+                "camera.culled": {"eq": 0},
+                "camera.occluded": {"eq": 0}
+            }
+        },
+        {"screenshot": "outside"}
+    ]
+}

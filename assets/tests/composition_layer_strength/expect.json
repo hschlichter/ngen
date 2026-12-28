@@ -1,7 +1,6 @@
 {
+    "camera": "/Cameras/Overview",
     "steps": [
-        {"call": "view.camera.use", "params": {"camera": "/Cameras/Overview"}},
-        {"call": "view.waitReady"},
         {
             "record": "scene",
             "expect": {
