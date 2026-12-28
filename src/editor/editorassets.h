@@ -146,6 +146,8 @@ public:
     auto call(const std::string& method, const nlohmann::json& params, std::function<void(const Answer& answer)> answered) -> bool;
     // The asset.catalog.changed notifications received since the last take, oldest first.
     auto takeCatalogChanges() -> std::vector<nlohmann::json>;
+    // Counts the asset.catalog.changed notifications received: for a reader that only asks again when it moves (the Tests pane).
+    auto catalogChanges() const -> uint64_t;
     // Counts the connections made: at a new one the catalog is read afresh, maybe another server's.
     auto connections() const -> uint64_t;
     auto connected() const -> bool;
@@ -194,6 +196,7 @@ private:
     std::vector<nlohmann::json> pendingCatalog;        // asset.catalog.changed's params
     std::vector<std::function<void()>> pendingAnswers; // call()'s answers, each its callback bound to the answer
     uint64_t connectionCount = 0;
+    uint64_t catalogChangeCount = 0;
     nlohmann::json pendingRecord;
     bool pendingReset = false;
     std::unordered_map<std::string, Failure> failures; // by call: a record's name, "cache page" or "cache entry"

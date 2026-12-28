@@ -1,10 +1,12 @@
 #pragma once
 
 #include "childprocess.h"
+#include "rpcprotocol.h"
 #include "sharedframes.h"
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -15,7 +17,8 @@ class EditorViews;
 
 // The view the 3D View pane hosts, as a process (src/editor/README.md): it starts ngen-view with the frames they share (--host), reads the
 // view's end from its pidfd, finds the view's endpoint by its pid in the discovery files and has EditorViews connect to it and subscribe.
-// A scene the editor opens is opened in the running view (view.scene.open), which keeps its process. Nothing here waits for the view.
+// A scene the editor opens is opened in the running view (view.scene.open, sent from open() alone), which keeps its process. Nothing here
+// waits for the view.
 class ViewProcess {
 public:
     enum class State : uint8_t {
@@ -38,11 +41,22 @@ public:
     auto operator=(const ViewProcess&) -> ViewProcess& = delete;
     ~ViewProcess();
 
-    // Once a frame: the view's end, its endpoint found and connected to, a scene the editor opened (the running view opens it, a view not
-    // attached yet restarts with it), and a start when one is wanted. `camera` is the one a new view starts with (--camera).
-    auto update(EditorViews& views, const std::string& scene, const std::optional<std::string>& camera) -> void;
-    // A new view, stopping the one there is: it's asked to quit (view.quit, or SIGTERM before it attached), and killed if it hasn't ended
-    // 2 s later.
+    // Once a frame: the view's end, its endpoint found and connected to, a scene the editor opened (open(), with no camera), and a start when
+    // one is wanted. `opened` counts the editor's opens (EditorSession::openRevision): a new count is an open, the same scene again among
+    // them. `camera` is the one a new view starts with (--camera).
+    auto update(EditorViews& views, const std::string& scene, uint64_t opened, const std::optional<std::string>& camera) -> void;
+    // The view's answer to an open: its result, or the error's message.
+    using Answer = std::function<void(const rpc::Json& result, const std::string& error)>;
+    // Opens the editor's scene in the view (view.scene.open; the empty scene is view.scene.close), at the camera the scene authors at
+    // `camera` unless it is empty. The running view opens it and `answered` gets its answer once the scene is ready, on the endpoint's I/O
+    // thread. A view not attached yet restarts with the scene, and a stopped one starts with it; `answered` is then told so at once.
+    // `opened` is the editor's open this is (as update's), so update() doesn't open it again.
+    auto open(EditorViews& views, const std::string& scene, uint64_t opened, const std::string& camera, Answer answered) -> void;
+    // After restart(): the new view starts with no scene, until the next open, Reconnect or restart: after a test whose scene the view hung
+    // on. The editor's scene stays.
+    auto forgetScene() -> void;
+    // A new view with the editor's scene, stopping the one there is: it's asked to quit (view.quit, or SIGTERM before it attached), and
+    // killed if it hasn't ended 2 s later.
     auto restart(EditorViews& views) -> void;
     // Stops the view there is, as restart does, and starts none until restart: the pane is disconnected.
     auto stop(EditorViews& views) -> void;
@@ -88,7 +102,9 @@ private:
     uint64_t generation = 0;
     State current = State::Stopped;
     bool wantView = true;
-    std::string viewScene;
+    std::string editorScene;   // the editor's scene as update() or open() last had it
+    uint64_t editorOpened = 0; // the editor's open it is
+    std::string viewScene;     // the scene the view was asked to open, or starts with
     std::string exit;
     std::string output;
     std::string error;

@@ -1,6 +1,7 @@
 # Plan: editor tests
 
-**Status. Draft.**
+**Status. Landed.** Built on the `editor-tests` branch, from `test-runner-impl`; decisions 4 to 8 were made while building it. Recorded in
+[ADR 116](adr/0116_the_editor_runs_tests_in_its_hosted_view_opening_each_scene.md).
 
 The last of four plans for automated tests, on the `test-runner` branch: the editor lists the test scenes' tests and runs them through its
 hosted view, with the runner of [plan_test_runner.md](plan_test_runner.md), the scene switching of
@@ -44,6 +45,25 @@ Locked with Henrik on 2026-12-27: the editor opens the test's scene (the stage a
 3. **The scene open after a run is the last test's.** Rejected: opening the scene before the run again (it was closed with nothing pending, and
    a user who ran tests is looking at them).
 
+Decided while building it, on 2026-12-28:
+
+4. **`composition_layer_strength` checks its layers with `contains`** (Henrik's call). Through the edits layer the view's `scene.layerStack`
+   starts with `.ngen-editor/edits/…`, so `eq` failed in the editor and passed in ngen-test; every other check is the same either way, as a
+   scene with edits is refused. The order the layers compose in is still checked by what composes (the strong layer's variant, the prims it
+   keeps). Rejected: an `endsWith` comparison (one more comparison for one check); the view opening the scene without its edits layer for a run
+   (the plan's decision 1 rejects it).
+5. **The link calls over a connection of its own** (`RpcTestLink`, as ngen-test's), not `EditorViews`': the view's log comes with it, and
+   nothing in `EditorViews` routes a stream it has no other use for. The open goes through the editor: `ViewProcess::open` is now the one place
+   the view is asked to open a scene, with a camera for a test's open, so the editor's own open and the test's never both go.
+6. **A test that times out, ends the view, or is stopped before its scene is ready has the view started again with no scene**
+   (`ViewPane::restartWithoutScene`): `broken_outside_reference` hangs the view's scene thread in its composer, so a view started again with the
+   editor's scene, as Reconnect does, hung again. The editor keeps its scene; the view's `scene` is empty until the next open (the same scene
+   again among them, counted by `EditorSession::openRevision`) or Reconnect.
+7. **A run doesn't start while the scene open has layers not saved** (autosave off): opening a test's scene would drop them. Rejected: saving
+   them for the user.
+8. **A refusal is a test's verdict** (`refused`, its error naming the scene and how many opinions), not a failure; a stopped test is `stopped`.
+   The pane's selection and details are reachable as the other panes' are (`tests.view`).
+
 ## Steps
 
 1. **`EditorTests`** (`src/editor/editortests.h/.cpp`): lists the tests from the asset catalog (through `EditorAssets`' connection), holds their last
@@ -61,8 +81,12 @@ Locked with Henrik on 2026-12-27: the editor opens the test's scene (the stage a
 
 - Record `tests`: each test's name, state (idle, queued, running, passed, failed, known, timed out), checks failed and known, last run time; the
   run's queue and the size it runs at.
-- Methods and console as in step 4; the topic `tests.changed` when a result comes in.
+- Methods and console as in step 4, and `tests.view {select?, details?, detailsHeight?}` (`tests-view`) for the pane's selection and details; the
+  topic `tests.changed` when a test's state changes and when a run starts and ends.
 - The Tests pane.
+- Built: the states are also fixed, stopped and refused; the record has each test's fixed count, `finishedNs` and error, and the run's
+  `waitingFor`, view pid and counts. Events in the editor's log, category `Test`, as ngen-test's (`logTestResult`), and `TestsListed`,
+  `TestStopped`, `TestRefused`, `ViewRestarted`; the zone `TestsUpdate`, the background job `TestScreenshotRead`.
 
 ## Verification
 
@@ -73,6 +97,22 @@ Locked with Henrik on 2026-12-27: the editor opens the test's scene (the stage a
 - Stop during Run all ends the current test as stopped and runs no more.
 - `tests.run` from `ngen-cli introspect call` runs, and the `tests` record shows the result; the pane shows the same.
 - The view's size during the run is the runner's and the pane's after.
+
+## Results
+
+Run in the editor offscreen (`SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=software`, `--validation`), in the repository root:
+
+- Run all: 33 tests, 32 passed and `broken_outside_reference` known (timed out at 20 s), in 66 to 71 s, the same verdicts as `ngen-test`; the
+  view kept its pid through the run but for one start after the timeout (`viewpane` record: `starts` 2), and the pane's size after.
+- With an opinion in `editor_sandbox`'s edits layer (`prim.setVisible`), its run is refused: "assets/tests/editor_sandbox/scene.usda's edits layer
+  holds 1 opinion: Apply or Discard them in the Changes pane before its test runs". After `scene.discard` it passes. An edit in the scene open
+  before a run is in its edits layer after it.
+- With autosave off and an edit not saved, `tests.run` is refused naming the layer.
+- `tests.stop` during Run all, while `broken_outside_reference` composed: it ends as `stopped`, no other test runs, the view is started again with
+  no scene, and the next run's first test passes in 3 s.
+- `tests.run` and `tests.result` from `ngen-cli introspect call`, the `tests` record and the pane agree; the details show a test's checks and its
+  screenshots, this run's beside the run before's.
+- `ngen-test` after its log lines moved into the library (`logTestResult`): the same lines and results.
 
 ## Deferred / follow-ups
 

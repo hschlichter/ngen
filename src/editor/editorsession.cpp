@@ -111,6 +111,7 @@ auto EditorSession::open(const std::string& asked) -> std::optional<std::string>
     scene = path;
     edits = editsPath;
     viewScene = edits.empty() ? path : edits;
+    openedRevision++;
     pendingFound.clear();
     pendingStaleCount = 0;
     isOpening = true;

@@ -22,6 +22,7 @@ class Shell;
 }
 
 class EditorSession;
+class EditorTests;
 class EditorViews;
 class ViewControls;
 class ViewPane;
@@ -33,15 +34,16 @@ class ViewPane;
 // (the edits layer's opinions not applied, Apply, Discard), Layers (the layer stack: edit target, dirty, save; and the assets an attribute edit
 // wrote to), History (the edits, undone ones greyed), LOD and
 // Streaming (the scene's heuristics, their thresholds and radii edited), Camera (the hosted view's camera and the scene's cameras), Assets (the
-// asset server: packing, requests, cache, log) and Asset Browser (the asset catalog as a tree, a file's facts, Open for a USD layer). Every edit goes through EditorSession, as the RPC methods' do.
+// asset server: packing, requests, cache, log), Asset Browser (the asset catalog as a tree, a file's facts, Open for a USD layer) and Tests (EditorTests:
+// the engine's tests, run in the hosted view). Every edit goes through EditorSession, as the RPC methods' do.
 //
 // The panes read the stage only when it changed (EditorStage::revision) or the selection did, and keep what they read: a frame with nothing
 // changed reads nothing from USD, and while the stage is busy (opening, loading) they draw what they kept, disabled, under a line saying what
 // runs.
 class EditorPanes {
 public:
-    auto declare(appshell::Shell& shell, EditorAssets& assets, EditorConsole& console) -> void;
-    auto draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console, const EditorProcesses& processes) -> void;
+    auto declare(appshell::Shell& shell, EditorAssets& assets, EditorConsole& console, EditorTests& tests) -> void;
+    auto draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console, const EditorProcesses& processes, EditorTests& tests) -> void;
     // What the panes want read this frame: whether the Assets pane shows the asset server's cache (its Cache tab, or a selected asset's
     // details), and whether the Camera pane is open.
     auto assetsCacheWanted(const EditorAssets& assets) const -> EditorAssets::CacheWanted;
@@ -109,6 +111,7 @@ private:
     bool assetBrowserOpen = false;
     AssetBrowser browser;
     bool processesOpen = false;
+    bool testsOpen = false;
     bool consoleOpen = false;
     bool quit = false;
     // The transform fields while a drag in them is under way; authored when the field is let go.

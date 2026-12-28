@@ -130,6 +130,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [113](0113_viewpoints_are_camera_prims_the_editor_authors.md) | 2026-12-27 | Viewpoints are `Camera` prims the editor authors (`camera.add`, `camera.remove`, `/Cameras` at the root); camera bookmarks are gone | Accepted |
 | [114](0114_asset_catalog_in_the_asset_server_usd_facts_read_not_packed.md) | 2026-12-28 | The asset server keeps a live asset catalog of the roots `pack.cpp` names, with USD layers' facts `ngen-scanner-usd` reads without packing; the editor's Asset Browser opens a USD layer as the scene | Accepted |
 | [115](0115_tests_are_expect_json_run_through_a_view_s_methods_and_records.md) | 2026-12-28 | A test is an `expect.json` beside a test scene (steps as method calls, record paths with comparisons, allowed warnings, known problems marked), run by `ngen-test` in one view through the methods and records any caller uses: `log.mark`, `view.scene.open {camera}`, the `culling` record from a frame after the request | Accepted |
+| [116](0116_the_editor_runs_tests_in_its_hosted_view_opening_each_scene.md) | 2026-12-28 | The editor runs the tests in its hosted view (Tests pane, `tests.*`), each test opening its scene in the editor through its edits layer at the test's camera; a scene with edits refused; the view started again with no scene after a hang | Accepted |
 
 ## By area
 
@@ -137,7 +138,7 @@ locked; **Superseded by N** — replaced, kept as a record.
 - **RHI:** 2, 19, 20, 21, 25, 64, 100
 - **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79
 - **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88, 98, 101, 102, 103, 104, 105, 106
-- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 107, 108, 109, 110, 111, 112, 114, 115
+- **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 107, 108, 109, 110, 111, 112, 114, 115, 116
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73, 113
 - **Observability, configuration and layering:** 10, 23, 24, 31, 46, 47, 48, 62, 63, 74, 75, 76, 78, 81, 82, 83, 84, 85
 

@@ -149,6 +149,10 @@ public:
     auto rpcPort() const -> uint16_t {
         return endpoint.port();
     }
+    // Sends a topic's notification to the connections subscribed to it (rpc.subscribe): a tool's own topics (the editor's tests.changed).
+    auto publish(const std::string& topic, const rpc::Json& params) -> size_t {
+        return endpoint.publish(topic, params);
+    }
     // Textures a tool fills from the CPU (WindowBackend::createTexture), while the window runs; the backend frees those left when it stops.
     auto createTexture(uint32_t width, uint32_t height) -> ImTextureID;
     auto updateTexture(ImTextureID texture, const void* pixels, uint32_t pitch) -> bool;

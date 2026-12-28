@@ -814,7 +814,7 @@ auto main(int argc, char** argv) -> int {
                 "src/editor",
                 "external/glm",
             })
-            .include({"external/openusd_build/include", "src/asset/pack/usd"})
+            .include({"external/openusd_build/include", "src/asset/pack/usd", "external/stb"})
             .warning_off("deprecated-declarations")
             .for_source("src/editor/editorstage.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
             .for_source("src/editor/usddiagnostics.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
@@ -822,6 +822,7 @@ auto main(int argc, char** argv) -> int {
             .link(sharedframes)
             .link(procstat)
             .link(process)
+            .link(testrunner)
             .link(jobs)
             .link(rpc)
             .link(rpccore)
@@ -838,6 +839,7 @@ auto main(int argc, char** argv) -> int {
             .link(sharedframes)
             .link(procstat)
             .link(process)
+            .link(testrunner)
             .link(jobs)
             .link(profileRpc)
             .link(session)

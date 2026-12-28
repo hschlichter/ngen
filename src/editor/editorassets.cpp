@@ -87,6 +87,7 @@ EditorAssets::EditorAssets() {
             pendingSteps.push_back(message["params"]);
         } else if (method == "asset.catalog.changed") {
             pendingCatalog.push_back(message["params"]);
+            catalogChangeCount++;
         }
     });
     rpc.setConnectionHandler([this](RpcServer::ConnectionId lost, const std::optional<RpcClosed>& closed) {
@@ -678,6 +679,11 @@ auto EditorAssets::takeCatalogChanges() -> std::vector<nlohmann::json> {
     std::vector<nlohmann::json> taken;
     taken.swap(pendingCatalog);
     return taken;
+}
+
+auto EditorAssets::catalogChanges() const -> uint64_t {
+    std::lock_guard lock(mutex);
+    return catalogChangeCount;
 }
 
 auto EditorAssets::connections() const -> uint64_t {
