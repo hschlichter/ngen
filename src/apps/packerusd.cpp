@@ -4,6 +4,7 @@
 #include "packer.h"
 #include "profile.h"
 #include "scenepack.h"
+#include "usdlayer.h"
 #include "usdpacker.h"
 
 #include <cstdio>
@@ -11,19 +12,6 @@
 #include <format>
 #include <fstream>
 #include <print>
-
-namespace {
-
-// Ends the process once its files are written. OpenUSD destroys a stage's data on worker threads after the stage is gone; returning
-// from main runs static destructors while those tasks may still run, which now and then aborts ("pure virtual method called") after
-// the pack succeeded. Leaving with _Exit skips that teardown.
-[[noreturn]] auto finish(int code) -> void {
-    std::fflush(stdout);
-    std::fflush(stderr);
-    std::_Exit(code);
-}
-
-} // namespace
 
 auto main(int argc, char** argv) -> int {
     // A packer runs for milliseconds: Tracy only when NGEN_TRACY=1 asks (its start-up alone takes 200 ms).
@@ -39,7 +27,7 @@ auto main(int argc, char** argv) -> int {
     auto result = packUsdFile(args->asset, args->source);
     if (!result.error.empty()) {
         std::println(stderr, "{}", result.error);
-        finish(1);
+        exitWithoutUsdTeardown(1);
     }
 
     clearSubAssets(args->out);
@@ -56,21 +44,21 @@ auto main(int argc, char** argv) -> int {
     };
     for (const auto& [primPath, mesh] : result.meshes) {
         if (!writeSubAsset(primPath, writeMeshPack(mesh))) {
-            finish(1);
+            exitWithoutUsdTeardown(1);
         }
     }
     for (const auto& [primPath, material] : result.materials) {
         if (!writeSubAsset(primPath, writeMaterialPack(material))) {
-            finish(1);
+            exitWithoutUsdTeardown(1);
         }
     }
     if (auto listed = writeSubAssets(args->out, outputs); !listed) {
         std::println(stderr, "{}", listed.error());
-        finish(1);
+        exitWithoutUsdTeardown(1);
     }
     if (auto written = writePackerFile(args->out, writeLayerPack(result.layer)); !written) {
         std::println(stderr, "{}", written.error());
-        finish(1);
+        exitWithoutUsdTeardown(1);
     }
 
     // The file is the only input: nothing from another file is read.
@@ -79,7 +67,7 @@ auto main(int argc, char** argv) -> int {
     depfile.close();
     if (!depfile) {
         std::println(stderr, "cannot write {}", args->depfile);
-        finish(1);
+        exitWithoutUsdTeardown(1);
     }
 
     // Warnings on stdout: the asset server shows them in its log; the pack keeps them too.
@@ -90,5 +78,5 @@ auto main(int argc, char** argv) -> int {
             std::println("{}: {}", warning.path, warning.text);
         }
     }
-    finish(0);
+    exitWithoutUsdTeardown(0);
 }

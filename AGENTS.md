@@ -172,7 +172,9 @@ says "Supersedes N" under its status, in place of the skill's "Replaces ADR N �
 - `src/asset/` — the asset system: `ngen-asset-server` (`server/`), `AssetClient`, and packing (`pack/`: the rule type and what every packer
   shares). Assets are the system, packing is the process that makes an asset engine-ready. Asset ids, the server, its cache, the stream, `pack.cpp`
   rules and the packer contract in `src/asset/README.md`. Packers are programs in `src/apps/packer<type>.cpp`; their rules are in the root
-  `pack.cpp`. The asset system uses nothing from `src/build/`.
+  `pack.cpp`. The asset scanner in the server (`server/assetscanner.*`) keeps the asset catalog, every file under the roots `pack.cpp` names,
+  with each USD layer's facts read by `ngen-scanner-usd` (`scan/`, `src/apps/scannerusd.cpp`); it packs nothing. The asset system uses
+  nothing from `src/build/`.
 - `src/apps/` — every program's `main`, one file per program named after it without `ngen-` or dashes (`view.cpp` for `ngen-view`, `cli.cpp`
   for `ngen-cli`). Entry points stay thin: argument parsing, wiring and the loop; reusable logic goes into a library. Exceptions: `ngen-build`
   and its helpers keep their mains in `src/build/`, and the RHI examples stay in `src/rhi/examples/`.

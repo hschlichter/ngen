@@ -1,7 +1,9 @@
 #include "assetserver.h"
 
 #include "assethash.h"
+#include "globmatch.h"
 #include "packer.h"
+#include "pageparams.h"
 #include "profile.h"
 #include "profilecommands.h"
 #include "rpcdiscovery.h"
@@ -34,32 +36,6 @@ auto jobKey(const PackRule& rule) -> uint64_t {
     return hash;
 }
 
-// Whether `text` matches `pattern`, where '*' matches any run of characters (slashes too).
-auto globMatch(std::string_view pattern, std::string_view text) -> bool {
-    size_t p = 0;
-    size_t t = 0;
-    size_t starAt = std::string_view::npos;
-    size_t starText = 0;
-    while (t < text.size()) {
-        if (p < pattern.size() && pattern[p] == '*') {
-            starAt = p++;
-            starText = t;
-        } else if (p < pattern.size() && pattern[p] == text[t]) {
-            p++;
-            t++;
-        } else if (starAt != std::string_view::npos) {
-            p = starAt + 1;
-            t = ++starText;
-        } else {
-            return false;
-        }
-    }
-    while (p < pattern.size() && pattern[p] == '*') {
-        p++;
-    }
-    return p == pattern.size();
-}
-
 // An asset id is a relative path below the server's directory, with no ".." segment.
 auto validId(const std::string& id) -> bool {
     if (id.empty()) {
@@ -90,22 +66,6 @@ auto readBytes(const std::string& path) -> std::optional<std::vector<std::byte>>
         return std::nullopt;
     }
     return bytes;
-}
-
-auto splitLines(const std::string& text) -> std::vector<std::string> {
-    std::vector<std::string> lines;
-    size_t start = 0;
-    while (start < text.size()) {
-        auto end = text.find('\n', start);
-        if (end == std::string::npos) {
-            end = text.size();
-        }
-        if (end > start) {
-            lines.push_back(text.substr(start, end - start));
-        }
-        start = end + 1;
-    }
-    return lines;
 }
 
 } // namespace
@@ -145,6 +105,20 @@ auto AssetServer::start(const Options& startOptions) -> std::expected<void, std:
     logLine("watching the sources of what clients receive, {}", options.pollOnly ? "polled once a second" : "through inotify");
     logStream = std::make_unique<logging::LogStream>(rpc, std::format("asset:{}", getpid()));
     topics = std::make_unique<RpcTopics>(rpc);
+    scanner.start(
+        AssetScanner::Options{
+            .program = options.binDirectory / "ngen-scanner-usd",
+            .roots = scanRoots(options.config),
+            .pollOnly = options.pollOnly,
+            .typeOf =
+                [this](const std::string& extension) {
+                    auto it = ruleByExtension.find(extension);
+                    return it == ruleByExtension.end() ? std::string("none") : rules[it->second].name;
+                },
+            // ngen-scanner-usd is listed in the status record beside the packers, though it packs nothing.
+            .run = [this](const std::vector<std::string>& argv, const std::string& asset, const std::function<void(int pid)>& started) { return runListed(argv, asset, "ngen-scanner-usd", started); },
+        },
+        [this](const rpc::Json& params) { topics->publish("asset.catalog.changed", params); });
     rpc.setRequestHandler([this](RpcServer::ConnectionId connection, const rpc::Json& message, std::vector<std::byte>) {
         onMessage(connection, message);
     });
@@ -198,7 +172,8 @@ auto AssetServer::start(const Options& startOptions) -> std::expected<void, std:
 }
 
 auto AssetServer::stop() -> void {
-    // First: the watcher's thread sends notices through rpc.
+    // First: the watchers' threads and the scanner's send notices through rpc.
+    scanner.stop();
     watcher.stop();
     if (logStream) {
         logStream->finish(std::chrono::seconds(1));
@@ -275,7 +250,7 @@ auto AssetServer::onMessage(RpcServer::ConnectionId connection, const rpc::Json&
             logLine("test aid: answers for {} are no longer held", pattern);
         }
         responder.respond(rpc::Json::object());
-    } else if (method == "asset.cache" || method == "introspect.plot" || method == "introspect.profile" || method == "introspect.list" || method == "introspect.get") {
+    } else if (method == "asset.cache" || method == "asset.catalog" || method == "asset.catalog.dir" || method == "asset.catalog.entry" || method == "introspect.plot" || method == "introspect.profile" || method == "introspect.list" || method == "introspect.get") {
         {
             std::lock_guard lock(callMutex);
             calls.push_back([this, method, params, responder] { answerCall(method, params, responder); });
@@ -320,6 +295,20 @@ auto AssetServer::answerCall(const std::string& method, const rpc::Json& params,
     PROFILE_ZONE_DETAIL("AnswerCall", Io);
     if (method == "asset.cache") {
         auto result = cachePage(params);
+        if (!result) {
+            responder.fail(rpc::invalidParams, result.error());
+            return;
+        }
+        responder.respond(*result);
+    } else if (method == "asset.catalog" || method == "asset.catalog.dir" || method == "asset.catalog.entry") {
+        std::expected<rpc::Json, std::string> result;
+        if (method == "asset.catalog") {
+            result = scanner.page(params);
+        } else if (method == "asset.catalog.dir") {
+            result = scanner.directory(params);
+        } else {
+            result = scanner.entry(params);
+        }
         if (!result) {
             responder.fail(rpc::invalidParams, result.error());
             return;
@@ -388,7 +377,7 @@ auto AssetServer::onAssetRequest(RpcServer::ConnectionId connection, const rpc::
 
 auto AssetServer::addRecords() -> void {
     profile::registerProfileRecords(records);
-    records.add("status", "pid, variant, directory, clients connected, pack tasks running and queued, packer runs and their CPU time, the packer processes running now (pid, asset, packer, ms), the calls answered on the calls thread and queued for it, and the RPC server's counts (rpc: messages too large to send, connections closed by why)", [this](RpcResponder responder) {
+    records.add("status", "pid, variant, directory, clients connected, pack tasks running and queued, packer runs and their CPU time, the processes it runs now, packers and the asset scanner's ngen-scanner-usd (pid, asset, packer, ms), the USD files the catalog has still to read (catalogUsdLeft), the calls answered on the calls thread and queued for it, and the RPC server's counts (rpc: messages too large to send, connections closed by why)", [this](RpcResponder responder) {
         responder.respond(status());
     });
     records.add("rules", "the pack rules from pack.cpp: extensions, packer, parameters, version", [this](RpcResponder responder) {
@@ -397,6 +386,13 @@ auto AssetServer::addRecords() -> void {
     records.add("cache", "the cache in numbers: its directory, records (one per packed file), sub-assets, the packed files' bytes, the records by packer and its generation; asset.cache gives the entries, by id or a page at a time", [this](RpcResponder responder) {
         responder.respond(cacheRecord());
     });
+    records.add("catalog",
+                "the asset catalog: the roots and excludes from pack.cpp and those refused, files by type (a pack rule's name or none), USD files read, waiting "
+                "and failed, ngen-scanner-usd's runs and their time, the walk at start, the generation, the directories watched and polled, and the files "
+                "added, removed and changed since; asset.catalog, asset.catalog.dir and asset.catalog.entry give the entries",
+                [this](RpcResponder responder) {
+                    responder.respond(scanner.record());
+                });
     records.add("requests", "asset requests in flight, and the most recent finished ones", [this](RpcResponder responder) {
         responder.respond(requestsRecord());
     });
@@ -503,6 +499,25 @@ auto AssetServer::delaysJson() -> rpc::Json {
     return list;
 }
 
+auto AssetServer::runListed(const std::vector<std::string>& argv, const std::string& asset, const std::string& program, const std::function<void(int pid)>& started) -> ProcessResult {
+    int childPid = 0;
+    auto result = runProcess(argv, [&](int pid) {
+        childPid = pid;
+        {
+            std::lock_guard lock(packersMutex);
+            runningPackers.push_back({.pid = pid, .asset = asset, .packer = program, .started = std::chrono::steady_clock::now()});
+        }
+        if (started) {
+            started(pid);
+        }
+    });
+    if (childPid != 0) {
+        std::lock_guard lock(packersMutex);
+        std::erase_if(runningPackers, [&](const RunningPacker& packer) { return packer.pid == childPid; });
+    }
+    return result;
+}
+
 auto AssetServer::status() -> rpc::Json {
     auto packers = rpc::Json::array();
     {
@@ -544,6 +559,7 @@ auto AssetServer::status() -> rpc::Json {
         {"packerRuns", packerRuns.load()},
         {"packerCpuMs", (double) packerCpuUs.load() / 1000.0},
         {"packers", packers},
+        {"catalogUsdLeft", scanner.usdLeft()},
         {"watchedDirectories", watcher.watchedDirectories()},
         {"polledDirectories", watcher.polledDirectories()},
         {"changeNotices", noticesSent.load()},
@@ -667,8 +683,6 @@ auto AssetServer::cacheRecord() -> rpc::Json {
 }
 
 auto AssetServer::cachePage(const rpc::Json& params) -> std::expected<rpc::Json, std::string> {
-    constexpr size_t defaultLimit = 500;
-    constexpr size_t mostLimit = 5000;
     if (!params.is_object()) {
         return std::unexpected("asset.cache takes an object: {ids} or {text, offset, limit}, and since");
     }
@@ -689,8 +703,8 @@ auto AssetServer::cachePage(const rpc::Json& params) -> std::expected<rpc::Json,
             }
             ids.push_back(value.get<std::string>());
         }
-        if (ids.size() > mostLimit) {
-            return std::unexpected(std::format("asset.cache answers at most {} ids at once", mostLimit));
+        if (ids.size() > mostPageLimit) {
+            return std::unexpected(std::format("asset.cache answers at most {} ids at once", mostPageLimit));
         }
         for (const auto& [id, record] : cache.lookup(ids)) {
             entries.push_back(cacheEntryJson(id, record, true));
@@ -700,15 +714,12 @@ auto AssetServer::cachePage(const rpc::Json& params) -> std::expected<rpc::Json,
     if (params.contains("text") && !params["text"].is_string()) {
         return std::unexpected("asset.cache's \"text\" is a string");
     }
-    for (const char* name : {"offset", "limit"}) {
-        if (params.contains(name) && !params[name].is_number_unsigned()) {
-            return std::unexpected(std::format("asset.cache's \"{}\" is a number, 0 or more", name));
-        }
+    auto range = pageRange(params, "asset.cache");
+    if (!range) {
+        return std::unexpected(range.error());
     }
     auto text = params.value("text", std::string());
-    auto offset = params.value("offset", (size_t) 0);
-    auto limit = std::min(params.value("limit", defaultLimit), mostLimit);
-    auto page = cache.page(text, offset, limit);
+    auto page = cache.page(text, range->offset, range->limit);
     // Without their sub-assets: a layer of a large world has thousands, and a page lists files.
     for (const auto& [id, record] : page.records) {
         entries.push_back(cacheEntryJson(id, record, false));
@@ -718,8 +729,8 @@ auto AssetServer::cachePage(const rpc::Json& params) -> std::expected<rpc::Json,
         {"generation", page.generation},
         {"total", page.total},
         {"matched", page.matched},
-        {"offset", offset},
-        {"limit", limit},
+        {"offset", range->offset},
+        {"limit", range->limit},
         {"entries", entries},
     };
 }
@@ -960,17 +971,9 @@ auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, ui
     ProcessResult result;
     int childPid = 0;
     {
-        // The packer is a child process: this thread waits for it. It is listed in the status record while it runs.
+        // The packer is a child process: this thread waits for it.
         PROFILE_ZONE("PackerRun", Wait);
-        result = runProcess(argv, [&](int pid) {
-            childPid = pid;
-            std::lock_guard lock(packersMutex);
-            runningPackers.push_back({.pid = pid, .asset = primary, .packer = rule.packer, .started = started});
-        });
-    }
-    if (childPid != 0) {
-        std::lock_guard lock(packersMutex);
-        std::erase_if(runningPackers, [&](const RunningPacker& packer) { return packer.pid == childPid; });
+        result = runListed(argv, primary, rule.packer, [&](int pid) { childPid = pid; });
     }
     packerCpuUs += (uint64_t) (result.cpuMs * 1000.0);
     outcome.ranPacker = childPid != 0;

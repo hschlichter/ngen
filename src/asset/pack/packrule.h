@@ -21,3 +21,12 @@ struct PackRule {
 
 // The project's pack rules for one configuration ("debug", "release", …). Defined in the root pack.cpp.
 auto packRules(const std::string& config) -> std::vector<PackRule>;
+
+// The directories the asset scanner lists into the asset catalog, relative to the asset server's working directory, and the paths under
+// them it leaves out (a directory or a file, relative to the same directory). Defined in the root pack.cpp; no roots, no catalog.
+struct ScanRoots {
+    std::vector<std::string> roots;
+    std::vector<std::string> exclude;
+};
+
+auto scanRoots(const std::string& config) -> ScanRoots;

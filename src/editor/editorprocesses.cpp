@@ -76,7 +76,7 @@ auto EditorProcesses::update(const ViewProcess* view, const EditorAssets& assets
     }
     known.push_back(hosted);
 
-    // The asset server, and the packers it runs now.
+    // The asset server; the processes it runs are listed by the sample.
     auto server = assets.snapshot();
     Process asset{.kind = "asset", .expected = true};
     if (server.connected) {
@@ -99,19 +99,15 @@ auto EditorProcesses::update(const ViewProcess* view, const EditorAssets& assets
     if (server.connected && server.status.is_object()) {
         runs = server.status.value("packerRuns", (uint64_t) 0);
         runsCpuMs = server.status.value("packerCpuMs", 0.0);
+    }
+    std::map<int, std::pair<std::string, std::string>> labels;
+    if (server.connected && server.status.is_object()) {
         for (const auto& packer : server.status.value("packers", nlohmann::json::array())) {
-            known.push_back({
-                .kind = "packer",
-                .pid = packer.value("pid", 0),
-                .label = packer.value("asset", std::string()),
-                .state = "running",
-                .parent = server.pid,
-                .program = packer.value("packer", std::string()),
-                .runningMs = packer.value("ms", 0.0),
-            });
+            labels[packer.value("pid", 0)] = {packer.value("asset", std::string()), packer.value("packer", std::string())};
         }
     }
     work->known = std::move(known);
+    work->labels = std::move(labels);
     auto job = work;
     fence = JobSystem::submit(
         [job] {
@@ -124,6 +120,22 @@ auto EditorProcesses::update(const ViewProcess* view, const EditorAssets& assets
 
 auto EditorProcesses::Work::run() -> void {
     list = known;
+    // The asset server's children as the OS lists them now, labelled by what its status said of each pid: a process that started since
+    // the status has no label yet, and one that ended is gone.
+    for (const auto& process : known) {
+        if (process.kind != "asset" || process.pid == 0) {
+            continue;
+        }
+        for (auto pid : procstat::children(process.pid)) {
+            Process child{.kind = "packer", .pid = pid, .state = "running", .parent = process.pid};
+            auto label = labels.find(pid);
+            if (label != labels.end()) {
+                child.label = label->second.first;
+                child.program = label->second.second;
+            }
+            list.push_back(child);
+        }
+    }
     std::set<int> listed;
     for (const auto& process : list) {
         if (process.pid != 0) {
@@ -151,6 +163,22 @@ auto EditorProcesses::Work::run() -> void {
         }
     }
     watch.update(pids);
+    // A child that ended between being listed and being sampled isn't listed; the others take their program's name and age from the sample.
+    auto nowUnixMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    std::erase_if(list, [this](const Process& process) {
+        const auto* row = watch.row(process.pid);
+        return process.kind == "packer" && (row == nullptr || !row->sample.alive);
+    });
+    for (auto& process : list) {
+        if (process.kind != "packer") {
+            continue;
+        }
+        const auto* row = watch.row(process.pid);
+        if (process.program.empty()) {
+            process.program = row->sample.name;
+        }
+        process.runningMs = (double) std::max<int64_t>(0, nowUnixMs - row->sample.startedUnixMs);
+    }
 }
 
 auto EditorProcesses::record() const -> nlohmann::json {

@@ -83,7 +83,8 @@ process is gone, so a crashed process leaves nothing behind after the next listi
    - `.reads = true` when it only reads (`cvar.get`, `view.status`, `introspect.get`, `view.camera.get`): it changes nothing shown, so an idle
      view answers it without rendering a frame. Unmarked, a call counts as a change and costs an idle view one frame; `rpc.describe` gives
      the flag.
-3. Write the handler: parameters are checked before it runs, so it can read them with `get<>()`. Answer through the responder; use
+3. Write the handler: parameters are checked before it runs, so it can read them with `get<>()`; one given as `null` is absent, left
+   out of the params the handler gets. Answer through the responder; use
    `rpc::appError` with a message for engine failures.
 4. If it should also be a console command, add it to the `ConsoleCommands` table beside the method (`console.add(name, method, parser)`), with a parser from
    the script's text to the parameters. Script lines and live calls then run the same code.

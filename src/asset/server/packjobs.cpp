@@ -97,6 +97,7 @@ auto runProcess(const std::vector<std::string>& argv, const std::function<void(i
         result.output = "cannot run " + argv[0];
         return result;
     }
+    result.started = true;
     if (started) {
         started((int) pid);
     }
@@ -125,4 +126,20 @@ auto runProcess(const std::vector<std::string>& argv, const std::function<void(i
     // ru_maxrss is in kilobytes on Linux.
     result.maxRssBytes = (uint64_t) usage.ru_maxrss * 1024ull;
     return result;
+}
+
+auto splitLines(const std::string& text) -> std::vector<std::string> {
+    std::vector<std::string> lines;
+    size_t start = 0;
+    while (start < text.size()) {
+        auto end = text.find('\n', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        if (end > start) {
+            lines.push_back(text.substr(start, end - start));
+        }
+        start = end + 1;
+    }
+    return lines;
 }

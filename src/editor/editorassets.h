@@ -9,6 +9,8 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <expected>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -19,7 +21,8 @@
 // pane shows of it: every asset the server has been asked for, with its steps (queued, checking, packing, packed or up to date or failed,
 // streaming, sent or held, changed) as they happen, through the server's asset.activity topic, after its `assets` record fills them in once
 // connected; the server's `status`, its `clients` and, through asset.cache, the cache's entries the pane shows: a page of the Cache tab, and
-// the selected asset's. Its log is in the Console pane (EditorConsole). The editor packs nothing
+// the selected asset's. The Asset Browser reads the asset catalog on the same connection (call, and asset.catalog.changed taken through
+// takeCatalogChanges). Its log is in the Console pane (EditorConsole). The editor packs nothing
 // and asks for no asset itself: a repack is a forced asset.request whose answer it already holds, so no bytes come back.
 //
 // The link runs on the endpoint's I/O thread; what it receives is kept under a lock until update() takes it on the main thread, where the
@@ -136,6 +139,16 @@ public:
     auto setView(const nlohmann::json& params) -> std::optional<std::string>;
     // The JSON of the assetserver record.
     auto record() const -> nlohmann::json;
+    // The result of a call, or why it failed.
+    using Answer = std::expected<nlohmann::json, std::string>;
+    // A call to the asset server on the editor's connection, for the Asset Browser: `answered` gets its answer on the main thread, in the
+    // next update() after it arrives. False when not connected.
+    auto call(const std::string& method, const nlohmann::json& params, std::function<void(const Answer& answer)> answered) -> bool;
+    // The asset.catalog.changed notifications received since the last take, oldest first.
+    auto takeCatalogChanges() -> std::vector<nlohmann::json>;
+    // Counts the connections made: at a new one the catalog is read afresh, maybe another server's.
+    auto connections() const -> uint64_t;
+    auto connected() const -> bool;
 
 private:
     auto connect() -> void;
@@ -165,7 +178,8 @@ private:
     std::chrono::steady_clock::time_point lastStatus;
     std::chrono::steady_clock::time_point lastPage;
     std::chrono::steady_clock::time_point lastEntry;
-    // The cache's calls: what was asked, whether one is in flight, and the generation of the answer held (asset.cache's `since`).
+    // The cache's calls, on the main thread through call(): what was asked, whether one is in flight, and the generation of the answer held
+    // (asset.cache's `since`).
     CacheWanted pageAsked;
     std::string entryAsked;
     bool pageInFlight = false;
@@ -174,12 +188,13 @@ private:
     uint64_t entryGeneration = 0;
     bool pageHeld = false;
     bool entryHeld = false;
-    // Received on the I/O thread, taken by update(): the steps, the assets record, the cache's page and entry, and whether a new connection
-    // starts the assets afresh.
+    // Received on the I/O thread, taken by update(): the steps, the assets record, call()'s answers, and whether a new connection starts the
+    // assets afresh.
     std::vector<nlohmann::json> pendingSteps;
+    std::vector<nlohmann::json> pendingCatalog;        // asset.catalog.changed's params
+    std::vector<std::function<void()>> pendingAnswers; // call()'s answers, each its callback bound to the answer
+    uint64_t connectionCount = 0;
     nlohmann::json pendingRecord;
-    nlohmann::json pendingPage;
-    nlohmann::json pendingEntry;
     bool pendingReset = false;
     std::unordered_map<std::string, Failure> failures; // by call: a record's name, "cache page" or "cache entry"
     Shown shown;

@@ -122,9 +122,18 @@ auto RpcRegistry::invoke(std::string_view name, const rpc::Json& params, RpcResp
         responder.fail(rpc::invalidParams, *error);
         return;
     }
+    // A parameter given as null is absent, as the check took it: the handler finds only parameters with a value.
+    auto given = rpc::Json::object();
+    if (params.is_object()) {
+        for (const auto& [key, value] : params.items()) {
+            if (!value.is_null()) {
+                given[key] = value;
+            }
+        }
+    }
     profile::ScopedZone zone(it->second.profileNameId);
     try {
-        it->second.handler(params.is_null() ? rpc::Json::object() : params, responder);
+        it->second.handler(given, responder);
     } catch (const rpc::Json::exception& e) {
         responder.fail(rpc::internalError, e.what());
     }

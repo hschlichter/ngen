@@ -13,6 +13,9 @@ inline constexpr ImVec4 addedColor(0x73 / 255.0f, 0xc9 / 255.0f, 0x91 / 255.0f, 
 inline constexpr ImVec4 changedColor(0xe2 / 255.0f, 0xc0 / 255.0f, 0x8d / 255.0f, 1.0f);
 inline constexpr ImVec4 removedColor(0xf2 / 255.0f, 0x77 / 255.0f, 0x7a / 255.0f, 1.0f);
 
+// The colour of an error's text in a tool: a failed call, a refused open, a process that ended badly.
+inline constexpr ImVec4 errorColor(1.0f, 0.45f, 0.4f, 1.0f);
+
 // The colours of a prim's kind, in the editor's Scene and Properties panes, each drawn with its icon so the kind is never told by colour
 // alone: groups (Xform, Scope), geometry, point instancers, shading (materials, shaders), lights, cameras and LOD heuristics.
 inline constexpr ImVec4 groupColor(0x9a / 255.0f, 0xa8 / 255.0f, 0xb8 / 255.0f, 1.0f);
@@ -58,6 +61,10 @@ auto endPanel() -> void;
 // with ImGui::EndTable. Tables inside the panels draw their borders as usual.
 auto beginSplit(const char* id, int columns) -> bool;
 
+// A splitter across a pane above the details under its list: a line, brighter while hovered or dragged, with a grip in the middle; dragging
+// it up makes the details taller. Sets `wanted` (the details' height) while dragged, and to 0 (their first height) on a double click.
+auto detailsSplitter(const char* id, float splitterHeight, float detailsHeight, float detailsMin, float& wanted) -> void;
+
 // A checkbox and radio buttons in the style: the size of the text, inset like a field while off, filled with the accent while on (a
 // dark tick or dot), so what is on stands out from fields and buttons; outlined in the accent while hovered. Same arguments and return as
 // ImGui::Checkbox and ImGui::RadioButton; use them in their place.
@@ -76,6 +83,8 @@ auto sliderInt(const char* label, int* value, int min, int max, const char* form
 // A chip: a short word in a colour on a tint of it, rounded, the text line's height; a badge in a row (instance, ref, over) or a layer's name
 // beside a value. The tooltip shows while hovered.
 auto chip(const char* text, ImVec4 color, std::string_view tooltip = {}) -> void;
+// A chip that switches what a list shows: in its colour while on, dim while off, a hand under the mouse. True when clicked.
+auto toggleChip(const char* text, ImVec4 color, bool on, std::string_view tooltip) -> bool;
 // The width chip() takes for the text.
 auto chipWidth(const char* text) -> float;
 

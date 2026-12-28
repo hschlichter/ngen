@@ -76,13 +76,18 @@ auto EditorAssets::kindName(Kind kind) -> const char* {
 }
 
 EditorAssets::EditorAssets() {
-    // The server's notifications: asset.activity, a step of an asset, for the main thread to take.
+    // The server's notifications, for the main thread to take: asset.activity, a step of an asset, and asset.catalog.changed.
     rpc.setRequestHandler([this](RpcServer::ConnectionId, const rpc::Json& message, std::vector<std::byte>) {
-        if (message.value("method", std::string()) != "asset.activity" || !message.contains("params")) {
+        if (!message.contains("params")) {
             return;
         }
+        auto method = message.value("method", std::string());
         std::lock_guard lock(mutex);
-        pendingSteps.push_back(message["params"]);
+        if (method == "asset.activity") {
+            pendingSteps.push_back(message["params"]);
+        } else if (method == "asset.catalog.changed") {
+            pendingCatalog.push_back(message["params"]);
+        }
     });
     rpc.setConnectionHandler([this](RpcServer::ConnectionId lost, const std::optional<RpcClosed>& closed) {
         // Opened, or closed by the editor's own stop as it ends: nothing was lost.
@@ -167,19 +172,18 @@ auto EditorAssets::connect() -> void {
         state.status = nullptr;
         state.clients = nullptr;
         pendingSteps.clear();
+        pendingCatalog.clear();
+        pendingAnswers.clear();
+        connectionCount++;
         pendingRecord = nullptr;
-        pendingPage = nullptr;
-        pendingEntry = nullptr;
-        pageHeld = false;
-        entryHeld = false;
         pendingReset = true;
     }
     // In this order on the connection: the server knows the editor by name, sends each step from now on, then its record of the steps
     // before; update() drops those of the steps the record already has.
     rpc.call(*opened, "asset.hello", {{"process", "ngen-editor"}, {"pid", (int64_t) getpid()}}, [](const rpc::Json&, std::vector<std::byte>) {});
-    rpc.call(*opened, "rpc.subscribe", {{"topics", {"asset.activity"}}}, [](const rpc::Json& response, std::vector<std::byte>) {
+    rpc.call(*opened, "rpc.subscribe", {{"topics", {"asset.activity", "asset.catalog.changed"}}}, [](const rpc::Json& response, std::vector<std::byte>) {
         if (response.contains("error")) {
-            LOG_WARNING("Editor", "AssetActivityRefused", "editor").text(std::format("the asset server refused asset.activity: {}", response["error"].value("message", std::string("no reason given"))));
+            LOG_WARNING("Editor", "AssetActivityRefused", "editor").text(std::format("the asset server refused asset.activity and asset.catalog.changed: {}", response["error"].value("message", std::string("no reason given"))));
         }
     });
     ask("assets");
@@ -244,90 +248,90 @@ auto EditorAssets::ask(const std::string& record) -> void {
 }
 
 auto EditorAssets::askCache(const CacheWanted& wanted, std::chrono::steady_clock::time_point now) -> void {
-    RpcServer::ConnectionId to = 0;
-    std::optional<nlohmann::json> pageParams;
-    std::optional<nlohmann::json> entryParams;
-    {
-        std::lock_guard lock(mutex);
-        if (!connection) {
-            return;
+    // On the main thread, as call() gives the answers. A failed call is asked again at once only when the pane wants something else of the
+    // cache; the same one waits out retryAfter. Every failure counts, a closed connection's too: a server that drops the connection for this
+    // call would otherwise be asked again at each reconnect.
+    if (wanted.page && !pageInFlight) {
+        bool same = pageAsked.page && pageAsked.text == wanted.text && pageAsked.offset == wanted.offset;
+        bool due = !same || !pageHeld || now - lastPage >= cacheInterval;
+        bool holding = false;
+        {
+            std::lock_guard lock(mutex);
+            holding = same && holdingOff("cache page", now);
         }
-        to = *connection;
-        // A failed call is asked again at once only when the pane wants something else of the cache; the same one waits out retryAfter.
-        if (wanted.page && !pageInFlight) {
-            bool same = pageAsked.page && pageAsked.text == wanted.text && pageAsked.offset == wanted.offset;
-            bool due = !same || !pageHeld || now - lastPage >= cacheInterval;
-            if (due && !(same && holdingOff("cache page", now))) {
-                nlohmann::json params = {{"text", wanted.text}, {"offset", wanted.offset}, {"limit", cachePageSize}};
-                if (same && pageHeld) {
-                    params["since"] = pageGeneration;
+        if (due && !holding) {
+            nlohmann::json params = {{"text", wanted.text}, {"offset", wanted.offset}, {"limit", cachePageSize}};
+            if (same && pageHeld) {
+                params["since"] = pageGeneration;
+            }
+            pageInFlight = call("asset.cache", params, [this](const Answer& answer) {
+                pageInFlight = false;
+                std::lock_guard lock(mutex);
+                if (!answer) {
+                    pageHeld = false;
+                    failed("cache page", answer.error());
+                    return;
                 }
-                pageParams = std::move(params);
+                answered("cache page");
+                pageGeneration = answer->value("generation", (uint64_t) 0);
+                pageHeld = true;
+                if (answer->value("unchanged", false)) {
+                    return;
+                }
+                cachePageRecord = *answer;
+                cacheIndex.clear();
+                const auto& entries = cachePageRecord["entries"];
+                for (size_t i = 0; i < entries.size(); i++) {
+                    cacheIndex[entries[i].value("id", std::string())] = i;
+                }
+            });
+            if (pageInFlight) {
                 pageAsked = wanted;
-                pageInFlight = true;
                 lastPage = now;
             }
         }
-        if (!wanted.entry.empty() && !entryInFlight) {
-            auto primary = wanted.entry.substr(0, wanted.entry.find('#'));
-            bool same = entryAsked == primary;
-            bool due = !same || !entryHeld || now - lastEntry >= cacheInterval;
-            if (due && !(same && holdingOff("cache entry", now))) {
-                nlohmann::json params = {{"ids", {primary}}};
-                if (same && entryHeld) {
-                    params["since"] = entryGeneration;
+    }
+    if (!wanted.entry.empty() && !entryInFlight) {
+        auto primary = wanted.entry.substr(0, wanted.entry.find('#'));
+        bool same = entryAsked == primary;
+        bool due = !same || !entryHeld || now - lastEntry >= cacheInterval;
+        bool holding = false;
+        {
+            std::lock_guard lock(mutex);
+            holding = same && holdingOff("cache entry", now);
+        }
+        if (due && !holding) {
+            nlohmann::json params = {{"ids", {primary}}};
+            if (same && entryHeld) {
+                params["since"] = entryGeneration;
+            }
+            entryInFlight = call("asset.cache", params, [this, primary](const Answer& answer) {
+                entryInFlight = false;
+                std::lock_guard lock(mutex);
+                if (!answer) {
+                    entryHeld = false;
+                    failed("cache entry", answer.error());
+                    return;
                 }
-                entryParams = std::move(params);
+                answered("cache entry");
+                entryGeneration = answer->value("generation", (uint64_t) 0);
+                entryHeld = true;
+                if (answer->value("unchanged", false)) {
+                    return;
+                }
+                // The entry of the file asked for; none when the cache has no record of it.
+                const auto& entries = (*answer)["entries"];
+                if (entries.is_array() && !entries.empty()) {
+                    cacheEntry = entries[0];
+                } else {
+                    cacheEntry = {{"id", primary}, {"missing", true}};
+                }
+            });
+            if (entryInFlight) {
                 entryAsked = primary;
-                entryInFlight = true;
                 lastEntry = now;
             }
         }
-    }
-    // Every failure counts here, a closed connection's too: a server that drops the connection for this call would otherwise be asked again
-    // at each reconnect.
-    if (pageParams) {
-        rpc.call(to, "asset.cache", *pageParams, [this](const rpc::Json& response, std::vector<std::byte>) {
-            if (!response.contains("result")) {
-                auto message = errorText(response);
-                std::lock_guard lock(mutex);
-                pageInFlight = false;
-                pageHeld = false;
-                failed("cache page", message);
-                return;
-            }
-            auto result = response["result"];
-            std::lock_guard lock(mutex);
-            pageInFlight = false;
-            answered("cache page");
-            pageGeneration = result.value("generation", (uint64_t) 0);
-            pageHeld = true;
-            if (!result.value("unchanged", false)) {
-                pendingPage = std::move(result);
-            }
-        });
-    }
-    if (entryParams) {
-        rpc.call(to, "asset.cache", *entryParams, [this](const rpc::Json& response, std::vector<std::byte>) {
-            if (!response.contains("result")) {
-                auto message = errorText(response);
-                std::lock_guard lock(mutex);
-                entryInFlight = false;
-                entryHeld = false;
-                failed("cache entry", message);
-                return;
-            }
-            auto result = response["result"];
-            std::lock_guard lock(mutex);
-            entryInFlight = false;
-            answered("cache entry");
-            entryGeneration = result.value("generation", (uint64_t) 0);
-            entryHeld = true;
-            if (!result.value("unchanged", false)) {
-                result["asked"] = entryAsked;
-                pendingEntry = std::move(result);
-            }
-        });
     }
 }
 
@@ -347,22 +351,19 @@ auto EditorAssets::update(const CacheWanted& cache) -> void {
     bool connected = false;
     std::vector<nlohmann::json> steps;
     nlohmann::json assetsRecord;
-    nlohmann::json pageRead;
-    nlohmann::json entryRead;
     bool reset = false;
+    std::vector<std::function<void()>> answers;
     {
         std::lock_guard lock(mutex);
         connected = connection.has_value();
         steps.swap(pendingSteps);
         assetsRecord = std::move(pendingRecord);
         pendingRecord = nullptr;
-        pageRead = std::move(pendingPage);
-        pendingPage = nullptr;
-        entryRead = std::move(pendingEntry);
-        pendingEntry = nullptr;
         reset = pendingReset;
         pendingReset = false;
+        answers.swap(pendingAnswers);
     }
+    // A new connection first: the calls asked on the one before won't be answered, and the answers here are the new one's.
     if (reset) {
         activityGeneration++;
         activity.clear();
@@ -372,23 +373,13 @@ auto EditorAssets::update(const CacheWanted& cache) -> void {
         cachePageRecord = nullptr;
         cacheEntry = nullptr;
         cacheIndex.clear();
+        pageInFlight = false;
+        entryInFlight = false;
+        pageHeld = false;
+        entryHeld = false;
     }
-    if (pageRead.is_object()) {
-        cachePageRecord = std::move(pageRead);
-        cacheIndex.clear();
-        const auto& entries = cachePageRecord["entries"];
-        for (size_t i = 0; i < entries.size(); i++) {
-            cacheIndex[entries[i].value("id", std::string())] = i;
-        }
-    }
-    if (entryRead.is_object()) {
-        // The entry of the file asked for; none when the cache has no record of it.
-        const auto& entries = entryRead["entries"];
-        if (entries.is_array() && !entries.empty()) {
-            cacheEntry = entries[0];
-        } else {
-            cacheEntry = {{"id", entryRead.value("asked", std::string())}, {"missing", true}};
-        }
+    for (const auto& answered : answers) {
+        answered();
     }
     // The record first: the steps received before it that it already has are dropped by their seq.
     if (assetsRecord.is_object()) {
@@ -663,4 +654,38 @@ auto EditorAssets::record() const -> nlohmann::json {
     }
     out["callErrors"] = callErrors;
     return out;
+}
+
+auto EditorAssets::call(const std::string& method, const nlohmann::json& params, std::function<void(const Answer& answer)> answered) -> bool {
+    RpcServer::ConnectionId to = 0;
+    {
+        std::lock_guard lock(mutex);
+        if (!connection) {
+            return false;
+        }
+        to = *connection;
+    }
+    rpc.call(to, method, params, [this, answered = std::move(answered)](const rpc::Json& response, std::vector<std::byte>) {
+        Answer answer = response.contains("result") ? Answer(response["result"]) : Answer(std::unexpected(errorText(response)));
+        std::lock_guard lock(mutex);
+        pendingAnswers.push_back([answered, answer = std::move(answer)] { answered(answer); });
+    });
+    return true;
+}
+
+auto EditorAssets::takeCatalogChanges() -> std::vector<nlohmann::json> {
+    std::lock_guard lock(mutex);
+    std::vector<nlohmann::json> taken;
+    taken.swap(pendingCatalog);
+    return taken;
+}
+
+auto EditorAssets::connections() const -> uint64_t {
+    std::lock_guard lock(mutex);
+    return connectionCount;
+}
+
+auto EditorAssets::connected() const -> bool {
+    std::lock_guard lock(mutex);
+    return connection.has_value();
 }

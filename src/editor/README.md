@@ -23,10 +23,12 @@ the view crashes, the editor stands: the pane keeps the last frame, dimmed, with
 | `editorsession.*` | `EditorSession`: the stage, the undo history (Apply and Discard among its edits), the selection, autosave, the pending opinions, the calls queued while the stage is busy, the previews for the views. The panes and the RPC methods call the same functions |
 | `editorcommands.*` | the RPC methods, console commands and the `editor` and `history` records |
 | `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them; calls to a view, with or without an answer |
-| `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar and toolbar, and the Scene, 3D View, Properties, Changes, Layers, History, LOD, Streaming, Camera, Assets, Console and Processes panes |
+| `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar and toolbar, and the Scene, 3D View, Properties, Changes, Layers, History, LOD, Streaming, Camera, Assets, Asset Browser, Console and Processes panes |
+| `editorassetbrowser.*` | `AssetBrowser`: the Asset Browser pane (the asset catalog as a tree, a file's facts, Open for a USD layer), its method `assetbrowser.view` and its record |
 | `viewcontrols.*` | `ViewControls`: what the editor sets and reads of the hosted view: the gizmo tool, its windows, its status, the camera and the scene's cameras; calls answered on the main thread (`request`, for `camera.add`) |
-| `editorassets.*` | `EditorAssets`: the link to the asset server the Assets pane shows (each asset's steps from `asset.activity`, the server's status, clients and cache), repacks, and the asset server started when the directory has none |
+| `editorassets.*` | `EditorAssets`: the link to the asset server the Assets pane shows (each asset's steps from `asset.activity`, the server's status, clients and cache), repacks, and the asset server started when the directory has none; the Asset Browser's calls and `asset.catalog.changed` go on it too |
 | `editorconsole.*` | `EditorConsole`: the Console pane's log (the editor's ring, the hosted view's and the asset server's streams) and its command line |
+| `editortext.h` | text the panes share: a size (`shortBytes`), a time of day and a date (`clockText`, `dateText`), a string into a text field's buffer (`copyText`) |
 | `editorprocesses.*` | `EditorProcesses`: the processes the Processes pane lists, sampled from the OS (`procstat`) in a background job twice a second, and the `processes` record |
 | `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `assets.view`, `editor.debugWindow`, `editor.console`, `console.view`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`, `processes`) |
 | `viewpane.*` | `ViewPane`: the 3D View pane. It shows the newest frame as a texture, forwards input, keeps the camera a new view starts at, and has the `viewpane.*` methods and the `viewpane` record |
@@ -291,6 +293,7 @@ command:
 | `editor.tool {tool?}` | `tool [select\|translate\|rotate\|scale]` | the gizmo tool the 3D View draws; without one answers it |
 | `assets.repack {ids}` | `repack <asset>...` | has the asset server pack the assets again, though their cache is up to date |
 | `assets.view {active?, failed?, changed?, packed?, cached?, text?, tab?, select?, details?, detailsHeight?, cacheOffset?}` | `assets-view key=value,...` | sets what the Assets pane shows as its tabs, chips, filter, details button and splitter do, and selects an asset for its steps (an id the editor has heard of; empty clears); answers the `assetserver` record |
+| `assetbrowser.view {select?, filter?, types?, details?, detailsHeight?}` | `assetbrowser-view key=value,...` | sets what the Asset Browser shows: selects a file, its folders opened (empty clears), filters by name (`*` any run, a slash matches the whole path), shows only some types (`[]` all), opens or closes the details, their height as the splitter sets it (0 their first); answers the `assetbrowser` record |
 | `editor.debugWindow {name, open}` | | opens or closes one of the 3D View's debugging windows, as its Windows button does |
 | `editor.console {line}` | | runs a console line as the Console pane's command line does; its answer is logged (`ConsoleAnswered`), not returned |
 | `console.view {editor?, view?, asset?, info?, warnings?, errors?, connections?, text?, follow?, details?, detailsHeight?, select?, copy?}` | `console-view key=value,...` | sets what the Console pane shows as its chips, filter, details button and splitter do, selects rows (`[first, last]`, negative from the last) and copies them (`lines`, `json`); the pane does it at its next frame |
@@ -313,7 +316,10 @@ shown (its seq, frame, size, camera, the input it took, the mouse cursor the vie
 refused (a size that doesn't fit the shared frames, logged once as `ViewFrameRefused`), `displayRate` (the refresh rate of the pane's
 display, which the view caps its frames at with `view.vsync` on), input events sent, the pane's size and a size fixed by
 `viewpane.resize`, and the camera a new view starts at; `hostedview` (what the editor sets and reads of the 3D View's view: its pid, the tool, its windows
-open, the scene's cameras it lists (`cameras`, while the Camera pane is shown), its status, the calls sent and failed), `assetserver` (the link to the asset server: connected, pid, `startedPid` when the editor started it and
+open, the scene's cameras it lists (`cameras`, while the Camera pane is shown), its status, the calls sent and failed), `assetbrowser` (the Asset Browser:
+`connected`, the catalog's `generation` heard of, `walked`, `changesHeard`, the `roots` with their files, the folders `open` and whether each listing is
+`current`, the `selected` file and its `entry` (type, state, default prim, kind), the `filter` and its `matches`, `typesSeen` and `typesShown`, `details`, `detailsHeight` and
+`error`), `assetserver` (the link to the asset server: connected, pid, `startedPid` when the editor started it and
 `startError` when that failed, tasks running and queued, packer runs, repacks asked for; the assets heard of by kind (`byKind`: active, failed, changed,
 packed, cached), the steps received on `asset.activity`, the newest `seq` and the record's; `pane`: the tab, the kinds shown, the filter, the selected asset,
 the details and their height, the rows shown, `cacheOffset`; `cachePage`: the Cache tab's page as last answered, total, matched, offset,
@@ -325,7 +331,8 @@ the selected events and the last copy), `heuristics` (the scene's LOD heuristics
 `gpuPercent`, `vramBytes`, `gttBytes`, a packer's `parent`, `program` and `runningMs`; the machine's; how many samples were taken and the last one's time,
 `sampleMs`). How the pane keeps up is in the profiler's records (`zones`, `plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and
 `3D View input to frame ms`. The editor's frame is zones too: `EditorUpdate` with a zone per thing it polls (`SessionUpdate`, `ViewsUpdate`, `ViewPaneUpdate`,
-`ControlsUpdate`, `AssetsUpdate`, `ConsoleUpdate`, `ProcessesUpdate`), and `EditorDraw` with `EditorToolbar` and a zone per pane (`PaneScene`, `PaneAssets`,
+`ControlsUpdate`, `AssetsUpdate` (the Asset Browser's update in it), `ConsoleUpdate`, `ProcessesUpdate`), and `EditorDraw` with `EditorToolbar` and a zone
+per pane (`PaneScene`, `PaneAssets`, `PaneAssetBrowser`,
 …), inside the shell's (`src/appshell/README.md`). The editor idles as every tool in the shell does (`src/appshell/README.md`, "Idle"); it asks for frames at
 the display's rate for 100 ms after each new frame from its view and while the stage works (`Tool::wantsFrame`), so a view rendering 10 frames a second or
 more is shown at the display's rate, a view capped at that rate (`view.vsync`) included, and an idle one costs the editor a few frames a second. The Processes pane marks the editor's row and the view's `idle` while they idle.
@@ -347,7 +354,7 @@ warnings `EditFailed`, `ApplyFailed` (the field that would compose differently, 
 `AssetServerCallFailed` (a call to the asset server failed: logged once until it answers again,
 `AssetServerCallAnswered`, and asked again after 30 s), `RepackFailed`; errors `EditorSceneOpenFailed`, `LayerSaveFailed`, `AssetServerStartFailed` (no asset server runs in
 the directory and the editor can't start one), and OpenUSD's own (`UsdError`, `UsdWarning`, `UsdFatalError`, and `UsdStatus`, its status messages); the
-warning `AssetActivityRefused` (the asset server refused `asset.activity`). The 3D View pane adds `ViewStarted`, `HostedViewAttached`, `ViewStopRequested`,
+warning `AssetActivityRefused` (the asset server refused `asset.activity` and `asset.catalog.changed`). The 3D View pane adds `ViewStarted`, `HostedViewAttached`, `ViewStopRequested`,
 `ViewKilled`, `ViewStopped` (a warning when the view ended badly), the warning `ViewCallFailed` (a call to a view failed), and the errors `ViewStartFailed`
 and `ViewTextureFailed`. The view's side is `RpcSubscribed` (category `Engine`) and `LocalOpinionsDropped` (category `Scene`), its `notices` record and
 `rpc.subscriptions`.
@@ -440,7 +447,7 @@ Every tool that changes the scene or manages the project is a pane of the editor
 - **Assets**: the asset server in the editor's directory (`EditorAssets`, found in `.ngen-discovery`, connected again when it restarts), as it
   works. The editor names itself (`asset.hello`), subscribes to `asset.activity`, then reads the server's `assets` record once; from then on
   each step an asset takes there reaches the pane as it happens (`src/asset/README.md`, "Each asset's steps"). Its line: the server (pid,
-  port, packing or idle, packer runs: its `status`) and a chip per connected client that named itself, with the assets it received and those
+  port, packing or idle, the USD files the catalog has still to read, packer runs: its `status`) and a chip per connected client that named itself, with the assets it received and those
   waiting to stream to it (its `clients`, both read twice a second). Two tabs:
   - **Activity**: every asset the server has been asked for since it started, one row each, newest step first: its id (a sub-asset's file dim before its
     `#path`), its state as a chip (in progress in blue, sent and packed green, from the cache and held grey, failed red, changed amber), its last pack
@@ -459,6 +466,19 @@ Every tool that changes the scene or manages the project is a pane of the editor
   (the packer, the time and hash, the bytes, the error, the files changed). The server's log is in the Console. A repack is a forced
   `asset.request` holding the asset's last hash, so no bytes come back to the editor; every client holding the asset is sent it if it changed.
   The view keeps its Assets window, on its own client's requests.
+- **Asset Browser**: the asset catalog the asset server keeps (`src/asset/README.md`, "The asset catalog"): every file under the roots `pack.cpp` names,
+  before anything asks for it (`AssetBrowser`). A tree of the roots, each folder with the files under it, each file with its type as a chip (a pack rule's
+  name, or `none`), a USD file's state (`reading` until `ngen-scanner-usd` has read it, `unreadable` with why) and its size. A folder is asked for
+  (`asset.catalog.dir`) when it is opened; a filter (`*` any run; with a slash the whole path) lists the first 500 matches (`asset.catalog`) in place of the
+  tree; a chip per type seen shows or hides its files. The selected file's details sit under the tree, below a splitter as the Console's (dragged to resize them, a double click for their first height;
+  the toolbar's details button opens and closes them, their cross closes them; selecting a file leaves them as they are, and whether they are shown is kept in the layout file, as the Assets and Console panes' are): its type, size and time, and a USD layer's doc,
+  default prim, the kind it authors on it, up axis, units, and the sublayers, references and payloads it names, each a link that selects that file (its
+  folders opened, the tree scrolled to it; a click in the tree leaves the tree where it is). *Open*, or a double click on a USD file's row, opens it as the editor's scene (`EditorSession::open`, as `scene.open` and File > Open);
+  another file is only shown. It reads on `EditorAssets`' connection (`EditorAssets::call`, its answers given on the main thread) and subscribes to
+  `asset.catalog.changed`: at any change, everything shown (the folders open, the selection, the filter's matches) is asked for again while the
+  pane is shown, an answer counting only when its generation is the change's or later, and everything at a new connection. While the server
+  reads USD files, a change comes a few times a second, and each folder's listing is a range of the server's sorted catalog. The answers are
+  read into rows once, and only the rows in view are drawn, so a folder of thousands of files costs what a screenful does. Selecting a USD file the server hasn't read yet has it read next.
 - **Console**: the log of the editor (read from its ring), the hosted view and the asset server (each subscribed to with `log.subscribe`, again after a
   restart from the last event received) as one list in time order (`EditorConsole`, 20,000 lines kept). The toolbar's chips show or hide a process's lines
   (each in its colour, with its pid, dim while not connected), each severity's (with their counts), and the connection events (`RpcConnected`,
@@ -480,8 +500,10 @@ Every tool that changes the scene or manages the project is a pane of the editor
   the server's packer runs and their CPU time), pid, state as a chip (running, starting, not running, disconnected, restarting, exited, failed to start, not
   started; a packer's time so far), uptime, CPU % and GPU % each with a minute of history as a graph, resident memory, and GPU memory (VRAM and GTT, split in
   the tooltip). The editor, its 3D View's view and the asset server are listed when they don't run, dimmed, with why: the view's exit (a crash's signal),
-  *disconnected by the editor*, its start's error or the asset server it waits for, the asset server's connection error. The packers the asset server runs now
-  sit under it (its `status` record's `packers`), and every other process with an endpoint in the directory's `.ngen-discovery` (ngen-code, ngen-introspect)
+  *disconnected by the editor*, its start's error or the asset server it waits for, the asset server's connection error. The processes the asset server runs (its
+  packers, a run of `ngen-scanner-usd`) sit under it while they are alive at a sample: the OS lists the server's children as the sample is taken
+  (`procstat::children`), each named by its program and labelled by the server's `status` record's `packers` when that has heard of it; one
+  that lives less than half a second shows in one sample or none, its CPU since it started (`src/procstat/README.md`). Every other process with an endpoint in the directory's `.ngen-discovery` (ngen-code, ngen-introspect)
   is listed while it runs. A click on the view's row focuses the 3D View, on the asset server's opens Assets; a right click copies a pid.
 
   The numbers are read from outside, by pid (`src/procstat/README.md`): a process does nothing for them, so one that hangs is measured the
@@ -504,5 +526,5 @@ The layout is kept in `.ngen-editor/layout.ini` (or `--layout=PATH`; none for a 
 - Apply moves properties (every field of them), prim fields and variant selections; variant sets authored in the edits layer are refused
   (the editor makes none).
 - The LOD and Streaming panes list the heuristics in what the editor has loaded, not in what the view streams.
-- File > Open takes a typed path; there is no file browser.
+- File > Open takes a typed path; the Asset Browser opens a USD layer from the asset catalog, and only what is under its roots.
 - A drag isn't shown in other views until it is released and saved.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editorassetbrowser.h"
 #include "editorassets.h"
 #include "editorconsole.h"
 #include "editorprocesses.h"
@@ -31,21 +32,28 @@ class ViewPane;
 // sections: its transform, visibility, variant sets, the attributes the engine reads with where each comes from, and its opinions), Changes
 // (the edits layer's opinions not applied, Apply, Discard), Layers (the layer stack: edit target, dirty, save; and the assets an attribute edit
 // wrote to), History (the edits, undone ones greyed), LOD and
-// Streaming (the scene's heuristics, their thresholds and radii edited), Camera (the hosted view's camera and the scene's cameras) and Assets (the
-// asset server: packing, requests, cache, log). Every edit goes through EditorSession, as the RPC methods' do.
+// Streaming (the scene's heuristics, their thresholds and radii edited), Camera (the hosted view's camera and the scene's cameras), Assets (the
+// asset server: packing, requests, cache, log) and Asset Browser (the asset catalog as a tree, a file's facts, Open for a USD layer). Every edit goes through EditorSession, as the RPC methods' do.
 //
 // The panes read the stage only when it changed (EditorStage::revision) or the selection did, and keep what they read: a frame with nothing
 // changed reads nothing from USD, and while the stage is busy (opening, loading) they draw what they kept, disabled, under a line saying what
 // runs.
 class EditorPanes {
 public:
-    auto declare(appshell::Shell& shell) -> void;
+    auto declare(appshell::Shell& shell, EditorAssets& assets, EditorConsole& console) -> void;
     auto draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console, const EditorProcesses& processes) -> void;
     // What the panes want read this frame: whether the Assets pane shows the asset server's cache (its Cache tab, or a selected asset's
     // details), and whether the Camera pane is open.
     auto assetsCacheWanted(const EditorAssets& assets) const -> EditorAssets::CacheWanted;
     auto cameraShown() const -> bool {
         return cameraOpen;
+    }
+    // The Asset Browser pane's state, which its methods and record reach; whether the pane is open, so it asks for what it shows.
+    auto assetBrowser() -> AssetBrowser& {
+        return browser;
+    }
+    auto assetBrowserShown() const -> bool {
+        return assetBrowserOpen;
     }
     // Set by File > Quit: the tool asks the shell to stop.
     auto quitRequested() const -> bool {
@@ -98,6 +106,8 @@ private:
     bool streamingOpen = false;
     bool cameraOpen = false;
     bool assetsOpen = false;
+    bool assetBrowserOpen = false;
+    AssetBrowser browser;
     bool processesOpen = false;
     bool consoleOpen = false;
     bool quit = false;

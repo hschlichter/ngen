@@ -6,6 +6,7 @@
 #include "meshletbuild.h"
 #include "primshapemesh.h"
 #include "profile.h"
+#include "usdlayer.h"
 
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/quatd.h>
@@ -83,16 +84,6 @@ auto isGeometryAttribute(const std::string& name) -> bool {
 
 auto isEngineRelationship(const std::string& name) -> bool {
     return name == "material:binding" || name.starts_with("material:binding:") || name == "lod:heuristics" || name == "boundingVolume" || name == "prototypes";
-}
-
-// An asset path as the file authors it, to an asset id: anchored to the file's folder, '\' read as a separator (assets authored on
-// Windows write @textures\brick.png@). Empty when it doesn't resolve to a path below the server's directory.
-auto resolveAssetId(const std::string& assetPath, const std::string& fileId) -> std::string {
-    if (assetPath.empty()) {
-        return {};
-    }
-    auto normalized = TfStringReplace(assetPath, "\\", "/");
-    return assetIdForPath(std::filesystem::path(normalized), std::filesystem::path(fileId).parent_path());
 }
 
 auto warn(LayerPack& layer, const std::string& path, std::string text) -> void;
@@ -466,22 +457,6 @@ struct LocalStages {
         return stage;
     }
 };
-
-// Every prim spec of a layer, variant contents included.
-auto forEachSpec(const SdfPrimSpecHandle& spec, const std::function<void(const SdfPrimSpecHandle&)>& visit) -> void {
-    visit(spec);
-    for (const auto& child : spec->GetNameChildren()) {
-        forEachSpec(child, visit);
-    }
-    for (const auto& entry : spec->GetVariantSets()) {
-        SdfVariantSetSpecHandle set = entry.second;
-        for (const auto& variant : set->GetVariantList()) {
-            if (variant->GetPrimSpec()) {
-                forEachSpec(variant->GetPrimSpec(), visit);
-            }
-        }
-    }
-}
 
 // A copy of the file with every arc to another file removed: sublayers, and references and payloads naming a file.
 auto fileLocalLayer(const SdfLayerRefPtr& layer) -> SdfLayerRefPtr {
@@ -916,21 +891,11 @@ auto packUsdFile(const std::string& assetId, const std::string& sourcePath) -> U
         return result;
     }
     auto& pack = result.layer;
-    auto pseudoRoot = layer->GetPseudoRoot();
-    if (pseudoRoot->HasInfo(TfToken("upAxis"))) {
-        auto upAxis = pseudoRoot->GetInfo(TfToken("upAxis"));
-        if (upAxis.IsHolding<TfToken>()) {
-            pack.upAxis = upAxis.UncheckedGet<TfToken>().GetString();
-        }
-    }
-    if (pseudoRoot->HasInfo(TfToken("metersPerUnit"))) {
-        auto meters = pseudoRoot->GetInfo(TfToken("metersPerUnit"));
-        if (meters.IsHolding<double>()) {
-            pack.metersPerUnit = meters.UncheckedGet<double>();
-        }
-    }
-    pack.defaultPrim = layer->GetDefaultPrim().GetString();
-    for (const std::string sublayer : layer->GetSubLayerPaths()) {
+    auto header = readLayerHeader(layer);
+    pack.upAxis = header.upAxis;
+    pack.metersPerUnit = header.metersPerUnit;
+    pack.defaultPrim = header.defaultPrim;
+    for (const auto& sublayer : header.sublayers) {
         auto id = resolveAssetId(sublayer, assetId);
         if (id.empty()) {
             warn(pack, {}, std::format("sublayer @{}@ doesn't resolve to a file below the asset server's directory", sublayer));

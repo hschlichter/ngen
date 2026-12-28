@@ -2,6 +2,7 @@
 
 #include "assetcache.h"
 #include "assetlog.h"
+#include "assetscanner.h"
 #include "filewatcher.h"
 #include "logstream.h"
 #include "packjobs.h"
@@ -175,8 +176,9 @@ private:
     auto onMessage(RpcServer::ConnectionId connection, const rpc::Json& message) -> void;
     // Sends a message to a client; false when it wasn't queued, logged (RpcNotSent) unless the connection was gone. `what` names it.
     auto tell(RpcServer::ConnectionId connection, const rpc::Json& message, std::string_view what, std::span<const std::byte> attachment = {}) -> bool;
-    // The calls answered on the calls thread, not the I/O thread: the records, asset.cache and the profiler's methods build JSON for a while
-    // (a large cache, a profile), and the I/O thread reads every request and streams every client's assets meanwhile.
+    // The calls answered on the calls thread, not the I/O thread: the records, asset.cache, the asset.catalog methods and the profiler's
+    // methods build JSON for a while (a large cache or catalog, a profile), and the I/O thread reads every request and streams every client's
+    // assets meanwhile.
     auto answerCall(const std::string& method, const rpc::Json& params, RpcResponder responder) -> void;
     auto callLoop() -> void;
     // asset.cache: the cache's entries by id, or a page of them; the error for bad params.
@@ -209,6 +211,9 @@ private:
     auto pack(const std::string& id, int64_t forceRequest) -> Outcome;
     // Runs a file's packer and records its outputs, the file's own and its sub-assets.
     auto runPacker(const std::string& primary, const PackRule& rule, uint64_t key) -> Outcome;
+    // Runs a program the server starts (a packer, ngen-scanner-usd), listed in the status record's packers while it runs. `started` is
+    // also called with its pid.
+    auto runListed(const std::vector<std::string>& argv, const std::string& asset, const std::string& program, const std::function<void(int pid)>& started = {}) -> ProcessResult;
     auto deliver(const std::string& id, const Outcome& outcome) -> void;
     auto pump(RpcServer::ConnectionId connection) -> void;
     // One of a request's assets was answered: sent with its bytes, held (the client had it), or failed.
@@ -288,6 +293,9 @@ private:
     uint64_t packedTasks = 0;
     uint64_t failedTasks = 0;
     static constexpr size_t finishedPacksKept = 200;
+
+    // The asset catalog: every file under pack.cpp's roots, kept current, USD layers' facts read by ngen-scanner-usd.
+    AssetScanner scanner;
 
     // What each connection received, and the files watched for it (src/asset/README.md, "Change notices").
     FileWatcher watcher;

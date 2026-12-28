@@ -135,11 +135,18 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 `src/asset/README.md`.
 
 - **Asset** — engine-ready data the asset server serves: a shader, a texture, a layer pack, a mesh, a material.
+- **Asset Browser** — ngen-editor's pane that browses the asset catalog: the roots as a tree, a file's facts, and Open for a USD layer, which
+  opens it as the editor's scene. The editor's name for it; the data is the catalog.
+- **Asset catalog** — every file under the roots `pack.cpp` names (`scanRoots`), each with its type (a pack rule's name, or `none`), size and
+  time, and each USD layer's facts; kept current while the asset server runs. What the `catalog` record, the `asset.catalog` methods and the
+  topic `asset.catalog.changed` give. Lists what can be asked for; packs nothing.
 - **Asset id** — the source path relative to the asset server's working directory, forward slashes (`shaders/gbuffer.mesh`,
   `assets/textures/brick.png`). Never changes when the content does. A scene argument to the view is an asset id.
 - **Asset step** — one thing the asset server did with an asset id, numbered in the server's order: queued, waiting, checking, packing, up
   to date, packed, failed, delayed, streaming, sent, held, changed. The server's `assets` record keeps each asset's last 32; `asset.activity`
   carries each as it happens; ngen-editor's Assets pane lists them.
+- **Asset scanner** — the asset server's part that walks the catalog roots, follows their changes through a file watcher of its own, and has
+  `ngen-scanner-usd` read each USD layer's facts (`AssetScanner`). Not *discovery*, which is how processes find each other.
 - **AssetClient** — the engine side of the stream: `request`, `find`, `take`, `takeChanged`, `log`. The rest of the engine uses it directly.
 - **Cache** — `.ngen-assets/<platform>/<config>/` in the server's directory: packed files by asset id, and `.ngen-assetcache` recording what
   each was packed from.
@@ -163,9 +170,12 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Packer** — a standalone program for one asset type, run with a fixed argument contract (`--source`, `--out`, `--depfile`, `--param`).
 - **Pack rule** — an entry in the root `pack.cpp`: extensions, packer, parameters and a version to bump on a format change. Compiled into the
   asset server.
+- **Catalog root** — a directory, relative to the asset server's directory, whose files the asset catalog lists; authored in `pack.cpp`.
 - **Repack** — ask the server to pack assets again even when its cache is up to date (`force`); the view's Assets window, the editor's Assets pane and
   `repack` console command.
 - **Scene pack** — the binary `NGPK` format for layer, mesh and material packs: a header, a string table and typed sections.
+- **USD facts** — what a USD layer says about itself, read from the layer alone without packing it: its doc, default prim, the kind authored
+  on it, up axis, units, and the sublayers, references and payloads it names. In the asset catalog, from `ngen-scanner-usd`.
 - **Sub-asset** — an asset a file's job writes besides the file itself, with the id `<file>#<fragment>`: a USD file's meshes and materials
   are `<file>#<prim path>`.
 

@@ -37,7 +37,7 @@ auto main(int argc, char** argv) -> int {
             delays.push_back({.pattern = std::string(value.substr(0, colon)), .ms = std::atoi(std::string(value.substr(colon + 1)).c_str())});
         } else {
             std::println(stderr, "usage: {} [--watch=inotify|poll] [--delay=<id pattern>:<ms>]...   (stop it with Ctrl-C)", argv[0]);
-            std::println(stderr, "  --watch=poll  poll the sources of what clients received once a second, instead of inotify");
+            std::println(stderr, "  --watch=poll  poll the sources of what clients received, and the catalog's roots, once a second, instead of inotify");
             std::println(stderr, "  --delay       a test aid: hold answers for matching ids ('*' matches anything) that long after packing");
             return 2;
         }

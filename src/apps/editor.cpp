@@ -72,12 +72,13 @@ public:
         registerEditorConsoleCommands(shell.console());
         registerEditorRecords(shell.records(), session, views);
         registerEditorToolCommands(shell.registry(), shell.console(), shell.records(), session, controls, assets, console, processes);
+        registerAssetBrowserCommands(shell.registry(), shell.console(), shell.records(), panes.assetBrowser());
         controls.setWake([&shell] {
             shell.wake();
         });
         // The profiler's records: the 3D View pane's upload is a zone, its frames shown and input to shown are plots.
         profile::registerProfileRecords(shell.records());
-        panes.declare(shell);
+        panes.declare(shell, assets, console);
         shell.setHistory(this);
         viewPane.start(shell, views, viewOptions);
     }
@@ -116,6 +117,7 @@ public:
         {
             PROFILE_ZONE("AssetsUpdate", Io);
             assets.update(panes.assetsCacheWanted(assets));
+            panes.assetBrowser().update(assets, panes.assetBrowserShown());
         }
         {
             PROFILE_ZONE("ConsoleUpdate", Io);

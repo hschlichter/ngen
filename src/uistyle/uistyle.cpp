@@ -355,6 +355,45 @@ auto beginWindow(const char* name, bool* open, ImGuiWindowFlags flags) -> bool {
     return visible;
 }
 
+auto toggleChip(const char* text, ImVec4 color, bool on, std::string_view tooltip) -> bool {
+    chip(text, on ? color : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), tooltip);
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    }
+    return ImGui::IsItemClicked();
+}
+
+auto detailsSplitter(const char* id, float splitterHeight, float detailsHeight, float detailsMin, float& wanted) -> void {
+    auto splitterMin = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton(id, ImVec2(ImGui::GetContentRegionAvail().x, splitterHeight));
+    bool splitterHovered = ImGui::IsItemHovered();
+    bool splitterActive = ImGui::IsItemActive();
+    if (splitterHovered || splitterActive) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+    }
+    if (splitterHovered && !splitterActive) {
+        ImGui::SetTooltip("Drag to resize the details; a double click gives them their first height");
+    }
+    if (splitterActive && ImGui::GetIO().MouseDelta.y != 0.0f) {
+        wanted = std::max(detailsMin, detailsHeight - ImGui::GetIO().MouseDelta.y);
+    }
+    if (splitterHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        wanted = 0.0f;
+    }
+    auto splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive : (splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator));
+    float splitterY = std::floor(splitterMin.y + splitterHeight * 0.5f);
+    float splitterWidth = ImGui::GetItemRectSize().x;
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(splitterMin.x, splitterY), ImVec2(splitterMin.x + splitterWidth, splitterY), splitterColor, splitterHovered || splitterActive ? 2.0f : 1.0f);
+    // A grip in the middle, in the dim text's colour until hovered: three short pairs of lines.
+    auto gripColor = splitterHovered || splitterActive ? splitterColor : ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    float gripX = splitterMin.x + splitterWidth * 0.5f;
+    for (int i = -1; i <= 1; i++) {
+        float x = gripX + (float) i * ImGui::GetFontSize() * 0.35f;
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(x - 4.0f, splitterY - 2.0f), ImVec2(x + 4.0f, splitterY - 2.0f), gripColor, 1.0f);
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(x - 4.0f, splitterY + 2.0f), ImVec2(x + 4.0f, splitterY + 2.0f), gripColor, 1.0f);
+    }
+}
+
 auto beginPanel(const char* id, ImVec2 size, ImGuiWindowFlags flags, ImGuiChildFlags childFlags) -> bool {
     // The first panel of a docked window, under its tab bar, starts at the tabs, past the window's top padding, with square top corners: the
     // selected tab, in the panel's colour, runs into it as one shape.

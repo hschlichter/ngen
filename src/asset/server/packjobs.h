@@ -35,6 +35,8 @@ private:
 };
 
 struct ProcessResult {
+    // The program ran; false when it couldn't be started (`output` says so).
+    bool started = false;
     int exitCode = -1;
     // stdout and stderr together, in the order written.
     std::string output;
@@ -45,3 +47,5 @@ struct ProcessResult {
 
 // Runs a program with arguments, no shell, and waits for it. `started`, when given, is called with the child's pid once it runs.
 auto runProcess(const std::vector<std::string>& argv, const std::function<void(int pid)>& started = {}) -> ProcessResult;
+// A program's output as its lines, empty ones left out.
+auto splitLines(const std::string& text) -> std::vector<std::string>;

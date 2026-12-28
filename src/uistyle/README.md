@@ -24,7 +24,8 @@ record shows the style and no method changes it; the view's `view.ui.windows` sa
   them at 90 %, `#040506` fields), so the view's windows read as overlays on the picture the editor shows around them, and a teal accent
   `#40aac8` (`uistyle::hostedAccent()`), the colour the editor frames that picture in, apart from the editor's blue.
 - **Changes.** Added `#73c991`, changed `#e2c08d`, removed `#f2777a` (`uistyle::addedColor`, `changedColor`, `removedColor`), for a tool that
-  marks what a change did. Each is drawn with its glyph (`+`, `~`, `−`), so a change is never told by colour alone.
+  marks what a change did. Each is drawn with its glyph (`+`, `~`, `−`), so a change is never told by colour alone. An error's text is
+  `uistyle::errorColor` (`#ff7366`): a failed call, a refused open, a process that ended badly.
 - **Prims' kinds.** Groups `#9aa8b8`, geometry `#e6a46a`, point instancers `#c294e8`, shading `#e486b4`, lights `#f0d264`, cameras
   `#84cc8c`, LOD heuristics `#8caafa` (`uistyle::groupColor`, `geometryColor`, …), the colours of the editor's prim icons; each is drawn
   with its icon (`uiwidgets::Icon`), so a kind is never told by colour alone.
@@ -32,7 +33,8 @@ record shows the style and no method changes it; the view's `view.ui.windows` sa
   `uistyle::dragAxes()` draws three numbers as X, Y and Z drag fields side by side, each marked by a bar of its colour on its left edge, and
   says whether a value changed, one is held, and one was let go after a change (where an edit is authored).
 - **Chips.** `uistyle::chip(text, colour, tooltip)`: a short word in a colour on a tint of it, rounded, the text line's height, as a badge in
-  a row (`inst`, `ref`, `over`) or a layer's name beside a value; `chipWidth()` the room it takes.
+  a row (`inst`, `ref`, `over`) or a layer's name beside a value; `chipWidth()` the room it takes. `uistyle::toggleChip()` is a chip that
+  switches what a list shows: in its colour while on, dim while off (the editor's Assets, Console and Asset Browser panes' filters).
 - **Fields, buttons and toggles look different**. Fields (text, numbers, sliders, a combo's value, an unchecked box) are inset:
   darker than the window's background, so they show on it and on a panel. Buttons are raised: lighter than the panel. A checked box or radio
   button is filled with the accent. `uistyle::checkbox()` and `uistyle::radioButton()` draw them, as ImGui has no colour for a checked box
@@ -71,6 +73,8 @@ record shows the style and no method changes it; the view's `view.ui.windows` sa
     such a window gets a real first height instead.
   - `uistyle::beginSplit()`: panels side by side, one per column of a resizable table whose borders are hidden, so the gap between two
     panels drags to resize them. A table takes its border colours when it begins, so the tables inside the panels keep theirs.
+  - `uistyle::detailsSplitter()`: a horizontal splitter between a list and the details under it, a line with a grip; dragging it sets the
+    details' height, a double click gives them their first. ngen-editor's Assets, Console and Asset Browser panes use it.
 
   Every window of `ngen-view` and `ngen-introspect` is laid out this way except the frame budget overlay, which stands over the viewport
   on its own.

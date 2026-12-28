@@ -242,6 +242,28 @@ auto sample(int pid) -> Sample {
     return out;
 }
 
+auto children(int pid) -> std::vector<int> {
+    std::vector<int> out;
+    auto tasks = "/proc/" + std::to_string(pid) + "/task";
+    DIR* directory = opendir(tasks.c_str());
+    if (directory == nullptr) {
+        return out;
+    }
+    while (const auto* entry = readdir(directory)) {
+        if (entry->d_name[0] == '.') {
+            continue;
+        }
+        // "pid pid ...": the children the thread started, space separated.
+        std::istringstream list(readText(tasks + "/" + entry->d_name + "/children"));
+        int child = 0;
+        while (list >> child) {
+            out.push_back(child);
+        }
+    }
+    closedir(directory);
+    return out;
+}
+
 auto machine(const std::string& gpuDevice) -> Machine {
     Machine out;
     out.cores = (uint32_t) sysconf(_SC_NPROCESSORS_ONLN);
