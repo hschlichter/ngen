@@ -120,7 +120,7 @@ endpoint's calls; an answer that needs a readback or the scene to be ready waits
 | File | Methods | Console commands | Records |
 |---|---|---|---|
 | `cameracommands.cpp` | `view.camera.set/get/orbit/list/use/fly/fly.stop/frame` | `camera`, `camera-frame`, `camera-use`, `camera-orbit`, `camera-follow`, `fly`, `fly-stop` | `cameras` |
-| `scenecommands.cpp` | `view.select/transform/translate/pick/purposes/waitReady/repack/gotoAsset/assetsOf/quit` | `select`, `translate`, `pick`, `purposes`, `repack`, `goto-asset`, `assets-of`, `wait-ready`, `quit` | `status`, `scene`, `scenethread`, `gpuscene`, `instancers`, `variants`, `payloads`, `assets` |
+| `scenecommands.cpp` | `view.scene.open/close`, `view.select/transform/translate/pick/purposes/waitReady/repack/gotoAsset/assetsOf/quit` | `scene-open`, `scene-close`, `select`, `translate`, `pick`, `purposes`, `repack`, `goto-asset`, `assets-of`, `wait-ready`, `quit` | `status`, `scene`, `scenethread`, `gpuscene`, `instancers`, `variants`, `payloads`, `assets` |
 | `hierarchycommands.cpp` | `view.prims.get/children`, `view.variant.set/reset`, `view.payload.load/unload/reset/policy` | `prim`, `prims`, `variant`, `variant-reset`, `load`, `unload`, `load-reset`, `load-policy` | `sessionopinions` |
 | `lodcommands.cpp` | `view.lod.set/reset/heuristic/tuning`, `view.lodgroups`, `view.streaming.reset` | `lod`, `lod-*`, `streaming-reset` | `lod`, `streaming`, `lodgroups` |
 | `cvarcommands.cpp` | `cvar.get/set/reset` | `cvar`, `cvar-reset` and the short forms (`view`, `debugview`, `overlay`, `cull`, `sampler`, `shadow`, `prepass`, `aa`, `ambient`, `gpuscene`) | `config` |
@@ -169,6 +169,25 @@ the scene to be ready, so a script sees the scene loaded:
 - **Methods that change what is drawn** (`view.lod.set`, `view.purposes`, `view.repack`) answer once the scene is ready again, and a script
   holds its count until they have.
 - **`wait-ready`** (`view.waitReady`) waits the same way.
+
+### Opening another scene
+
+A view opens any number of scenes, one after another, in a window, headless or hosted; with no scene argument it starts with the empty scene.
+`view.scene.open {scene}` (console `scene-open <path>`) opens a scene in place of the one open, and `view.scene.close` (`scene-close`) opens the
+empty scene. Both are the start-up's `ViewScene::open`, and what goes with the scene before goes the way an edit takes away what it removes:
+- **The scene thread** takes the request in order (`applyOpen`): a new composer for the new root layer, and the packs held, the streaming state,
+  the LOD levels given to the composer and the heuristic's choices dropped; the session opinions (variants, load rules, gizmo moves, levels set by
+  hand) too when the scene is another one.
+- **The next placement pass** releases every placement, so every library entry leaves the renderer. An answer to the scene before's requests that
+  arrives later is placed by no one and released by the pass, as a level's that unloaded before its answer came; the new scene asking for the same
+  id takes it.
+- **The answer** waits for ready as `view.waitReady` does: the open posted keeps the scene thread from idle until it has applied it. With another
+  open after it, it answers when that one is ready; the `status` record names the scene open.
+
+The camera, the selection and the view's settings (cvars, windows) stay, and the tools rebuild from the new scene's snapshots. The instance and
+LOD-group slot lists keep the longest scene's length, as after an edit that removes prims: the released slots are reused, lowest first, and the
+records that count slots (`scene.meshInstances`, `culling.instances`) count them. A root layer that fails shows as any failed asset does
+(`SceneAssetFailed`, the `assets` record).
 
 ### The placement tree
 

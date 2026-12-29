@@ -95,7 +95,6 @@ struct ViewContext {
     const std::string& startCamera; // the start camera not placed yet (ViewFrame::startCamera); empty once placed
     const bool& autoFrame;          // the camera follows the scene as it arrives, until it is first ready or moved
     ViewNotices& notices;
-    std::string sceneLabel;
     // The camera a `camera: "debug"` parameter moves: the tools' debug camera while it is on; unset (or null) without one.
     std::function<Camera*()> debugCamera;
     // A view the editor hosts (--host), for the status record; null in a window.

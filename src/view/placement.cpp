@@ -415,7 +415,8 @@ auto ViewScene::buildWalk(const WorldContent& content, bool rootIsPrim, Purpose 
     State top{.path = "/", .world = glm::mat4(1.0f), .absolute = false, .purpose = purpose, .material = material, .strong = strong};
     if (walkRoot != noPrim) {
         walk(walkRoot, top);
-    } else {
+    } else if (!content.prims.empty()) {
+        // The empty scene's stage has no pseudo-root.
         for (PrimId child : content.prims[0].children) {
             walk(child, top);
         }

@@ -15,7 +15,7 @@ class EditorViews;
 
 // The view the 3D View pane hosts, as a process (src/editor/README.md): it starts ngen-view with the frames they share (--host), reads the
 // view's end from its pidfd, finds the view's endpoint by its pid in the discovery files and has EditorViews connect to it and subscribe.
-// Nothing here waits for the view.
+// A scene the editor opens is opened in the running view (view.scene.open), which keeps its process. Nothing here waits for the view.
 class ViewProcess {
 public:
     enum class State : uint8_t {
@@ -38,8 +38,8 @@ public:
     auto operator=(const ViewProcess&) -> ViewProcess& = delete;
     ~ViewProcess();
 
-    // Once a frame: the view's end, its endpoint found and connected to, a scene the editor opened (the view restarts with it), and a start
-    // when one is wanted. `camera` is the one a new view starts with (--camera).
+    // Once a frame: the view's end, its endpoint found and connected to, a scene the editor opened (the running view opens it, a view not
+    // attached yet restarts with it), and a start when one is wanted. `camera` is the one a new view starts with (--camera).
     auto update(EditorViews& views, const std::string& scene, const std::optional<std::string>& camera) -> void;
     // A new view, stopping the one there is: it's asked to quit (view.quit, or SIGTERM before it attached), and killed if it hasn't ended
     // 2 s later.

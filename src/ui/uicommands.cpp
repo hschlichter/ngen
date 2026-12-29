@@ -5,6 +5,7 @@
 #include "tabrequest.h"
 #include "viewcommands.h"
 #include "viewframe.h"
+#include "viewscene.h"
 #include "viewui.h"
 
 #include <nlohmann/json.hpp>
@@ -111,7 +112,7 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
                      {"inFlight", data.assetsInFlight},
                      {"bytes", data.assetBytes},
                  }},
-                {"scene", view.sceneLabel},
+                {"scene", view.scene.sceneId()},
                 {"ready", view.readiness.ready},
                 {"text", ui.statusLine()},
                 {"pacing", view.pacing != nullptr ? view.pacing->record(true) : Json(nullptr)},

@@ -138,6 +138,8 @@ live.
 
 | Console command | Method | Does |
 |---|---|---|
+| `scene-open <path>` | `view.scene.open {scene}` | Open a scene in place of the one open (its asset id); the camera stays. Answers once the view is ready; holds the script until then. |
+| `scene-close` | `view.scene.close` | Open the empty scene in place of the one open; answers once the view is ready. |
 | `select /prim` | `view.select {prim, ifDrawn?}` | Select a prim; an empty path deselects, and with `ifDrawn` so does a prim with nothing drawn. Not told to subscribers. |
 | `pick <x> <y>` | `view.pick` | Select what is drawn at a framebuffer pixel (GPU readback; the `Picked` event names it). |
 | `translate /prim dx,dy,dz` | `view.translate` | Offset a prim's local position, as a gizmo release does: a local opinion of the view, told as `view.gizmo.released`. |
@@ -318,7 +320,7 @@ frames later; record them at steady state (frame 120 or later).
 |---|---|
 | `status` | Frame counter, scene, selection, main camera, camera modes, the hosted view's side (`host`), the frame pacing (`pacing`: active or idle, the reasons, frames and wakes counted). |
 | `cvars` | Every cvar: type, value, default, description, range or choices. |
-| `scene` | Layer stack, up axis and units, prims, prototypes, instances, lights, LOD levels set. |
+| `scene` | The scene's id (empty for the empty scene), layer stack, up axis and units, prims, prototypes, instances, lights, LOD levels set. |
 | `cameras` | The cameras the scene authors, in scene order: path, the pose `camera-use` gives (x, y, z, yaw, pitch), the transform in the stage's frame and units. |
 | `environment` | The dome light, its image and the light it casts. |
 | `scenethread` | Requests, composes, placement passes, assets in flight and held, readiness. |

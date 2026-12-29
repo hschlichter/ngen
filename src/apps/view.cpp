@@ -618,7 +618,6 @@ auto main(int argc, char* argv[]) -> int {
         .startCamera = frame.startCamera,
         .autoFrame = frame.autoFrame,
         .notices = frame.notices,
-        .sceneLabel = positional.size() >= 2 ? std::string(positional[1]) : std::string("(new scene)"),
     };
     if (hosted) {
         viewContext.hosted = &hostedView;
@@ -643,7 +642,7 @@ auto main(int argc, char* argv[]) -> int {
     });
 #ifdef NGEN_INTROSPECTION
     if (rpcEnabled) {
-        if (endpoint.start(&registry, "view", viewContext.sceneLabel)) {
+        if (endpoint.start(&registry, "view", sceneId.empty() ? std::string("(empty scene)") : sceneId)) {
             frame.notices.setPublish([&endpoint](const std::string& topic, const nlohmann::json& params) {
                 return endpoint.publish(topic, params);
             });

@@ -150,10 +150,22 @@ auto ViewProcess::update(EditorViews& views, const std::string& scene, const std
         current = State::Running;
         LOG_EVENT("Editor", "HostedViewAttached", "viewprocess").text(std::format("the hosted view (pid {}) is connected and subscribed to", view.pid())).field("pid", (int64_t) view.pid());
     }
-    // A scene opened in the editor: the view restarts with it.
+    // A scene opened in the editor: the running view opens it in place of its own; a view not attached yet can't be asked, and starts again
+    // with it.
     if (scene != viewScene) {
         viewScene = scene;
-        if (current != State::Stopped) {
+        if (current == State::Running) {
+            auto method = viewScene.empty() ? std::string("view.scene.close") : std::string("view.scene.open");
+            auto params = viewScene.empty() ? rpc::Json::object() : rpc::Json{{"scene", viewScene}};
+            if (views.call(view.pid(), method, params)) {
+                LOG_EVENT("Editor", "ViewSceneOpenAsked", "viewprocess")
+                    .text(std::format("asked the view (pid {}) to open {}", view.pid(), viewScene.empty() ? std::string("the empty scene") : viewScene))
+                    .field("pid", (int64_t) view.pid())
+                    .field("scene", viewScene);
+            } else {
+                restart(views);
+            }
+        } else if (current == State::Starting) {
             restart(views);
         }
     }

@@ -960,6 +960,13 @@ auto drawInspector(WorldWindowState& state, ViewScene& scene) -> void {
 
 // The toolbar above the tree: the open policy, the session opinions held, the legend, the path box and the filter.
 auto drawHeader(WorldWindowState& state, ViewScene& scene) -> void {
+    // The scene open (view.scene.open, view.scene.close).
+    const auto& sceneId = scene.snapshot().id;
+    if (sceneId.empty()) {
+        ImGui::TextDisabled("The empty scene");
+    } else {
+        ImGui::Text("%s", sceneId.c_str());
+    }
     ImGui::TextDisabled("The World the scene thread composed. The controls are session opinions sent to it, never saved.");
     bool loadNone = scene.loadRules().policy == LoadPolicy::LoadNone;
     ImGui::AlignTextToFramePadding();
