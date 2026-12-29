@@ -102,6 +102,9 @@ public:
     auto framePaths(const std::vector<std::string>& paths) -> void;
     // Frames every instance of the scene.
     auto frameScene() -> void;
+    // Opens a scene (ViewScene::open); with a camera it authors, the view goes there as soon as the scene names it, and until then the
+    // scene is evaluated without a camera, as at start-up with --camera, so what loads first is what that camera sees.
+    auto openScene(const std::string& sceneId, const std::string& camera) -> void;
     // What the following frames: the frame target once something of it is drawn, else the whole scene.
     auto frameArrived() -> void;
     // The keys as a camera move, after the input: orbiting ends when `orbitHeld` is released; following the ground sets the eye's height.
@@ -142,6 +145,10 @@ public:
     // The camera the view starts at (`--camera=/path`): a camera the scene authors, placed as soon as the scene names it, before the scene is
     // first ready, so what loads first is what it sees. Empty once placed, or dropped when the camera was moved by hand first.
     std::string startCamera;
+    // The start camera came with a scene opened later (openScene): placed from that scene's snapshot whatever the camera did meanwhile, and
+    // the camera not posted to the scene until it is.
+    bool startCameraOnOpen = false;
+    std::string startCameraScene;
     // What the following frames until the scene is first ready (`--camera-frame=/prim`): what is drawn at and under a prim; empty for
     // the whole scene.
     std::string frameTarget;

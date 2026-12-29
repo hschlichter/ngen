@@ -64,10 +64,20 @@ auto LogStream::handle(RpcServer::ConnectionId connection, const rpc::Json& mess
         return false;
     }
     const auto& method = message["method"];
-    if (method != "log.subscribe" && method != "log.unsubscribe") {
+    if (method != "log.subscribe" && method != "log.unsubscribe" && method != "log.mark") {
         return false;
     }
     const auto& id = message["id"];
+    if (method == "log.mark") {
+        // An event a caller writes into this process's log, to find a point in it: once a subscriber has received the seq answered, it has
+        // every event logged before the mark.
+        auto params = message.contains("params") && message["params"].is_object() ? message["params"] : rpc::Json::object();
+        auto text = params.contains("text") && params["text"].is_string() ? params["text"].get<std::string>() : std::string();
+        LOG_EVENT("Engine", "LogMark", process).text(text.empty() ? std::string("log mark") : text);
+        // The mark's seq, or a later event's when another thread logged meanwhile: either is received after the mark.
+        std::ignore = server.send(connection, rpc::makeResult(id, {{"seq", ring().head() - 1}}));
+        return true;
+    }
     if (method == "log.unsubscribe") {
         {
             std::lock_guard lock(mutex);

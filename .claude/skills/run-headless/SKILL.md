@@ -161,8 +161,9 @@ from `./ngen-cli introspect list`).
 - Where the numbers are: the device and swapchain, scene tables, passes and draws in `render`; camera, anti-aliasing and sampler in `status`;
   instances drawn and culled per view in `culling`; CPU and GPU frame times in `profile`; GPU zones and pipeline statistics in `counters`
   (asking for it turns them on; it answers a few frames later); every buffer and texture in `memory`.
-- Culling runs on the GPU (`src/renderer/README.md`). The `culling` record, per-pass `draws`/`primitives` and the draw log are read back and
-  lag a few frames: record them at steady state (frame 120 or later), not right after a camera or scene change.
+- Culling runs on the GPU (`src/renderer/README.md`). The `culling` and `lodgroups` records answer once a readback of a frame drawn after the
+  request has arrived, so they hold what the calls before them changed (a camera moved, a scene opened); `render` answers from a frame after
+  the request too.
 
 ## Live investigation over RPC
 
@@ -247,6 +248,9 @@ in the code — there is no "remove when done" step.
   `geometry_`, `editor_`, `broken_`). Each root layer's `doc` says what it shows and what a correct run shows in which records, and its
   cameras are under `/Cameras` (`camera-use /Cameras/<name>`, then `wait-ready`, then `record`); a doc that names a known problem gives
   today's result. Conventions in `assets/tests/README.md`; the problems found in `docs/plan_test_scenes.md`.
+- A test scene with an `expect.json` beside it is a test: `./ngen-cli test [names] --validation` runs them in a headless view it starts, with the
+  asset server running, and exits nonzero when one fails; each failed check is logged with its path, expected and actual, and
+  `test-results.json` holds every check. Run it after a change that touches what a test scene shows; the format in `src/testrunner/README.md`.
 - Minimal: `assets/three_cubes.usda` — cheap smoke test for extraction, lighting, frame graph.
 - Composition: `assets/layered/root.usda` — sublayers, references (one instanced, one internal), a payload, a UsdLod root, bindings on a
   parent and a child, visibility, a guide, a texture. Default: 10 draws; `purposes guide=on` 11; `lod /World/Tree/lod 0` 12.

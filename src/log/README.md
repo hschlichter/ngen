@@ -59,6 +59,7 @@ path);` pushes when `event` goes out of scope.
 | `Engine` | Cross-cutting infrastructure: process start and exit, the asset server connected, the session script, the window, the job system, the main loop starting, RPC listen, connect and failed calls, script commands, RenderDoc |
 | `Asset` | The asset server: every line of its log, as `Message` events with the line in `text`; failed requests are warnings; the asset scanner's events by type (`CatalogScanned`, `CatalogChanged`, `CatalogUsdRead`, …) |
 | `Code` | `ngen-code`: the index started and finished, units that did not parse (warnings), the layout, selections and finds, records written (`src/code/README.md`) |
+| `Test` | `ngen-test`: the tests listed, the view started and restarted, each test started and its outcome, each check that failed, is known or is fixed (`src/testrunner/README.md`) |
 
 Add a category only when nothing existing fits.
 
@@ -118,7 +119,9 @@ loading didn't cover. Each step that takes time says how long; the two "after st
   different processes merge by time.
 - **The stream** (`logstream.*`): `log.subscribe {since_ns?}` starts a subscription on a connection, from the oldest event the ring holds or
   from `since_ns`; the reply is `{process, from, head}`. Then `log.events` notifications arrive, `{process, dropped, events: [...]}`, every
-  50 ms or once 1,024 events wait, at most 4,096 events each. `log.unsubscribe` stops it. ngen-view's `RpcEndpoint` and the asset server
+  50 ms or once 1,024 events wait, at most 4,096 events each. `log.unsubscribe` stops it. `log.mark {text?}` writes an info event
+  `LogMark` with that text and answers `{seq}`: a subscriber that has received that seq has every event logged before the mark, which is how
+  `ngen-test` knows a test's log is complete. ngen-view's `RpcEndpoint` and the asset server
   answer both on their I/O thread; the batches are made on the stream's own thread (`LogStream`), which wakes on that interval or that count,
   and queued to the I/O thread to write.
 - **Never stalls a frame.** Nothing more is sent to a subscriber while over 16 MiB wait on its connection. Events the ring overwrites meanwhile

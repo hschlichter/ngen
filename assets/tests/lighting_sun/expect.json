@@ -1,0 +1,34 @@
+{
+    "camera": "/Cameras/Overview",
+    "steps": [
+        {
+            "record": "render",
+            "expect": {
+                "scene.hasSun": {"eq": true},
+                "scene.lights": {"eq": 1},
+                "scene.sunDirection": {"approx": {"value": [0, 0.9397, 0.342], "tolerance": 0.001}},
+                "scene.sunRadiance": {"approx": {"value": [1.5, 1.455, 1.38], "tolerance": 0.001}}
+            }
+        },
+        {"screenshot": "noon"},
+        {"call": "view.variant.set", "params": {"path": "/World/Sun", "set": "time", "variant": "dawn"}},
+        {
+            "record": "render",
+            "expect": {
+                "scene.sunDirection": {"approx": {"value": [0.9659, 0.2588, 0], "tolerance": 0.001}},
+                "scene.sunRadiance": {"approx": {"value": [1.5, 1.125, 0.825], "tolerance": 0.001}}
+            }
+        },
+        {"screenshot": "dawn"},
+        {"call": "view.variant.set", "params": {"path": "/World/Sun", "set": "time", "variant": "dusk"}},
+        {
+            "record": "render",
+            "expect": {
+                "scene.sunDirection": {"approx": {"value": [-0.9781, 0.2079, 0], "tolerance": 0.001}},
+                "scene.sunRadiance": {"approx": {"value": [1.2, 0.66, 0.42], "tolerance": 0.001}}
+            }
+        },
+        {"screenshot": "dusk"},
+        {"call": "view.variant.reset"}
+    ]
+}

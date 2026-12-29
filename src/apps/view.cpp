@@ -576,10 +576,11 @@ auto main(int argc, char* argv[]) -> int {
     });
     ViewHooks& hooks = uiHooks;
 
-    // Answers waiting for the scene to be ready (view.waitReady, view.lod.set, view.repack, view.purposes), and LOD-group records
-    // waiting for the groups' states to be read back.
+    // Answers waiting for the scene to be ready (view.waitReady, view.lod.set, view.repack, view.purposes), and records waiting for
+    // a culling readback of a frame drawn after they were asked (culling, LOD groups).
     std::vector<ReadyWaiter> readyWaiters;
-    std::vector<LodGroupRequest> lodGroupRequests;
+    std::vector<ReadbackRequest> readbackRequests;
+    uint64_t framesSubmitted = 0;
     ScriptClock script = {.waitForReady = waitForReady, .lastFrame = maxFrames};
     // Dumps and captures that finish frames later, for console commands and RPC calls alike.
     ViewDumps dumps(
@@ -605,12 +606,14 @@ auto main(int argc, char* argv[]) -> int {
         .latestCull = frame.latestCull,
         .assets = assetClient,
         .frameSceneView = [&frame] { frame.frameScene(); },
+        .openScene = [&frame](const std::string& sceneId, const std::string& camera) { frame.openScene(sceneId, camera); },
         .quit = frame.quit,
         .frameCounter = frame.frameCounter,
         .readyWaiters = readyWaiters,
         .readiness = frame.readiness,
         .script = script,
-        .lodGroupRequests = lodGroupRequests,
+        .readbackRequests = readbackRequests,
+        .framesSubmitted = framesSubmitted,
         .viewAspect = frame.viewAspect,
         .lodPops = frame.lodPops,
         .flight = frame.flight,
@@ -685,7 +688,7 @@ auto main(int argc, char* argv[]) -> int {
                 return PacingDrained{.calls = drained.calls, .changes = drained.changes, .left = drained.left};
             },
             [&] {
-                return !readyWaiters.empty() || !lodGroupRequests.empty() || dumps.pending();
+                return !readyWaiters.empty() || !readbackRequests.empty() || dumps.pending();
             });
         if (idled) {
             frame.restartTime();
@@ -716,7 +719,7 @@ auto main(int argc, char* argv[]) -> int {
         if (!session.empty() || script.lastFrame > 0) {
             pacing.hold(PacingReason::Script);
         }
-        if (!readyWaiters.empty() || !lodGroupRequests.empty() || dumps.pending()) {
+        if (!readyWaiters.empty() || !readbackRequests.empty() || dumps.pending()) {
             pacing.hold(PacingReason::Waiting);
         }
         // The selection, when the view changed it by its own hand, to those subscribed (the editor hosting the view).
@@ -754,10 +757,11 @@ auto main(int argc, char* argv[]) -> int {
         pollInput(window, frame, hooks, input, pacing);
         frame.moveCamera(input.move, input.orbitHeld);
         frame.cull();
-        // LOD-group records answer once a readback carries every group's state; while one waits, the frames read them back.
+        // Records answer once a readback of a frame drawn after they were asked has arrived; while a LOD-group one waits, the frames
+        // read the groups' states back.
         {
-            PROFILE_ZONE_DETAIL("ServiceLodGroupRequests", Frame);
-            frame.readLodStates = serviceLodGroupRequests(viewContext);
+            PROFILE_ZONE_DETAIL("ServiceReadbackRequests", Frame);
+            frame.readLodStates = serviceReadbackRequests(viewContext);
         }
         frame.countLodPops();
         frame.fitCascades();
@@ -801,6 +805,7 @@ auto main(int argc, char* argv[]) -> int {
         {
             PROFILE_ZONE("SubmitSnapshot", Wait);
             renderThread.submitSnapshot(std::move(snapshot));
+            framesSubmitted++;
         }
         frame.plotFrame();
     }

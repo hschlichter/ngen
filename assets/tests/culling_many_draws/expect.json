@@ -1,0 +1,38 @@
+{
+    "camera": "/Cameras/Overview",
+    "steps": [
+        {
+            "record": "scene",
+            "expect": {
+                "meshInstances": {"eq": 129}
+            }
+        },
+        {
+            "record": "culling",
+            "expect": {
+                "sceneMeshlets": {"eq": 129},
+                "camera.drawn": {"eq": 129},
+                "camera.culled": {"eq": 0}
+            }
+        },
+        {
+            "record": "gpuscene",
+            "expect": {
+                "tables.meshes": {"eq": 66},
+                "tables.instanceSlots": {"eq": 129}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "scene.materials": {"eq": 3}
+            }
+        },
+        {"screenshot": "overview"}
+    ],
+    "log": {
+        "allow": [
+            {"type": "GrowthBehind", "known": "A scene past the GPU scene's first capacities warns as it opens"}
+        ]
+    }
+}

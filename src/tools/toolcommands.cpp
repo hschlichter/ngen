@@ -334,7 +334,7 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         [&view, &tools](const Json& p, RpcResponder responder) {
             // Answered once a readback carries every group's state, as the lodgroups record is.
             auto root = p["root"].get<std::string>();
-            view.lodGroupRequests.push_back({.askedAt = view.latestCull.lodFrame, .answer = [&view, &tools, responder, root]() mutable {
+            view.readbackRequests.push_back({.askedAt = view.framesSubmitted, .lodStates = true, .answer = [&view, &tools, responder, root]() mutable {
                                                  auto inspection = inspectLodRoot(view.scene, view.latestCull, root, lodInspectionCamera(view, tools));
                                                  if (!inspection) {
                                                      responder.fail(rpc::invalidParams, std::format("no LOD root placed at {}", root));
@@ -395,6 +395,6 @@ auto registerToolCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     records.add("lodtool",
                 "the LOD tool: the inspection of the LOD root at or above the selection (heuristics with their measures and picks, levels with triangles), the LOD tuning, the viewport's layers and the pops seen (next frames)",
                 [&view, &tools](RpcResponder responder) {
-                    view.lodGroupRequests.push_back({.askedAt = view.latestCull.lodFrame, .answer = [&view, &tools, responder]() mutable { responder.respond(lodToolRecord(view, tools)); }});
+                    view.readbackRequests.push_back({.askedAt = view.framesSubmitted, .lodStates = true, .answer = [&view, &tools, responder]() mutable { responder.respond(lodToolRecord(view, tools)); }});
                 });
 }

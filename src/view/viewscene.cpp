@@ -93,8 +93,8 @@ auto ViewScene::post(Request request) -> void {
     wake.notify_one();
 }
 
-auto ViewScene::open(const std::string& sceneId) -> void {
-    post(OpenRequest{.id = sceneId});
+auto ViewScene::open(const std::string& sceneId, bool forgetCamera) -> void {
+    post(OpenRequest{.id = sceneId, .forgetCamera = forgetCamera});
 }
 
 auto ViewScene::setLodLevel(const std::string& rootPath, uint32_t level) -> void {
@@ -334,6 +334,9 @@ auto ViewScene::run(const std::stop_token& stop) -> void {
 auto ViewScene::apply(Request& request) -> void {
     PROFILE_ZONE_DETAIL("SceneRequest", Scene);
     if (auto* open = std::get_if<OpenRequest>(&request)) {
+        if (open->forgetCamera) {
+            camera.reset();
+        }
         applyOpen(open->id);
     } else if (auto* lod = std::get_if<LodRequest>(&request)) {
         // A level set by hand holds until reset; the heuristic's evaluation gives the composer what changed.

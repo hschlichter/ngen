@@ -1,0 +1,21 @@
+{
+    "camera": "/Cameras/Origin",
+    "steps": [
+        {
+            "record": "scene",
+            "expect": {
+                "meshInstances": {"eq": 16}
+            }
+        },
+        {"screenshot": "origin"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Far"}},
+        {"call": "view.waitReady"},
+        {"screenshot": "far"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Millimetre"}},
+        {"call": "view.waitReady"},
+        {"screenshot": "millimetre"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Kilometre"}},
+        {"call": "view.waitReady"},
+        {"screenshot": "kilometre"}
+    ]
+}

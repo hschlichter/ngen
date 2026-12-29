@@ -1,0 +1,49 @@
+{
+    "camera": "/Cameras/Overview",
+    "steps": [
+        {
+            "record": "environment",
+            "expect": {
+                "dome": {"eq": "/World/Sky/Dome"},
+                "imageHeld": {"eq": true},
+                "drawn": {"eq": true},
+                "size": {"eq": [256, 128]},
+                "domesIgnored": {"eq": 0},
+                "poleAxis": {"eq": "Y"},
+                "lightUp": {"approx": {"value": [0.256, 0.390, 0.631], "tolerance": 0.005}},
+                "lightDown": {"approx": {"value": [0.128, 0.073, 0.033], "tolerance": 0.005}}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "scene.hasSky": {"eq": true},
+                "scene.skyDrawn": {"eq": true}
+            }
+        },
+        {"screenshot": "pole_y"},
+        {"call": "view.variant.set", "params": {"path": "/World/Sky", "set": "pole", "variant": "z"}},
+        {
+            "record": "environment",
+            "expect": {
+                "dome": {"eq": "/World/Sky/Dome"},
+                "poleAxis": {"eq": "Z"},
+                "lightUp": {"approx": {"value": [0.301, 0.329, 0.394], "tolerance": 0.005}},
+                "lightDown": {"approx": {"value": [0.301, 0.329, 0.394], "tolerance": 0.005}}
+            }
+        },
+        {"screenshot": "pole_z"},
+        {"call": "view.variant.set", "params": {"path": "/World/Sky", "set": "pole", "variant": "scene"}},
+        {
+            "record": "environment",
+            "expect": {
+                "dome": {"eq": "/World/Sky/Dome"},
+                "poleAxis": {"eq": "scene"},
+                "lightUp": {"approx": {"value": [0.256, 0.390, 0.631], "tolerance": 0.005}},
+                "lightDown": {"approx": {"value": [0.128, 0.073, 0.033], "tolerance": 0.005}}
+            }
+        },
+        {"screenshot": "pole_scene"},
+        {"call": "view.variant.reset"}
+    ]
+}

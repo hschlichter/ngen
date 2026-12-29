@@ -1,0 +1,28 @@
+{
+    "camera": "/Cameras/Near",
+    "steps": [
+        {
+            "record": "lodgroups",
+            "expect": {
+                "groups.alive": {"eq": 5},
+                "gpu.drawingLevel[0]": {"eq": 1},
+                "gpu.drawingLevel[1]": {"eq": 2},
+                "gpu.drawingLevel[2]": {"eq": 2},
+                "check.differ": {"eq": 0}
+            }
+        },
+        {"screenshot": "near"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Far"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "lodgroups",
+            "expect": {
+                "gpu.drawingLevel[0]": {"eq": 0},
+                "gpu.drawingLevel[1]": {"eq": 0},
+                "gpu.drawingLevel[2]": {"eq": 5},
+                "check.differ": {"eq": 0}
+            }
+        },
+        {"screenshot": "far"}
+    ]
+}

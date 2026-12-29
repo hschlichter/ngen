@@ -8,6 +8,7 @@
 //   ngen-cli editor [scene] [args]     the set variant's ngen-editor
 //   ngen-cli asset-server              the set variant's ngen-asset-server, in the foreground; ngen-view needs it running
 //   ngen-cli pack <scene>...           the set variant's ngen-pack: the asset server packs everything the scenes can reach
+//   ngen-cli test [names] [args]       the set variant's ngen-test: the tests in a headless view; the asset server runs first
 //
 // The set variant lives in `_out/set` as one line, `<platform>/<config>`: the same two components as the variant's output directory, so a
 // tool of the set variant is `_out/<that line>/<tool>`. `set` also points the repository-root symlink `ngen-cli` at the set variant's own
@@ -58,13 +59,14 @@ struct ToolCommand {
     std::string_view summary;
 };
 
-constexpr std::array<ToolCommand, 6> toolCommands = {{
+constexpr std::array<ToolCommand, 7> toolCommands = {{
     {.command = "view", .binary = "ngen-view", .summary = "run the viewer"},
     {.command = "introspect", .binary = "ngen-introspect", .summary = "see and call running tools: records, methods (no arguments: the window)"},
     {.command = "asset-server", .binary = "ngen-asset-server", .summary = "serve assets to the viewer (run it before `view`)"},
     {.command = "editor", .binary = "ngen-editor", .summary = "edit a USD scene: hierarchy, transforms, visibility, undo, save"},
     {.command = "code", .binary = "ngen-code", .summary = "browse the code as a graph (a query argument answers on the command line)"},
     {.command = "pack", .binary = "ngen-pack", .summary = "pack everything a scene can reach, so the viewer opens it from the cache"},
+    {.command = "test", .binary = "ngen-test", .summary = "run the tests (each expect.json beside a test scene) in a headless view; the asset server runs first"},
 }};
 
 // This binary is <root>/_out/<platform>/<config>/ngen-cli; the root link resolves to it too.

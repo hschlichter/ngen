@@ -1,0 +1,35 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "streaming",
+            "expect": {
+                "roots[path=/World/Correct/lod][0].findings": {"eq": []},
+                "roots[path=/World/MissingBoundary/lod][0].findings.rule": {"eq": ["a threshold per level boundary", "a threshold per level boundary"]},
+                "roots[path=/World/MissingBoundary/lod][0].findings.detail": {"eq": ["1 thresholds for 3 levels", "1 thresholds for 3 levels"]},
+                "roots[path=/World/ImagingPastLoad/lod][0].findings.rule": {"eq": ["imaging threshold beyond the load radius"]},
+                "roots[path=/World/ImagingPastLoad/lod][0].findings[0].detail": {"contains": "drawn at 45, loaded at 40"},
+                "measured.authoringFindings": {"eq": 3}
+            }
+        },
+        {
+            "record": "lod",
+            "expect": {
+                "roots[path=/World/LoadPastUnload/lod][0].heuristics[domain=streaming].unusable": {"eq": ["unload threshold 0 (12) is before its load threshold (15)"]},
+                "roots[path=/World/OutOfOrder/lod][0].heuristics[domain=imaging].unusable": {"eq": ["thresholds aren't ascending"]},
+                "roots[path=/World/Correct/lod].drawn": {"eq": [1]},
+                "roots[path=/World/MissingBoundary/lod].drawn": {"eq": [1]},
+                "roots[path=/World/ImagingPastLoad/lod].drawn": {"eq": [1]},
+                "roots[path=/World/LoadPastUnload/lod].drawn": {"eq": [1]},
+                "roots[path=/World/OutOfOrder/lod].drawn": {"eq": [2]}
+            }
+        },
+        {
+            "record": "streaming",
+            "expect": {
+                "roots[path=/World/OutOfOrder/lod].heuristic": {"eq": [-1]}
+            }
+        },
+        {"screenshot": "front"}
+    ]
+}

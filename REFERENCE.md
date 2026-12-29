@@ -44,6 +44,7 @@ The entry point for humans and agents. Runs the set variant's binaries.
 | `ngen-cli editor [scene] [args]` | Run `ngen-editor`, the USD editor, on a scene. |
 | `ngen-cli introspect [args]` | Run `ngen-introspect`: no arguments opens the window; `list`, `get`, `describe`, `call`, `log` for the command line. |
 | `ngen-cli pack <scene>...` | Run `ngen-pack`: pack everything a scene can reach, so the view opens it from the cache. |
+| `ngen-cli test [names] [args]` | Run `ngen-test`: the tests in a headless view; exit 0 all passed (known counts), 1 one failed, 2 couldn't run. |
 | `ngen-cli help` | Usage, the set variant and which tools are built. |
 
 After changing `src/apps/cli.cpp`: `./ngen-cli build ngen-cli`.
@@ -76,6 +77,7 @@ substring of a library, program, tool or alias name.
 | `ngen-code` | The code browser. |
 | `ngen-editor` | The USD editor. |
 | `ngen-pack`, `ngen-packdump`, `ngen-worldcheck`, `ngen-usdcheck` | Asset and scene check tools. |
+| `ngen-test` | Runs the tests in a headless view. |
 | `ngen-packer-usd`, `-texture`, `-exr`, `-shader`, `-copy` | Packers, run by the asset server. |
 | `ngen-scanner-usd` | Reads USD layers' facts for the asset catalog, run by the asset server's scanner; packs nothing. |
 | `examples` | Every RHI example (`ngen-example-triangle` … `ngen-example-mipchain`). |
@@ -139,7 +141,7 @@ live.
 
 | Console command | Method | Does |
 |---|---|---|
-| `scene-open <path>` | `view.scene.open {scene}` | Open a scene in place of the one open (its asset id); the camera stays. Answers once the view is ready; holds the script until then. |
+| `scene-open <path> [camera]` | `view.scene.open {scene, camera?}` | Open a scene in place of the one open (its asset id); the camera stays, or goes to the camera the scene authors at `camera`, the scene evaluated without a camera until then. Answers once the view is ready; holds the script until then. |
 | `scene-close` | `view.scene.close` | Open the empty scene in place of the one open; answers once the view is ready. |
 | `select /prim` | `view.select {prim, ifDrawn?}` | Select a prim; an empty path deselects, and with `ifDrawn` so does a prim with nothing drawn. Not told to subscribers. |
 | `pick <x> <y>` | `view.pick` | Select what is drawn at a framebuffer pixel (GPU readback; the `Picked` event names it). |
@@ -249,7 +251,7 @@ The asset server serves only its own methods (next section), and no `rpc.*`.
 | `view.ui.windows` | Every window the menu bar opens: `{windows: [{name, title, menu, open}], hosted}`. A hosted view's editor lists them under its 3D View's Windows button. |
 | `view.ui.window {name, open}` | Open or close one of them; answers `{name, open}`. |
 | `view.status` | What the status bar shows: `{frameMs, fps, gpuMs, trianglesDrawn, trianglesScene, cameraSpeed, cpuMemoryBytes, gpuMemoryBytes, assets {connected, requested, packed, cached, failed, inFlight, bytes}, scene, ready, text}`. |
-| `log.subscribe`, `log.unsubscribe` | Log stream (answered by the endpoint itself; not in `rpc.describe`). |
+| `log.subscribe`, `log.unsubscribe`, `log.mark {text?}` | Log stream, and a mark written into the log answering its `{seq}` (answered by the endpoint itself; not in `rpc.describe`). |
 | `rpc.subscribe {topics}`, `rpc.unsubscribe {topics?}`, `rpc.subscriptions` | Topics: notifications of what the process changed by its own hand, sent to the connections subscribed (answered by the endpoint itself; not in `rpc.describe`). ngen-view's are `view.selection.changed {prim}` and `view.gizmo.released {prim, matrix}`. |
 
 Errors: `-32601` unknown method, `-32602` invalid params (names the field), `-32603` internal, `-32000` engine failure with a message.
@@ -335,7 +337,7 @@ frames later; record them at steady state (frame 120 or later).
 | `variants` | Every prim with variant sets: the variant composed, counts per variant. |
 | `payloads` | Every payload placement: prim, asset ids, loaded, extentsHint. |
 | `assets` | What the view asked the asset server for: per asset state, size, times. |
-| `culling` | Per view: instances drawn and culled, meshlets culled by frustum, cone and depth, triangles. |
+| `culling` | Per view: instances drawn and culled, meshlets culled by frustum, cone and depth, triangles; from a frame drawn after the request (next frames). |
 | `pipelines` | Every pipeline: state, shaders and hashes, last error. |
 | `render` | Device, swapchain, scene tables, per-pass stats, draw log (next frames). |
 | `memory` | Every allocation and memory heap (next frames). |
@@ -468,6 +470,7 @@ Run from the asset server's directory; most fetch from the set variant's server.
 |---|---|---|
 | `ngen-pack` | `ngen-pack <scene>...` | Pack every asset a scene can reach (every LOD level and variant), so the cache is full. |
 | `ngen-packdump` | `ngen-packdump [--vertices] <file>...` or `[--vertices] --id <id>...` | Print a scene pack as JSON, from a file or from the server. |
+| `ngen-test` | `ngen-test [names...] [--view=<pid>] [--output=FILE] [--validation] [--self-test]` | Run the tests (each `expect.json` the asset catalog lists) in a headless view it starts, or in a running one; write `test-results.json` and `.ngen-test/<run>/`; exit 0 passed, 1 a test failed or timed out, 2 couldn't run (`src/testrunner/README.md`). |
 | `ngen-worldcheck` | `[--lod <root>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-authoring] [--replace <id>=<other>]... [--swap <id>=<other>]... [--output <file>] <scene id>` | Compose the World from packs and print its fingerprint; `--swap` adds the other pack as the id's after composing and composes again, to compare with `--replace`. |
 | `ngen-usdcheck` | `[--lod <root>=<level>]... [--transforms] [--instancing] [--instancers] [--lod-heuristics] [--lod-picks <file>] [--output <file>] <scene file>` | Open the scene with OpenUSD and print its fingerprint, to compare with `ngen-worldcheck`. |
 | `ngen-packer-*` | Run by the asset server | `usd` (layer packs), `texture` (PNG/JPG to mipped RGBA8), `exr` (sky HDR + irradiance), `shader` (GLSL to SPIR-V), `copy` (bytes unchanged). |

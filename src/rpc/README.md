@@ -114,7 +114,7 @@ Data a process gives for reading is a record, not a method: a name, a descriptio
 
 ## Log
 
-`RpcEndpoint` answers `log.subscribe` and `log.unsubscribe` itself, on the I/O thread, and streams the process's log to subscribers as
+`RpcEndpoint` answers `log.subscribe`, `log.unsubscribe` and `log.mark` itself, on the I/O thread, and streams the process's log to subscribers as
 `log.events` notifications (protocol in [`src/log/README.md`](../log/README.md)). They are not registry methods, so `rpc.describe` doesn't
 list them. At exit, `finishLog` sends the last events before `stop` closes the connections.
 

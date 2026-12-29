@@ -296,8 +296,9 @@ public:
     auto operator=(const ViewScene&) -> ViewScene& = delete;
 
     // Requests; each returns at once and is applied by the scene thread in order.
-    // Opens the scene with this asset id (its root layer); an empty id is an empty scene.
-    auto open(const std::string& sceneId) -> void;
+    // Opens the scene with this asset id (its root layer); an empty id is an empty scene. `forgetCamera`: the camera posted before is
+    // dropped with the scene, so the new one is evaluated without a camera, as at start-up, until the view posts the camera it opens at.
+    auto open(const std::string& sceneId, bool forgetCamera = false) -> void;
     // The level a LOD root wants, by its full path; loads it.
     auto setLodLevel(const std::string& rootPath, uint32_t level) -> void;
     // Puts a LOD root back to its default level (lod:default:index), or to the heuristic's choice while the heuristic is on.
@@ -419,6 +420,7 @@ public:
 private:
     struct OpenRequest {
         std::string id;
+        bool forgetCamera = false;
     };
     struct LodRequest {
         std::string root;

@@ -1,0 +1,32 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "render",
+            "expect": {
+                "scene.cutoutMaterials": {"eq": 1},
+                "scene.cutoutInstances": {"eq": 2},
+                "scene.materials": {"eq": 3},
+                "textures[width=64].mips": {"eq": [7]}
+            }
+        },
+        {
+            "record": "culling",
+            "expect": {
+                "drawLists[drawList=camera.single].draws": {"eq": [2]},
+                "drawLists[drawList=camera.single.cutout].draws": {"eq": [1]},
+                "drawLists[drawList=camera.double.cutout].draws": {"eq": [1]}
+            }
+        },
+        {"screenshot": "front"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Back"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "culling",
+            "expect": {
+                "camera.meshlets.coneCulled": {"eq": 2}
+            }
+        },
+        {"screenshot": "back"}
+    ]
+}

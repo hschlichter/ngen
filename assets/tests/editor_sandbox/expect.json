@@ -1,0 +1,18 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "scene",
+            "expect": {
+                "meshInstances": {"eq": 4}
+            }
+        },
+        {
+            "record": "variants",
+            "expect": {
+                "prims[path=/World/Lamp][0].selections.shape": {"eq": "cube"}
+            }
+        },
+        {"screenshot": "front"}
+    ]
+}

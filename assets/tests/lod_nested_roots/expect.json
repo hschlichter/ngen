@@ -1,0 +1,79 @@
+{
+    "camera": "/Cameras/Far",
+    "steps": [
+        {
+            "record": "streaming",
+            "expect": {
+                "roots.path": {"eq": ["/World/Block/lod"]},
+                "roots[path=/World/Block/lod][0].state": {"eq": 1},
+                "roots[path=/World/Block/lod][0].resident": {"eq": [1]},
+                "roots[path=/World/Block/lod][0].drawn": {"eq": 1}
+            }
+        },
+        {"screenshot": "far"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Mid"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots": {"count": {"eq": 5}},
+                "roots[path=/World/Block/lod][0].state": {"eq": 0},
+                "roots[path=/World/Block/lod][0].resident": {"eq": [0, 1]},
+                "roots[path=/World/Block/lod][0].drawn": {"eq": 0},
+                "roots[path=/World/Block/lod/lod0/Tower0/lod].state": {"eq": [2]},
+                "roots[path=/World/Block/lod/lod0/Tower1/lod].state": {"eq": [2]},
+                "roots[path=/World/Block/lod/lod0/Tower2/lod].state": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower3/lod].state": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower0/lod].drawn": {"eq": [2]},
+                "roots[path=/World/Block/lod/lod0/Tower1/lod].drawn": {"eq": [2]},
+                "roots[path=/World/Block/lod/lod0/Tower2/lod].drawn": {"eq": [2]},
+                "roots[path=/World/Block/lod/lod0/Tower3/lod].drawn": {"eq": [2]}
+            }
+        },
+        {"screenshot": "mid"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Near"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots[path=/World/Block/lod/lod0/Tower0/lod].state": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower1/lod].state": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower2/lod].state": {"eq": [0]},
+                "roots[path=/World/Block/lod/lod0/Tower3/lod].state": {"eq": [0]},
+                "roots[path=/World/Block/lod/lod0/Tower0/lod].drawn": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower1/lod].drawn": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower2/lod].drawn": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower3/lod].drawn": {"eq": [0]}
+            }
+        },
+        {"screenshot": "near"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Mid"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots[path=/World/Block/lod/lod0/Tower0/lod].state": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower1/lod].state": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower2/lod].state": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower3/lod].state": {"eq": [1]},
+                "roots[path=/World/Block/lod/lod0/Tower0/lod].drawn": {"eq": [2]},
+                "roots[path=/World/Block/lod/lod0/Tower1/lod].drawn": {"eq": [2]},
+                "roots[path=/World/Block/lod/lod0/Tower2/lod].drawn": {"eq": [2]},
+                "roots[path=/World/Block/lod/lod0/Tower3/lod].drawn": {"eq": [2]}
+            }
+        },
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Far"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "streaming",
+            "expect": {
+                "roots.path": {"eq": ["/World/Block/lod"]},
+                "roots[path=/World/Block/lod][0].state": {"eq": 1},
+                "roots[path=/World/Block/lod][0].resident": {"eq": [1]},
+                "roots[path=/World/Block/lod][0].drawn": {"eq": 1},
+                "roots.findings": {"eq": [[]]},
+                "measured.holes": {"eq": 0}
+            }
+        }
+    ]
+}

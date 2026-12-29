@@ -1,0 +1,36 @@
+{
+    "camera": "/Cameras/Overview",
+    "steps": [
+        {
+            "record": "instancers",
+            "expect": {
+                "count": {"eq": 1},
+                "instancers[path=/World/Scatter].points": {"eq": [6]},
+                "instancers[path=/World/Scatter].visiblePoints": {"eq": [5]},
+                "instancers[path=/World/Scatter].primsDrawn": {"eq": [5]},
+                "instancers[path=/World/Scatter][0].prototypes": {"eq": ["/World/Scatter/Prototypes/Box", "/World/Scatter/Prototypes/Ball"]}
+            }
+        },
+        {
+            "record": "scene",
+            "expect": {
+                "instancerPoints": {"eq": 6},
+                "meshInstances": {"eq": 6}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": [
+                    "/World/Ground",
+                    "/World/Scatter/Prototypes/Box#10",
+                    "/World/Scatter/Prototypes/Ball#11",
+                    "/World/Scatter/Prototypes/Box#12",
+                    "/World/Scatter/Prototypes/Box#14",
+                    "/World/Scatter/Prototypes/Ball#15"
+                ]}
+            }
+        },
+        {"screenshot": "overview"}
+    ]
+}

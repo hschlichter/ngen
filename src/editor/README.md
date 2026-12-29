@@ -33,7 +33,6 @@ the view crashes, the editor stands: the pane keeps the last frame, dimmed, with
 | `editortoolcommands.cpp` | the tools' methods (`editor.tool`, `assets.repack`, `assets.view`, `editor.debugWindow`, `editor.console`, `console.view`), console commands and records (`hostedview`, `assetserver`, `console`, `heuristics`, `processes`) |
 | `viewpane.*` | `ViewPane`: the 3D View pane. It shows the newest frame as a texture, forwards input, keeps the camera a new view starts at, and has the `viewpane.*` methods and the `viewpane` record |
 | `viewprocess.*` | `ViewProcess`: the hosted view's life. It makes the shared frames, starts the view, sees it attach and end, has it open the scene the editor opens, and stops it for a new one |
-| `childprocess.*` | `ChildProcess`: a process started in its own session (`posix_spawn`), its output in a file, one fd passed as fd 3, and its end seen through a pidfd |
 | `usddiagnostics.*` | OpenUSD's errors, warnings and status messages into the log (category `Editor`) |
 
 ## Where it sits

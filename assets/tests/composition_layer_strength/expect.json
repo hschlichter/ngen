@@ -1,0 +1,30 @@
+{
+    "camera": "/Cameras/Overview",
+    "steps": [
+        {
+            "record": "scene",
+            "expect": {
+                "layerStack": {"eq": [
+                    "assets/tests/composition_layer_strength/scene.usda",
+                    "assets/tests/composition_layer_strength/strong.usda",
+                    "assets/tests/composition_layer_strength/middle.usda",
+                    "assets/tests/composition_layer_strength/weak.usda"
+                ]},
+                "meshInstances": {"eq": 4}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": ["/World/Ground", "/World/Shown", "/World/Kept", "/World/Shape/Ball"]}
+            }
+        },
+        {
+            "record": "variants",
+            "expect": {
+                "prims[path=/World/Shape].selections.shape": {"eq": ["sphere"]}
+            }
+        },
+        {"screenshot": "overview"}
+    ]
+}

@@ -131,8 +131,8 @@ Verified headless with `--fail-on-validation`, the asset server running:
 
 - **Opening without waiting**: a caller that wants to measure loading frame by frame; when a profiling tool needs it.
 - **Slot lists don't shrink.** After an open, or an edit that removes prims, the instance and LOD-group slot lists keep their longest length:
-  culling walks the dead slots, and `scene.meshInstances` and `culling.instances` count them. When a large scene followed by small ones matters,
-  or a record needs the live count.
+  culling walks the dead slots, and `culling.instances` counts them. When a large scene followed by small ones matters. (`scene.meshInstances`
+  counts the live instances since the test runner, whose tests open scenes one after another in one view, needed the count a fresh view gives.)
 - **A root layer that packs as something else** (a PNG) opens as an empty scene and logs nothing; when a caller opens what the catalog doesn't
   call a scene.
 - **The discovery file's label** stays the start-up's scene; `status.scene` names the open one. When `introspect list` is used to find a view by

@@ -29,7 +29,7 @@ the shadow cascades and the snapshot. `src/apps/view.cpp`'s loop calls its steps
 | `updateReadiness`, `answerReadyWaiters` (`viewcommands`) | ready or not, `SceneReady`; the methods waiting for it answered | |
 | input (`view.cpp`) | SDL's events (a hosted view's are the editor's), each to the hooks first (`event`: ImGui, F12, the gizmos, C), then to the view's controls (`look`, `wheel`, `startOrbit`, `pick`, Z, R, F, G) | |
 | `moveCamera` | the keys as a camera move; orbiting; following the ground | |
-| `cull`, `serviceLodGroupRequests` (`viewcommands`), `countLodPops`, `fitCascades` | culling's frustum and latest readback, the LOD-group records it answers, the shadow cascades and the scene's bounds they are fitted to (`SceneBoundsCache`, handed to the renderer in the snapshot) | `afterCamera`: the debug camera's trail, the LOD rows' live state, the Culling window's numbers |
+| `cull`, `serviceReadbackRequests` (`viewcommands`), `countLodPops`, `fitCascades` | culling's frustum and latest readback, the LOD-group records it answers, the shadow cascades and the scene's bounds they are fitted to (`SceneBoundsCache`, handed to the renderer in the snapshot) | `afterCamera`: the debug camera's trail, the LOD rows' live state, the Culling window's numbers |
 | `drawCameraModes` | the camera modes' lines, after the hooks' | `debugDraw` (before it): the overlays and the tools' layers |
 | `renderTools.startFrame` (`rendertools`) | what the render tools handed back since the last frame into `results()`, and a new `request()` (`src/rendertools/README.md`) | `wantReadbacks`: the windows' capture watches and render-tools requests |
 | `dumps.wantReadbacks` (`viewcommands`) | the dumps' capture watches and render-tools requests | |
@@ -115,7 +115,7 @@ loaded follows the move with `wait-ready`.
 What an agent reaches without the tools or the UI: every method, console command and record of the engine, registered by domain over a
 `ViewContext` (`viewcommands.h`: references into the `ViewFrame` and to what the main loop owns) into the `RpcRegistry`, the `ConsoleCommands` table and the `RpcRecords`
 (`src/rpc/README.md`). They run at the top of each frame, before the camera moves: a script's due lines through `ConsoleCommands::run`, then the
-endpoint's calls; an answer that needs a readback or the scene to be ready waits in `lodGroupRequests` or `readyWaiters` and is given frames later.
+endpoint's calls; an answer that needs a readback or the scene to be ready waits in `readbackRequests` or `readyWaiters` and is given frames later.
 
 | File | Methods | Console commands | Records |
 |---|---|---|---|
@@ -173,8 +173,9 @@ the scene to be ready, so a script sees the scene loaded:
 ### Opening another scene
 
 A view opens any number of scenes, one after another, in a window, headless or hosted; with no scene argument it starts with the empty scene.
-`view.scene.open {scene}` (console `scene-open <path>`) opens a scene in place of the one open, and `view.scene.close` (`scene-close`) opens the
-empty scene. Both are the start-up's `ViewScene::open`, and what goes with the scene before goes the way an edit takes away what it removes:
+`view.scene.open {scene, camera?}` (console `scene-open <path> [camera]`) opens a scene in place of the one open, and `view.scene.close`
+(`scene-close`) opens the empty scene. Both are the start-up's `ViewScene::open`, and what goes with the scene before goes the way an edit takes
+away what it removes:
 - **The scene thread** takes the request in order (`applyOpen`): a new composer for the new root layer, and the packs held, the streaming state,
   the LOD levels given to the composer and the heuristic's choices dropped; the session opinions (variants, load rules, gizmo moves, levels set by
   hand) too when the scene is another one.
@@ -183,10 +184,14 @@ empty scene. Both are the start-up's `ViewScene::open`, and what goes with the s
   id takes it.
 - **The answer** waits for ready as `view.waitReady` does: the open posted keeps the scene thread from idle until it has applied it. With another
   open after it, it answers when that one is ready; the `status` record names the scene open.
+- **The camera** stays where it is, or with `camera` goes to that camera the new scene authors, as `--camera` does at start-up
+  (`ViewFrame::openScene`): the scene thread forgets the camera it had with the scene before, the new scene is evaluated without one, and the
+  view places the camera from the new scene's first snapshot that names it, then posts it. Until then what streams in is the scene's default
+  levels, never what the old camera position would load; a scene that doesn't author it logs `StartCameraNotFound` once it is ready.
 
 The camera, the selection and the view's settings (cvars, windows) stay, and the tools rebuild from the new scene's snapshots. The instance and
-LOD-group slot lists keep the longest scene's length, as after an edit that removes prims: the released slots are reused, lowest first, and the
-records that count slots (`scene.meshInstances`, `culling.instances`) count them. A root layer that fails shows as any failed asset does
+LOD-group slot lists keep the longest scene's length, as after an edit that removes prims: the released slots are reused, lowest first. `culling.instances`
+counts slots, the dead ones too; `scene.meshInstances` counts the live instances, so a scene's count is the same however it was opened. A root layer that fails shows as any failed asset does
 (`SceneAssetFailed`, the `assets` record).
 
 ### The placement tree
