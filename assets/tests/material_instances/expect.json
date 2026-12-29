@@ -4,8 +4,8 @@
         {
             "record": "render",
             "expect": {
-                "scene.materials": {"eq": 4},
-                "scene.materialsWithTexture": {"eq": 3},
+                "scene.materials": {"eq": 5},
+                "scene.materialsWithTexture": {"eq": 4},
                 "textures[width=32].mips": {"eq": [6, 6, 6]}
             }
         },
@@ -23,6 +23,33 @@
                 "inputs.diffuseColor.parameters.varname.value": {"eq": "st"}
             }
         },
+        {
+            "record": "materials",
+            "expect": {
+                "count": {"eq": 4},
+                "materials[0].prims": {"eq": ["/World/BlueTile", "/World/BlueAgainTile"]},
+                "materials[0].uvFallbacks": {"eq": [{"prim": "/World/BlueAgainTile", "requested": "st", "packed": "detail"}]},
+                "materials[1].uvFallbacks": {"eq": []},
+                "materials[0].inputs.diffuseColor.parameters.scale.value": {"eq": [1, 1, 1, 1]},
+                "materials[0].inputs.diffuseColor.parameters.transform:scale.value": {"eq": [1, 1]},
+                "materials[1].key": {"eq": "assets/tests/material_instances/library.usda#/Library/Tile?diffuseTexture=assets/tests/material_instances/textures/blue.png&roughness=0.5000001192092896&tint=1,0.5,0.25,1&uvScale=2,0.5"},
+                "materials[1].prims": {"eq": ["/World/TintedTile"]}
+            }
+        },
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_instances/library.usda#/Library/Tile?diffuseTexture=assets/tests/material_instances/textures/blue.png&roughness=0.5000001192092896&tint=1,0.5,0.25,1&uvScale=2,0.5"},
+            "expect": {
+                "prims": {"eq": ["/World/TintedTile"]},
+                "inputs.diffuseColor.parameters.file.value": {"eq": "assets/tests/material_instances/textures/blue.png"},
+                "inputs.diffuseColor.parameters.scale.value": {"eq": [1, 0.5, 0.25, 1]},
+                "inputs.diffuseColor.parameters.transform:scale.value": {"eq": [2, 0.5]},
+                "inputs.roughness.value": {"approx": {"value": 0.5000001192, "tolerance": 0.00000001}}
+            }
+        },
         {"screenshot": "front"}
-    ]
+    ],
+    "log": {
+        "allow": [{"type": "MaterialUvFallback", "count": {"eq": 1}}]
+    }
 }

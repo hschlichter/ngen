@@ -87,6 +87,10 @@ its children: the instances and point instancers in it, and a placement per load
   `<prototype>#<id>`.
 - **Materials**: a material instance per pack and set of input values (`resolveMaterial`): a mesh's bound material or each `GeomSubset`'s, unless an
   ancestor's binding is `strongerThanDescendants`. A mesh with no material gets one per display colour.
+
+  The scene thread resolves material inputs once per instance key in each placement pass. It applies the composed values to surface inputs and texture parameters.
+  If a numeric value has an incorrect size or nonfinite components, the view keeps the authored default and reports a diagnostic.
+
 - **Transforms** in float, scaled to metres by `metersPerUnit`; the camera's up is the scene's up axis. A prim's transform and bounds for the queries
   are found in the published tree (`findTransform`, `PlacementBounds`).
 - **Lights**: with no distant light, a default one is added. The first drawn dome light with an HDR lat-long image becomes the sky
@@ -240,10 +244,19 @@ read-only otherwise: the editor authors them in USD. The `sessionopinions` recor
 Scene → Assets (`window assets`, Ctrl+A) lists every asset the view requested (`AssetClient::log()`): state, packed or cached, size, and times
 (Total, Server, and the Rest: queue and streaming).
 
-- **Material inputs** in the context menu of a material row shows the authored values before instance overrides.
-  The scene thread publishes immutable material packs with the scene snapshot. The `materials` record lists packs in use and their prim paths.
+- **Material inputs** in the Assets window shows authored inputs and resolved instances. Each instance lists the paths of the prims that use it.
+  The scene snapshot keeps the resolved values with the binding. The `materials` record lists one entry per instance key in key order.
 
-  `view.material.get {asset}` and `material <asset>` inspect one pack by asset id. A `shaded` input feeds colour or cutout opacity.
+  Use `view.material.get {asset}` or `material <asset>` with a pack id for authored inputs and all live instances.
+  Use an instance key instead for its resolved inputs and prim paths.
+
+  If the requested UV set differs from the packed set, the view uses the packed coordinates.
+  The scene logs `MaterialUvFallback` once per mesh, material key and pair of UV names.
+  The Assets window and `uvFallbacks` in the instance record show each affected prim and both names.
+
+  An empty `packed` name means the mesh has no named UV stream. The renderer uses the vertex coordinates in the pack.
+
+  A `shaded` input feeds colour or cutout opacity.
   A `packed` input is available for inspection but does not affect lighting. An `unsupported` connection includes a diagnostic.
 - **Go to** (double click, `goto-asset`, `view.gotoAsset`) frames the prims using the asset, nearest first (`ViewScene::primsUsing`).
 - **Selected prim's assets** (`assets-of`, `view.assetsOf`) selects every asset the selection uses (`ViewScene::assetsUnder`).

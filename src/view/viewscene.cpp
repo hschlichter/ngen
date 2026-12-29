@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <charconv>
 #include <cmath>
 #include <format>
 #include <utility>
@@ -549,6 +550,7 @@ auto ViewScene::applyOpen(const std::string& sceneId) -> void {
     requestedPacks.clear();
     meshPacks.clear();
     materialPacks.clear();
+    reportedUvFallbacks.clear();
     publishedMaterials.reset();
     texturePacks.clear();
     packHashes.clear();
@@ -1545,7 +1547,7 @@ auto ViewScene::assetsUnder(const std::string& path) const -> std::vector<std::s
         const auto& candidate = current->placedScene->primPaths[i];
         bool under = path == "/" || candidate == path || (candidate.size() > path.size() && candidate.starts_with(path) && candidate[path.size()] == '/');
         if (under) {
-            out.insert(uses->begin(), uses->end());
+            out.insert(uses->ids.begin(), uses->ids.end());
         }
     }
     return {out.begin(), out.end()};
@@ -1664,10 +1666,6 @@ auto ViewScene::mesh(const std::string& meshAsset) -> MeshHandle {
     return meshLibrary.add(meshAsset, std::move(desc));
 }
 
-// A material: by its asset id; with no material bound, one per display colour, shared (a scene of many unbound prims would otherwise
-// fill the renderer's texture slots with 1x1 textures of the same few colours). A bound material that authors neither a texture nor a
-// colour takes the display colour of the first mesh that asks for it in a pass, as it always has. The entry is kept while its
-// content is the same; content that changed (a repacked material or texture) makes a new entry.
 auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input) -> const char* {
     if (!input.diagnostic.empty() && input.output.empty()) {
         return "unsupported";
@@ -1679,25 +1677,91 @@ auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input
     return "packed";
 }
 
-auto ViewScene::resolveMaterial(const std::string& key) const -> ResolvedMaterial {
-    ResolvedMaterial resolved;
+namespace {
+
+auto applyInterfaceValue(PackMaterialValue& field, const MaterialUse& use) -> bool {
+    if (field.interfaceInput.empty()) {
+        return true;
+    }
+    auto text = use.input(field.interfaceInput);
+    if (!text) {
+        return true;
+    }
+    auto& value = field.value;
+    const auto& type = value.typeName;
+    if (type == "asset" || type == "string" || type == "token") {
+        value.strings = {*text};
+        return true;
+    }
+    size_t count = 1;
+    if (type == "float2" || type == "texCoord2f") {
+        count = 2;
+    } else if (type == "float3" || type == "color3f" || type == "normal3f" || type == "vector3f") {
+        count = 3;
+    } else if (type == "float4" || type == "color4f") {
+        count = 4;
+    }
+    std::vector<double> numbers(count);
+    const char* at = text->data();
+    const char* end = at + text->size();
+    for (size_t i = 0; i < count; i++) {
+        if (i != 0) {
+            if (at == end || *at != ',') {
+                return false;
+            }
+            at++;
+        }
+        auto [next, error] = std::from_chars(at, end, numbers[i]);
+        if (error != std::errc{} || !std::isfinite(numbers[i])) {
+            return false;
+        }
+        at = next;
+    }
+    if (at != end) {
+        return false;
+    }
+    value.numbers = std::move(numbers);
+    return true;
+}
+
+} // namespace
+
+auto ViewScene::resolveMaterial(const std::string& key) -> const ResolvedMaterial& {
+    auto [entry, added] = resolvedMaterials.try_emplace(key);
+    auto& resolved = entry->second;
+    if (!added) {
+        return resolved;
+    }
     auto use = parseMaterialInstanceKey(key);
     resolved.packId = use.asset;
     auto pack = materialPacks.find(use.asset);
     if (pack == materialPacks.end()) {
         return resolved;
     }
-    resolved.pack = pack->second.get();
+    resolved.pack = pack->second;
+    if (!use.inputs.empty()) {
+        auto instance = std::make_shared<MaterialPack>(*resolved.pack);
+        for (auto& input : instance->inputs) {
+            auto apply = [&](PackMaterialValue& field) {
+                if (!applyInterfaceValue(field, use)) {
+                    if (!input.diagnostic.empty()) {
+                        input.diagnostic += " ";
+                    }
+                    input.diagnostic += std::format("Invalid inputs:{}. The authored default applies.", field.interfaceInput);
+                }
+            };
+            apply(input.source);
+            for (auto& parameter : input.parameters) {
+                apply(parameter);
+            }
+        }
+        resolved.pack = std::move(instance);
+    }
     auto textureOf = [&](const char* name) -> std::string {
         auto input = resolved.pack->input(name);
         auto file = input ? input->parameter("file") : nullptr;
         if (!file) {
             return {};
-        }
-        if (!file->interfaceInput.empty()) {
-            if (auto value = use.input(file->interfaceInput)) {
-                return *value;
-            }
         }
         return file->value.strings.empty() ? std::string() : file->value.strings.front();
     };
@@ -1708,6 +1772,10 @@ auto ViewScene::resolveMaterial(const std::string& key) const -> ResolvedMateria
     return resolved;
 }
 
+// A material: by its asset id; with no material bound, one per display colour, shared (a scene of many unbound prims would otherwise
+// fill the renderer's texture slots with 1x1 textures of the same few colours). A bound material that authors neither a texture nor a
+// colour takes the display colour of the first mesh that asks for it in a pass, as it always has. The entry is kept while its
+// content is the same; content that changed (a repacked material or texture) makes a new entry.
 auto ViewScene::material(const std::string& materialAsset, const std::optional<std::array<float, 3>>& displayColor) -> MaterialHandle {
     std::string key = materialAsset;
     if (key.empty()) {
@@ -1718,7 +1786,7 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
         return it->second;
     }
     MaterialDesc desc;
-    if (auto resolved = resolveMaterial(materialAsset); resolved.pack != nullptr) {
+    if (const auto& resolved = resolveMaterial(materialAsset); resolved.pack != nullptr) {
         const auto& material = *resolved.pack;
         desc.baseColorTexture = resolved.baseColorTexture.empty() ? TextureHandle{} : texture(resolved.baseColorTexture);
         auto diffuse = material.input("diffuseColor");

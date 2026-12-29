@@ -142,6 +142,8 @@ editing one file of a scene repacks that file only.
   submesh per `GeomSubset` plus one for the rest, display colour and bounds, and meshlets (`pack/meshletbuild.cpp`, meshoptimizer: at most 64
   vertices and 124 triangles, never mixing materials, with a bounding sphere and a normal cone; `src/renderer/README.md`, "Meshlets").
   Deterministic: a repack gives the same bytes.
+  The mesh pack stores one UV stream. `ngen-packdump` shows its name in `uvSet` and the authored `texCoord2f[]` names in `uvSets`.
+  The packer tries `st`, `st0`, `st1`, then `UVMap`. It then tries other texture coordinate names in alphabetical order.
 - **A material pack per `def Material` that authors its network.** Each surface input keeps its name, USD type, authored value, and any material
   interface connection. An absent input has no entry. An explicit zero stays zero.
 

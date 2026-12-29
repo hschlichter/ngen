@@ -105,7 +105,6 @@ auto showMaterialValue(const PackMaterialValue& field) -> void {
 }
 
 auto showMaterial(const MaterialPack& pack) -> void {
-    ImGui::SeparatorText("Material inputs before instance overrides");
     for (const auto& input : pack.inputs) {
         ImGui::TextDisabled("%s", materialInputState(pack, input));
         ImGui::SameLine();
@@ -320,11 +319,32 @@ auto drawAssetsWindow(bool& show, const std::vector<AssetLogEntry>& log, AssetsW
                     if (ImGui::MenuItem(std::format("Frame all ({} prims)", prims).c_str(), nullptr, false, prims > 0)) {
                         state.goToRequested = AssetsWindowState::GoTo{.id = entry.id, .all = true};
                     }
-                    if (auto pack = state.material ? state.material(entry.id) : nullptr) {
-                        if (ImGui::BeginMenu("Material inputs")) {
-                            showMaterial(*pack);
-                            ImGui::EndMenu();
+                    if (state.snapshot && state.snapshot().materials->contains(entry.id) && ImGui::BeginMenu("Material inputs")) {
+                        const auto& snapshot = state.snapshot();
+                        ImGui::SeparatorText("Authored inputs");
+                        showMaterial(*snapshot.materials->at(entry.id));
+                        ImGui::SeparatorText("Resolved instances");
+                        for (const auto& [key, instance] : snapshot.placedScene->materialInstances()) {
+                            if (key != entry.id && !key.starts_with(entry.id + "?")) {
+                                continue;
+                            }
+                            ImGui::PushID(key.c_str());
+                            if (ImGui::BeginMenu(instance.prims.front().c_str())) {
+                                ImGui::TextWrapped("%s", key.c_str());
+                                for (const auto& path : instance.prims) {
+                                    ImGui::TextUnformatted(path.c_str());
+                                    if (auto it = instance.uvFallbacks.find(path); it != instance.uvFallbacks.end()) {
+                                        for (const auto& set : it->second) {
+                                            ImGui::TextWrapped("UV set: requested %s, actual %s", set.requested.c_str(), set.packed.empty() ? "default coordinates" : set.packed.c_str());
+                                        }
+                                    }
+                                }
+                                showMaterial(*instance.pack);
+                                ImGui::EndMenu();
+                            }
+                            ImGui::PopID();
                         }
+                        ImGui::EndMenu();
                     }
                     ImGui::Separator();
                     if (ImGui::MenuItem(std::format("Repack {} selected", state.selected.size()).c_str())) {

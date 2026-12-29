@@ -7,13 +7,14 @@
 **First delivery.** Scene pack format 6 and USD rule 12 store authored inputs. The pack uses a list of typed `PackMaterialValue` entries
 instead of the fixed fields in the original sketch. This preserves the difference between absent inputs, explicit zeros, and interface defaults.
 
-The `materials` record, `view.material.get`, the `material` console command, and the Assets window show the pack before instance overrides.
-The view still applies only the existing diffuse and cutout inputs. It does not request PBR textures for inspection.
+**Instance resolution.** The `materials` record lists resolved values by instance key. The Assets window shows authored and resolved inputs.
+Use `view.material.get` or the `material` console command with an asset id or an instance key.
+The view resolves tint and UV scale but does not yet apply them in the shaders.
 
 **Sponza.** A headless run of `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda` showed 28 material packs and 29 rendered textures.
 The roughness and metallic inputs each had 24 RGB connections that selected red. The log showed GPU buffer growth warnings but no validation errors.
 
-**Remaining work.** Check unsupported networks and missing UV sets, resolve overrides per instance, and apply texture parameters consistently across passes.
+**Remaining work.** Check unsupported networks and prefer the requested UV set when the packer can see the binding. Apply texture parameters consistently across passes.
 Keep the existing Lambert lighting until [PBR shading](plan_pbr_shading.md).
 
 ## Scope
@@ -239,10 +240,13 @@ Use Sponza for integration checks. Keep the small tests independent of the local
 **Locked.** Read R when a scalar input uses `outputs:rgb`. Report the conversion in the material pack and the view.
 Strict rejection loses maps on 24 Sponza materials. ImageMagick reported grayscale for all 47 distinct images across 48 connections.
 
-## Open questions
+### UV sets across layers
 
-- **A mesh bound in another layer.** The packer cannot select an unknown UV set after packing. I recommend a named fallback and a diagnostic
-  rather than silently sampling the wrong set. Packing multiple UV streams costs more memory and needs a separate design.
+**Locked.** Keep one UV stream per mesh. If a material requests a different set, use the packed set and report both names.
+This keeps the texture visible without extra vertex data, but the texture can appear in the wrong position.
+
+Scene pack format 7 and USD rule 13 store the UV names. The `material_instances` test binds a material that requests `st` to a mesh from another layer.
+Only `/World/BlueAgainTile` uses `detail` instead. The test checks the affected prim and exactly one warning.
 
 ## Deferred / follow-ups
 

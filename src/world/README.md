@@ -29,8 +29,11 @@ the caller feeds the composer packs from the asset server.
   session opinion selects it), and, for a material, its
   own inputs as composed (`materialInputs`, its interface), and its material binding (the
   bound material instance as a key, `materialInstanceKey`: its pack's asset id and its inputs' values, `<asset>?<input>=<value>&…`, and
-  `strongerThanDescendants`). A material that references another file's network and sets its inputs (a tile setting a library
-  material's texture) is that file's pack with this one's values.
+  `strongerThanDescendants`). The material uses the referenced pack with the local input values.
+
+  The composer writes numeric components as comma-separated decimal values. Each value keeps enough digits to recover the original number.
+  Two distinct input values must not produce the same instance key.
+
 - **Tables** beside the prims, per content: lights (UsdLux's inputs, with UsdLux's fallbacks; a dome's image, its `texture:format` and its
   pole axis, `Y` for a `DomeLight` and `poleAxis` for a `DomeLight_1`), LOD roots (levels, default index, loaded levels,
   and every heuristic it names, `LodRoot::heuristics`) point instancers (`PointInstancerData`: prototypes,

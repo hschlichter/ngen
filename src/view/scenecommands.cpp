@@ -388,17 +388,26 @@ auto variantsRecord(const ViewContext& view) -> Json {
     return {{"count", prims.size()}, {"sets", sets}, {"prims", prims}};
 }
 
-auto describeMaterial(const ViewScene& scene, const std::string& id, const MaterialPack& pack) -> Json {
+auto describeMaterial(const std::string& id, const MaterialPack& pack) -> Json {
     auto out = materialPackJson<Json>(pack);
     out["asset"] = id;
-    auto prims = Json::array();
-    for (auto index : scene.primsUsing(id)) {
-        prims.push_back(scene.primPath(index));
-    }
-    out["prims"] = std::move(prims);
     for (const auto& input : pack.inputs) {
         out["inputs"][input.source.name]["state"] = materialInputState(pack, input);
     }
+    return out;
+}
+
+auto describeInstance(const std::string& key, const MaterialInstance& instance) -> Json {
+    auto out = describeMaterial(key.substr(0, key.find('?')), *instance.pack);
+    out["key"] = key;
+    out["prims"] = instance.prims;
+    auto fallbacks = Json::array();
+    for (const auto& [prim, sets] : instance.uvFallbacks) {
+        for (const auto& set : sets) {
+            fallbacks.push_back({{"prim", prim}, {"requested", set.requested}, {"packed", set.packed}});
+        }
+    }
+    out["uvFallbacks"] = std::move(fallbacks);
     return out;
 }
 
@@ -699,29 +708,48 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     registry.add(
         {
             .name = "view.material.get",
-            .summary = "Inspect the authored inputs of a material pack in the scene.",
-            .params = {requiredField("asset", RpcType::String, "Material asset id")},
-            .result = "{asset, kind, prims, inputs}",
+            .summary = "Inspect a material pack or a resolved instance.",
+            .params = {requiredField("asset", RpcType::String, "Material asset id or instance key")},
+            .result = "{asset, kind, prims, inputs, key?, instances?, uvFallbacks?}",
         },
         [&view](const Json& params, RpcResponder responder) {
             auto id = params["asset"].get<std::string>();
-            const auto& packs = *view.scene.snapshot().materials;
+            const auto& snapshot = view.scene.snapshot();
+            const auto& instances = snapshot.placedScene->materialInstances();
+            if (id.contains('?')) {
+                if (auto it = instances.find(id); it != instances.end()) {
+                    responder.respond(describeInstance(id, it->second));
+                } else {
+                    responder.fail(rpc::appError, std::format("No material instance for {}", id));
+                }
+                return;
+            }
+            const auto& packs = *snapshot.materials;
             auto found = packs.find(id);
             if (found == packs.end()) {
                 responder.fail(rpc::appError, std::format("No material pack for {}", id));
                 return;
             }
-            responder.respond(describeMaterial(view.scene, id, *found->second));
+            auto out = describeMaterial(id, *found->second);
+            out["prims"] = Json::array();
+            for (auto index : view.scene.primsUsing(id)) {
+                out["prims"].push_back(view.scene.primPath(index));
+            }
+            out["instances"] = Json::array();
+            for (const auto& [key, instance] : instances) {
+                if (key == id || key.starts_with(id + "?")) {
+                    out["instances"].push_back(describeInstance(key, instance));
+                }
+            }
+            responder.respond(std::move(out));
         });
     console.add("material", "view.material.get", [](const std::string& args) -> std::expected<Json, std::string> {
         return Json{{"asset", args}};
     });
-    records.add("materials", "Material packs, their authored inputs and the prims that use them", [&view](RpcResponder responder) {
+    records.add("materials", "Resolved material instances and the prims that use them", [&view](RpcResponder responder) {
         auto materials = Json::array();
-        for (const auto& [id, pack] : *view.scene.snapshot().materials) {
-            if (view.scene.primCountUsing(id) > 0) {
-                materials.push_back(describeMaterial(view.scene, id, *pack));
-            }
+        for (const auto& [key, instance] : view.scene.snapshot().placedScene->materialInstances()) {
+            materials.push_back(describeInstance(key, instance));
         }
         responder.respond({{"count", materials.size()}, {"materials", std::move(materials)}});
     });

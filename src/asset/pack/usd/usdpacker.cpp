@@ -577,9 +577,18 @@ auto polygonMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
     }
     VtArray<GfVec2f> uvs;
     TfToken uvInterpolation;
+    for (const auto& var : primvars.GetPrimvarsWithValues()) {
+        if (var.GetTypeName() == SdfValueTypeNames->TexCoord2fArray) {
+            mesh.uvSets.push_back(var.GetPrimvarName().GetString());
+        }
+    }
+    std::sort(mesh.uvSets.begin(), mesh.uvSets.end());
+    std::vector<std::string> candidates = {"st", "st0", "st1", "UVMap"};
+    candidates.insert(candidates.end(), mesh.uvSets.begin(), mesh.uvSets.end());
     bool hasUv = false;
-    for (const auto* name : {"st", "st0", "st1", "UVMap"}) {
+    for (const auto& name : candidates) {
         if (readPrimvarFlattened(primvars, TfToken(name), uvs, uvInterpolation)) {
+            mesh.uvSet = name;
             hasUv = true;
             break;
         }

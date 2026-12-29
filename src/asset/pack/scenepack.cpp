@@ -383,6 +383,8 @@ auto writeMeshPack(const MeshPack& pack) -> std::vector<std::byte> {
 
     auto info = writer.section();
     info.u32(pack.doubleSided ? 1 : 0);
+    info.str(pack.uvSet);
+    info.strings(pack.uvSets);
     info.u32(pack.hasDisplayColor ? 1 : 0);
     for (float c : pack.displayColor) {
         info.f32(c);
@@ -550,6 +552,8 @@ auto readMeshPack(std::span<const std::byte> bytes) -> std::expected<MeshPack, s
 
     SectionReader info(reader->section(Section::MeshInfo), reader->strings);
     pack.doubleSided = info.u32() != 0;
+    pack.uvSet = info.str();
+    pack.uvSets = info.strings();
     pack.hasDisplayColor = info.u32() != 0;
     for (auto& c : pack.displayColor) {
         c = info.f32();

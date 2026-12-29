@@ -9,7 +9,7 @@
 // The scene pack types, separate from their reader and writer (scenepack.h) so that code built as C++20, the USD packer among it, can
 // fill them: OpenUSD's headers don't compile as C++23, and the reader uses std::expected.
 
-inline constexpr uint32_t scenePackFormatVersion = 6;
+inline constexpr uint32_t scenePackFormatVersion = 7;
 inline constexpr size_t scenePackHeaderSize = 32;
 
 enum class ScenePackKind : uint32_t {
@@ -147,6 +147,8 @@ struct MeshPack {
     std::vector<uint32_t> meshletVertices;
     std::vector<uint32_t> meshletTriangles;
     bool doubleSided = false;
+    std::string uvSet;
+    std::vector<std::string> uvSets;
     bool hasDisplayColor = false; // the colour a prim with no material shows (primvars:displayColor)
     std::array<float, 3> displayColor = {1.0f, 1.0f, 1.0f};
     std::array<float, 3> boundsMin = {0.0f, 0.0f, 0.0f};

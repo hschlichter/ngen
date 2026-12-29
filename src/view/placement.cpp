@@ -244,12 +244,25 @@ auto PlacedScene::primsByAsset() const -> const std::unordered_map<std::string, 
             if (!assetsByPrim[i]) {
                 continue;
             }
-            for (const auto& asset : *assetsByPrim[i]) {
+            for (const auto& [key, binding] : assetsByPrim[i]->instances) {
+                auto& instance = instanceIndex[key];
+                instance.pack = binding.pack;
+                instance.prims.push_back(primPaths[i]);
+                if (!binding.fallbacks.empty()) {
+                    instance.uvFallbacks.emplace(primPaths[i], binding.fallbacks);
+                }
+            }
+            for (const auto& asset : assetsByPrim[i]->ids) {
                 assetIndex[asset].push_back((uint32_t) i + 1);
             }
         }
     });
     return assetIndex;
+}
+
+auto PlacedScene::materialInstances() const -> const std::map<std::string, MaterialInstance>& {
+    primsByAsset();
+    return instanceIndex;
 }
 
 // A use with a gizmo's session opinion under it is walked afresh, not taken from the kept walks.
@@ -763,7 +776,7 @@ auto ViewScene::wantMaterial(const std::string& key, Placement& node) -> void {
     if (key.empty()) {
         return;
     }
-    auto resolved = resolveMaterial(key);
+    const auto& resolved = resolveMaterial(key);
     if (resolved.pack == nullptr) {
         wantAsset(node, resolved.packId, AssetKind::Material);
         return;
@@ -791,16 +804,40 @@ auto ViewScene::resolveBinding(const std::string& meshAsset, const std::string& 
     if (meshPack.hasDisplayColor) {
         displayColor = meshPack.displayColor;
     }
-    auto uses = std::make_shared<std::vector<std::string>>(std::vector<std::string>{meshAsset, meshAsset.substr(0, meshAsset.find('#'))});
+    auto uses = std::make_shared<PrimAssets>();
+    uses->ids = {meshAsset, meshAsset.substr(0, meshAsset.find('#'))};
     auto useMaterial = [&](const std::string& materialAsset) {
         if (materialAsset.empty()) {
             return;
         }
-        auto resolved = resolveMaterial(materialAsset);
-        uses->push_back(resolved.packId);
+        const auto& resolved = resolveMaterial(materialAsset);
+        uses->ids.push_back(resolved.packId);
+        if (resolved.pack && !uses->instances.contains(materialAsset)) {
+            auto& binding = uses->instances[materialAsset];
+            binding.pack = resolved.pack;
+            for (const auto& input : binding.pack->inputs) {
+                auto var = input.parameter("varname");
+                if (!var || var->value.strings.empty()) {
+                    continue;
+                }
+                const auto& requested = var->value.strings.front();
+                if (requested.empty() || requested == meshPack.uvSet || std::ranges::contains(binding.fallbacks, requested, &UvFallback::requested)) {
+                    continue;
+                }
+                binding.fallbacks.push_back({requested, meshPack.uvSet});
+                auto warning = std::format("{}\n{}\n{}\n{}", meshAsset, materialAsset, requested, meshPack.uvSet);
+                if (reportedUvFallbacks.insert(warning).second) {
+                    LOG_WARNING("Scene", "MaterialUvFallback", meshAsset)
+                        .text(std::format("{} requests UV set {}. {} uses {}.", resolved.packId, requested, meshAsset, meshPack.uvSet.empty() ? "default coordinates" : meshPack.uvSet))
+                        .field("material", materialAsset)
+                        .field("requested", requested)
+                        .field("packed", meshPack.uvSet);
+                }
+            }
+        }
         for (const auto& texture : {resolved.baseColorTexture, resolved.opacityTexture}) {
             if (!texture.empty()) {
-                uses->push_back(texture);
+                uses->ids.push_back(texture);
             }
         }
     };
@@ -827,9 +864,9 @@ auto ViewScene::resolveBinding(const std::string& meshAsset, const std::string& 
         bool cuts = materialData != nullptr && materialData->cutout();
         out->cutout.push_back(cuts);
     }
-    std::ranges::sort(*uses);
-    auto [last, end] = std::ranges::unique(*uses);
-    uses->erase(last, end);
+    std::ranges::sort(uses->ids);
+    auto [last, end] = std::ranges::unique(uses->ids);
+    uses->ids.erase(last, end);
     out->uses = std::move(uses);
     if (!key.empty()) {
         resolvedBindings[key] = out;
@@ -1684,6 +1721,7 @@ auto ViewScene::place() -> void {
     auto start = std::chrono::steady_clock::now();
     materialByAsset.clear();
     resolvedBindings.clear();
+    resolvedMaterials.clear();
     passWanted.clear();
     passBuilt = 0;
     passEdited = false;

@@ -140,6 +140,8 @@ auto meshJson(const MeshPack& pack, bool vertices) -> Json {
     out["vertices"] = pack.vertices.size();
     out["indices"] = pack.indices.size();
     out["doubleSided"] = pack.doubleSided;
+    out["uvSet"] = pack.uvSet;
+    out["uvSets"] = pack.uvSets;
     if (pack.hasDisplayColor) {
         out["displayColor"] = pack.displayColor;
     }
