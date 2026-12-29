@@ -9,13 +9,23 @@
             }
         },
         {"screenshot": "front"},
-        {"call": "view.pick", "params": {"x": 1280, "y": 720}},
-        {"record": "status", "expect": {"selected": {"eq": "/World/Near/Marker"}}},
-        {"call": "view.pick", "params": {"x": 1820, "y": 720}},
-        {"record": "status", "expect": {"selected": {"eq": "/World/Right/Marker"}}},
-        {"call": "view.pick", "params": {"x": 1280, "y": 465}},
+        {"call": "view.pick", "params": {"x": 1280, "y": 720}, "expect": {"prim": {"eq": "/World/Near/Marker"}}},
+        {"call": "view.pick", "params": {"x": 1820, "y": 720}, "expect": {"prim": {"eq": "/World/Right/Marker"}}},
+        {"call": "view.pick", "params": {"x": 1280, "y": 465}, "expect": {"prim": {"eq": "/World/Rear"}}},
         {"record": "status", "expect": {"selected": {"eq": "/World/Rear"}}},
-        {"call": "view.pick", "params": {"x": 2200, "y": 400}},
-        {"record": "status", "expect": {"selected": {"eq": ""}}}
+        {"call": "view.pick", "params": {"x": 2200, "y": 400}, "expect": {"prim": {"eq": ""}}},
+        {"record": "status", "expect": {"selected": {"eq": ""}}},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.instance",
+                "region": {"x": 2200, "y": 400, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"eq": [0, 0, 0, 1]}
+            }
+        }
     ]
 }

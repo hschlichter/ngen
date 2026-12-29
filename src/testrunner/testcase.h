@@ -10,7 +10,7 @@
 // A test as its expect.json says it: the scene it opens, the steps it takes and the warnings its log may hold. See src/testrunner/README.md,
 // "expect.json".
 
-// A path into a record and what its value must be.
+// A path into a record or a call result and the expected value.
 struct TestCheck {
     std::string path;
     nlohmann::json comparison; // {"eq": 5}, {"between": [1, 3]}, …: every one must hold
@@ -26,8 +26,8 @@ struct TestStep {
     std::string method;            // Call: a method of the view, as any caller calls it
     nlohmann::json params;         // Call
     std::string record;            // Check: the record read (introspect.get)
-    std::vector<TestCheck> checks; // Check
-    std::string known;             // Check: the engine problem a failure is known to be; a pass reports it fixed
+    std::vector<TestCheck> checks; // Check or Call
+    std::string known;             // Check or Call: a pass reports the known problem as fixed
     std::string screenshot;        // Screenshot: its name, the file <name>.png
 };
 

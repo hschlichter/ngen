@@ -3,7 +3,8 @@
     doc = """GPU picking. Near and Right share a prototype. Rear overlaps Near but extends above it.
     Use /Cameras/Front at 2560 by 1440. The scene record shows one prototype and three mesh instances.
     Pick (1280, 720) for /World/Near/Marker and (1820, 720) for /World/Right/Marker. Pick (1280, 465) for /World/Rear.
-    Pick (2200, 400) for the background. After each pick, status.selected shows the selected path or an empty string."""
+    Pick (2200, 400) for the background. The gbuffer.instance texel there has ID zero. The pick reply gives the full path or an empty string.
+    The editor selects the editable parent of an instance proxy. Check status.selected for Rear and the background."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"

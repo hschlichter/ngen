@@ -264,7 +264,6 @@ auto main(int argc, char** argv) -> int {
         }
         LOG_EVENT("Test", "TestStarted", test.name).text(std::format("running {} ({})", test.name, test.sceneId));
         TestRun run(test, *view->link, (runDir / test.name).string());
-        fs::create_directories(runDir / test.name, ec);
         while (!run.done()) {
             view->link->poll();
             run.update();

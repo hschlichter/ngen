@@ -26,21 +26,25 @@ auto parseStep(const Json& json, const std::string& where) -> std::expected<Test
         if (!step.params.is_object()) {
             return std::unexpected(std::format("{}.params: an object", where));
         }
-        return step;
-    }
-    if (json.contains("screenshot")) {
+        if (!json.contains("expect")) {
+            return step;
+        }
+    } else if (json.contains("screenshot")) {
         if (!json["screenshot"].is_string() || json["screenshot"].get<std::string>().empty()) {
             return std::unexpected(std::format("{}.screenshot: a name for the file", where));
         }
         step.kind = TestStep::Kind::Screenshot;
         step.screenshot = json["screenshot"].get<std::string>();
         return step;
-    }
-    if (!json.contains("record") || !json["record"].is_string()) {
+    } else if (json.contains("record") && json["record"].is_string()) {
+        step.kind = TestStep::Kind::Check;
+        step.record = json["record"].get<std::string>();
+    } else {
         return std::unexpected(std::format("{}: a step has \"call\", \"record\" or \"screenshot\"", where));
     }
-    step.kind = TestStep::Kind::Check;
-    step.record = json["record"].get<std::string>();
+    if (json.contains("known") && !json["known"].is_string()) {
+        return std::unexpected(std::format("{}.known: the engine problem's title", where));
+    }
     step.known = json.value("known", std::string());
     if (!json.contains("expect") || !json["expect"].is_object() || json["expect"].empty()) {
         return std::unexpected(std::format("{}.expect: an object of paths and their comparisons", where));

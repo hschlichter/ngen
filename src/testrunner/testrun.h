@@ -104,7 +104,7 @@ private:
     // Sends a call whose answer goes to `answered` on a later update, unless the run ended first.
     auto send(const std::string& method, const nlohmann::json& params, std::function<void(const TestLink::Answer&)> answered) -> void;
     auto takeStep() -> void;
-    auto checkRecord(const TestStep& step, const nlohmann::json& record) -> void;
+    auto checkValues(const TestStep& step, const nlohmann::json& values, const std::string& source) -> void;
     auto checkLog() -> void;
     auto finish(TestResult::State state) -> void;
 
