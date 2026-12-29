@@ -21,9 +21,7 @@ out gl_MeshPerVertexEXT {
 layout(location = 0) out vec3 fragNormal[];
 layout(location = 1) out vec3 fragColor[];
 layout(location = 2) out vec2 fragTexCoord[];
-// The texture slot of the primitive's instance. A pack can hold meshlets of several instances, so it varies within a draw and the
-// fragment shaders index the texture array with nonuniformEXT.
-layout(location = 3) flat out uint fragTexture[];
+layout(location = 3) flat out uint fragMaterial[];
 // The instance index + 1, for the id target picking reads; 0 is nothing drawn.
 layout(location = 4) flat out uint fragInstance[];
 // x: the drawn LOD level + 1 of the LOD root above it, 0 under none, with its group's flags (lodTag), and 128 per LOD root it is under
@@ -33,9 +31,9 @@ layout(location = 4) flat out uint fragInstance[];
 layout(location = 5) flat out uvec2 fragLod[];
 
 
-// Per meshlet of the pack: its instance's model, texture slot and LOD output, loaded once.
+// Per meshlet of the pack: its instance's model, material index and LOD output, loaded once.
 shared mat4 packModels[meshletsPerTask];
-shared uint packTextures[meshletsPerTask];
+shared uint packMaterials[meshletsPerTask];
 shared uvec2 packLods[meshletsPerTask];
 
 void main() {
@@ -48,19 +46,19 @@ void main() {
     PackInfo info = packInfo(pack);
     bool single = info.count == 1u;
     mat4 singleModel = mat4(1.0);
-    uint singleTexture = 0u;
+    uint singleMaterial = 0u;
     uvec2 singleLod = uvec2(0u);
     if (single) {
         Instance inst = instances.data[payload.instances[info.first]];
         singleModel = inst.model;
-        singleTexture = materials.data[inst.material].baseColorTexture;
+        singleMaterial = inst.material;
         singleLod = uvec2(lodTag(inst.lodGroup, inst.lodLevel) + (min(inst.lodDepth, 15u) * lodTagDepth), floatBitsToUint(lodCoverage(inst.lodGroup, inst.lodLevel)));
     } else {
         loadPackShared(info);
         if (gl_LocalInvocationIndex < info.count) {
             Instance inst = instances.data[payload.instances[info.first + gl_LocalInvocationIndex]];
             packModels[gl_LocalInvocationIndex] = inst.model;
-            packTextures[gl_LocalInvocationIndex] = materials.data[inst.material].baseColorTexture;
+            packMaterials[gl_LocalInvocationIndex] = inst.material;
             packLods[gl_LocalInvocationIndex] = uvec2(lodTag(inst.lodGroup, inst.lodLevel) + (min(inst.lodDepth, 15u) * lodTagDepth), floatBitsToUint(lodCoverage(inst.lodGroup, inst.lodLevel)));
         }
         barrier();
@@ -76,7 +74,7 @@ void main() {
         fragNormal[v] = normalize(mat3(model) * poolNormal(vertex));
         fragColor[v] = poolColor(vertex);
         fragTexCoord[v] = poolTexCoord(vertex);
-        fragTexture[v] = single ? singleTexture : packTextures[packed.meshlet];
+        fragMaterial[v] = single ? singleMaterial : packMaterials[packed.meshlet];
         fragInstance[v] = packed.instance + 1u;
         fragLod[v] = single ? singleLod : packLods[packed.meshlet];
     }

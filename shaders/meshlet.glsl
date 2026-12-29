@@ -32,17 +32,6 @@ layout(std430, set = 0, binding = 2) readonly buffer Instances {
     Instance data[];
 } instances;
 
-// GpuMaterial: the texture slot the fragment shader samples, and the cutout opacity (cutout.glsl).
-struct Material {
-    uint baseColorTexture;
-    uint opacityTexture;
-    uint opacityInfo;
-    float opacityThreshold;
-};
-layout(std430, set = 0, binding = 3) readonly buffer Materials {
-    Material data[];
-} materials;
-
 // The vertex pool: Vertex (position, normal, colour, texture coordinate), 11 floats each.
 layout(std430, set = 0, binding = 4) readonly buffer Vertices {
     float data[];

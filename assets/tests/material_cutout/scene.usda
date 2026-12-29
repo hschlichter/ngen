@@ -6,7 +6,9 @@
     problem: only CutoutDouble casts a shadow, as the shadow pass draws a single-sided face only when it faces away from the sun. A correct run: the
     render record's scene.cutoutMaterials is 1 and cutoutInstances 2 (the two cut-out cards share Leaf), scene.materials 3, the leaf 64x64 with 7
     mips; the culling record's drawLists hold camera.single 2 (the ground and Opaque), camera.single.cutout 1 and camera.double.cutout 1; from
-    /Cameras/Back its camera.meshlets.coneCulled is 2; no warning or error is logged."""
+    /Cameras/Back its camera.meshlets.coneCulled is 2; no warning or error is logged.
+
+    The front view must select the middle leaf at its centre and nothing through its transparent corner, with either depth prepass setting."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"

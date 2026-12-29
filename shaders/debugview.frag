@@ -15,16 +15,7 @@ layout(push_constant) uniform Push {
 // The geometry pass's set: textures and materials, for the cutout test, so the views show what the geometry pass drew.
 layout(set = 0, binding = 1) uniform sampler2D textures[1024];
 
-struct Material {
-    uint baseColorTexture;
-    uint opacityTexture;
-    uint opacityInfo;
-    float opacityThreshold;
-};
-layout(std430, set = 0, binding = 3) readonly buffer Materials {
-    Material data[];
-} materials;
-
+#include "material.glsl"
 #include "cutout.glsl"
 
 layout(location = 0) in vec3 gNormal;
@@ -72,7 +63,7 @@ void main() {
     } else if (push.mode == viewPrimitive) {
         outValue = vec4(float(gPrimitive), 0.0, 0.0, 1.0);
     } else if (push.mode == viewUv) {
-        outValue = vec4(gTexCoord, 0.0, 1.0);
+        outValue = vec4(materialUv(gIds.z, gTexCoord), 0.0, 1.0);
     } else if (push.mode == viewStreaming) {
         outValue = vec4(float(gIds.w), 0.0, 0.0, 1.0);
     } else if (push.mode == viewMeshlet) {

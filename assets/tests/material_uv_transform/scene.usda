@@ -1,0 +1,140 @@
+#usda 1.0
+(
+    doc = """The front camera shows a plane with four texture colours. The UV transform scales V by two, rotates 90 degrees, then translates.
+    The centre samples red. The colour scale halves red and the bias adds blue.
+    Check the albedo at the centre, above it and to the left.
+
+    The Mask camera shows the same transform with opacity equal to one minus red.
+    The centre is a hole. The green area above it stays solid with or without the depth prepass."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Mesh "Plane" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-2, -2, 0), (2, -2, 0), (2, 2, 0), (-2, 2, 0)]
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Paint>
+    }
+
+    def Mesh "Mask" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-2, -2, 0), (2, -2, 0), (2, 2, 0), (-2, 2, 0)]
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Stencil>
+        double3 xformOp:translate = (8, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Material "Stencil"
+    {
+        token outputs:surface.connect = </World/Stencil/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0, 1, 0)
+            float inputs:opacity.connect = </World/Stencil/Texture.outputs:r>
+            float inputs:opacityThreshold = 0.5
+            token outputs:surface
+        }
+
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @./textures/quadrants.png@
+            float4 inputs:scale = (-1, 1, 1, 1)
+            float4 inputs:bias = (1, 0, 0, 0)
+            float2 inputs:st.connect = </World/Stencil/Transform.outputs:result>
+            float outputs:r
+        }
+
+        def Shader "Transform"
+        {
+            uniform token info:id = "UsdTransform2d"
+            float2 inputs:scale = (1, 2)
+            float inputs:rotation = 90
+            float2 inputs:translation = (1.25, 0.25)
+            float2 inputs:in.connect = </World/Stencil/Reader.outputs:result>
+            float2 outputs:result
+        }
+
+        def Shader "Reader"
+        {
+            uniform token info:id = "UsdPrimvarReader_float2"
+            string inputs:varname = "st"
+            float2 outputs:result
+        }
+    }
+
+    def Material "Paint"
+    {
+        token outputs:surface.connect = </World/Paint/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor.connect = </World/Paint/Texture.outputs:rgb>
+            token outputs:surface
+        }
+
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @./textures/quadrants.png@
+            float4 inputs:scale = (0.5, 0.75, 0.25, 1)
+            float4 inputs:bias = (0, 0, 0.125, 0)
+            float2 inputs:st.connect = </World/Paint/Transform.outputs:result>
+            color3f outputs:rgb
+        }
+
+        def Shader "Transform"
+        {
+            uniform token info:id = "UsdTransform2d"
+            float2 inputs:scale = (1, 2)
+            float inputs:rotation = 90
+            float2 inputs:translation = (1.25, 0.25)
+            float2 inputs:in.connect = </World/Paint/Reader.outputs:result>
+            float2 outputs:result
+        }
+
+        def Shader "Reader"
+        {
+            uniform token info:id = "UsdPrimvarReader_float2"
+            string inputs:varname = "st"
+            float2 outputs:result
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Mask"
+    {
+        double3 xformOp:translate = (8, 0, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 0, 6)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

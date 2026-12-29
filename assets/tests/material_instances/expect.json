@@ -47,6 +47,42 @@
                 "inputs.roughness.value": {"approx": {"value": 0.5000001192, "tolerance": 0.00000001}}
             }
         },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 989, "y": 605, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.14,0.21,0.69,0], "tolerance": 0.012}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 1182, "y": 170, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.14,0.105,0.173,0], "tolerance": 0.012}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 1378, "y": 170, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.14,0.105,0.173,0], "tolerance": 0.012}}
+            }
+        },
         {"screenshot": "front"}
     ],
     "log": {

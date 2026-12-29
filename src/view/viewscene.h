@@ -637,6 +637,7 @@ private:
     std::unordered_map<std::string, MeshPack> meshPacks;
     SceneMaterialPacks materialPacks;
     std::set<std::string> reportedUvFallbacks;
+    std::set<std::string> reportedTransformConflicts;
     std::shared_ptr<const SceneMaterialPacks> publishedMaterials;
     std::unordered_map<std::string, std::shared_ptr<const TextureDesc>> texturePacks;
     std::unordered_map<std::string, std::string> packHashes;

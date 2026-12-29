@@ -668,6 +668,12 @@ auto GpuScene::materialRecord(MaterialHandle handle) const -> GpuMaterial {
     };
     GpuMaterial record;
     record.baseColorTexture = slotOf(material.baseColorTexture).value_or(fallbackSlot);
+    record.baseColorScale = material.baseColorScale;
+    record.baseColorBias = material.baseColorBias;
+    record.uvRow0 = material.uv.row0;
+    record.uvRow1 = material.uv.row1;
+    record.opacityScale = material.opacityScale;
+    record.opacityBias = material.opacityBias;
     if (!material.cutout()) {
         return record;
     }

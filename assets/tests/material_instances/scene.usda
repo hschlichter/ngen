@@ -3,6 +3,7 @@
     doc = """Five tiles use one library material. Default uses red. Green uses green.
     Blue and BlueAgain share one instance. Tinted uses the same blue image with a different tint, UV scale and roughness.
     BlueAgainTile uses the packed UV set detail instead of st. Expect one MaterialUvFallback warning.
+    The tinted tile repeats the gradient twice. Both copies keep half the green and one quarter of the blue in linear colour.
     Expect four tile materials plus the ground, but only three 32 by 32 textures."""
     defaultPrim = "World"
     metersPerUnit = 1

@@ -26,7 +26,19 @@ struct TextureDesc {
     std::optional<std::array<glm::vec3, 9>> irradiance;
 };
 
+struct TextureTransform {
+    glm::vec3 row0 = {1.0f, 0.0f, 0.0f};
+    glm::vec3 row1 = {0.0f, 1.0f, 0.0f};
+
+    auto operator==(const TextureTransform&) const -> bool = default;
+};
+
 struct MaterialDesc {
+    TextureTransform uv;
+    glm::vec4 baseColorScale = glm::vec4(1.0f);
+    glm::vec4 baseColorBias = glm::vec4(0.0f);
+    float opacityScale = 1.0f;
+    float opacityBias = 0.0f;
     glm::vec4 baseColorFactor = glm::vec4(1.0f);
     // The base colour texture: a texture asset, or the generated 1x1 of the constant colour.
     TextureHandle baseColorTexture;

@@ -551,6 +551,7 @@ auto ViewScene::applyOpen(const std::string& sceneId) -> void {
     meshPacks.clear();
     materialPacks.clear();
     reportedUvFallbacks.clear();
+    reportedTransformConflicts.clear();
     publishedMaterials.reset();
     texturePacks.clear();
     packHashes.clear();
@@ -1688,6 +1689,29 @@ auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input
 
 namespace {
 
+auto textureParameter(const PackMaterialInput& input, const char* name, glm::vec4 fallback) -> glm::vec4 {
+    if (auto parameter = input.parameter(name)) {
+        const auto& values = parameter->value.numbers;
+        for (size_t i = 0; i < values.size() && i < 4; i++) {
+            fallback[i] = (float) values[i];
+        }
+    }
+    return fallback;
+}
+
+auto textureTransform(const PackMaterialInput& input) -> TextureTransform {
+    auto scale = textureParameter(input, "transform:scale", glm::vec4(1.0f));
+    auto translation = textureParameter(input, "transform:translation", glm::vec4(0.0f));
+    auto angle = glm::radians(textureParameter(input, "transform:rotation", glm::vec4(0.0f)).x);
+    auto c = std::cos(angle);
+    auto s = std::sin(angle);
+    // The mesh stores (u, 1-v). Flip V before and after the USD transform.
+    return {
+        .row0 = {c * scale.x, s * scale.y, translation.x - s * scale.y},
+        .row1 = {-s * scale.x, c * scale.y, 1.0f - translation.y - c * scale.y},
+    };
+}
+
 auto applyInterfaceValue(PackMaterialValue& field, const MaterialUse& use) -> bool {
     if (field.interfaceInput.empty()) {
         return true;
@@ -1799,7 +1823,11 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
         const auto& material = *resolved.pack;
         desc.baseColorTexture = resolved.baseColorTexture.empty() ? TextureHandle{} : texture(resolved.baseColorTexture);
         auto diffuse = material.input("diffuseColor");
-        if (!desc.baseColorTexture && diffuse && diffuse->source.value.numbers.size() == 3) {
+        if (desc.baseColorTexture && diffuse) {
+            desc.baseColorScale = textureParameter(*diffuse, "scale", glm::vec4(1.0f));
+            desc.baseColorBias = textureParameter(*diffuse, "bias", glm::vec4(0.0f));
+            desc.uv = textureTransform(*diffuse);
+        } else if (diffuse && diffuse->source.value.numbers.size() == 3) {
             const auto& c = diffuse->source.value.numbers;
             desc.baseColorFactor = glm::vec4(c[0], c[1], c[2], 1.0f);
         }
@@ -1809,6 +1837,17 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
             if (auto opacity = material.input("opacity")) {
                 const auto& channel = opacity->channel;
                 desc.opacityChannel = channel == "g" ? 1 : (channel == "b" ? 2 : (channel == "a" ? 3 : 0));
+                desc.opacityScale = textureParameter(*opacity, "scale", glm::vec4(1.0f))[desc.opacityChannel];
+                desc.opacityBias = textureParameter(*opacity, "bias", glm::vec4(0.0f))[desc.opacityChannel];
+                if (!resolved.opacityTexture.empty()) {
+                    auto transform = textureTransform(*opacity);
+                    if (!desc.baseColorTexture) {
+                        desc.uv = transform;
+                    } else if (transform != desc.uv && reportedTransformConflicts.insert(key).second) {
+                        LOG_WARNING("Scene", "MaterialTransformConflict", key)
+                            .text(std::format("{} uses different colour and opacity transforms. Both use the colour transform.", key));
+                    }
+                }
                 auto space = opacity->parameter("sourceColorSpace");
                 desc.opacityRaw = space && !space->value.strings.empty() && space->value.strings.front() == "raw";
             }

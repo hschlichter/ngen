@@ -157,7 +157,14 @@ auto drawGpuSceneWindow(bool& show,
                 ImGui::TextWrapped("Entry 0 is 'no material'. Texture slot 0 is the fallback texture; slots index the geometry set's texture array.");
                 for (size_t i = 0; i < count; i++) {
                     auto e = capturedValue<GpuMaterial>(*materials, i * sizeof(GpuMaterial));
-                    ImGui::BulletText("entry %zu: texture slot %u", i, e.baseColorTexture);
+                    if (ImGui::TreeNode((void*) (i + 1), "Entry %zu: texture slot %u", i, e.baseColorTexture)) {
+                        ImGui::Text("Colour scale: %g, %g, %g", e.baseColorScale.x, e.baseColorScale.y, e.baseColorScale.z);
+                        ImGui::Text("Colour bias: %g, %g, %g", e.baseColorBias.x, e.baseColorBias.y, e.baseColorBias.z);
+                        ImGui::Text("U: %g, %g, %g", e.uvRow0.x, e.uvRow0.y, e.uvRow0.z);
+                        ImGui::Text("V: %g, %g, %g", e.uvRow1.x, e.uvRow1.y, e.uvRow1.z);
+                        ImGui::Text("Opacity: slot %u, scale %g, bias %g, threshold %g", e.opacityTexture, e.opacityScale, e.opacityBias, e.opacityThreshold);
+                        ImGui::TreePop();
+                    }
                 }
             }
             uistyle::endPanel();

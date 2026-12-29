@@ -206,6 +206,13 @@ Tables:
 - **Material table.** A `GpuMaterial` entry per `MaterialHandle`; freed entries are reused.
   - **Contents**: the base colour texture slot and, for a cutout material, the opacity: its texture slot (the base colour's when the opacity is that
     texture's channel), the channel and raw flag (`opacityInfo`), and the threshold.
+  - **Sampling.** Each entry uses 80 bytes. The mesh shader passes the material index to the fragment shader.
+    The fragment shader transforms the UV before sampling and uses that coordinate for the mip query.
+
+    The colour scale and bias apply to the sampled RGB. Two three-component rows hold the affine UV transform.
+    The fourth float of each row holds the opacity scale or bias. The mask calculation applies them after channel selection and raw conversion.
+
+    The GPU Scene window shows these values in Materials. The capture schema for `gpuscene.materials` uses the same offsets as `material.glsl`.
   - **Rewritten when a texture it names takes its slot.** Until then it samples the white texture, and a cutout whose opacity texture is still
     uploading draws opaque.
 - **Instance buffer.** One `GpuInstanceRecord` (128 bytes, std430) per instance slot.

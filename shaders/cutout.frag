@@ -7,16 +7,7 @@
 
 layout(set = 0, binding = 1) uniform sampler2D textures[1024];
 
-struct Material {
-    uint baseColorTexture;
-    uint opacityTexture;
-    uint opacityInfo;
-    float opacityThreshold;
-};
-layout(std430, set = 0, binding = 3) readonly buffer Materials {
-    Material data[];
-} materials;
-
+#include "material.glsl"
 #include "cutout.glsl"
 #define LOD_FADE_FRAGMENT
 #include "lodfade.glsl"

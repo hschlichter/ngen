@@ -91,6 +91,9 @@ its children: the instances and point instancers in it, and a placement per load
   The scene thread resolves material inputs once per instance key in each placement pass. It applies the composed values to surface inputs and texture parameters.
   If a numeric value has an incorrect size or nonfinite components, the view keeps the authored default and reports a diagnostic.
 
+  The view converts the USD scale, rotation and translation to two affine rows for the mesh coordinates `(u, 1-v)`.
+  It uses the opacity transform when only opacity has a texture. If two transforms differ, it logs `MaterialTransformConflict` and uses the colour transform.
+
 - **Transforms** in float, scaled to metres by `metersPerUnit`; the camera's up is the scene's up axis. A prim's transform and bounds for the queries
   are found in the published tree (`findTransform`, `PlacementBounds`).
 - **Lights**: with no distant light, a default one is added. The first drawn dome light with an HDR lat-long image becomes the sky

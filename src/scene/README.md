@@ -6,6 +6,9 @@ The plain types the renderer and ngen-view share for what is drawn. No USD, no r
 
 ![ngen-view's ViewScene keeps its meshes, materials and textures in AssetLibraries by handle and hands them to the renderer as SceneChanges, with Transform, AABB, Frustum and Ray as the vocabulary both sides share.](../../screenshots/scene_overview.svg)
 
+The view passes the UV transform and the independent colour and opacity scales and biases to the renderer in `MaterialDesc`.
+These values belong to the material instance. Two instances can use the same texture handle with different sampling parameters.
+
 | Files | What |
 |---|---|
 | `assetlibrary.h` | `AssetLibrary`: entries kept across rebuilds by key (an asset id), immutable, with handles never reused; new content is a new entry |

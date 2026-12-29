@@ -61,7 +61,7 @@ auto GeometryPass::descriptorBindings() -> std::array<RhiDescriptorBinding, 16> 
     return {{
         {.binding = 0, .type = UniformBuffer, .stage = shaders},
         {.binding = 1, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment, .count = GpuScene::maxTextures},
-        // The cutout fragment shaders read the instance's material and its opacity.
+        // The mesh shader passes the material index to the fragment shader.
         {.binding = 2, .type = StorageBuffer, .stage = shaders},
         {.binding = 3, .type = StorageBuffer, .stage = shaders},
         // The geometry pool (meshlet.glsl): vertices, positions, meshlets, their vertex indices and triangles, the mesh table.

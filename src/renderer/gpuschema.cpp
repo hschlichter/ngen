@@ -53,7 +53,18 @@ auto makeMaterialSchema() -> GpuSchema {
     return {
         .name = "GpuMaterial",
         .stride = sizeof(GpuMaterial),
-        .fields = {{"baseColorTexture", offsetof(GpuMaterial, baseColorTexture), GpuFieldType::U32}},
+        .fields = {
+            {"baseColorTexture", offsetof(GpuMaterial, baseColorTexture), GpuFieldType::U32},
+            {"opacityTexture", offsetof(GpuMaterial, opacityTexture), GpuFieldType::U32},
+            {"opacityInfo", offsetof(GpuMaterial, opacityInfo), GpuFieldType::Bits},
+            {"opacityThreshold", offsetof(GpuMaterial, opacityThreshold), GpuFieldType::F32},
+            {"baseColorScale", offsetof(GpuMaterial, baseColorScale), GpuFieldType::Vec4},
+            {"baseColorBias", offsetof(GpuMaterial, baseColorBias), GpuFieldType::Vec4},
+            {"uvRow0", offsetof(GpuMaterial, uvRow0), GpuFieldType::Vec3},
+            {"opacityScale", offsetof(GpuMaterial, opacityScale), GpuFieldType::F32},
+            {"uvRow1", offsetof(GpuMaterial, uvRow1), GpuFieldType::Vec3},
+            {"opacityBias", offsetof(GpuMaterial, opacityBias), GpuFieldType::F32},
+        },
     };
 }
 

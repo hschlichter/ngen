@@ -9,7 +9,6 @@ instead of the fixed fields in the original sketch. This preserves the differenc
 
 **Instance resolution.** The `materials` record lists resolved values by instance key. The Assets window shows authored and resolved inputs.
 Use `view.material.get` or the `material` console command with an asset id or an instance key.
-The view resolves tint and UV scale but does not yet apply them in the shaders.
 
 **Sponza.** A headless run of `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda` showed 28 material packs and 29 rendered textures.
 The roughness and metallic inputs each had 24 RGB connections that selected red. The log showed GPU buffer growth warnings but no validation errors.
@@ -17,7 +16,10 @@ The roughness and metallic inputs each had 24 RGB connections that selected red.
 **Local bindings and diagnostics.** USD rule 15 checks the UV names of local subset and mesh materials before the default names.
 The subset test checks that `detail` wins over constant `st`. The input error test checks a cycle, an unknown node and a missing UV set.
 
-**Remaining work.** Apply texture parameters consistently across passes.
+**Texture sampling.** The 80-byte GPU material stores colour scale and bias, two UV rows, and separate opacity scale and bias.
+The shaders use the same transform for colour, cutout, depth, shadows and debug views. The UV test checks the albedo and picks with both prepass settings.
+
+**Remaining work.** Resolve wrap modes per texture use and check sampler slot sharing.
 Keep the existing Lambert lighting until [PBR shading](plan_pbr_shading.md).
 
 ## Scope
