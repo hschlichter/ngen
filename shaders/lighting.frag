@@ -21,7 +21,7 @@ layout(set = 0, binding = 2) uniform LightUBO {
     vec4 groundAmbient; // ambient on faces turned down
     vec4 cascadeEye;    // xyz = the eye the cascades were fitted from, w = 1 when it isn't the camera rendered from
     vec4 cascadeForward;
-    vec4 skyRadiance;      // xyz = the sky's scale, w = 1 when there is a sky
+    vec4 skyRadiance;      // xyz = the sky's scale, w = 0 without a sky, 1 for diffuse light, 2 for reflections
     mat4 skyToImage;       // upper 3x3: a world direction into the sky image's frame (pole +Z)
     vec4 skyIrradiance[9]; // the sky's irradiance: spherical-harmonic coefficients in the image's frame
 } light;
@@ -32,6 +32,7 @@ layout(set = 0, binding = 6) uniform sampler2D skyImage;           // the sky: a
 layout(set = 0, binding = 7) uniform sampler2D hzb;                // the depth pyramid in the Hzb view; else the depth, unread
 
 layout(set = 0, binding = 8) uniform sampler2D gbufferMaterial;
+layout(set = 0, binding = 9) uniform sampler2D reflectionImage;
 
 layout(push_constant) uniform Push {
     int viewMode;
@@ -70,11 +71,14 @@ bool hasSky() {
 
 // The sky's radiance in a world direction: the lat-long image's frame has its pole on +Z, row 0 the zenith, column 0 longitude +π,
 // longitude 0 toward −Y and π/2 toward +X (UsdLux's lat-long).
-vec3 skyRadianceToward(vec3 worldDir) {
+vec2 skyUv(vec3 worldDir) {
     vec3 d = normalize(mat3(light.skyToImage) * worldDir);
-    float longitude = atan(d.x, -d.y);
-    vec2 uv = vec2((PI - longitude) / (2.0 * PI), acos(clamp(d.z, -1.0, 1.0)) / PI);
-    return texture(skyImage, uv).rgb * light.skyRadiance.rgb;
+    float longitude = dot(d.xy, d.xy) > 1e-16 ? atan(d.x, -d.y) : 0.0;
+    return vec2((PI - longitude) / (2.0 * PI), acos(clamp(d.z, -1.0, 1.0)) / PI);
+}
+
+vec3 skyRadianceToward(vec3 worldDir) {
+    return textureLod(skyImage, skyUv(worldDir), 0.0).rgb * light.skyRadiance.rgb;
 }
 
 // The light the sky casts on a surface facing a world direction (irradiance), from its spherical harmonics.
@@ -305,8 +309,17 @@ vec3 sampleBuffer(int mode, vec2 uv) {
         if (mode == 16) {
             return direct.specular * sun;
         }
-        vec3 indirect = hasSky() ? skyIrradianceToward(N) / PI : light.lightColor.rgb * ambient;
-        lit = (direct.diffuse + direct.specular) * sun + albedo * (1.0 - surface.g) * surface.b * indirect;
+        vec3 incident = hasSky() ? skyIrradianceToward(N) / PI : light.lightColor.rgb * ambient;
+        vec3 indirect = albedo * (1.0 - surface.g) * incident;
+        if (light.skyRadiance.w > 1.5) {
+            vec3 f0 = mix(vec3(surface.a), albedo, surface.g);
+            vec3 response = environmentBrdf(f0, surface.r, dot(N, v));
+            float level = surface.r * float(textureQueryLevels(reflectionImage) - 1);
+            vec2 reflectionUv = skyUv(reflect(-v, N));
+            vec3 radiance = textureLod(reflectionImage, reflectionUv, level).rgb * light.skyRadiance.rgb;
+            indirect = mix(indirect, radiance, response);
+        }
+        lit = (direct.diffuse + direct.specular) * sun + surface.b * indirect;
     } else if (hasSky()) {
         // The sky lights in place of the hemisphere ambient: a Lambert surface reflects albedo · E / π of the irradiance E.
         lit = albedo * (skyIrradianceToward(N) / PI + light.lightColor.rgb * diff * shadowFactor);

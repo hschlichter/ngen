@@ -33,7 +33,8 @@ auto packRules(const std::string& config) -> std::vector<PackRule> {
         .extensions = {".exr"},
         .packer = "ngen-packer-exr",
         .params = {},
-        .version = 1,
+        .version = 2,
+        .forms = {"specular"},
     });
     // USD files become scene packs, one job per file: the opinions the file authors as a layer pack, and each mesh and material
     // it defines as its own asset, "<file>#<prim path>".

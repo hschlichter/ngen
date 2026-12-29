@@ -252,6 +252,10 @@ private:
 // The scene's sky as placed (the first dome light), for the `environment` record and the Scene's readers: what the dome authors, its image,
 // and once the image is held, what the renderer lights with.
 struct SceneEnvironment {
+    std::string reflectionAsset;
+    uint32_t reflectionWidth = 0;
+    uint32_t reflectionHeight = 0;
+    uint32_t reflectionLevels = 0;
     std::string prim;
     std::string texture; // asset id
     std::string textureFormat;

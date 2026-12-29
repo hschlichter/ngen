@@ -409,6 +409,7 @@ sense of a map; that is a scene.
 - **Frame graph** — a frame's passes and resources: orders passes, culls unused ones, pools transient textures and records every barrier.
 - **F0** — the fraction of light that a surface reflects at normal incidence. For a dielectric in air, F0 is ((IOR − 1) / (IOR + 1))².
 - **G-buffer** — the geometry pass writes albedo, normals, material values, instance id and depth.
+- **Prefiltered sky** — a dome image with a different GGX roughness at each mip level. The lighting pass samples it along the reflection direction.
 - **GGX** — a distribution of microscopic surface normals. The renderer uses it to calculate the width and intensity of specular highlights.
 - **Geometry pool** — one vertex buffer, one position buffer and the meshlet buffers for every mesh; ranges per mesh, grows by doubling.
 - **GPU-driven** — the only path: persistent GPU tables, visibility and draw lists made on the GPU, one indirect call per draw list.

@@ -100,7 +100,9 @@ its children: the instances and point instancers in it, and a placement per load
 - **Transforms** in float, scaled to metres by `metersPerUnit`; the camera's up is the scene's up axis. A prim's transform and bounds for the queries
   are found in the published tree (`findTransform`, `PlacementBounds`).
 - **Lights**: with no distant light, a default one is added. The first drawn dome light with an HDR lat-long image becomes the sky
-  (`RenderWorld::environment`); others are logged once (`DomeLightIgnored`). The `environment` record shows it; `render.sky.on` turns it off.
+  (`RenderWorld::environment`); others are logged once (`DomeLightIgnored`).
+  The view requests the dome image and its `#specular` form. The `environment` record shows `reflectionAsset`, `reflectionSize`, `reflectionLevels` and `reflections`.
+  Use `cvar render.specular on` and `cvar render.sky.on on` to see reflections. The RPC method `cvar.set` controls both settings.
 - **Names**: instances and lights carry a prim index; `primPath` gives its path, for the debuggers and dumps.
 
 The `instancers`, `variants` and `payloads` records list the point instancers, the prims with variant sets and the prims with payloads reached while

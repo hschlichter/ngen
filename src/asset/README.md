@@ -119,11 +119,18 @@ message when it fails; output on success is logged as a warning. Sub-assets go t
 |---|---|---|
 | `ngen-packer-shader` | GLSL with `glslc`: `optimize` (`-O0` or `-O`), `debug_info` (`-g`); glslc's depfile gives the includes | SPIR-V |
 | `ngen-packer-texture` | `.png .jpg .jpeg` with stb_image; the full mip chain (`pack/mipchain.h`, 2×2 box in linear space) as a packed texture (`pack/packedtexture.h`) | RGBA8 sRGB, `#raw` and `#raw-normal` UNORM, all mips |
-| `ngen-packer-exr` | `.exr`, a dome light's lat-long sky, with tinyexr; one level plus its irradiance as 9 spherical-harmonic coefficients per channel | `Rgb9e5`, irradiance |
+| `ngen-packer-exr` | `.exr`, a dome light's lat-long sky, with tinyexr; the source with irradiance or `#specular` with seven levels | `Rgb9e5` |
 | `ngen-packer-usd` | `.usda .usdc .usd`, one job per file ("Scene packs") | a layer pack, mesh and material packs |
 | `ngen-packer-copy` | `.hdr`: the bytes unchanged, a clone (`FICLONE`) where the filesystem has one | the source |
 
 The material record reports an sRGB data texture as a diagnostic. The packer preserves the authored colour space.
+
+The EXR rule packs two forms independently. The source ID gives the original image and its diffuse irradiance.
+The `#specular` form contains seven RGB9E5 levels from 512 × 256 to 8 × 4.
+The last level retains directional variation even at maximum roughness.
+
+The first level resamples the source. For each later level, the packer evaluates 256 Hammersley samples of the GGX distribution per texel.
+The filter uses roughness equal to the level index divided by six. It weights directions above the horizon by their cosine and normalizes the sum.
 
 The default texture uses sRGB. The two UNORM forms use the same source bytes at level zero.
 A source edit invalidates all forms. The next request for a form rebuilds only that form.

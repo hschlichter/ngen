@@ -258,6 +258,7 @@ auto environmentRecord(const ViewContext& view) -> Json {
     auto vec = [](const glm::vec3& v) {
         return Json::array({v.x, v.y, v.z});
     };
+    auto gpu = view.renderThread.latestSceneGpuStats();
     Json out = {
         {"dome", environment->prim},
         {"texture", environment->texture},
@@ -267,9 +268,13 @@ auto environmentRecord(const ViewContext& view) -> Json {
         {"intensity", environment->intensity},
         {"exposure", environment->exposure},
         {"imageHeld", environment->imageHeld},
+        {"reflectionAsset", environment->reflectionAsset},
+        {"reflectionSize", Json::array({environment->reflectionWidth, environment->reflectionHeight})},
+        {"reflectionLevels", environment->reflectionLevels},
+        {"reflections", gpu.skyReflections},
         {"size", Json::array({environment->width, environment->height})},
         {"domesIgnored", environment->domesIgnored},
-        {"drawn", view.renderThread.latestSceneGpuStats().skyDrawn},
+        {"drawn", gpu.skyDrawn},
     };
     if (environment->placed) {
         const auto& placed = *environment->placed;
@@ -803,7 +808,7 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     records.add("scene", "the open scene: its id (empty for the empty scene), its layer stack, up axis and units, prims (instances expanded), prototypes, instances, lights and LOD levels set", [&view](RpcResponder responder) {
         responder.respond(sceneRecord(view));
     });
-    records.add("environment", "the scene's sky: its dome light, the image, whether it is drawn, and the light it casts (irradiance, up and down)", [&view](RpcResponder responder) {
+    records.add("environment", "The environment record shows the dome, diffuse light and reflection texture.", [&view](RpcResponder responder) {
         responder.respond(environmentRecord(view));
     });
     records.add("scenethread", "the scene thread: requests, composes and placement passes, assets in flight and held, and readiness (the script's hold, the load's longest frame)", [&view](RpcResponder responder) {

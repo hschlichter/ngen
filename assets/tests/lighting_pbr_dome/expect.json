@@ -1,0 +1,155 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {"call": "cvar.set", "params": {"name": "render.specular", "value": false}},
+        {"call": "view.waitReady"},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 845, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [1,1,1,1], "tolerance": 0.012}}
+            }
+        },
+        {"call": "cvar.set", "params": {"name": "render.specular", "value": true}},
+        {"call": "view.waitReady"},
+        {
+            "record": "render",
+            "expect": {
+                "skyReflections": {"eq": true},
+                "scene.sunRadiance": {"eq": [0, 0, 0]},
+                "textures[format=E5B9G9R9_UFLOAT]": {"count": {"eq": 2}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.882,0.737,0.541,1], "tolerance": 0.012}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1715, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.615,0.51,0.367,1], "tolerance": 0.012}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 2150, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.647,0.539,0.393,1], "tolerance": 0.012}}
+            }
+        },
+        {
+            "record": "environment",
+            "expect": {
+                "drawn": {"eq": true},
+                "reflectionAsset": {"eq": "assets/tests/lighting_pbr_dome/textures/white.exr#specular"},
+                "reflectionSize": {"eq": [512, 256]},
+                "reflectionLevels": {"eq": 7},
+                "reflections": {"eq": true}
+            }
+        },
+        {"screenshot": "white"},
+        {"call": "view.variant.set", "params": {"path": "/World/Sky", "set": "sky", "variant": "patch"}},
+        {"call": "view.waitReady"},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.882,0,0,1], "tolerance": 0.012}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1715, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.20,0.02,0,1], "tolerance": 0.012}}
+            }
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/Sky", "set": "sky", "variant": "rotated"}},
+        {"call": "view.waitReady"},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0,0.737,0,1], "tolerance": 0.012}}
+            }
+        },
+        {"call": "cvar.set", "params": {"name": "render.sky.on", "value": false}},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0,0,0,1], "tolerance": 0.012}}
+            }
+        },
+        {"record": "render", "expect": {"skyReflections": {"eq": false}}},
+        {"call": "cvar.reset", "params": {"name": "render.sky.on"}},
+        {"call": "view.variant.set", "params": {"path": "/World/Sky", "set": "sky", "variant": "off"}},
+        {"call": "view.waitReady"},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0,0,0,1], "tolerance": 0.012}}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "skyReflections": {"eq": false},
+                "scene.hasSky": {"eq": false},
+                "textures[format=E5B9G9R9_UFLOAT]": {"count": {"eq": 0}}
+            }
+        },
+        {"call": "cvar.reset", "params": {"name": "render.specular"}},
+        {"call": "view.variant.reset"}
+    ]
+}

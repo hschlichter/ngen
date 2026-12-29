@@ -1459,6 +1459,9 @@ auto ViewScene::buildPlacement(const std::shared_ptr<Placement>& old, const Plac
                         if (!light.texture.empty() && !texturePacks.contains(light.texture)) {
                             wantAsset(*node, light.texture, AssetKind::Texture);
                         }
+                        if (light.texture.ends_with(".exr") && !texturePacks.contains(light.texture + "#specular")) {
+                            wantAsset(*node, light.texture + "#specular", AssetKind::Texture);
+                        }
                     }
                 }
                 const auto& worldPrim = *item.prim;
@@ -1829,6 +1832,9 @@ auto ViewScene::place() -> void {
     }
     if (drawn.environment) {
         texturesNow.insert(drawn.environment->texture.index);
+        if (drawn.environment->reflections) {
+            texturesNow.insert(drawn.environment->reflections.index);
+        }
     }
     for (uint32_t index = 0; index < materialUses.size(); index++) {
         if (materialUses[index] == 0) {
@@ -2030,6 +2036,7 @@ auto ViewScene::collectEnvironment() -> std::optional<RenderEnvironment> {
         // Y onto +Z: (x, y, z) to (x, -z, y), which keeps the frame right-handed.
         glm::mat3 pole = poleY ? glm::mat3(glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, -1.0f, 0.0f)) : glm::mat3(1.0f);
         environment = RenderEnvironment{
+            .reflections = texture(light.texture + "#specular"),
             .texture = handle,
             .radiance = light.color * (light.intensity * std::exp2(light.exposure)),
             .toImage = pole * glm::transpose(rotation),

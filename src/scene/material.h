@@ -18,7 +18,7 @@ enum class TextureFormat : uint8_t {
 };
 
 // A texture: 4-byte texels, every mip level packed in order, level 0 first (as the texture packer writes it, or a generated 1x1). An HDR
-// lat-long image carries its irradiance: 9 spherical-harmonic coefficients of the light it casts, in its own frame (packedtexture.h).
+// source image carries its irradiance: 9 spherical-harmonic coefficients of the light it casts, in its own frame (packedtexture.h).
 struct TextureDesc {
     uint32_t width = 0;
     uint32_t height = 0;

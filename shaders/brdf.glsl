@@ -1,3 +1,11 @@
+// The analytic environment BRDF uses the Karis approximation.
+vec3 environmentBrdf(vec3 f0, float roughness, float nv) {
+    vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float a004 = min(r.x * r.x, exp2(-9.28 * clamp(nv, 0.0, 1.0))) * r.x + r.y;
+    vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
+    return clamp(f0 * ab.x + ab.y, 0.0, 1.0);
+}
+
 struct DirectLight {
     vec3 diffuse;
     vec3 specular;

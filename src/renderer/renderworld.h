@@ -200,6 +200,7 @@ struct RenderLodGroup {
 // The scene's sky, from its dome light: drawn where nothing is, and lighting the scene with its irradiance in place of the hemisphere
 // ambient. Without one (or before its texture arrives) the renderer draws the clear colour and the configured ambient.
 struct RenderEnvironment {
+    TextureHandle reflections;
     TextureHandle texture;                    // an Rgb9e5 lat-long
     glm::vec3 radiance = glm::vec3(1.0f);     // color × intensity × 2^exposure, scaling the image
     glm::mat3 toImage = glm::mat3(1.0f);      // a world direction into the image's frame (its pole +Z, packedtexture.h)

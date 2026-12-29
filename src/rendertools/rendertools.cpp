@@ -363,6 +363,12 @@ auto RenderTools::buildRenderDebugSnapshot(const Renderer& renderer) const -> Re
         // The constant term's basis value over π: E00 · 0.282095 / π is the image's mean radiance.
         snap.hasSky = true;
         snap.skyDrawn = state.skyDrawn;
+        snap.skyReflections = state.sun.sky && state.sun.sky->reflections;
+        if (auto it = gpuScene.textures().find(state.environment->reflections.index); it != gpuScene.textures().end()) {
+            snap.reflectionWidth = it->second.width;
+            snap.reflectionHeight = it->second.height;
+            snap.reflectionLevels = it->second.mipLevels;
+        }
         snap.skyMeanRadiance = state.environment->irradiance[0] * (0.282095f / glm::pi<float>()) * state.environment->radiance;
     }
 

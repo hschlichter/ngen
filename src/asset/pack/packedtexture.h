@@ -17,7 +17,7 @@
 //   8       4     u32 format (PackedTextureFormat)
 //   12      4     u32 width
 //   16      4     u32 height
-//   20      4     u32 mipLevels (an image: the full chain, floor(log2(max(width, height))) + 1; an HDR lat-long: 1)
+//   20      4     u32 mipLevels (an image: the full chain, floor(log2(max(width, height))) + 1; an HDR sky: 1, its reflection form: 7)
 //   24      4     u32 irradianceFloats (0, or 27: the irradiance block)
 //   28      4·n   f32 irradiance block
 //   ...           the levels

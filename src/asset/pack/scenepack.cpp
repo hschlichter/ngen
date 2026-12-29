@@ -709,6 +709,9 @@ auto namedAssets(const LayerPack& pack) -> std::vector<NamedAsset> {
             }
             for (const auto& id : attribute.value.strings) {
                 named.add(id, NamedAssetKind::Texture);
+                if (attribute.name == "inputs:texture:file" && id.ends_with(".exr")) {
+                    named.add(id + "#specular", NamedAssetKind::Texture);
+                }
             }
         }
     }

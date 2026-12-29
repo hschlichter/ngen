@@ -1416,6 +1416,14 @@ auto ViewScene::publish() -> void {
             environment.width = pack->second->width;
             environment.height = pack->second->height;
         }
+        if (dome.light.texture.ends_with(".exr")) {
+            environment.reflectionAsset = dome.light.texture + "#specular";
+            if (auto pack = texturePacks.find(environment.reflectionAsset); pack != texturePacks.end()) {
+                environment.reflectionWidth = pack->second->width;
+                environment.reflectionHeight = pack->second->height;
+                environment.reflectionLevels = pack->second->mipLevels;
+            }
+        }
         snapshot->environment = std::move(environment);
     }
     for (const auto& [assetId, kind] : inFlight) {

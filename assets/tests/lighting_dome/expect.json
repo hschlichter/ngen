@@ -18,6 +18,7 @@
             "record": "render",
             "expect": {
                 "scene.hasSky": {"eq": true},
+                "skyReflections": {"eq": false},
                 "scene.skyDrawn": {"eq": true}
             }
         },

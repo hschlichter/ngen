@@ -605,7 +605,7 @@ with Vulkan's `shaderSampledImageArrayNonUniformIndexing`.
 - **`GpuUploader`.** One command buffer, a staging buffer per upload, one submit and a blocking fence wait in `end()`. Start-up only: the fallback
   textures, and the scene's first upload (`flushSceneUploads`). The scene's uploads after that go through `GpuScene`'s per-frame queue.
 - **`ResourcePool`.** Transient textures for the frame graph, reused across frames by size, format and usage; flushed on swapchain recreation.
-- **Textures.** Material textures are RGBA8 sRGB or UNORM with full mip chains; a dome's sky is `E5B9G9R9_UFLOAT` with one level ("The sky"). Textures from files arrive packed by the asset server with every level
+- **Textures.** Material textures are RGBA8 sRGB or UNORM with full mip chains; a dome uses `E5B9G9R9_UFLOAT` for the sky and its reflection levels ("The sky"). Textures from files arrive packed by the asset server with every level
   (`src/asset/README.md`), and are uploaded as they are; the generated 1×1 textures of constant colours have one level.
 
   The renderer creates a sampler for each S and T pair on first use. All pairs share the live filter settings
@@ -640,14 +640,22 @@ falling to 0 at infinity, so nothing is clipped at a distance and the 32-bit flo
 
 ## The sky
 
-A scene's dome light reaches the renderer as `RenderWorld::environment` (`SceneChanges::environment`): its image's texture handle, its scale,
-the rotation from world directions into the image's frame (pole +Z, UsdLux's lat-long) and the image's irradiance as 9 spherical-harmonic
-coefficients, computed when the image was packed. The image is an `E5B9G9R9_UFLOAT` texture (32 MiB for a 4096×2048 sky) uploaded and
-slotted as any texture; the lighting pass binds it on its own (binding 6, linear, wrapping around the longitude, clamped at the poles) once it
-has a slot. The lit view draws it where the depth is empty, along the view ray through the pixel; the ambient becomes its irradiance at the
-normal over π, a Lambert surface's share, in place of the hemisphere ambient. Without a dome, or with `render.sky.on` off, nothing changes:
-the clear colour and `render.ambient.*`. The `render` record and the Render Debug window say whether the frame drew it, with its mean radiance;
-the view's `environment` record has the rest.
+The dome has two RGB9E5 textures. The lighting pass uses binding 6 for the background and binding 9 for GGX reflections.
+Neither texture uses a material slot. Both use the same rotation, pole axis and radiance scale.
+
+The nine spherical harmonics of the original image supply diffuse irradiance.
+The lighting pass divides irradiance by π and multiplies by base colour and the nonmetallic fraction.
+Without a dome, or with `render.sky.on` off, the pass uses the clear colour and hemisphere ambient.
+
+With `render.specular` on, the shader reflects the view ray about the mapped normal. Roughness selects a fractional level in the reflection texture.
+The sampler interpolates between levels, wraps longitude and clamps latitude.
+
+The analytic environment BRDF in `shaders/brdf.glsl` uses Brian Karis’s approximation from *Physically Based Shading on Mobile* (2014).
+It weights the reflected radiance and leaves the remaining fraction for diffuse light.
+Material occlusion multiplies both terms but does not attenuate the sun.
+
+Until the reflection image reaches the GPU, the pass uses diffuse light alone and binds a fallback texture.
+Render Debug shows the reflection state, size and level count. The `render` record reports `skyReflections`.
 
 ![The sky image's lat-long frame, what ngen-packer-exr and collectEnvironment make of it, and its two uses in lighting.frag: the background and the irradiance on lit surfaces](../../screenshots/renderer_sky.svg)
 

@@ -36,7 +36,7 @@ struct LightingUBO {
     glm::vec4 groundAmbient;                      // xyz = ambient on faces turned down, as a fraction of the light's radiance
     glm::vec4 cascadeEye;                         // xyz = the eye the cascades were fitted from, w = 1 when it isn't the camera rendered from
     glm::vec4 cascadeForward;                     // xyz = that camera's forward: a pixel's cascade depth is along it
-    glm::vec4 skyRadiance;                        // xyz = the sky's scale (the dome's color × intensity × 2^exposure), w = 1 when there is a sky
+    glm::vec4 skyRadiance;                        // xyz = the sky's scale (the dome's color × intensity × 2^exposure), w = 0 without a sky, 1 for diffuse light, 2 for reflections
     glm::mat4 skyToImage;                         // upper 3x3: a world direction into the sky image's frame (pole +Z)
     glm::vec4 skyIrradiance[9];                   // xyz = the sky's irradiance, 9 spherical-harmonic coefficients in the image's frame
 };
@@ -69,6 +69,7 @@ struct LightingInputs {
     // without a dome, or with `render.sky.on` off.
     struct Sky {
         RhiTexture* texture = nullptr; // Rgb9e5 lat-long
+        RhiTexture* reflections = nullptr;
         glm::vec3 radiance = glm::vec3(1.0f);
         glm::mat3 toImage = glm::mat3(1.0f);
         std::array<glm::vec3, 9> irradiance = {};

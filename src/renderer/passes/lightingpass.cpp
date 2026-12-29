@@ -19,7 +19,7 @@ auto LightingPass::init(RhiDevice* dev, PipelineRegistry& pipelines, uint32_t im
     registry = &pipelines;
     sceneColorFormat = colorFormat;
 
-    std::array<RhiDescriptorBinding, 9> bindings = {{
+    std::array<RhiDescriptorBinding, 10> bindings = {{
         {.binding = 0, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
         {.binding = 1, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
         {.binding = 2, .type = UniformBuffer, .stage = RhiShaderStage::Fragment},
@@ -29,9 +29,10 @@ auto LightingPass::init(RhiDevice* dev, PipelineRegistry& pipelines, uint32_t im
         {.binding = 6, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment}, // the sky's lat-long image
         {.binding = 7, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment}, // the depth pyramid (Hzb view), else the depth
         {.binding = 8, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
+        {.binding = 9, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
     }};
     skySampler = device->createSampler({
-        .mipmapMode = RhiMipmapMode::Nearest,
+        .mipmapMode = RhiMipmapMode::Linear,
         .addressU = RhiAddressMode::Repeat,
         .addressV = RhiAddressMode::ClampToEdge,
         .addressW = RhiAddressMode::ClampToEdge,
@@ -161,7 +162,7 @@ auto LightingPass::addPass(
                 lightUbo.cascadeForward = glm::vec4(lightInputs.cascadeCamera->second, 0.0f);
             }
             if (lightInputs.sky) {
-                lightUbo.skyRadiance = glm::vec4(lightInputs.sky->radiance, 1.0f);
+                lightUbo.skyRadiance = glm::vec4(lightInputs.sky->radiance, lightInputs.sky->reflections ? 2.0f : 1.0f);
                 lightUbo.skyToImage = glm::mat4(lightInputs.sky->toImage);
                 for (size_t i = 0; i < lightInputs.sky->irradiance.size(); i++) {
                     lightUbo.skyIrradiance[i] = glm::vec4(lightInputs.sky->irradiance[i], 0.0f);
@@ -177,7 +178,7 @@ auto LightingPass::addPass(
             }
             memcpy(uniformBuffersMapped[imageIndex], &lightUbo, sizeof(lightUbo));
 
-            std::array<RhiDescriptorWrite, 9> writes = {{
+            std::array<RhiDescriptorWrite, 10> writes = {{
                 {
                     .binding = 0,
                     .type = RhiDescriptorType::CombinedImageSampler,
@@ -231,6 +232,12 @@ auto LightingPass::addPass(
                     .type = RhiDescriptorType::CombinedImageSampler,
                     .texture = ctx.texture(data.material),
                     .sampler = sampler,
+                },
+                {
+                    .binding = 9,
+                    .type = RhiDescriptorType::CombinedImageSampler,
+                    .texture = lightInputs.sky && lightInputs.sky->reflections ? lightInputs.sky->reflections : noSky,
+                    .sampler = skySampler,
                 },
             }};
             device->updateDescriptorSet(descriptorSets[imageIndex], writes);

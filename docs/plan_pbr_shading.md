@@ -4,6 +4,16 @@
 
 ## Current state
 
+**Sky reflections.** The EXR rule packs `#specular` independently of the source image.
+Seven levels preserve directional variation at roughness one. The last level measures 8 × 4 instead of 1 × 1.
+
+The `lighting_pbr_dome` test checks a white dome, a quarter turn between coloured patches, half occlusion and removal of the dome.
+The Lambert reference and metallic captures use the stored sRGB values of `sceneColor`.
+
+Two independent packs of the patch produced identical bytes. Each reflection texture uses 699008 bytes before the header.
+The Sponza wall card used the dome from `lighting_dome` and the same camera and sun as the map check.
+The `render` record showed two RGB9E5 textures and four material textures. The `skyReflections` flag followed `render.sky.on`.
+
 **Locked.** Apply material occlusion only to indirect light. Cascades already shadow the sun.
 
 **Map verification.** The portable `material_pbr_maps` scene checks shared channels, regular and mirrored UVs, degenerate UVs and ambient light.
@@ -251,7 +261,7 @@ The numbers below group the work by component. Use this delivery order:
    Account for the mesh pack's V flip and mirrored UVs. Fall back to the vertex normal for a degenerate frame.
 
 
-4. **The prefiltered sky** (`src/apps/packerexr.cpp`, `packedtexture.h`). The packer writes `<file>#specular`, the GGX-prefiltered mips,
+4. **The prefiltered sky** (`src/apps/packerexr.cpp`, `packedtexture.h`). The packer writes `<file>#specular` on request with the GGX-prefiltered mips,
    importance-sampled from the image. `RenderWorld::environment` names it. The lighting pass binds it at binding 9.
 
    Keep the original dome for the background and SH. Use the same pole axis, rotation, and radiance for the reflection.
@@ -369,12 +379,12 @@ with the integration results.
 
 ## Open questions
 
-- **Emission.** Sponza and the test tiles already author nonzero emission.
-  I recommend a separate follow-up after the metallic workflow. Including emission now needs a path for HDR colour into deferred lighting.
 - **Exposure source.** `view.camera.use` places the camera rather than retaining a live camera binding. Decide when a camera exposure stops
   applying after movement. I recommend manual exposure first, then camera exposure with explicit ownership in `status`.
 
 ## Deferred / follow-ups
+
+- **Emission.** Keep emission separate from sky reflections. HDR emission needs another input to the deferred lighting pass.
 
 - **A tone-mapping pass of its own** (decision 5, B). Trigger: bloom, automatic exposure or temporal AA.
 - **Automatic exposure** (decision 6, B). Trigger: a scene that goes between interior and exterior light.

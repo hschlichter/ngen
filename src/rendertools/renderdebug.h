@@ -107,6 +107,10 @@ struct RenderDebugSnapshot {
     // The scene's sky (its dome light): whether the frame drew it, and its mean radiance over the sphere (the irradiance's constant term).
     bool hasSky = false;
     bool skyDrawn = false;
+    bool skyReflections = false;
+    uint32_t reflectionWidth = 0;
+    uint32_t reflectionHeight = 0;
+    uint32_t reflectionLevels = 0;
     glm::vec3 skyMeanRadiance = glm::vec3(0.0f);
 
     // Pipelines: every one the passes registered, with its shaders and state

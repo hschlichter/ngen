@@ -630,6 +630,7 @@ auto Renderer::sceneGpuStats() const -> SceneGpuStats {
             .instanceRegions = uploads.instanceRegions,
         },
         .geometryPool = toRenderDebug(pool),
+        .skyReflections = debugSun.sky && debugSun.sky->reflections,
         .skyDrawn = debugSky,
         .frameCommands = frameCommands,
         .heaps = heaps,
@@ -1084,7 +1085,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         lighting.up = snapshot.worldUp;
         lighting.ambient = snapshot.ambient;
         lighting.cascadeCamera = snapshot.cascadeCamera;
-        // The sky once its image is on the GPU: a texture gets its slot when its last level is copied.
+        // The source sky has one level. Its reflection form has seven levels.
         if (snapshot.sky && environment) {
             const auto& textures = gpuScene.textures();
             if (auto found = textures.find(environment->texture.index); found != textures.end() && found->second.ready) {
@@ -1094,6 +1095,12 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
                     .toImage = environment->toImage,
                     .irradiance = environment->irradiance,
                 };
+                if (snapshot.specular && environment->reflections) {
+                    auto reflection = textures.find(environment->reflections.index);
+                    if (reflection != textures.end() && reflection->second.ready) {
+                        lighting.sky->reflections = reflection->second.texture;
+                    }
+                }
             }
         }
         debugSky = lighting.sky.has_value();
