@@ -9,7 +9,7 @@
 
 // Reading one prim of a World and a page of its children, for the Hierarchy window and the view.prims.* methods. Paths are full, with
 // instances expanded (a prim inside an instance is an instance proxy) and LOD levels stepped into, as World::visit gives them. See
-// src/view/README.md, "The hierarchy".
+// src/view/README.md, "The World window".
 
 struct PrimQuery {
     std::string path = "/";

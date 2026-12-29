@@ -558,7 +558,7 @@ auto main(int argc, char* argv[]) -> int {
     viewUI.setAssetPrimCount([&scene](const std::string& assetId) { return scene.primCountUsing(assetId); });
     viewUI.bindTools(tools, frame.cameraModes);
     // Hosted, the view's UI is the engine's debugging over the editor's picture: no menu or status bar, the hosted style, and the editor's
-    // shortcuts (src/view/README.md, "Hosted by the editor").
+    // shortcuts (src/view/README.md, "A hosted view").
     if (hosted) {
         viewUI.setHosted(true);
         uistyle::applyHosted();

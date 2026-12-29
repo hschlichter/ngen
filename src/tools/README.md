@@ -32,7 +32,7 @@ the snapshot, and the gizmos' lines as `GizmoRender`'s data (`GizmoFrame`, src/r
 `view.streaming.inspect`, `view.gizmo.tool`; `debug-camera`, `lod-show`, `streaming-show`, `gizmo-tool`; `debugcamera`, `lodtool`,
 `streamingtool`. The LOD and Streaming tools show a root's authored thresholds and radii and edit none of them: the editor's LOD and Streaming
 panes do, in USD (`src/editor/README.md`); the view keeps only the debug settings over every root (bias, hysteresis, blending, forced levels).
-The gizmo tool is the editor's choice too (`view.gizmo.tool {tool?}` answers `{tool, drawn}`; `src/view/README.md`, "The editor link"). It also gives the engine's camera commands the
+The gizmo tool is the editor's choice too (`view.gizmo.tool {tool?}` answers `{tool, drawn}`; `src/view/README.md`, "Notices"). It also gives the engine's camera commands the
 debug camera (`ViewContext::debugCamera`), so `camera: "debug"` reaches it, and `lodCamera` (`debugcamera.h`) says which camera LOD and
 streaming are decided from. How each tool works is in `src/view/README.md` ("The LOD tool", "The Streaming tool", "The debug camera").
 

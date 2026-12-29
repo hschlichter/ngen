@@ -11,7 +11,7 @@
 #include <sstream>
 
 // The hierarchy: the World's prims read a prim and a page of children at a time (view.prims.*), and the session opinions on the
-// composition: variant selections (view.variant.*) and payload load rules (view.payload.*). See src/view/README.md, "The hierarchy".
+// composition: variant selections (view.variant.*) and payload load rules (view.payload.*). See src/view/README.md, "The World window".
 
 namespace {
 
