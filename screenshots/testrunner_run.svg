@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="790" viewBox="0 0 1000 790" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <style>
+    .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
+    .h { font-size: 14px; font-weight: 700; fill: #1f2733; }
+    .lib { font-size: 13.5px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .t { font-size: 12.5px; fill: #3a4452; }
+    .b { font-weight: 700; fill: #1f2733; }
+    .s { font-size: 11.5px; fill: #5a6575; }
+    .mono { font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .edge { font-size: 11.5px; font-weight: 600; fill: #334155; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="790" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="28" y="40" class="title">A test's run: TestRun against a view</text>
+  <text x="28" y="62" class="s" style="font-size:12px">Each call goes once the one before was answered. Solid: a call and its answer; grey dashed: the view's log stream (log.subscribe).</text>
+
+  <!-- steps band -->
+  <rect x="28" y="316" width="944" height="248" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-opacity="0.45"/>
+  <text x="44" y="336" class="s b">each step of expect.json, in order</text>
+
+  <!-- lifelines -->
+  <line x1="230" y1="136" x2="230" y2="662" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <line x1="770" y1="136" x2="770" y2="662" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 4"/>
+
+  <!-- participants -->
+  <rect x="100" y="88" width="260" height="48" rx="8" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
+  <text x="230" y="110" class="lib" text-anchor="middle">TestRun</text>
+  <text x="230" y="127" class="s" text-anchor="middle">update() each frame or loop; never waits</text>
+  <rect x="400" y="88" width="200" height="48" rx="8" fill="#ffffff" stroke="#64748b" stroke-opacity="0.6"/>
+  <text x="500" y="110" class="lib" text-anchor="middle">TestLink</text>
+  <text x="500" y="127" class="s" text-anchor="middle">call · openScene · takeLog</text>
+  <rect x="640" y="88" width="260" height="48" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
+  <text x="770" y="110" class="lib" text-anchor="middle">ngen-view</text>
+  <text x="770" y="127" class="s" text-anchor="middle">headless, or the editor's hosted view</text>
+
+  <!-- start mark -->
+  <text x="244" y="170" class="edge mono">log.mark {text: "test &lt;name&gt; started (n)"}</text>
+  <line x1="230" y1="178" x2="768" y2="178" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="770" y1="204" x2="232" y2="204" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
+  <text x="244" y="222" class="s">the LogMark event: the test's log starts after it</text>
+
+  <!-- open -->
+  <text x="244" y="256" class="edge mono">view.scene.open {scene, camera}</text>
+  <line x1="230" y1="264" x2="768" y2="264" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="784" y="260" class="s">opens the scene at the camera</text>
+  <text x="784" y="274" class="s">it authors; answers once ready</text>
+  <line x1="770" y1="294" x2="232" y2="294" stroke="#475569" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <text x="756" y="288" class="edge" text-anchor="end">ready</text>
+  <text x="216" y="260" class="s" text-anchor="end">the editor opens it in</text>
+  <text x="216" y="274" class="s" text-anchor="end">its session too</text>
+
+  <!-- a call step -->
+  <text x="244" y="366" class="edge mono">a call: view.camera.use {camera}, view.waitReady, …</text>
+  <line x1="230" y1="374" x2="768" y2="374" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="770" y1="396" x2="232" y2="396" stroke="#475569" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <text x="756" y="390" class="edge" text-anchor="end">its answer; one that fails ends the steps</text>
+
+  <!-- a check step -->
+  <text x="244" y="428" class="edge mono">a check: introspect.get {name}</text>
+  <line x1="230" y1="436" x2="768" y2="436" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="784" y="432" class="s">answers from a frame drawn</text>
+  <text x="784" y="446" class="s">after the request (culling, render)</text>
+  <line x1="770" y1="458" x2="232" y2="458" stroke="#475569" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <text x="756" y="452" class="edge" text-anchor="end">the record</text>
+  <rect x="80" y="468" width="300" height="30" rx="8" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
+  <text x="230" y="488" class="s" text-anchor="middle">each path compared: passed, failed, known, fixed</text>
+
+  <!-- a screenshot step -->
+  <text x="244" y="526" class="edge mono">a screenshot: view.screenshot {path}</text>
+  <line x1="230" y1="534" x2="768" y2="534" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="770" y1="552" x2="232" y2="552" stroke="#475569" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+  <text x="756" y="548" class="edge" text-anchor="end">the PNG's size: kept, not judged</text>
+
+  <!-- end mark -->
+  <text x="244" y="598" class="edge mono">log.mark {text: "test &lt;name&gt; ended (n)"}</text>
+  <line x1="230" y1="606" x2="768" y2="606" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="770" y1="632" x2="232" y2="632" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
+  <text x="244" y="650" class="s">the log stream up to the end mark's LogMark: no timed wait</text>
+
+  <rect x="80" y="666" width="420" height="46" rx="8" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
+  <text x="94" y="685" class="s">every warning and error between the two marks against log.allow,</text>
+  <text x="94" y="700" class="s">by type and count: one not allowed fails the test</text>
+
+  <text x="80" y="740" class="t b">TestResult: passed, failed, known, fixed, or timed out</text>
+  <text x="80" y="758" class="s">testVerdict and logTestResult, the same for ngen-test and the editor</text>
+
+  <text x="784" y="680" class="s">past the test's timeLimit, it</text>
+  <text x="784" y="694" class="s">ends as timed out: answers</text>
+  <text x="784" y="708" class="s">still out go nowhere, and the</text>
+  <text x="784" y="722" class="s">host starts the view again</text>
+</svg>

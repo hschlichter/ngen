@@ -79,7 +79,7 @@ private:
     RpcTestLink rpc;
 };
 
-// The Tests pane (src/editor/README.md, "Tests"): every test the asset catalog lists (each expect.json under its roots, listed again when it
+// The Tests pane (src/editor/README.md, "The Tests pane"): every test the asset catalog lists (each expect.json under its roots, listed again when it
 // changes), each one's last result, and runs of one or more of them in the hosted view, as ngen-test runs them in its own: a TestRun at a
 // time over an EditorTestLink, which opens each test's scene in the editor. For the run the view renders at ngen-test's size (2560 by 1440),
 // and at the size it had after. A test that times out, or ends the view, has the view started again without a scene, as its scene may hang

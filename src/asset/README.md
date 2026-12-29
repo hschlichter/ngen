@@ -6,7 +6,8 @@ packed form is out of date, and streams the packed bytes over RPC to whoever ask
 ![Source files in the server's working directory, each packed by the packer its extension's rule names into the cache, streamed over RPC to the clients' AssetClients, with change notices back when a source changes; asset ids are paths and versions content hashes.](../../screenshots/asset_overview.svg)
 
 **Packing** is the process inside it: one packer program per asset type turns a source file (shaders, textures, USD files) into its engine-ready
-form, under the rules in the root `pack.cpp`.
+form, under the rules in the root `pack.cpp`. **Scanning** is the other: the asset scanner lists every file under the roots `pack.cpp` names as the
+asset catalog, with each USD layer's own facts read by `ngen-scanner-usd`, and packs nothing ("The asset catalog", below).
 
 | | |
 |---|---|
@@ -181,6 +182,8 @@ for one, and keeps the list current while the server runs: that list is the **as
 the server otherwise knows only once asked (the cache, the steps). The scanner packs nothing and writes nothing to the cache: listing a file and
 packing it are separate, and only a request packs.
 
+![The asset catalog: pack.cpp's scanRoots names the roots; the asset server's Scanner thread walks them once at start, every file typed by the pack rules, and its own FileWatcher watches each directory the walk lists, settling changes 100 ms and walking again after an overflow; the catalog holds each file's path, type, size and time, a USD file's state and facts, and a generation stepped at each change; USD files wait in path order, the one asset.catalog.entry asks for first, and go 256 at a time, one run at a time and never in the pack queue, to ngen-scanner-usd, a process that reads each layer alone with Sdf on one thread and prints a JSON line of facts per file; clients read it through asset.catalog, asset.catalog.dir and asset.catalog.entry and the topic asset.catalog.changed: the editor's Asset Browser, and ngen-test and the Tests pane listing the tests](../../screenshots/asset_catalog.svg)
+
 ```cpp
 auto scanRoots(const std::string& config) -> ScanRoots {
     return ScanRoots{
@@ -204,20 +207,20 @@ auto scanRoots(const std::string& config) -> ScanRoots {
   it) is watched again as what is there now. If inotify's events overflow, every watch is dropped and the roots are walked and watched again.
   Each change steps the catalog's `generation`.
 - **USD facts.** A USD file is read for what it says about itself, by `ngen-scanner-usd` (`src/apps/scannerusd.cpp`, `scan/usdscan.*`): the layer
-  alone, with OpenUSD's Sdf (`SdfLayer::FindOrOpen`), no stage, nothing it names opened. Its facts (`scan/usdfacts.h`, `UsdFacts`) are the
-  layer's `doc`, `defaultPrim`, the `kind` authored on the default prim in this layer (not what composition gives it), `upAxis`,
-  `metersPerUnit`, and the `sublayers`, `references` and `payloads` its prim specs name (in variants too), each an asset id resolved against the
-  layer's folder as the USD packer resolves it (the two share `pack/usd/usdlayer.*`: the layer's metadata, `resolveAssetId`, `forEachSpec`), or the path as authored when it doesn't resolve below the server's directory; and OpenUSD's
-  `warnings` while reading it. A layer that can't be read has an `error` in place of facts.
-- **How they are read.** The scanner's thread runs the program on the USD files waiting, 256 a run (`usdFilesPerRun`), one run at a time,
-  as the server runs a packer (listed in the `status` record's `packers` while it runs), but never in the pack queue: a client's request never
-  waits behind it. The program prints one JSON
-  line per file and runs OpenUSD on one thread (`WorkSetConcurrencyLimit(1)`): on Caldera's layers, many threads cost eight times the CPU for
-  half the time. A run that crashes has the first file it didn't print read alone, as the file it crashed on, and the files after it in a run of their
-  own, so a broken file fails only itself. Facts are
-  kept in memory with the file's size and time; a change to either has the file read again, and facts read from a file that changed during the
-  run are dropped. Files are read in path order, but one `asset.catalog.entry` asks for is read next. On this repository's `assets/` (Caldera
-  and the stream test world linked in) the walk lists 141,890 files and watches 6,712 directories in about 1 s, and the 116,963 USD files are read in 104 s, 85 s of CPU.
+  alone, with OpenUSD's Sdf (`SdfLayer::FindOrOpen`), no stage, nothing it names opened. Its facts (`scan/usdfacts.h`, `UsdFacts`) are the layer's
+  `doc`, `defaultPrim`, the `kind` authored on the default prim in this layer (not what composition gives it), `upAxis`, `metersPerUnit`, and the
+  `sublayers`, `references` and `payloads` its prim specs name (in variants too), each an asset id resolved against the layer's folder as the USD
+  packer resolves it (the two share `pack/usd/usdlayer.*`: the layer's metadata, `resolveAssetId`, `forEachSpec`), or the path as authored when it
+  doesn't resolve below the server's directory; and OpenUSD's `warnings` while reading it. A layer that can't be read has an `error` in place of
+  facts.
+- **How they are read.** The scanner's thread runs the program on the USD files waiting, 256 a run (`usdFilesPerRun`), one run at a time, as the
+  server runs a packer (listed in the `status` record's `packers` while it runs), but never in the pack queue: a client's request never waits behind
+  it. The program prints one JSON line per file and runs OpenUSD on one thread (`WorkSetConcurrencyLimit(1)`): on Caldera's layers, many threads cost
+  eight times the CPU for half the time. A run that crashes has the first file it didn't print read alone, as the file it crashed on, and the files
+  after it in a run of their own, so a broken file fails only itself. Facts are kept in memory with the file's size and time; a change to either has
+  the file read again, and facts read from a file that changed during the run are dropped. Files are read in path order, but one `asset.catalog.entry`
+  asks for is read next. On this repository's `assets/` (Caldera and the stream test world linked in) the walk lists 141,890 files and watches 6,712
+  directories in about 1 s, and the 116,963 USD files are read in 104 s, 85 s of CPU.
 - **Methods**, answered on the calls thread:
   - `asset.catalog {offset?, limit?, under?, match?, type?}`: a page of entries sorted by path (500 by default, 5000 at most), those under a
     directory, of a type, or matching a pattern (`*` any run; with a slash it is matched against the whole path, without one against the file's

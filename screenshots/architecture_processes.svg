@@ -30,18 +30,19 @@
   <text x="44" y="228" class="s">edited in ngen-editor</text>
 
   <!-- Asset server -->
-  <rect x="246" y="96" width="250" height="227" rx="10" fill="#fff7ed" stroke="#fb923c" stroke-width="1.5"/>
+  <rect x="246" y="96" width="250" height="250" rx="10" fill="#fff7ed" stroke="#fb923c" stroke-width="1.5"/>
   <text x="264" y="122" class="h mono">ngen-asset-server</text>
   <text x="264" y="146" class="t">packs on request, by asset id,</text>
   <text x="264" y="164" class="t">into a cache by content hash</text>
-  <rect x="264" y="178" width="214" height="95" rx="6" fill="#ffedd5"/>
+  <rect x="264" y="178" width="214" height="112" rx="6" fill="#ffedd5"/>
   <text x="276" y="198" class="s mono">ngen-packer-usd</text>
   <text x="276" y="215" class="s mono">ngen-packer-texture</text>
   <text x="276" y="232" class="s mono">ngen-packer-shader</text>
   <text x="276" y="249" class="s mono">ngen-packer-exr</text>
   <text x="276" y="266" class="s mono">ngen-packer-copy</text>
-  <text x="264" y="297" class="t">notices source edits and</text>
-  <text x="264" y="314" class="t">tells the clients</text>
+  <text x="276" y="283" class="s mono">ngen-scanner-usd</text>
+  <text x="264" y="314" class="t">tells the clients of edits;</text>
+  <text x="264" y="332" class="t">lists its roots: the asset catalog</text>
 
   <line x1="198" y1="170" x2="242" y2="170" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="203" y="160" class="edge">read</text>
@@ -95,10 +96,10 @@
   <text x="264" y="588" class="s">a window, or the command line</text>
 
   <rect x="28" y="500" width="170" height="104" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="44" y="526" class="h">Agents, scripts</text>
+  <text x="44" y="526" class="h">Agents, scripts, tests</text>
   <text x="44" y="550" class="t">read records, call</text>
-  <text x="44" y="568" class="t">methods, run console commands</text>
-  <text x="44" y="588" class="s mono">ngen-view --script</text>
+  <text x="44" y="568" class="t">methods, console commands</text>
+  <text x="44" y="588" class="s mono">--script, ngen-test</text>
 
   <line x1="198" y1="552" x2="242" y2="552" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
 
@@ -113,5 +114,5 @@
   <text x="836" y="526" class="s">the front door</text>
   <text x="756" y="550" class="t">builds (ngen-build), runs the</text>
   <text x="756" y="568" class="t">view, the editor and the asset</text>
-  <text x="756" y="586" class="t">server, packs ahead, introspects</text>
+  <text x="756" y="586" class="t">server and the tests, introspects</text>
 </svg>

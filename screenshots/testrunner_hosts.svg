@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="680" viewBox="0 0 1000 680" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <style>
+    .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
+    .h { font-size: 15px; font-weight: 700; fill: #1f2733; }
+    .t { font-size: 12.5px; fill: #3a4452; }
+    .b { font-weight: 700; fill: #1f2733; }
+    .s { font-size: 11.5px; fill: #5a6575; }
+    .mono { font-family: JetBrains Mono, Consolas, Menlo, monospace; }
+    .edge { font-size: 11.5px; fill: #334155; font-weight: 600; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowGrey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="680" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="28" y="40" class="title">The tests' two hosts</text>
+  <text x="28" y="62" class="s">ngen-test runs the tests in a headless view; the editor's Tests pane in its hosted view. The same library, the same verdicts, the same size.</text>
+
+  <!-- library -->
+  <rect x="270" y="90" width="460" height="84" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="288" y="116" class="h mono">testrunner</text>
+  <text x="392" y="116" class="s">the library both link</text>
+  <text x="288" y="138" class="s mono">readTestCase · TestRun · testVerdict · logTestResult</text>
+  <text x="288" y="158" class="s"><tspan class="mono">RpcTestLink</tspan>: a connection of its own to a view, subscribed to its log</text>
+
+  <line x1="380" y1="174" x2="290" y2="206" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="620" y1="174" x2="710" y2="206" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- ngen-test -->
+  <rect x="28" y="210" width="452" height="236" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+  <text x="46" y="236" class="h mono">ngen-test</text>
+  <text x="130" y="236" class="s mono">./ngen-cli test [names] [--validation]</text>
+  <text x="46" y="262" class="t">lists the tests: <tspan class="mono" style="font-size:11.5px">asset.catalog {match: "expect.json"}</tspan></text>
+  <text x="46" y="282" class="t">runs them in one headless view it starts, or in</text>
+  <text x="46" y="300" class="t">the one <tspan class="mono" style="font-size:11.5px">--view=&lt;pid&gt;</tspan> names</text>
+  <text x="46" y="320" class="t">over an <tspan class="mono" style="font-size:11.5px">RpcTestLink</tspan>: the calls, the log and the open</text>
+  <text x="46" y="346" class="s">a test that times out or ends the view: a new view</text>
+  <text x="46" y="362" class="s">for the next (one named by --view isn't its to stop)</text>
+  <text x="46" y="384" class="s">writes test-results.json, every check with its actual value,</text>
+  <text x="46" y="400" class="s">and .ngen-test/&lt;run&gt;/: the screenshots, each view's output</text>
+  <text x="46" y="422" class="s">no endpoint: a run is seen in its log lines and the view's records;</text>
+  <text x="46" y="438" class="s">exit 0, 1 (a test failed), 2 (couldn't run), 3 (usage)</text>
+
+  <!-- editor -->
+  <rect x="520" y="210" width="452" height="236" rx="10" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="538" y="236" class="h mono">ngen-editor</text>
+  <text x="640" y="236" class="s">the Tests pane (EditorTests)</text>
+  <text x="538" y="262" class="t">lists them the same way, again at each catalog change</text>
+  <text x="538" y="282" class="t"><tspan class="mono" style="font-size:11.5px">EditorTestLink</tspan>: calls and the log over an <tspan class="mono" style="font-size:11.5px">RpcTestLink</tspan></text>
+  <text x="538" y="300" class="t">of its own; the open through the editor: its session</text>
+  <text x="538" y="318" class="t">opens the scene, then <tspan class="mono" style="font-size:11.5px">ViewProcess::open</tspan> at the camera</text>
+  <text x="538" y="346" class="s">refused: opinions in the scene's edits layer, or layers not saved</text>
+  <text x="538" y="362" class="s">a timeout, or Stop while opening: the view starts again, no scene</text>
+  <text x="538" y="384" class="s">.ngen-editor/tests/results.json; each test's screenshots beside</text>
+  <text x="538" y="400" class="s">the run before's (previous/)</text>
+  <text x="538" y="422" class="s">methods tests.list, tests.run, tests.stop, tests.result, tests.view;</text>
+  <text x="538" y="438" class="s">record tests, topic tests.changed</text>
+
+  <!-- views -->
+  <rect x="60" y="490" width="388" height="64" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="78" y="516" class="h mono">ngen-view --headless</text>
+  <text x="78" y="538" class="s">2560 by 1440; offscreen, no window</text>
+
+  <rect x="552" y="490" width="388" height="64" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="570" y="516" class="h mono">ngen-view --host</text>
+  <text x="570" y="538" class="s">the 3D View's: 2560 by 1440 for the run, the pane's size after</text>
+
+  <line x1="200" y1="446" x2="200" y2="486" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="208" y="472" class="edge">calls, open</text>
+  <line x1="320" y1="490" x2="320" y2="450" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
+  <text x="328" y="472" class="edge">answers, log</text>
+  <line x1="692" y1="446" x2="692" y2="486" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="700" y="472" class="edge">calls, open</text>
+  <line x1="812" y1="490" x2="812" y2="450" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
+  <text x="820" y="472" class="edge">answers, log</text>
+
+  <!-- asset server -->
+  <rect x="28" y="594" width="944" height="64" rx="10" fill="#fff7ed" stroke="#fb923c" stroke-width="1.5"/>
+  <text x="46" y="620" class="h mono">ngen-asset-server</text>
+  <text x="46" y="642" class="s">in the same directory, the repository root: the asset catalog lists the tests (assets/tests/&lt;name&gt;/expect.json), and it packs each test's scene for the view</text>
+  <line x1="254" y1="554" x2="254" y2="590" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="746" y1="554" x2="746" y2="590" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="262" y="578" class="edge">requests, packs</text>
+  <text x="754" y="578" class="edge">requests, packs</text>
+</svg>

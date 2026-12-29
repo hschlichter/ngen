@@ -3,7 +3,9 @@
 The engine's tests: a test is an `expect.json` beside a test scene (`assets/tests/<name>/`), the steps to take in a view and the record values a
 correct run shows. The `testrunner` library reads a test, runs it against a view through a `TestLink`, and compares; `ngen-test`
 (`src/apps/test.cpp`) runs every test the asset catalog lists in one headless view, and the editor's Tests pane runs them in its hosted view
-(`src/editor/README.md`, "The tools"). The view has no test code: a test calls the methods and reads the records any caller can.
+(`src/editor/README.md`, "The Tests pane"). The view has no test code: a test calls the methods and reads the records any caller can.
+
+![ngen-test and the editor's Tests pane, two hosts of the testrunner library: ngen-test lists the tests from the asset catalog and runs them over an RpcTestLink in one headless view it starts, starting a new one after a test that times out or ends it, and writes test-results.json and .ngen-test/<run>/; the editor lists them the same way and runs them over an EditorTestLink, its calls and the view's log over an RpcTestLink of its own and the open through the editor's session and ViewProcess::open; it refuses a scene whose edits layer holds opinions or whose layers aren't saved, starts the view again with no scene after a timeout, keeps results.json and the screenshots beside the run before's, and has the tests methods, record and topic; both views render at 2560 by 1440 and get their packs from the asset server](../../screenshots/testrunner_hosts.svg)
 
 | File | Holds |
 |---|---|
@@ -32,6 +34,12 @@ one did, 2 when the tests couldn't run (no asset server, a named test the catalo
 
 A headless view renders at 2560 by 1440, the window's default; occlusion and meshlet counts depend on the size, so each screenshot in the results
 states it, and a host running the tests elsewhere (the editor's hosted view) renders at the same size.
+
+**In the editor**, the Tests pane runs the same tests in the 3D View's view: *Run all*, *Run* or a double click, the results and each check
+in its details, and each screenshot beside the run before's (`src/editor/README.md`, "The Tests pane"; `tests.run` and the `tests` record for
+an agent).
+
+![The editor's Tests pane after Run all: 33 tests, 1 known, 32 passed, a row per test with its result, checks, failed, known and time; material_cutout selected, with its eight checks (result, where, expected, actual) and its front.png screenshot from this run beside the run before's](../../screenshots/editor_tests.png)
 
 ## expect.json
 
@@ -100,6 +108,8 @@ A path that doesn't resolve fails every comparison but `absent`, and its actual 
 | `{"present": true}`, `{"absent": true}` | The path resolves, or doesn't |
 
 ## The run
+
+![One test's run: TestRun, through its TestLink, sends log.mark with the test's start text, and the view's LogMark event comes back in the log stream; then view.scene.open with the scene and camera, answered once ready (the editor opens it in its session too); then each step of expect.json in order: a call such as view.camera.use or view.waitReady and its answer, a failed one ending the steps; a check, introspect.get, answered with the record from a frame drawn after the request, each path compared to passed, failed, known or fixed; a screenshot, view.screenshot, answered with the PNG's size, kept and not judged; then log.mark with the end text, and the log stream up to the end mark's event with no timed wait; every warning and error between the marks is checked against log.allow; the TestResult is passed, failed, known, fixed or timed out, past the time limit the answers still out going nowhere and the host starting the view again](../../screenshots/testrunner_run.svg)
 
 A `TestRun` takes these in order, each call sent once the one before was answered:
 

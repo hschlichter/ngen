@@ -29,7 +29,7 @@ assets/tests/<name>/
 ## Tests
 
 A scene's `expect.json` makes it a test: `./ngen-cli test <name>` opens the scene in a headless view, takes the steps, and compares the records
-with what the file expects (the format in `src/testrunner/README.md`). To add one:
+with what the file expects (the format in `src/testrunner/README.md`); the editor's Tests pane runs them in its 3D View. To add one:
 
 1. Take every value the doc states that a record holds, from each camera the doc names: the first as the test's `camera`, which the scene opens
    at, the others a step `view.camera.use` and `view.waitReady`, each followed by a check of the record. A value only the pixels show waits for

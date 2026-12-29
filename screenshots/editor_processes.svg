@@ -54,8 +54,8 @@
   <text x="292" y="337" class="t" font-weight="700">3D View pane</text>
   <text x="292" y="357" class="s">shows the view's newest frame; sends it input</text>
 
-  <text x="278" y="392" class="s">Assets, Console and Processes panes: the asset</text>
-  <text x="278" y="408" class="s">server's activity, every log, what each process costs</text>
+  <text x="278" y="392" class="s">Assets, Asset Browser, Console, Processes, Tests:</text>
+  <text x="278" y="408" class="s">the server's work and catalog, every log, the tests</text>
 
   <!-- editor <-> view: RPC -->
   <line x1="590" y1="150" x2="816" y2="150" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
@@ -63,6 +63,7 @@
   <text x="600" y="168" class="s mono">view.select</text>
   <text x="600" y="182" class="s mono">view.setLocalTransform</text>
   <text x="600" y="196" class="s mono">view.host.input, cvar.set</text>
+  <text x="600" y="210" class="s mono">view.scene.open, a test's calls</text>
 
   <line x1="820" y1="222" x2="594" y2="222" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
   <text x="600" y="240" class="edge">notifications</text>
@@ -104,7 +105,7 @@
   <text x="278" y="506" class="h mono">ngen-asset-server</text>
   <text x="278" y="530" class="t">packs on request, by asset id; sees a layer change on disk, repacks it and tells its clients (asset.changed)</text>
   <text x="278" y="550" class="s">the edits layer is a small file: a hide on Sponza shows in the view about 100 ms after it is made, and the scene's own file is not repacked</text>
-  <text x="278" y="568" class="s mono">ngen-packer-usd, ngen-packer-texture, … run as processes of their own</text>
+  <text x="278" y="568" class="s mono">ngen-packer-&lt;type&gt; and ngen-scanner-usd (the asset catalog's USD facts) run as processes of their own</text>
 
   <!-- files -> asset server -->
   <path d="M128,286 L128,530 L256,530" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
@@ -114,7 +115,7 @@
   <line x1="360" y1="480" x2="360" y2="430" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrowGrey)"/>
   <text x="368" y="458" class="edge">each asset's steps</text>
   <line x1="530" y1="426" x2="530" y2="476" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <text x="538" y="458" class="edge">repack</text>
+  <text x="538" y="458" class="edge">repack, catalog</text>
 
   <!-- view <-> asset server -->
   <line x1="900" y1="426" x2="900" y2="476" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>

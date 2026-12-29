@@ -84,12 +84,14 @@ What the shell gives a tool beside the panes:
   backend frees those left when it stops.
 - `Shell::frameEvents`: the SDL events of this frame, for a tool that forwards input (the 3D View pane).
 - `Shell::rpcPort`: the endpoint's port, for a tool that tells a child process where it is.
+- `Shell::publish(topic, params)`: a notification of the tool's own topic to the connections subscribed to it (`rpc.subscribe`), from the
+  main thread: ngen-editor's `tests.changed`.
 
 ## Panes
 
 A pane is one of the tool's docked windows. `PaneDock` says where it docks when a layout is built: `Left` or `Right` (beside the centre, by its
 `extent` in pixels), `Centre`, or `Below` the first open pane named in `under`. Panes on the same side share a node as tabs, and so do Below
-panes with the same `under` (ngen-editor's LOD, Streaming, Assets, Console and Processes under its 3D View); the first open one
+panes with the same `under` (ngen-editor's LOD, Streaming, Assets, Asset Browser, Console, Processes and Tests under its 3D View); the first open one
 is in front, and `bringToFront` picks another. A pane closed and opened again docks where it was when it was closed docked. A pane with no open
 flag has no close button (ngen-code's canvas).
 

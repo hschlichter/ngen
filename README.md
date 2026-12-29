@@ -52,12 +52,16 @@ out and changes level around the camera as it moves.*
   crashes, the editor stays up with the last frame and a Reconnect button.
 - **The whole pipeline in panes**: the edits not yet applied, the LOD and Streaming tools' heuristics, the asset server's work asset by
   asset, every process's log in one console, and what each process costs (CPU, memory, GPU).
+- **The asset catalog and the tests**: the Asset Browser lists every file under the asset roots, with each USD layer's doc and what it
+  names, and opens a scene; the Tests pane runs the engine's tests in the 3D View, each check and screenshot shown.
 - **Idle when nothing happens**: without input the editor draws 10 frames a second, and the view it hosts draws one frame a second while
   it is not focused and nothing changes.
 
 **Tooling**
 - **A self-hosted build system**, `ngen-build`: the project is a C++ program (`build.cpp`) against a reusable framework; no CMake, no Ninja.
-- **`ngen-cli`**, the front door: build, run the view, the editor and the asset server, introspect.
+- **`ngen-cli`**, the front door: build, run the view, the editor and the asset server, run the tests, introspect.
+- **Tests as data**: each test scene in `assets/tests/` has an `expect.json` beside it, method calls and the record values a correct run
+  shows; `ngen-test` (`./ngen-cli test`) runs them in a headless view, with no test code in the engine.
 - **`ngen-code`**, a code browser: the code as one graph on a canvas, from the build's targets down to files and symbols, indexed with
   libclang.
 - **Cvars**: every engine setting is a typed value declared by its owner, readable and settable at runtime (`cvar.*`).
@@ -129,18 +133,23 @@ opinions into the scene's own layers, each into the layer that held the opinion 
 *The Console (every process's log, merged), Assets (what the asset server packs and sends, as it happens) and Processes (what each process
 costs).*
 
+| ![The Asset Browser: the asset catalog's tree opened to a test scene, each file with its type and size, and the selected layer's doc, default prim, up axis, units, references and payloads under it](screenshots/editor_asset_browser.png) | ![The Tests pane after Run all: a row per test with its result, checks and time, and the selected test's checks and screenshot beside the run before's](screenshots/editor_tests.png) |
+|:--:|:--:|
+| *The Asset Browser: every file under the asset roots, each USD layer's facts, Open.* | *The Tests pane: the engine's tests run in the 3D View.* |
+
 An agent drives the editor through the same methods as its panes: `selection.set`, `prim.setTransform`, `scene.apply` and `scene.save`, for
 example. Each pane's state is a record (`./ngen-cli introspect get editor console`), `./ngen-cli introspect describe editor` lists the
 methods, and [`src/editor/README.md`](src/editor/README.md) has them all with the console commands.
 
 ## Architecture
 
-![The processes: ngen-asset-server packs source files on request and streams them to ngen-view; ngen-editor edits and saves the USD layers and hosts a view; ngen-introspect reads and calls every running process](screenshots/architecture_processes.svg)
+![The processes: ngen-asset-server packs source files on request with its packer programs and streams them to ngen-view, and lists its roots as the asset catalog, ngen-scanner-usd reading the USD layers; ngen-editor edits and saves the USD layers and hosts a view; ngen-introspect reads and calls every running process, as agents, scripts and ngen-test do through it or directly](screenshots/architecture_processes.svg)
 
-`ngen-asset-server` packs the authored files on request into engine-ready packs and streams them to `ngen-view` by asset id. The view composes
+`ngen-asset-server` packs the authored files on request into engine-ready packs and streams them to `ngen-view` by asset id, and lists every
+file under its roots as the asset catalog, each USD layer read by `ngen-scanner-usd`. The view composes
 them on its scene thread, steps its frame on the main thread and renders on its own thread. `ngen-editor` edits the USD layers and saves
 them, and the asset server repacks what it saved; the view it hosts is an `ngen-view` like any other. `ngen-introspect`, scripts and agents
-read every running process's records and log and call its methods.
+read every running process's records and log and call its methods; `ngen-test` runs the tests through the same methods and records.
 
 ![The code's layers: Foundation, Engine, Instrumentation, Tools, UI and the program, each linking only the layers below it](screenshots/architecture_layers.svg)
 
@@ -371,6 +380,7 @@ Every window is under **Windows**; the overlays, purposes and camera modes under
 
 | Scene | Where |
 |---|---|
+| `assets/tests/` | In the repository: 33 small scenes, one per engine feature or failure, each with a doc saying what a correct run shows and an `expect.json`, the test `./ngen-cli test` runs (`src/testrunner/README.md`) |
 | `assets/three_cubes.usda` | In the repository: three cubes on a fourth flattened into the ground; it authors no light, so the engine adds its default sun |
 | Intel's New Sponza | Not in the repository: `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda` |
 | Eldermark | Not in the repository: a generated 10 km × 10 km world (about 24 GB), every cell a UsdLod root with payloaded levels, eleven authored cameras and a flight path, made by [world-generator](https://github.com/hschlichter/world-generator); `assets/streamtest-world/world/root.usda` |
