@@ -435,14 +435,21 @@ its 3D View's ngen-view on the edits layer (`--host`), which needs the asset ser
 | `repack <asset>...` | `assets.repack {ids}` | Have the asset server pack the assets again (the Assets pane's Repack). |
 | `assets-view key=value,...` | `assets.view` | Set the Assets pane's kinds and filter (`failed=off`, `text=textures`), the tab (`tab=cache`), the details (`details=off`, `detailsHeight=120`) and the asset whose steps they show (`select=assets/layered/rock.usda`, `select=none`). |
 | `assetbrowser-view key=value,...` | `assetbrowser.view` | Set the Asset Browser: select a file, its folders opened (`select=assets/tests/lod_groups/scene.usda`, `select=none`), filter by name (`filter=crate`), show some types (`types=usd,texture`; `types=` all), the details under the tree shown or not (`details=off`) and their height (`detailsHeight=200`, `0` their first). |
+| `tests` | `tests.list` | The tests the asset catalog lists, each with its state (idle, queued, running, or its last result's). |
+| `test-run [name...]` | `tests.run {names?}` | Run tests in the 3D View's view, one after another, each opening its scene in the editor; all without names. Refused for a test scene whose edits layer holds opinions, and while the scene open has layers not saved. |
+| `test-stop` | `tests.stop` | End the run: the test running ends as stopped. |
+| | `tests.result {name}` | A test's last result: verdict, checks with expected and actual, screenshots. |
+| `tests-view <name>\|none` | `tests.view {select?, details?, detailsHeight?}` | Set the Tests pane's selected test and its details. |
 | `help` (Console only) | `editor.console {line}` | Run a console line as the Console pane's command line does; the answer is logged (`ConsoleAnswered`). |
 | `console-view key=value,...` | `console.view` | Set the Console pane's chips and filter (`connections=on`, `text=Edits`), the details (`details=off`, `detailsHeight=120`, 0 the first height), select rows (`select=-3:-1`, `select=none`) and copy them (`copy=lines\|json`). |
 
 Records: `editor`, `history`, `viewpane` (the pane's view, the shared frames, the frame shown, frames shown, skipped and refused), `hostedview` (the 3D View's
 view as the editor drives it), `assetserver` (the link to the asset server, and whether the editor started it), `assetbrowser` (the Asset Browser: the
 folders open, the selection, the filter, the catalog's generation heard of, whether the details are open, its last error), `console` (the Console pane's lines and
-subscriptions), `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them) and `processes` (the editor, its view, the asset server
-and its packers, and the directory's other tools: state, CPU, memory, GPU and GPU memory, as the Processes pane lists them). The asset server's `assets`
+subscriptions), `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them), `processes` (the editor, its view, the asset server
+and its packers, and the directory's other tools: state, CPU, memory, GPU and GPU memory, as the Processes pane lists them) and `tests` (each test's state
+and last result's counts, the run: its queue, the test running, what the next waits for; topic `tests.changed`: `{name, state}` as a test starts and finishes,
+`{running: true, queued}` and `{running: false}` as a run starts and ends). The asset server's `assets`
 record has each asset's steps (queued, checking, packing, packed or up to date or failed, streaming, sent, held, changed) and its topic `asset.activity`
 carries them as they happen; its `packs` record lists its pack tasks: running, queued and the last 200 packed or failed. The profiler's `zones` and `plots`
 have the pane's upload, `3D View frame interval ms` and `3D View input to frame ms`. The view's side is its `notices` record, `rpc.subscriptions` and, hosted,

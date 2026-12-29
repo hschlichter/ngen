@@ -92,6 +92,8 @@ public:
     auto sceneId() const -> const std::string& { return scene; }
     // What the views open: the edits layer over the scene (it sublayers the scene).
     auto viewSceneId() const -> const std::string& { return viewScene; }
+    // The opens begun, the same scene again among them: a new count is a new open for the views.
+    auto openRevision() const -> uint64_t { return openedRevision; }
     // The edits layer, as an asset id; empty for a scene opened without one (a file in the edits directory itself).
     auto editsLayer() const -> const std::string& { return edits; }
     // The edits layer for a scene: .ngen-editor/edits/<the scene's id>; empty for a scene already in that directory.
@@ -196,6 +198,7 @@ private:
     std::vector<EditorEdit> redoStack;
     std::string selected;
     uint64_t selectedRevision = 0;
+    uint64_t openedRevision = 0;
     bool autosaveOn = true;
     uint64_t layerSaves = 0;
     bool isOpening = false;

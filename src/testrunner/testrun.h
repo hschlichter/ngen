@@ -64,6 +64,12 @@ struct TestResult {
 
 auto checkStateName(CheckResult::State state) -> const char*;
 auto testStateName(TestResult::State state) -> const char*;
+// What a finished test counts as: its state's name (passed, failed, timedOut), or for a test with a known problem (TestResult::known) known
+// when it failed or timed out and fixed when it passed.
+auto testVerdict(const TestResult& result) -> const char*;
+// Logs a finished test (category Test): TestPassed, TestFailed, TestTimedOut, TestKnown or TestFixed, after a line per check that failed
+// (TestCheckFailed, with its path, expected and actual), is known (TestCheckKnown) or is fixed (TestCheckFixed).
+auto logTestResult(const TestResult& result) -> void;
 
 // Runs one test against a view: marks the start in the view's log, opens the scene, takes each step, marks the end, and checks the log
 // between the marks once the end mark has arrived. Never waits: update() takes what was answered and sends the next call. A step's call
@@ -81,6 +87,9 @@ public:
     auto result() const -> const TestResult& { return outcome; }
     // The step taken now, for a host that shows the run: its index, or the step count while the log is checked.
     auto stepIndex() const -> size_t { return step; }
+    // Whether the scene's open was sent and hasn't been answered yet: a host that ends the run then leaves the view busy with a scene that
+    // may never be ready.
+    auto opening() const -> bool { return phase == Phase::Open && waiting; }
 
 private:
     enum class Phase {

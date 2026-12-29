@@ -4,6 +4,7 @@
 
 #include "appshell.h"
 #include "editorsession.h"
+#include "editortests.h"
 #include "editortext.h"
 #include "editorviews.h"
 #include "icons.h"
@@ -141,7 +142,7 @@ auto valueText(const nlohmann::json& value) -> std::string {
 
 } // namespace
 
-auto EditorPanes::declare(appshell::Shell& shell, EditorAssets& assets, EditorConsole& console) -> void {
+auto EditorPanes::declare(appshell::Shell& shell, EditorAssets& assets, EditorConsole& console, EditorTests& tests) -> void {
     auto& panes = shell.panes();
     panes.declare({.name = "Scene",
                    .dock = appshell::PaneDock::Left,
@@ -252,6 +253,17 @@ auto EditorPanes::declare(appshell::Shell& shell, EditorAssets& assets, EditorCo
                    .under = {"3D View"},
                    .focusWhenOpened = true,
                    .tooltip = "The processes the editor works with, running or not, and what each costs: CPU, memory, GPU and GPU memory"});
+    panes.declare({.name = "Tests",
+                   .dock = appshell::PaneDock::Below,
+                   .open = &testsOpen,
+                   .extent = 300.0f,
+                   .under = {"3D View"},
+                   .focusWhenOpened = true,
+                   .tooltip = "The engine's tests (each expect.json the asset catalog lists): their last results, Run and Run all in the 3D View, each test's checks and screenshots"});
+    panes.keepValue(
+        "Tests details",
+        [&tests] { return tests.detailsOpen(); },
+        [&tests](bool open) { tests.setDetailsOpen(open); });
 }
 
 auto EditorPanes::assetsCacheWanted(const EditorAssets& assets) const -> EditorAssets::CacheWanted {
@@ -319,7 +331,7 @@ auto EditorPanes::childrenOf(EditorSession& session, const std::string& path) ->
     return &childrenCache.emplace(path, session.stage().children(path)).first->second;
 }
 
-auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console, const EditorProcesses& processes) -> void {
+auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const EditorViews& views, ViewPane& viewPane, ViewControls& controls, EditorAssets& assets, EditorConsole& console, const EditorProcesses& processes, EditorTests& tests) -> void {
     refresh(session);
     auto& panes = shell.panes();
     // The menu bar takes the top of the viewport; the main window fills what is left.
@@ -470,6 +482,13 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
             auto view = controls.snapshot();
             bool viewIdle = view.status.is_object() && view.status.contains("pacing") && view.status["pacing"].value("state", std::string()) == "idle";
             drawProcesses(processes, shell.idle(), viewIdle);
+        }
+        uistyle::endPanel();
+    });
+    panes.drawPane("Tests", [&] {
+        PROFILE_ZONE("PaneTests", Ui);
+        if (uistyle::beginPanel("##tests")) {
+            tests.draw(shell, session);
         }
         uistyle::endPanel();
     });

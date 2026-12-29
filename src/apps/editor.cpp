@@ -13,6 +13,7 @@
 #include "editorpanes.h"
 #include "editorprocesses.h"
 #include "editorsession.h"
+#include "editortests.h"
 #include "editorviews.h"
 #include "history.h"
 #include "jobsystem.h"
@@ -73,12 +74,14 @@ public:
         registerEditorRecords(shell.records(), session, views);
         registerEditorToolCommands(shell.registry(), shell.console(), shell.records(), session, controls, assets, console, processes);
         registerAssetBrowserCommands(shell.registry(), shell.console(), shell.records(), panes.assetBrowser());
+        tests.start();
+        registerTestsCommands(shell.registry(), shell.console(), shell.records(), tests, session);
         controls.setWake([&shell] {
             shell.wake();
         });
         // The profiler's records: the 3D View pane's upload is a zone, its frames shown and input to shown are plots.
         profile::registerProfileRecords(shell.records());
-        panes.declare(shell, assets, console);
+        panes.declare(shell, assets, console, tests);
         shell.setHistory(this);
         viewPane.start(shell, views, viewOptions);
     }
@@ -97,7 +100,12 @@ public:
         // The view starts once the asset server the editor started answers: it exits without one.
         if (!assets.serverStarting()) {
             PROFILE_ZONE("ViewPaneUpdate", Ui);
-            viewPane.update(shell, session.viewSceneId());
+            viewPane.update(shell, session.viewSceneId(), session.openRevision());
+        }
+        {
+            // After the view pane: a test's open asks the view itself, the scene the pane gave the view already the editor's.
+            PROFILE_ZONE("TestsUpdate", Ui);
+            tests.update(shell, assets, session, views, viewPane);
         }
         // A new frame from the view within the last viewFrameLinger, or the stage at work: the next frame comes at the display's rate, so
         // the view's picture and the progress keep up though nothing is touched. The linger keeps the editor active between the frames of
@@ -109,7 +117,7 @@ public:
         }
         viewFramesSeen = viewFrames;
         bool viewFrameRecent = lastViewFrame != std::chrono::steady_clock::time_point{} && now - lastViewFrame < viewFrameLinger;
-        busyFrame = viewFrameRecent || session.stage().busy().has_value() || assets.serverStarting();
+        busyFrame = viewFrameRecent || session.stage().busy().has_value() || assets.serverStarting() || tests.running();
         {
             PROFILE_ZONE("ControlsUpdate", Io);
             controls.update(views, viewPane.viewPid(), panes.cameraShown());
@@ -137,7 +145,7 @@ public:
 
     auto draw(appshell::Shell& shell) -> void override {
         PROFILE_ZONE("EditorDraw", Ui);
-        panes.draw(shell, session, views, viewPane, controls, assets, console, processes);
+        panes.draw(shell, session, views, viewPane, controls, assets, console, processes, tests);
         if (panes.quitRequested()) {
             shell.requestQuit();
         }
@@ -186,6 +194,7 @@ private:
     EditorAssets assets;
     EditorConsole console;
     EditorProcesses processes;
+    EditorTests tests;
     EditorViews views;
     EditorPanes panes;
     ViewPane viewPane;

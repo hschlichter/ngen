@@ -125,7 +125,7 @@ auto ViewProcess::findEndpoint(EditorViews& views) -> void {
     }
 }
 
-auto ViewProcess::update(EditorViews& views, const std::string& scene, const std::optional<std::string>& camera) -> void {
+auto ViewProcess::update(EditorViews& views, const std::string& scene, uint64_t opened, const std::optional<std::string>& camera) -> void {
     auto now = std::chrono::steady_clock::now();
     std::erase_if(stopping, [&](Stopping& old) {
         if (old.process.poll()) {
@@ -150,31 +150,60 @@ auto ViewProcess::update(EditorViews& views, const std::string& scene, const std
         current = State::Running;
         LOG_EVENT("Editor", "HostedViewAttached", "viewprocess").text(std::format("the hosted view (pid {}) is connected and subscribed to", view.pid())).field("pid", (int64_t) view.pid());
     }
-    // A scene opened in the editor: the running view opens it in place of its own; a view not attached yet can't be asked, and starts again
-    // with it.
-    if (scene != viewScene) {
-        viewScene = scene;
-        if (current == State::Running) {
-            auto method = viewScene.empty() ? std::string("view.scene.close") : std::string("view.scene.open");
-            auto params = viewScene.empty() ? rpc::Json::object() : rpc::Json{{"scene", viewScene}};
-            if (views.call(view.pid(), method, params)) {
-                LOG_EVENT("Editor", "ViewSceneOpenAsked", "viewprocess")
-                    .text(std::format("asked the view (pid {}) to open {}", view.pid(), viewScene.empty() ? std::string("the empty scene") : viewScene))
-                    .field("pid", (int64_t) view.pid())
-                    .field("scene", viewScene);
-            } else {
-                restart(views);
-            }
-        } else if (current == State::Starting) {
-            restart(views);
-        }
+    if (opened != editorOpened) {
+        open(views, scene, opened, std::string(), nullptr);
     }
     if (wantView && current == State::Stopped) {
         spawn(camera);
     }
 }
 
+auto ViewProcess::open(EditorViews& views, const std::string& scene, uint64_t opened, const std::string& camera, Answer answered) -> void {
+    editorScene = scene;
+    editorOpened = opened;
+    viewScene = scene;
+    // The running view opens it in place of its own; a view not attached yet can't be asked, and starts again with it.
+    if (current == State::Running) {
+        auto method = viewScene.empty() ? std::string("view.scene.close") : std::string("view.scene.open");
+        auto params = rpc::Json::object();
+        if (!viewScene.empty()) {
+            params["scene"] = viewScene;
+        }
+        if (!viewScene.empty() && !camera.empty()) {
+            params["camera"] = camera;
+        }
+        auto pid = view.pid();
+        auto sent = views.request(pid, method, params, [pid, method, answered](const rpc::Json& result, const std::string& failed) {
+            if (!failed.empty()) {
+                LOG_WARNING("Editor", "ViewCallFailed", method).text(std::format("view pid {}: {} failed: {}", pid, method, failed)).field("pid", (int64_t) pid);
+            }
+            if (answered) {
+                answered(result, failed);
+            }
+        });
+        if (sent) {
+            LOG_EVENT("Editor", "ViewSceneOpenAsked", "viewprocess")
+                .text(std::format("asked the view (pid {}) to open {}{}", pid, viewScene.empty() ? std::string("the empty scene") : viewScene, camera.empty() ? std::string() : std::format(" at {}", camera)))
+                .field("pid", (int64_t) pid)
+                .field("scene", viewScene)
+                .field("camera", camera);
+            return;
+        }
+        restart(views);
+    } else if (current == State::Starting) {
+        restart(views);
+    }
+    if (answered) {
+        answered(nullptr, "the view isn't running: it starts with the scene");
+    }
+}
+
+auto ViewProcess::forgetScene() -> void {
+    viewScene.clear();
+}
+
 auto ViewProcess::restart(EditorViews& views) -> void {
+    viewScene = editorScene;
     error.clear();
     wantView = true;
     if (current == State::Stopped) {

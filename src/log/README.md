@@ -59,7 +59,7 @@ path);` pushes when `event` goes out of scope.
 | `Engine` | Cross-cutting infrastructure: process start and exit, the asset server connected, the session script, the window, the job system, the main loop starting, RPC listen, connect and failed calls, script commands, RenderDoc |
 | `Asset` | The asset server: every line of its log, as `Message` events with the line in `text`; failed requests are warnings; the asset scanner's events by type (`CatalogScanned`, `CatalogChanged`, `CatalogUsdRead`, …) |
 | `Code` | `ngen-code`: the index started and finished, units that did not parse (warnings), the layout, selections and finds, records written (`src/code/README.md`) |
-| `Test` | `ngen-test`: the tests listed, the view started and restarted, each test started and its outcome, each check that failed, is known or is fixed (`src/testrunner/README.md`) |
+| `Test` | `ngen-test` and the editor's Tests pane: the tests listed, the view started and restarted, each test started and its outcome, each check that failed, is known or is fixed; in the editor a test stopped or refused (`src/testrunner/README.md`, `src/editor/README.md`) |
 
 Add a category only when nothing existing fits.
 

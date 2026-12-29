@@ -1,6 +1,7 @@
 #include "testrun.h"
 
 #include "expectation.h"
+#include "log.h"
 
 #include <atomic>
 #include <filesystem>
@@ -294,4 +295,51 @@ auto TestRun::finish(TestResult::State state) -> void {
     waiting = false;
     // Answers to calls still out go nowhere.
     alive = std::make_shared<int>(0);
+}
+
+auto testVerdict(const TestResult& result) -> const char* {
+    if (!result.known.empty()) {
+        return result.state == TestResult::State::Passed ? "fixed" : "known";
+    }
+    return testStateName(result.state);
+}
+
+auto logTestResult(const TestResult& result) -> void {
+    size_t failed = 0;
+    size_t known = 0;
+    size_t fixed = 0;
+    for (const auto& check : result.checks) {
+        if (check.state == CheckResult::State::Failed) {
+            failed++;
+            LOG_WARNING("Test", "TestCheckFailed", result.name).text(std::format("  {} {}: expected {}, actual {}", result.name, check.where, check.expected, check.actual.dump()));
+        } else if (check.state == CheckResult::State::Known) {
+            known++;
+            LOG_EVENT("Test", "TestCheckKnown", result.name).text(std::format("  {} {}: known ({}), actual {}", result.name, check.where, check.known, check.actual.dump()));
+        } else if (check.state == CheckResult::State::Fixed) {
+            fixed++;
+            LOG_EVENT("Test", "TestCheckFixed", result.name).text(std::format("  {} {}: fixed, it passes ({})", result.name, check.where, check.known));
+        }
+    }
+    auto counts = std::format("{} checks, {} failed, {} known, {} fixed, {:.1f} s", result.checks.size(), failed, known, fixed, result.ms / 1000.0);
+    auto error = result.error.empty() ? std::string() : std::format("; {}", result.error);
+    if (!result.known.empty() && result.state == TestResult::State::Passed) {
+        LOG_EVENT("Test", "TestFixed", result.name).text(std::format("fixed {}: it passes ({}): {}", result.name, result.known, counts));
+        return;
+    }
+    if (!result.known.empty()) {
+        LOG_EVENT("Test", "TestKnown", result.name).text(std::format("known {}: {} ({}): {}{}", result.name, testStateName(result.state), result.known, counts, error));
+        return;
+    }
+    switch (result.state) {
+        case TestResult::State::Passed:
+            LOG_EVENT("Test", "TestPassed", result.name).text(std::format("passed {}: {}", result.name, counts)).field("checks", (int64_t) result.checks.size()).field("known", (int64_t) known).field("fixed", (int64_t) fixed);
+            break;
+        case TestResult::State::TimedOut:
+            LOG_WARNING("Test", "TestTimedOut", result.name).text(std::format("timed out {}: {}{}", result.name, counts, error));
+            break;
+        case TestResult::State::Failed:
+        case TestResult::State::Running:
+            LOG_WARNING("Test", "TestFailed", result.name).text(std::format("failed {}: {}{}", result.name, counts, error)).field("failed", (int64_t) failed);
+            break;
+    }
 }

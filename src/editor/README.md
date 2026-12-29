@@ -23,7 +23,8 @@ the view crashes, the editor stands: the pane keeps the last frame, dimmed, with
 | `editorsession.*` | `EditorSession`: the stage, the undo history (Apply and Discard among its edits), the selection, autosave, the pending opinions, the calls queued while the stage is busy, the previews for the views. The panes and the RPC methods call the same functions |
 | `editorcommands.*` | the RPC methods, console commands and the `editor` and `history` records |
 | `editorviews.*` | `EditorViews`: the views attached, and the selection and transform previews sent to them; calls to a view, with or without an answer |
-| `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar and toolbar, and the Scene, 3D View, Properties, Changes, Layers, History, LOD, Streaming, Camera, Assets, Asset Browser, Console and Processes panes |
+| `editorpanes.*`, `editortoolpanes.cpp` | `EditorPanes`: the menu bar and toolbar, and the Scene, 3D View, Properties, Changes, Layers, History, LOD, Streaming, Camera, Assets, Asset Browser, Console, Processes and Tests panes |
+| `editortests.*` | `EditorTests`: the Tests pane (the tests the asset catalog lists, their last results, runs in the hosted view) and `EditorTestLink`, a run's link to the hosted view; its methods `tests.*` and record |
 | `editorassetbrowser.*` | `AssetBrowser`: the Asset Browser pane (the asset catalog as a tree, a file's facts, Open for a USD layer), its method `assetbrowser.view` and its record |
 | `viewcontrols.*` | `ViewControls`: what the editor sets and reads of the hosted view: the gizmo tool, its windows, its status, the camera and the scene's cameras; calls answered on the main thread (`request`, for `camera.add`) |
 | `editorassets.*` | `EditorAssets`: the link to the asset server the Assets pane shows (each asset's steps from `asset.activity`, the server's status, clients and cache), repacks, and the asset server started when the directory has none; the Asset Browser's calls and `asset.catalog.changed` go on it too |
@@ -82,7 +83,8 @@ shared, so the editor draws with SDL's renderer and has no Vulkan device.
 
 **A scene opened in the editor** opens in the view that runs: the editor calls `view.scene.open` with its edits layer (`view.scene.close` for
 none, `ViewSceneOpenAsked`), and the view keeps its process, its device and its connection to the asset server (`src/view/README.md`, "Opening
-another scene"). The camera stays where it is. A view not attached yet can't be asked, and starts again with the scene.
+another scene"). The camera stays where it is, or for a test's run goes to the test's camera (`ViewProcess::open`, the one place the view is
+asked to open a scene). A view not attached yet can't be asked, and starts again with the scene.
 
 When the editor ends, the view sees its parent change and quits by itself (`HostClosed`). The editor and the view run in separate sessions
 (`POSIX_SPAWN_SETSID`), so a signal to one doesn't reach the other. The view's output is in `.ngen-editor/view.log`. An agent drives the hosted
@@ -294,6 +296,11 @@ command:
 | `assets.view {active?, failed?, changed?, packed?, cached?, text?, tab?, select?, details?, detailsHeight?, cacheOffset?}` | `assets-view key=value,...` | sets what the Assets pane shows as its tabs, chips, filter, details button and splitter do, and selects an asset for its steps (an id the editor has heard of; empty clears); answers the `assetserver` record |
 | `assetbrowser.view {select?, filter?, types?, details?, detailsHeight?}` | `assetbrowser-view key=value,...` | sets what the Asset Browser shows: selects a file, its folders opened (empty clears), filters by name (`*` any run, a slash matches the whole path), shows only some types (`[]` all), opens or closes the details, their height as the splitter sets it (0 their first); answers the `assetbrowser` record |
 | `editor.debugWindow {name, open}` | | opens or closes one of the 3D View's debugging windows, as its Windows button does |
+| `tests.list` | `tests` | the tests the asset catalog lists, each with its state (idle, queued, running, or its last result's) |
+| `tests.run {names?}` | `test-run [name...]` | runs tests in the 3D View's view, one after another, every one listed without names; answers once they are queued. Refused while a run is under way or the scene open has layers not saved |
+| `tests.stop` | `test-stop` | ends the run: the test running ends as stopped, no more run |
+| `tests.result {name}` | | a test's last result: its verdict, every check with its expected and actual value, its screenshots, when it finished |
+| `tests.view {select?, details?, detailsHeight?}` | `tests-view <name>\|none` | sets what the Tests pane shows: the test selected, the details under the list and their height; answers the `tests` record |
 | `editor.console {line}` | | runs a console line as the Console pane's command line does; its answer is logged (`ConsoleAnswered`), not returned |
 | `console.view {editor?, view?, asset?, info?, warnings?, errors?, connections?, text?, follow?, details?, detailsHeight?, select?, copy?}` | `console-view key=value,...` | sets what the Console pane shows as its chips, filter, details button and splitter do, selects rows (`[first, last]`, negative from the last) and copies them (`lines`, `json`); the pane does it at its next frame |
 
@@ -326,11 +333,15 @@ entries and generation; `cacheEntry`: the selected asset's file and whether the 
 call (a record's name, `cache page`, `cache entry`), each asked again after 30 s), `console` (the Console pane's lines kept, the editor's events it missed, the commands run, its subscriptions to
 the hosted view and the asset server, and `pane`: the chips and filter, follow, whether the details are open and their height, the rows shown and selected,
 the selected events and the last copy), `heuristics` (the scene's LOD heuristics as the LOD and Streaming panes list them, and how long reading them took) and
-`processes` (the Processes pane's rows: each process's kind, pid, label, state and why it doesn't run, name, uptime, `cpuPercent`, `residentBytes`,
+`tests` (the Tests pane: whether the catalog's tests are `listed`, each test's `state` and its last result's checks, failed, known, fixed, time and
+`finishedNs`; `run`: whether one is `active`, the `queue`, the test running and its step, what the next waits for (`waitingFor`), the `size` it renders
+at, the view's pid, its `counts`; the `selected` test, `details` and `detailsHeight`; the topic `tests.changed` tells a subscriber `{name, state}` as a
+test starts and finishes, `{running: true, queued}` as a run starts and `{running: false}` as it ends, the tests left queued back at their last
+verdict), `processes` (the Processes pane's rows: each process's kind, pid, label, state and why it doesn't run, name, uptime, `cpuPercent`, `residentBytes`,
 `gpuPercent`, `vramBytes`, `gttBytes`, a packer's `parent`, `program` and `runningMs`; the machine's; how many samples were taken and the last one's time,
 `sampleMs`). How the pane keeps up is in the profiler's records (`zones`, `plots`): the zone `ViewUpload`, and the plots `3D View frame interval ms` and
 `3D View input to frame ms`. The editor's frame is zones too: `EditorUpdate` with a zone per thing it polls (`SessionUpdate`, `ViewsUpdate`, `ViewPaneUpdate`,
-`ControlsUpdate`, `AssetsUpdate` (the Asset Browser's update in it), `ConsoleUpdate`, `ProcessesUpdate`), and `EditorDraw` with `EditorToolbar` and a zone
+`TestsUpdate`, `ControlsUpdate`, `AssetsUpdate` (the Asset Browser's update in it), `ConsoleUpdate`, `ProcessesUpdate`), and `EditorDraw` with `EditorToolbar` and a zone
 per pane (`PaneScene`, `PaneAssets`, `PaneAssetBrowser`,
 …), inside the shell's (`src/appshell/README.md`). The editor idles as every tool in the shell does (`src/appshell/README.md`, "Idle"); it asks for frames at
 the display's rate for 100 ms after each new frame from its view and while the stage works (`Tool::wantsFrame`), so a view rendering 10 frames a second or
@@ -509,6 +520,26 @@ Every tool that changes the scene or manages the project is a pane of the editor
   same. CPU % is per core (one core busy is 100%). The editor's main thread gathers what it knows (the view's process, the asset server's
   status) and a background job (`ProcessSample`, on one of the editor's two job workers) lists the endpoints and samples, about a
   millisecond every half second; the pane shows the last sample.
+- **Tests**: the engine's tests (`src/testrunner/README.md`), each `expect.json` the asset catalog lists (`asset.catalog {match: "expect.json"}` on
+  `EditorAssets`' connection, asked again at most once a second after `asset.catalog.changed`), with each one's last result: its verdict in its colour, its
+  checks, those failed and known, its time (`EditorTests`). *Run all*, *Run* for the selected test or a double click on its row run them in the 3D View's
+  view, as `ngen-test` runs them in a headless one: a `TestRun` at a time, moved on in the editor's frame (`TestsUpdate`, after the 3D View's update),
+  over an `EditorTestLink`. The link's calls and the view's log go over a connection of its own to the view (`RpcTestLink`); the open goes through the
+  editor, so the stage and the view agree: the session opens the test's scene (`EditorSession::open`), and the view opens it through its edits layer at
+  the test's camera (`ViewPane::openScene`). A test scene whose edits layer holds opinions is refused, naming the scene and how many: Apply or Discard
+  them first (they would change what the test sees); and a run doesn't start while the scene open has layers not saved, which opening a test's scene
+  would drop. The edits of the scene open before stay in its edits layer's file. For the run the view renders at `ngen-test`'s size, 2560 by 1440
+  (`viewpane.resize`), the first test starting once a frame of that size is shown, and at the size it had after. A test that times out, ends the view or is
+  stopped before its scene was ready has the view started again without a scene (`ViewPane::restartWithoutScene`): `broken_outside_reference` hangs the
+  view's scene thread, and would hang the next view started with it. The editor keeps its scene: opening it again, or *Reconnect*, brings it back to the
+view (each open is a new one, counted by `EditorSession::openRevision`, the same scene again among them). *Stop* ends the test running as stopped and runs no more. The scene open after a run
+  is the last test's. The results are kept in `.ngen-editor/tests/results.json` and read at the start; each test's screenshots in
+  `.ngen-editor/tests/<name>/`, the one a screenshot replaces moved to `previous/` under it as the screenshot is asked for. The details under the list (a splitter, a cross and the
+  toolbar's button, kept in the layout file as the other panes' details) show the selected test's scene, time, known problem and error, its checks (result,
+  where, expected, actual, a known check's problem in its tooltip) and its screenshots, this run's beside the run before's, each PNG read by a background
+  job (`TestScreenshotRead`) when the details first show it. The editor's log has a test's events (category `Test`: `TestsListed` as a run starts,
+  `TestStarted`, `TestPassed`, `TestFailed`, `TestTimedOut`, `TestKnown`, `TestFixed`, each check's `TestCheckFailed`, `TestCheckKnown` and
+  `TestCheckFixed`, `TestStopped`, `TestRefused`, `ViewRestarted`, `TestsRun` at the end); the view's are the view's.
 
 The layout is kept in `.ngen-editor/layout.ini` (or `--layout=PATH`; none for a `--script` or `--frames` run). Headless:
 `SDL_VIDEODRIVER=offscreen ngen-editor <scene> --script=<file>` with `screenshot` and `record` lines.

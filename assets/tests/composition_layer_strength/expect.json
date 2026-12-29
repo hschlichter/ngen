@@ -4,7 +4,7 @@
         {
             "record": "scene",
             "expect": {
-                "layerStack": {"eq": [
+                "layerStack": {"contains": [
                     "assets/tests/composition_layer_strength/scene.usda",
                     "assets/tests/composition_layer_strength/strong.usda",
                     "assets/tests/composition_layer_strength/middle.usda",

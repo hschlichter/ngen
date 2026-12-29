@@ -513,7 +513,8 @@ sense of a map; that is a scene.
   human (a window, view or overlay).
 - **Test** — an `expect.json` beside a *test scene*: the steps to take in a view (method calls), the record values a correct run shows (a path
   and a comparison each) and the warnings its log may hold; its name is its folder's. A check marked *known* names the engine problem it fails
-  by and reports *known* while it fails and *fixed* once it passes (`src/testrunner/README.md`). Not an RHI *example*'s `--check`.
+  by and reports *known* while it fails and *fixed* once it passes (`src/testrunner/README.md`). Run by *ngen-test*, or in the editor's Tests pane
+  through its hosted view (`tests.run`). Not an RHI *example*'s `--check`.
 - **Test scene** — a small, standalone USD scene in `assets/tests/<name>/` showing one feature, whose layer doc says what a correct run shows in
   the view's records; its viewpoints are `Camera` prims under `/Cameras` (`assets/tests/README.md`). First called *example scene*. Older ones:
   `assets/three_cubes.usda` (smoke test), `assets/layered/root.usda` (composition). The large scenes are *benchmarks*, git-ignored: Intel's New

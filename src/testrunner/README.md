@@ -2,14 +2,14 @@
 
 The engine's tests: a test is an `expect.json` beside a test scene (`assets/tests/<name>/`), the steps to take in a view and the record values a
 correct run shows. The `testrunner` library reads a test, runs it against a view through a `TestLink`, and compares; `ngen-test`
-(`src/apps/test.cpp`) runs every test the asset catalog lists in one headless view. The view has no test code: a test calls the methods and reads
-the records any caller can.
+(`src/apps/test.cpp`) runs every test the asset catalog lists in one headless view, and the editor's Tests pane runs them in its hosted view
+(`src/editor/README.md`, "The tools"). The view has no test code: a test calls the methods and reads the records any caller can.
 
 | File | Holds |
 |---|---|
 | `testcase.*` | `TestCase`, `TestStep`, `LogAllowance`: an `expect.json` as read, `readTestCase`, `parseTestCase` |
 | `expectation.*` | Paths into a record (`resolvePath`) and comparisons (`compareValue`), with the errors that name a bad one |
-| `testrun.*` | `TestLink`, what a host gives a run; `TestRun`, one test's run as a state machine; `TestResult`, `CheckResult` |
+| `testrun.*` | `TestLink`, what a host gives a run; `TestRun`, one test's run as a state machine; `TestResult`, `CheckResult`; `testVerdict` and `logTestResult`, what a finished test counts as and its log lines, for every host |
 | `rpctestlink.*` | `RpcTestLink`: a `TestLink` over a connection of its own to a view's endpoint, ngen-test's |
 | `selftest.*` | The paths, comparisons and reading against cases with known answers: `ngen-test --self-test` |
 
@@ -114,9 +114,11 @@ each frame (the editor) or in a loop (`ngen-test`). The test's log is the view's
 found by their text, which carries a number of the run's own: the window is exact, whatever the view logged before or after, with no timed wait.
 Past its time limit a run ends as *timed out*, answers still out going nowhere; the host decides what to do with the view.
 
-`TestLink` is what a host gives: `call(method, params, answered)`, `openScene(scene, answered)` and `takeLog()`, with answers given on the host's
-thread. `RpcTestLink` is ngen-test's: an `RpcServer` that only connects out, subscribed to the view's log (`log.subscribe` from the connection on);
-answers and log batches wait for `poll()` on the thread that runs the tests.
+`TestLink` is what a host gives: `call(method, params, answered)`, `openScene(scene, camera, answered)` and `takeLog()`, with answers given on the
+host's thread. `RpcTestLink` is ngen-test's: an `RpcServer` that only connects out, subscribed to the view's log (`log.subscribe` from the connection
+on); answers and log batches wait for `poll()` on the thread that runs the tests. The editor's `EditorTestLink` calls through an `RpcTestLink` of its
+own to the hosted view, and opens the scene through the editor, so its stage and the view agree. `TestRun::opening()` says a run's scene open was
+sent and not answered yet: a host that stops it then leaves the view with a scene that may never be ready.
 
 `ngen-test` starts one headless view (`ChildProcess`, `src/process/`) and opens each test's scene in it in turn. After a test that times out or ends
 the view, it stops that view and starts another for the next test; a view named by `--view` isn't its to stop, and the tests after go on in it.
@@ -133,4 +135,5 @@ In the view, a test is RPC calls on the main thread's call queue and a `log.subs
   `TestCheckKnown`, `TestCheckFixed`, `ViewRestarted`, `ViewBroken`, `TestsRun`, and the errors that stop a run (`NoAssetServer`,
   `TestsNotListed`, `TestNotFound`, `ViewNotStarted`). The results file holds every check.
 - One method is added, which every endpoint answers for any caller: `log.mark {text?}` (`src/log/README.md`). No view method, record or
-  window is added for tests; the editor's Tests pane is where a run will be watched.
+  window is added for tests. The editor's Tests pane is where a run is watched: its `tests` record, `tests.*` methods and topic `tests.changed`
+  (`src/editor/README.md`).

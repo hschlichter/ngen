@@ -170,6 +170,15 @@ auto ViewPane::disconnect() -> void {
     process->stop(*views);
 }
 
+auto ViewPane::openScene(const std::string& scene, uint64_t opened, const std::string& camera, ViewProcess::Answer answered) -> void {
+    process->open(*views, scene, opened, camera, std::move(answered));
+}
+
+auto ViewPane::restartWithoutScene() -> void {
+    process->restart(*views);
+    process->forgetScene();
+}
+
 auto ViewPane::setFixedSize(uint32_t width, uint32_t height) -> void {
     fixedWidth = width;
     fixedHeight = height;
@@ -195,15 +204,20 @@ auto ViewPane::takeFrame(appshell::Shell& appShell) -> void {
     }
     if (process->framesGeneration() != readerGeneration) {
         readerGeneration = process->framesGeneration();
-        // A new view's first frame isn't a skip from the last view's, and it hasn't been told the pane's focus or hover.
+        // A new view's first frame isn't a skip from the last view's, and it hasn't been told the pane's focus or hover. No frame of its
+        // is shown yet: the texture keeps the last view's until one is.
+        shown.reset();
         lastShown = {};
         focusTold = false;
         hoverTold = false;
     }
     // The size the view renders at: the pane's once it held still for a frame, or the one a script fixed.
-    bool steady = fixedWidth > 0 || (paneWidth == paneWidthBefore && paneHeight == paneHeightBefore);
-    if (steady && paneWidth > 0) {
-        reader->setWanted(fixedWidth > 0 ? fixedWidth : paneWidth, fixedWidth > 0 ? fixedHeight : paneHeight);
+    // A fixed size is asked for even while the pane isn't drawn.
+    bool steady = paneWidth == paneWidthBefore && paneHeight == paneHeightBefore;
+    if (fixedWidth > 0) {
+        reader->setWanted(fixedWidth, fixedHeight);
+    } else if (steady && paneWidth > 0) {
+        reader->setWanted(paneWidth, paneHeight);
     }
     // The rate the pane shows frames at, which the view caps its own at with view.vsync on.
     displayRate = appShell.displayRate();
@@ -254,8 +268,8 @@ auto ViewPane::takeFrame(appshell::Shell& appShell) -> void {
     framesShown++;
 }
 
-auto ViewPane::update(appshell::Shell& appShell, const std::string& scene) -> void {
-    process->update(*views, scene, camera);
+auto ViewPane::update(appshell::Shell& appShell, const std::string& scene, uint64_t opened) -> void {
+    process->update(*views, scene, opened, camera);
     takeFrame(appShell);
 }
 
