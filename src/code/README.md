@@ -1,8 +1,9 @@
 # Code browser
 
-`ngen-code` shows ngen's C++ code as one graph on a canvas that you drag and zoom. Targets are boxes, files are chips in the boxes, and
-symbols are bars in the chips. Links, includes, references and bases are edges. A second view, the treemap, shows the source itself as a map. The graph starts from the build's targets, not from
-folders. The layout follows only the structure, so its patterns show: the fan of examples, the passes, the packers, the hub headers.
+`ngen-code` shows ngen's C++ code as one graph on a canvas that you drag and zoom. Targets are boxes, files are chips in the boxes, and symbols
+are bars in the chips. Links, includes, references and bases are edges. A second view, the treemap, shows the source itself as a map. The graph
+starts from the build's targets, not from folders. The layout follows only the structure, so its patterns show: the fan of examples, the passes,
+the packers, the hub headers.
 
 ![ngen-code at Targets detail: every target in its row by link order, renderer selected with its links out in blue and in in yellow](../../screenshots/code_targets.png)
 
@@ -158,9 +159,9 @@ The code pane selects whole lines by a drag, or by a click and a Shift-click. Ct
 chat (`codeexcerpt.*`): `src/code/ui/codewindow.cpp:230-234`, then the lines in a fenced block (a `diff` block in Diff mode). *Copy
 location* copies only the first line.
 
-**Docking.** You drag a pane by its tab to dock it beside another pane, as a tab with it, or to float it. The gaps between panes resize.
-Each pane except the canvas closes by its tab's close button. The treemap opens as a tab beside the canvas. The buttons at the toolbar's right end show or hide each pane (lit while shown).
-*Reset* puts them all back.
+**Docking.** You drag a pane by its tab to dock it beside another pane, as a tab with it, or to float it. The gaps between panes resize. Each
+pane except the canvas closes by its tab's close button. The treemap opens as a tab beside the canvas. The buttons at the toolbar's right end
+show or hide each pane (lit while shown). *Reset* puts them all back.
 
 - At the start, the outline (with the Changes pane as a tab) is left, the inspector right, and the canvas between them.
 - The flow pane and the code pane dock under the canvas when they open, the code pane lowest.
@@ -201,16 +202,18 @@ beside the canvas, it shows the code of what you select there.
   Fields, variables and declarations have a band that a click finds, and no colour.
 - **Vendored code is left out** until *Vendored* is on: vendored targets, and files under `external/` that another target compiles. It has
   no bands, because its symbols are not indexed. Both layouts are in the model.
+- **Headings are thin.** A group's strip is three lines of its text high. Zoomed out, that is too low for a name, so the pane draws the name over
+  the group's top left corner, and the first file's name goes under it. A group too small for its name goes without; the hover tells it.
 
 **The zoom sets the detail**, per tile, by the height of its rows on screen:
 
 | Row height | Detail | A tile shows |
 |---|---|---|
-| below 2 pixels | Tiles | its symbols as bands in their kind's colour |
-| 2 to 9 pixels | Lines | each line as a bar from its indent to its end, over the fading bands |
-| 9 pixels and above | Text | the source, coloured as in the code pane, with line numbers |
+| below 0.7 pixels | Tiles | its symbols as bands in their kind's colour |
+| 0.7 to 5 pixels | Lines | each line as a bar from its indent to its end, over the fading bands; from 2 pixels a bar per word, in the word's colour |
+| 5 pixels and above | Text | the source, coloured as in the code pane, with line numbers |
 
-Only the rows on screen are drawn, so the cost follows the pane's size and not the code's: under 0.2 ms a frame in a release build at 1584 by 865
+Only the rows on screen are drawn, so the cost follows the pane's size and not the code's: under 3 ms a frame in a release build at 1584 by 865
 pixels, at every zoom. The font's advance is whole pixels at every size. Where that does not match the column's width, each character is placed on
 the grid by itself (`GridText`).
 
@@ -225,6 +228,17 @@ the grid by itself (`GridText`).
 - A selection made in another pane, by a command or by back and forward is flown to. The canvas does not follow the treemap: its camera stays.
 - The breadcrumb names the file, line and symbol at the middle of the view, not the selection.
 - A reindex, or the *Vendored* switch, lays the map out anew. The view stays on its line (`keepTreemapPlace`).
+
+**Changes against a base** are marked while the Changes pane's *Marks* is on, as on the canvas:
+
+![The treemap against an earlier commit: added lines green and changed lines yellow in the changed files, their names with line counts, and every unchanged file dimmed](../../screenshots/code_treemap_changes.png)
+
+- Git's hunks are rows of the tiles (`treemapHunks`). Added and changed lines are solid in the overview and a tint under the text. Where lines were
+  only removed, a red line runs between the rows, with their number once the text is read.
+- A changed file or target has its counts after its name and an outline in its change's colour. Unchanged files are dimmed. A file whose class
+  has a method that changed in another file has the outline and no marked lines.
+- Flying to a symbol taller than the pane goes to the first changed line in it.
+- A deleted file has no tile, and a removed line's text is not shown: the Changes pane and the code pane's diff have them.
 
 ## Flow and threads
 
@@ -443,7 +457,7 @@ Each command is an RPC method. The console commands call the same methods, and `
 |---|---|
 | `code.index` | variant; libclang's version; counts of targets, header groups, files, symbols and edges by kind; units done and with errors (the first error of each); the index cache (folder, units from it and parsed, stale entries, bytes read and written); times of import, units (wall and work), merge, layout and treemap; the bytes of source kept |
 | `code.canvas` | the view: centre, zoom, detail, viewport, `pan_pending`, visible boxes, chips and edges, draw and frame time; the code pane: node, file, files, mode, *Changes only*, current change or hunk and their count, selected lines and their location; the unfolded class and its member count; whether change marks show; the drawn edges (`edges`: index, kind, direction, near and far end, label, whether it leaves its box and its exit label shows, and what a click opens: a flow and call number, or a jump), the hovered edge and the edge a command holds |
-| `code.treemap` | the treemap pane: open or not, centre, zoom, detail and row height, whether it is flying, viewport; what was drawn (tiles by detail, bands, lines as bars and as text) and the draw time; the node, path and line at the middle of the view; the vendored switch; the layout's groups, tiles, rows, bands, text scale and world |
+| `code.treemap` | the treemap pane: open or not, centre, zoom, detail and row height, whether it is flying, viewport; what was drawn (tiles by detail, bands, lines as bars and as text) and the draw time; the node, path and line at the middle of the view, and its change; against a base, the changed tiles, the hunks and those drawn; the vendored switch; the layout's groups, tiles, rows, bands, text scale and world |
 | `code.selection` | the selected node, its parent and children, its edge counts by kind and direction, a class's counts with its members' (`with_members`), its code files; against a base, its change (as `code.change`) |
 | `code.flow` | the flow pane: open or not, its columns (function, selected step), the focused column; for the focused column: the function, calls, groups (row, heading, kind, calls, calls in its head, open), the program and threads, the selected step (number, code, line, targets, hand-offs, inferred); the function followed; against a base: each column's calls added, removed and moved, the focused column's changed steps and rows and removed calls, *Changed only* |
 | `code.threads` | the threads overlay: on or off, the program, its threads (name, entry, functions reached), the number of hand-offs and of shared ones (inferred) |
@@ -464,7 +478,7 @@ Each command is an RPC method. The console commands call the same methods, and `
 | `code.edge.hover {index?}` | `edge-hover [n]` | Holds a drawn edge highlighted with its far end and action shown, as a hover does; no index lets go. The index counts in the edges of the frame that draws it |
 | `code.treemap.set {x?, y?, zoom?}` | `treemap-look x,y,zoom` | Sets the treemap's centre and zoom, and opens it |
 | `code.treemap.frame {name?, line?}` | `treemap-frame [name]`, `treemap-frame <path>:<line>` | Opens the treemap and frames a target or a file, or flies to a symbol or a line; no name fits the whole map. The selection does not change |
-| `code.treemap.at {x, y}` | — | The innermost node, path and line at a world point |
+| `code.treemap.at {x, y}` | — | The innermost node, path and line at a world point, and against a base the line's change |
 | `code.treemap.vendored {show}` | `treemap-vendored on\|off` | The *Vendored* switch |
 | `code.treemap.layout` | — | The groups and tiles: rectangles, text columns and scale, each path's rows |
 | `code.drawer.open {name, file?}` | `drawer <name>` | Opens the code pane on a symbol or file, at one of its files (a path or a file name) |
@@ -565,8 +579,8 @@ SDL_VIDEODRIVER=offscreen ./ngen-cli code --script=canvas.script   # headless, f
 - **Start time.** With the cache current, the graph shows after about 0.3 s: `ngen-build --dump-targets` about 0.1 s, the units tens of
   milliseconds, the merge under 0.1 s (release). A cold start parses every unit, about 30 s for ngen on 24 threads.
 - **Symbols.** Macros, template instantiations and code in `external/` are not symbols. A reference from a template goes to the template.
-- **Treemap.** It shows the files of the graph: no shaders, no `build.cpp`, and not `src/build/`, which no target compiles. It has no edges,
-  threads or change marks. A file of a few lines has smaller text than the rest, because a column is as wide for it as for any other.
+- **Treemap.** It shows the files of the graph: no shaders, no `build.cpp`, and not `src/build/`, which no target compiles. It has no edges
+  or threads. A file of a few lines has smaller text than the rest, because a column is as wide for it as for any other.
   A block comment's lines are coloured as code, as in the code pane.
 - **Code pane.** It colours keywords, not libclang's tokens.
 - **Flow.** A lambda's calls are steps where the lambda is written, as if it ran there. A callback is not followed to where it is called. An

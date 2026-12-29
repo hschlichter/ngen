@@ -181,7 +181,7 @@ auto layoutTreemap(const CodeGraph& graph, const SourceTexts& sources, const Tre
         if (side * rules.smallShare > rules.heading) {
             side = (rules.heading + std::sqrt((double) rules.heading * rules.heading + 4.0 * inner)) * 0.5;
         }
-        side += 2.0 * rules.gap;
+        side += 2.0 * rules.groupGap;
         auto index = (uint32_t) layout.groups.size();
         groupItems.push_back(Weighted{.index = index, .area = (float) (side * side), .name = &ownerNode.fullName});
         worldArea += side * side;
@@ -197,13 +197,13 @@ auto layoutTreemap(const CodeGraph& graph, const SourceTexts& sources, const Tre
     layout.worldWidth = layout.worldHeight * rules.aspect;
     squarify(groupItems, TreemapRect{0.0f, 0.0f, layout.worldWidth, layout.worldHeight}, [&](uint32_t index, const TreemapRect& cell) {
         auto& group = layout.groups[index];
-        float margin = border(std::min(cell.width, cell.height), rules.gap, rules.smallShare * 0.25f);
+        float margin = border(std::min(cell.width, cell.height), rules.groupGap, rules.smallShare);
         group.rect = TreemapRect{cell.x + margin, cell.y + margin, cell.width - 2.0f * margin, cell.height - 2.0f * margin};
         group.heading = border(group.rect.height, rules.heading, rules.smallShare);
         TreemapRect inside{group.rect.x, group.rect.y + group.heading, group.rect.width, group.rect.height - group.heading};
         squarify(tileItems[index], inside, [&](uint32_t tileIndex, const TreemapRect& tileCell) {
             auto& tile = layout.tiles[tileIndex];
-            float gap = border(std::min(tileCell.width, tileCell.height), rules.gap, rules.smallShare * 0.25f);
+            float gap = border(std::min(tileCell.width, tileCell.height), rules.gap, rules.smallShare);
             tile.rect = TreemapRect{tileCell.x + gap, tileCell.y + gap, tileCell.width - 2.0f * gap, tileCell.height - 2.0f * gap};
             fitText(tile, rules);
         });

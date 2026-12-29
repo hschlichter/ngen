@@ -24,11 +24,12 @@ struct TreemapRules {
     float fontSize = 15.0f;
     float charWidth = 8.0f;
     float lineHeight = 18.0f;
-    // Around a tile, and around a group's tiles. Smaller where the rectangle is small (smallShare of its shorter side).
-    float gap = 24.0f;
-    // A group's heading strip: tall enough for its name when the whole map is in view.
-    float heading = 900.0f;
-    float smallShare = 0.12f;
+    // Around a tile, and around a group. Smaller where the rectangle is small (smallShare of its shorter side).
+    float gap = 12.0f;
+    float groupGap = 24.0f;
+    // A group's heading strip: room for its name where the text is read. Zoomed out, the pane draws the name over the tiles.
+    float heading = 54.0f;
+    float smallShare = 0.03f;
     // The share of a tile its text is expected to fill, for the size of the world.
     float fill = 0.82f;
     // Vendored targets too, and files under external/ that another target compiles.

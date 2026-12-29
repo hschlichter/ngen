@@ -176,7 +176,7 @@ auto CodeWindow::draw(appshell::Shell& shell, CodeProject& project, CanvasState&
     auto& panes = shell.panes();
     appshell::beginMainWindow("ngen-code");
     const auto* model = project.model().get();
-    // The changes against the base, for the drawer's Diff mode; the marks on the canvas, the flow pane and the inspector unless hidden.
+    // The changes against the base, for the drawer's Diff mode; the marks on the canvas, the treemap, the flow pane and the inspector unless hidden.
     auto changesHeld = project.changes();
     const auto* changes = changesHeld.get();
     changesShown = changesHeld;
@@ -210,7 +210,7 @@ auto CodeWindow::draw(appshell::Shell& shell, CodeProject& project, CanvasState&
     }
     canvas.treemap.raiseRequested = false;
     panes.drawPane("Treemap", [&] {
-        treemapView.draw(model, canvas, ImGui::GetContentRegionAvail());
+        treemapView.draw(model, canvas, ImGui::GetContentRegionAvail(), marks != nullptr ? changesHeld : nullptr);
     });
     // The canvas and the treemap, drawn above, and the outline select: the flow pane and the drawer show what they selected.
     if (model != nullptr) {

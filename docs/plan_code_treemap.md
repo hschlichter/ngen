@@ -239,8 +239,7 @@ Headless, with `SDL_VIDEODRIVER=offscreen ./ngen-cli code --script=…`, records
 
 ## Deferred / follow-ups
 
-- **Change marks.** Against a base, tint the changed lines and dim the untouched tiles. This is first in line if the experiment is kept, because the
-  hunks are already lines (`FileDiff::hunks`).
+- **Change marks.** Landed on 2026-12-30, after the plan (below).
 - **Other measures.** Area or colour by fan-in, references or changes over time. When a question comes up that line count does not answer.
 - **References on the map.** The selection's users, as marked lines or drawn curves. When reading on the map shows the need.
 - **Other files.** Shaders, `build.cpp`, documentation. When the graph gets them as nodes.
@@ -273,3 +272,11 @@ Differences from the plan:
 - The view stays on its line when the map is laid out anew (`keepTreemapPlace`). The plan did not have it.
 - `MinimapDesc::shown` is new in the widgets: no minimap while the whole map is in view.
 - The open question about `src/build/ir/xxhash.h` fell away. No target compiles `src/build/`, so the graph, and the map with it, does not have it.
+
+Changed after the first version was used, on 2026-12-30:
+
+- **The code shows earlier.** Line bars start at rows of 0.7 pixels (they started at 2) and text at 5 (it started at 9). From 2 pixels a line is a
+  bar per word.
+- **The headings are tight.** The strip is 54 units high, not 900, and the gap around a tile 12, not 24. Zoomed out, a group's name is drawn over its
+  corner.
+- **Changes against a base are marked** (`treemapchanges.*`): the changed lines, the counts, the untouched dimmed.

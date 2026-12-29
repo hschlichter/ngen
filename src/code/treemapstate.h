@@ -18,10 +18,10 @@ enum class TreemapDetail : uint8_t {
 };
 
 inline auto treemapDetailFor(float rowPixels) -> TreemapDetail {
-    if (rowPixels < 2.0f) {
+    if (rowPixels < 0.7f) {
         return TreemapDetail::Tiles;
     }
-    if (rowPixels < 9.0f) {
+    if (rowPixels < 5.0f) {
         return TreemapDetail::Lines;
     }
     return TreemapDetail::Text;
@@ -65,6 +65,11 @@ struct TreemapState {
     uint32_t bandsDrawn = 0;
     uint32_t linesAsBars = 0;
     uint32_t linesAsText = 0;
+    // Against a base with its marks shown: the changed tiles and the hunks on the map, and the hunks drawn.
+    bool marked = false;
+    uint32_t tilesChanged = 0;
+    uint32_t hunks = 0;
+    uint32_t hunksDrawn = 0;
     double drawMs = 0.0;
     uint64_t frame = 0;
 

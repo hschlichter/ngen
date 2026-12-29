@@ -8,6 +8,7 @@
 #include "log.h"
 #include "rpcregistry.h"
 #include "selectionhistory.h"
+#include "treemapchanges.h"
 
 #include <nlohmann/json.hpp>
 
@@ -670,7 +671,8 @@ auto treemapLayoutJson(const CodeModel& model, bool vendored) -> Json {
 }
 
 // What is at a world point of the treemap: the innermost node, and in a tile the path and line (0: the path's heading).
-auto treemapPointJson(const CodeModel& model, const TreemapLayout& layout, float x, float y) -> Json {
+// Against a base, what the change did to the line.
+auto treemapPointJson(const CodeModel& model, const TreemapLayout& layout, float x, float y, const ChangeSet* changes) -> Json {
     auto point = pointAt(layout, x, y);
     Json out{{"node", point.node != rootNode ? briefJson(model.graph, point.node) : Json(nullptr)}};
     if (point.tile != nullptr) {
@@ -680,12 +682,18 @@ auto treemapPointJson(const CodeModel& model, const TreemapLayout& layout, float
         if (auto line = lineAt(*point.tile, *point.row); line.path != nullptr) {
             out["path"] = line.path->path;
             out["line"] = line.line;
+            if (changes != nullptr) {
+                auto change = lineChangeOf(*changes, line.path->path, line.line);
+                out["change"] = change != Change::None ? Json(changeName(change)) : Json(nullptr);
+            }
         }
     }
     return out;
 }
 
-auto treemapJson(const CodeModel* model, const CanvasState& canvas) -> Json {
+auto treemapJson(const CodeProject& project, const CanvasState& canvas) -> Json {
+    const auto* model = project.model().get();
+    auto changes = project.changes();
     const auto& state = canvas.treemap;
     const auto& camera = state.camera;
     Json out{
@@ -696,6 +704,7 @@ auto treemapJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         {"viewport", Json::array({state.viewportWidth, state.viewportHeight})},
         {"vendored", state.vendored},
         {"drawn", Json{{"tiles", state.tilesDrawn}, {"by_detail", Json{{"tiles", state.tilesByDetail[0]}, {"lines", state.tilesByDetail[1]}, {"text", state.tilesByDetail[2]}}}, {"bands", state.bandsDrawn}, {"lines_as_bars", state.linesAsBars}, {"lines_as_text", state.linesAsText}}},
+        {"changes", Json{{"marked", state.marked}, {"tiles", state.tilesChanged}, {"hunks", state.hunks}, {"hunks_drawn", state.hunksDrawn}}},
         {"draw_ms", state.drawMs},
         {"frame", state.frame},
     };
@@ -704,7 +713,7 @@ auto treemapJson(const CodeModel* model, const CanvasState& canvas) -> Json {
         float rowPixels = layout.rules.lineHeight * layout.medianTextScale * camera.zoom;
         out["detail"] = treemapDetailName(treemapDetailFor(rowPixels));
         out["row_pixels"] = round3(rowPixels);
-        out["middle"] = treemapPointJson(*model, layout, camera.centreX, camera.centreY);
+        out["middle"] = treemapPointJson(*model, layout, camera.centreX, camera.centreY, changes.get());
         out["layout"] = Json{{"groups", layout.groups.size()}, {"tiles", layout.tiles.size()}, {"rows", layout.rows}, {"bands", layout.bands}, {"text_scale", round3(layout.medianTextScale)}, {"world", Json::array({round1(layout.worldWidth), round1(layout.worldHeight)})}};
     }
     return out;
@@ -1350,7 +1359,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         return canvasJson(context->project->model().get(), *context->canvas);
     };
     (*producers)["code.treemap"] = [context] {
-        return treemapJson(context->project->model().get(), *context->canvas);
+        return treemapJson(*context->project, *context->canvas);
     };
     (*producers)["code.selection"] = [context] {
         return selectionJson(context->project->model().get(), *context->canvas, context->project->changes().get());
@@ -1580,7 +1589,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             state.camera.centreX = params.value("x", state.camera.centreX);
             state.camera.centreY = params.value("y", state.camera.centreY);
             state.camera.zoom = std::clamp(params.value("zoom", state.camera.zoom), state.camera.minZoom, state.camera.maxZoom);
-            responder.respond(treemapJson(context->project->model().get(), *context->canvas));
+            responder.respond(treemapJson(*context->project, *context->canvas));
         });
     registry.add(
         {
@@ -1635,11 +1644,11 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             .name = "code.treemap.at",
             .summary = "What is at a world point of the treemap",
             .params = {requiredField("x", RpcType::Float, "world x"), requiredField("y", RpcType::Float, "world y")},
-            .result = "{node, file, path, line}; line 0 is the path's heading",
+            .result = "{node, file, path, line, change}; line 0 is the path's heading; change is there against a base",
         },
         [context](const rpc::Json& params, RpcResponder responder) {
             if (const auto* model = requireModel(*context, responder)) {
-                responder.respond(treemapPointJson(*model, treemapOf(*model, context->canvas->treemap.vendored), params["x"].get<float>(), params["y"].get<float>()));
+                responder.respond(treemapPointJson(*model, treemapOf(*model, context->canvas->treemap.vendored), params["x"].get<float>(), params["y"].get<float>(), context->project->changes().get()));
             }
         });
     registry.add(
@@ -1652,7 +1661,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         [context](const rpc::Json& params, RpcResponder responder) {
             const auto* model = context->project->model().get();
             showTreemapVendored(model, context->canvas->treemap, params["show"].get<bool>());
-            responder.respond(treemapJson(model, *context->canvas));
+            responder.respond(treemapJson(*context->project, *context->canvas));
         });
     registry.add(
         {

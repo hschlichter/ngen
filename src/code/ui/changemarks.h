@@ -21,5 +21,5 @@ auto changeMark(Change change) -> void;
 auto struckText(const ImVec4& color, std::string_view text) -> void;
 // The change's line counts as "+N −M" in their colours, on the same line as the item before.
 auto lineCounts(uint32_t added, uint32_t removed) -> void;
-// The changes the canvas, the flow pane and the inspector mark: the project's when the marks are shown, else null.
+// The changes the canvas, the treemap, the flow pane and the inspector mark: the project's when the marks are shown, else null.
 auto shownChanges(const ChangeSet* changes, bool show) -> const ChangeSet*;
