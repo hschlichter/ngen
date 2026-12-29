@@ -1,4 +1,5 @@
 #include "assetswindow.h"
+#include "viewscene.h"
 #include "uistyle.h"
 
 #include "uiformat.h"
@@ -86,6 +87,40 @@ auto compare(const AssetLogEntry& a, const AssetLogEntry& b, int column, const s
             return order(a.requests, b.requests);
         default:
             return a.id.compare(b.id);
+    }
+}
+
+auto showMaterialValue(const PackMaterialValue& field) -> void {
+    std::string value;
+    for (auto number : field.value.numbers) {
+        value += std::format("{}{:g}", value.empty() ? "" : ", ", number);
+    }
+    for (const auto& item : field.value.strings) {
+        value += value.empty() ? item : ", " + item;
+    }
+    if (!field.interfaceInput.empty()) {
+        value += " from inputs:" + field.interfaceInput;
+    }
+    ImGui::TextWrapped("%s (%s): %s", field.name.c_str(), field.value.typeName.c_str(), value.c_str());
+}
+
+auto showMaterial(const MaterialPack& pack) -> void {
+    ImGui::SeparatorText("Material inputs before instance overrides");
+    for (const auto& input : pack.inputs) {
+        ImGui::TextDisabled("%s", materialInputState(pack, input));
+        ImGui::SameLine();
+        showMaterialValue(input.source);
+        ImGui::Indent();
+        if (!input.output.empty()) {
+            ImGui::Text("Output: %s, channel: %s", input.output.c_str(), input.channel.c_str());
+        }
+        for (const auto& parameter : input.parameters) {
+            showMaterialValue(parameter);
+        }
+        if (!input.diagnostic.empty()) {
+            ImGui::TextWrapped("%s", input.diagnostic.c_str());
+        }
+        ImGui::Unindent();
     }
 }
 
@@ -284,6 +319,12 @@ auto drawAssetsWindow(bool& show, const std::vector<AssetLogEntry>& log, AssetsW
                     }
                     if (ImGui::MenuItem(std::format("Frame all ({} prims)", prims).c_str(), nullptr, false, prims > 0)) {
                         state.goToRequested = AssetsWindowState::GoTo{.id = entry.id, .all = true};
+                    }
+                    if (auto pack = state.material ? state.material(entry.id) : nullptr) {
+                        if (ImGui::BeginMenu("Material inputs")) {
+                            showMaterial(*pack);
+                            ImGui::EndMenu();
+                        }
                     }
                     ImGui::Separator();
                     if (ImGui::MenuItem(std::format("Repack {} selected", state.selected.size()).c_str())) {

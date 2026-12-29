@@ -243,7 +243,12 @@ struct SceneEnvironment {
     uint32_t domesIgnored = 0;               // dome lights after it, or that can't be a sky (DomeLightIgnored)
 };
 
+using SceneMaterialPacks = std::map<std::string, std::shared_ptr<const MaterialPack>>;
+
+auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input) -> const char*;
+
 struct SceneSnapshot {
+    std::shared_ptr<const SceneMaterialPacks> materials = std::make_shared<SceneMaterialPacks>();
     std::string id;
     uint64_t revision = 0;
     std::shared_ptr<const PlacedScene> placedScene = std::make_shared<PlacedScene>();
@@ -606,7 +611,8 @@ private:
     // Packed assets as they arrived, by asset id; a failed one is absent and listed in `failedAssets`. Hashes, to keep a library entry
     // whose asset arrives again unchanged.
     std::unordered_map<std::string, MeshPack> meshPacks;
-    std::unordered_map<std::string, MaterialPack> materialPacks;
+    SceneMaterialPacks materialPacks;
+    std::shared_ptr<const SceneMaterialPacks> publishedMaterials;
     std::unordered_map<std::string, std::shared_ptr<const TextureDesc>> texturePacks;
     std::unordered_map<std::string, std::string> packHashes;
     std::set<std::string> failedAssets;

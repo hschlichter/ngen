@@ -10,6 +10,8 @@ def Scope "Library"
     def Material "Tile"
     {
         asset inputs:diffuseTexture = @./textures/red.png@
+        float2 inputs:uvScale = (1, 1)
+        float4 inputs:tint = (1, 1, 1, 1)
         token outputs:surface.connect = </Library/Tile/Surface.outputs:surface>
 
         def Shader "Surface"
@@ -23,8 +25,18 @@ def Scope "Library"
         {
             uniform token info:id = "UsdUVTexture"
             asset inputs:file.connect = </Library/Tile.inputs:diffuseTexture>
-            float2 inputs:st.connect = </Library/Tile/StReader.outputs:result>
+            float4 inputs:scale.connect = </Library/Tile.inputs:tint>
+            float2 inputs:st.connect = </Library/Tile/Transform.outputs:result>
             color3f outputs:rgb
+        }
+
+        def Shader "Transform"
+        {
+            uniform token info:id = "UsdTransform2d"
+            float2 inputs:in.connect = </Library/Tile/StReader.outputs:result>
+            float2 inputs:scale.connect = </Library/Tile.inputs:uvScale>
+            float inputs:rotation = 0
+            float2 outputs:result
         }
 
         def Shader "StReader"

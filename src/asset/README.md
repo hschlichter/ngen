@@ -142,9 +142,17 @@ editing one file of a scene repacks that file only.
   submesh per `GeomSubset` plus one for the rest, display colour and bounds, and meshlets (`pack/meshletbuild.cpp`, meshoptimizer: at most 64
   vertices and 124 triangles, never mixing materials, with a bounding sphere and a normal cone; `src/renderer/README.md`, "Meshlets").
   Deterministic: a repack gives the same bytes.
-- **A material pack per `def Material` that authors its network**: `UsdPreviewSurface` diffuse colour, constant or from a `UsdUVTexture`, and
-  cutout opacity when `opacityThreshold > 0`. Translucency packs opaque, with a warning. A texture connected to the material's own input names
-  that input, so where the material is used sets it.
+- **A material pack per `def Material` that authors its network.** Each surface input keeps its name, USD type, authored value, and any material
+  interface connection. An absent input has no entry. An explicit zero stays zero.
+
+  For a `UsdUVTexture`, the pack keeps the source output and effective channel separately. A scalar input connected to `outputs:rgb` uses red.
+  The input diagnostic reports that conversion.
+
+  Texture parameters include the file, colour space, wrap modes, fallback, scale, bias, one `UsdTransform2d`, and the primvar name when present.
+  The `transform:` prefix distinguishes transform parameters from texture parameters. The packer follows node graph outputs.
+
+  `ngen-packdump` shows these fields under `inputs`. `ngen-pack` follows each distinct texture dependency.
+  The view still requests only colour and cutout images for rendering.
 
 Meshes and materials are read through a stage of the file alone, with references to other files removed, so composition inside the file still
 applies. What the engine doesn't support is reported, not packed: a warning per prim (inherits, specializes, relocates, layer offsets, collection

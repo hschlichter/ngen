@@ -6,6 +6,7 @@
 #include "assetid.h"
 #include "camera.h"
 #include "log.h"
+#include "materialjson.h"
 #include "renderthread.h"
 #include "renderworld.h"
 #include "viewpicking.h"
@@ -387,6 +388,20 @@ auto variantsRecord(const ViewContext& view) -> Json {
     return {{"count", prims.size()}, {"sets", sets}, {"prims", prims}};
 }
 
+auto describeMaterial(const ViewScene& scene, const std::string& id, const MaterialPack& pack) -> Json {
+    auto out = materialPackJson<Json>(pack);
+    out["asset"] = id;
+    auto prims = Json::array();
+    for (auto index : scene.primsUsing(id)) {
+        prims.push_back(scene.primPath(index));
+    }
+    out["prims"] = std::move(prims);
+    for (const auto& input : pack.inputs) {
+        out["inputs"][input.source.name]["state"] = materialInputState(pack, input);
+    }
+    return out;
+}
+
 auto assetsRecord(const ViewContext& view) -> Json {
     auto stats = view.assets.stats();
     auto assets = Json::array();
@@ -681,6 +696,35 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     console.add("repack", "view.repack", parseRepack);
     console.add("goto-asset", "view.gotoAsset", parseGoToAsset);
     console.add("assets-of", "view.assetsOf", parsePrim);
+    registry.add(
+        {
+            .name = "view.material.get",
+            .summary = "Inspect the authored inputs of a material pack in the scene.",
+            .params = {requiredField("asset", RpcType::String, "Material asset id")},
+            .result = "{asset, kind, prims, inputs}",
+        },
+        [&view](const Json& params, RpcResponder responder) {
+            auto id = params["asset"].get<std::string>();
+            const auto& packs = *view.scene.snapshot().materials;
+            auto found = packs.find(id);
+            if (found == packs.end()) {
+                responder.fail(rpc::appError, std::format("No material pack for {}", id));
+                return;
+            }
+            responder.respond(describeMaterial(view.scene, id, *found->second));
+        });
+    console.add("material", "view.material.get", [](const std::string& args) -> std::expected<Json, std::string> {
+        return Json{{"asset", args}};
+    });
+    records.add("materials", "Material packs, their authored inputs and the prims that use them", [&view](RpcResponder responder) {
+        auto materials = Json::array();
+        for (const auto& [id, pack] : *view.scene.snapshot().materials) {
+            if (view.scene.primCountUsing(id) > 0) {
+                materials.push_back(describeMaterial(view.scene, id, *pack));
+            }
+        }
+        responder.respond({{"count", materials.size()}, {"materials", std::move(materials)}});
+    });
     console.add("wait-ready", "view.waitReady", ConsoleCommands::none);
     console.add("scene-open", "view.scene.open", parseSceneOpen);
     console.add("scene-close", "view.scene.close", ConsoleCommands::none);

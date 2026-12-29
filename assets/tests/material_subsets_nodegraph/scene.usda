@@ -5,7 +5,7 @@
     right face is in no subset, so takes the mesh's own binding, Blue. From /Cameras/Front: red, checker, blue. A correct run: the render record's
     draws name /World/Strip three times, one per submesh, each with its own material (scene.instances 4 with the ground, scene.materials 4,
     scene.materialsWithTexture 1, the checker 32x32 with 6 mips, R8G8B8A8_SRGB); ngen-usdcheck and ngen-worldcheck print the same; no warning or error
-    is logged."""
+    is logged. The Wrapped material reads RGB for colour and R for roughness through the node graph."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"
@@ -99,12 +99,14 @@ def Xform "World"
             {
                 uniform token info:id = "UsdPreviewSurface"
                 color3f inputs:diffuseColor.connect = </World/Looks/Wrapped/Graph.outputs:color>
+                float inputs:roughness.connect = </World/Looks/Wrapped/Graph.outputs:roughness>
                 token outputs:surface
             }
 
             def NodeGraph "Graph"
             {
                 color3f outputs:color.connect = </World/Looks/Wrapped/Graph/Texture.outputs:rgb>
+                float outputs:roughness.connect = </World/Looks/Wrapped/Graph/Texture.outputs:r>
 
                 def Shader "StReader"
                 {
@@ -119,6 +121,7 @@ def Xform "World"
                     asset inputs:file = @./textures/checker.png@
                     float2 inputs:st.connect = </World/Looks/Wrapped/Graph/StReader.outputs:result>
                     color3f outputs:rgb
+                    float outputs:r
                 }
             }
         }

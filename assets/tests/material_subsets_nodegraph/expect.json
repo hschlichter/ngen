@@ -13,6 +13,17 @@
                 "textures[width=32].format": {"eq": ["R8G8B8A8_SRGB"]}
             }
         },
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_subsets_nodegraph/scene.usda#/World/Looks/Wrapped"},
+            "expect": {
+                "prims": {"contains": "/World/Strip"},
+                "inputs.diffuseColor.channel": {"eq": "rgb"},
+                "inputs.roughness.output": {"eq": "r"},
+                "inputs.roughness.channel": {"eq": "r"},
+                "inputs.roughness.diagnostic": {"absent": true}
+            }
+        },
         {"screenshot": "front"}
     ]
 }

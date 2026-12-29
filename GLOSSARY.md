@@ -163,7 +163,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Job** — one run of a packer for one source file; one job per file at a time, shared by every request for any of its ids.
 - **Job key** — a rule's name, version, parameters and packer name; part of the up-to-date check.
 - **Layer pack** — one USD file's own opinions, as written (no composition), in the scene pack format. The asset whose id is the file.
-- **Material pack** — a `def Material`'s `UsdPreviewSurface` network flattened: base colour (constant or texture), cutout opacity.
+- **Material pack** — the authored inputs of a `UsdPreviewSurface`, including constants, texture parameters, and interface connections.
+- **Packed, not shaded** — an input that the pack stores but the renderer does not use. The `materials` record calls this state `packed`.
 - **Mesh pack** — a prim's geometry: welded vertices, 32-bit indices, submeshes per `GeomSubset`, meshlets, bounds.
 - **Pack** (verb) — turn a source file into its engine-ready form; the process inside the asset system. **Pack** (noun) — a packed file,
   usually a scene pack (layer, mesh or material pack). Other engines call the process *cooking*, and mean by a pack an archive of many assets

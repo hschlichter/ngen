@@ -7,6 +7,7 @@
 // prints whole. Exit codes: 0 every pack printed, 1 one couldn't be read or fetched, 3 usage.
 
 #include "assetclient.h"
+#include "materialjson.h"
 #include "profile.h"
 #include "scenepack.h"
 
@@ -190,29 +191,6 @@ auto meshJson(const MeshPack& pack, bool vertices) -> Json {
     return out;
 }
 
-auto materialJson(const MaterialPack& pack) -> Json {
-    Json out;
-    out["kind"] = "material";
-    if (pack.hasBaseColor) {
-        out["baseColor"] = pack.baseColor;
-    }
-    out["baseColorTexture"] = pack.baseColorTexture;
-    if (!pack.baseColorTextureInput.empty()) {
-        out["baseColorTextureInput"] = pack.baseColorTextureInput;
-    }
-    if (pack.opacityThreshold > 0.0f) {
-        if (!pack.opacityTextureInput.empty()) {
-            out["opacityTextureInput"] = pack.opacityTextureInput;
-        }
-        out["opacity"] = pack.opacity;
-        out["opacityTexture"] = pack.opacityTexture;
-        out["opacityChannel"] = pack.opacityChannel;
-        out["opacityRaw"] = pack.opacityRaw;
-        out["opacityThreshold"] = pack.opacityThreshold;
-    }
-    return out;
-}
-
 // One pack's JSON, or an error.
 auto packJson(std::span<const std::byte> bytes, bool vertices) -> std::expected<Json, std::string> {
     auto kind = scenePackKind(bytes);
@@ -237,7 +215,7 @@ auto packJson(std::span<const std::byte> bytes, bool vertices) -> std::expected<
     if (!pack) {
         return std::unexpected(pack.error());
     }
-    return materialJson(*pack);
+    return materialPackJson<Json>(*pack);
 }
 
 auto readFile(const std::string& path) -> std::optional<std::vector<std::byte>> {

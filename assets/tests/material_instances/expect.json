@@ -9,6 +9,20 @@
                 "textures[width=32].mips": {"eq": [6, 6, 6]}
             }
         },
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_instances/library.usda#/Library/Tile"},
+            "expect": {
+                "inputs.diffuseColor.parameters.file.interface": {"eq": "diffuseTexture"},
+                "inputs.diffuseColor.parameters.file.value": {"eq": "assets/tests/material_instances/textures/red.png"},
+                "inputs.diffuseColor.parameters.scale.interface": {"eq": "tint"},
+                "inputs.diffuseColor.parameters.scale.value": {"eq": [1, 1, 1, 1]},
+                "inputs.diffuseColor.parameters.transform:scale.interface": {"eq": "uvScale"},
+                "inputs.diffuseColor.parameters.transform:scale.value": {"eq": [1, 1]},
+                "inputs.diffuseColor.parameters.transform:rotation.value": {"eq": 0},
+                "inputs.diffuseColor.parameters.varname.value": {"eq": "st"}
+            }
+        },
         {"screenshot": "front"}
     ]
 }

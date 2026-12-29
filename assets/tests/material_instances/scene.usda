@@ -4,7 +4,9 @@
     reference Tile: Default sets nothing, Blue and BlueAgain set blue.png, Green green.png; each binds a tile. One pack used with different input
     values is one material instance per set of values, so BlueAgain is Blue's. From /Cameras/Front: red, blue, green, blue gradients. A correct run:
     the render record's scene.materials is 4 (the ground, red, blue, green) and materialsWithTexture 3, three 32x32 textures with 6 mips; its draws
-    give /World/BlueTile and /World/BlueAgainTile the same material; no warning or error is logged."""
+    give /World/BlueTile and /World/BlueAgainTile the same material; no warning or error is logged.
+    The Tile pack names diffuseTexture, tint and uvScale as interface inputs. The tint and UV scale default to ones.
+    The transform has zero rotation and reads st."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"

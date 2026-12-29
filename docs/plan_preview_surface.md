@@ -1,27 +1,20 @@
 # UsdPreviewSurface read in full: texture transforms, scale and bias, every input packed
 
-**Status. Draft.** Decisions 1–3 locked 2026-11-22, each as recommended.
+**Status. In progress.** Decisions 1–3 locked 2026-11-22, each as recommended.
 
 ## Current state
 
-- **The packer reads three inputs.** `packMaterial` (`src/asset/pack/usd/usdpacker.cpp:823–880`) reads the surface shader's `diffuseColor`
-  (a constant, or the file of a `UsdUVTexture` it connects to), `opacity` and `opacityThreshold`. Everything else is dropped without a report.
-- **What it drops, which scenes author.**
-  - `UsdTransform2d` between the primvar reader and the texture: the texture tiles once per UV unit, whatever the transform says.
-  - `scale` and `bias` on `UsdUVTexture`: a tint or a remap is lost. A normal map's `scale (2,2,2,1)` and `bias (-1,-1,-1,0)` too.
-  - `varname` on `UsdPrimvarReader_float2`: the mesh pack takes the first of `st`, `st0`, `st1`, `UVMap` (`usdpacker.cpp:578–584`), whatever the
-    material reads.
-  - `wrapS`, `wrapT` and `fallback` on the texture; the sampler is global.
-  - `normal`, `roughness`, `metallic`, `occlusion`, `emissiveColor`, `specularColor`, `useSpecularWorkflow`, `clearcoat`,
-    `clearcoatRoughness`, `ior`, `displacement`.
-- **Where it shows.** Sponza (`assets/main_sponza/NewSponza_Main_USD_Zup_003.usda`) has 28 metallic workflow materials.
-  The packer ignores the normal, roughness, and metallic maps on 24 of them. The other four use constants for these inputs.
+**First delivery.** Scene pack format 6 and USD rule 12 store authored inputs. The pack uses a list of typed `PackMaterialValue` entries
+instead of the fixed fields in the original sketch. This preserves the difference between absent inputs, explicit zeros, and interface defaults.
 
-- **What exists to build on.** A material's own inputs compose per use: the World keys a material instance by its pack and its inputs' values
-  (`materialInstanceKey`, `src/world/README.md`), and a texture `file` connected to an input already resolves per instance
-  (`baseColorTextureInput`). `MaterialPack` is in `src/asset/pack/scenepacktypes.h:160`, the format at version 5 (`:12`). `GpuMaterial` is
-  16 bytes (`src/renderer/gpuscene.h:118`). Shading is Lambert diffuse with one directional light and the sky's irradiance
-  (`shaders/lighting.frag`). The G-buffer holds albedo and a vertex normal (`src/renderer/README.md`, "Passes").
+The `materials` record, `view.material.get`, the `material` console command, and the Assets window show the pack before instance overrides.
+The view still applies only the existing diffuse and cutout inputs. It does not request PBR textures for inspection.
+
+**Sponza.** A headless run of `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda` showed 28 material packs and 29 rendered textures.
+The roughness and metallic inputs each had 24 RGB connections that selected red. The log showed GPU buffer growth warnings but no validation errors.
+
+**Remaining work.** Check unsupported networks and missing UV sets, resolve overrides per instance, and apply texture parameters consistently across passes.
+Keep the existing Lambert lighting until [PBR shading](plan_pbr_shading.md).
 
 ## Scope
 
@@ -142,7 +135,7 @@ The `material_instances` test will vary tint and UV scale independently of the t
    diagnostic per material. Stop on a connection cycle and include the path in the diagnostic. Store diagnostics in the pack for cached loads.
 
    Sponza connects `outputs:rgb` to 24 scalar roughness and 24 scalar metallic inputs (`NewSponza_Main_USD_Zup_003.usda:9152–9157`).
-   The `material_pbr_unsupported` fixture connects `outputs:r` to roughness.
+   The `material_subsets_nodegraph` fixture connects `outputs:r` to roughness.
 
    Do not treat the RGB output code as a scalar channel index.
 
@@ -221,6 +214,7 @@ Prove each new comparison can fail with a wrong expected value, then restore the
 
 - In `material_pbr_unsupported/expect.json`, check the normal file, roughness channel R, metallic 1, and emission `(1, 0.5, 0.1)` by bound prim.
   The PBR inputs must report `packed`, not `shaded`. Neither data map needs a GPU slot yet.
+  The roughness fixture uses RGB to test the Sponza conversion. The node graph fixture tests an explicit R connection.
 - In `material_instances`, give two instances different tint and UV scale and repeat the first instance. Check two resolved keys for the three uses.
 - In `material_cutout`, check a known solid pixel and a hole through `view.pick` and `status.selected`, with and without the depth prepass.
   Reset the selection and the cvar. Keep the existing draw bucket checks.
@@ -240,10 +234,13 @@ Use Sponza for integration checks. Keep the small tests independent of the local
 3. **No regressions.** Before PBR shading, the Sponza `render` record must still show 29 textures. Compare screenshots from the same camera
    before and after the pack change. The colour and cutout images must remain byte-identical.
 
+### RGB into a scalar
+
+**Locked.** Read R when a scalar input uses `outputs:rgb`. Report the conversion in the material pack and the view.
+Strict rejection loses maps on 24 Sponza materials. ImageMagick reported grayscale for all 47 distinct images across 48 connections.
+
 ## Open questions
 
-- **RGB into a scalar.** I recommend R for compatibility with grayscale exports, with a diagnostic that names the conversion.
-  Strict rejection exposes an invalid connection but loses the maps on 24 Sponza materials. Check one exported map and its Storm result first.
 - **A mesh bound in another layer.** The packer cannot select an unknown UV set after packing. I recommend a named fallback and a diagnostic
   rather than silently sampling the wrong set. Packing multiple UV streams costs more memory and needs a separate design.
 

@@ -240,6 +240,11 @@ read-only otherwise: the editor authors them in USD. The `sessionopinions` recor
 Scene → Assets (`window assets`, Ctrl+A) lists every asset the view requested (`AssetClient::log()`): state, packed or cached, size, and times
 (Total, Server, and the Rest: queue and streaming).
 
+- **Material inputs** in the context menu of a material row shows the authored values before instance overrides.
+  The scene thread publishes immutable material packs with the scene snapshot. The `materials` record lists packs in use and their prim paths.
+
+  `view.material.get {asset}` and `material <asset>` inspect one pack by asset id. A `shaded` input feeds colour or cutout opacity.
+  A `packed` input is available for inspection but does not affect lighting. An `unsupported` connection includes a diagnostic.
 - **Go to** (double click, `goto-asset`, `view.gotoAsset`) frames the prims using the asset, nearest first (`ViewScene::primsUsing`).
 - **Selected prim's assets** (`assets-of`, `view.assetsOf`) selects every asset the selection uses (`ViewScene::assetsUnder`).
 - **Repack** (`repack`, `view.repack`) has the server repack the selection or the scene, and the view fetches and rebuilds.
@@ -326,7 +331,7 @@ readback or a ready scene waits and is given frames later.
 | File | Methods | Console commands | Records |
 |---|---|---|---|
 | `cameracommands.cpp` | `view.camera.set/get/orbit/list/use/fly/fly.stop/frame` | `camera`, `camera-frame`, `camera-use`, `camera-orbit`, `camera-follow`, `fly`, `fly-stop` | `cameras` |
-| `scenecommands.cpp` | `view.scene.open/close`, `view.select/transform/translate/pick/purposes/waitReady/repack/gotoAsset/assetsOf/quit` | `scene-open`, `scene-close`, `select`, `translate`, `pick`, `purposes`, `repack`, `goto-asset`, `assets-of`, `wait-ready`, `quit` | `status`, `scene`, `scenethread`, `gpuscene`, `instancers`, `variants`, `payloads`, `assets` |
+| `scenecommands.cpp` | `view.material.get`, `view.scene.open/close`, `view.select/transform/translate/pick/purposes/waitReady/repack/gotoAsset/assetsOf/quit` | `material`, `scene-open`, `scene-close`, `select`, `translate`, `pick`, `purposes`, `repack`, `goto-asset`, `assets-of`, `wait-ready`, `quit` | `status`, `scene`, `scenethread`, `gpuscene`, `instancers`, `variants`, `payloads`, `assets`, `materials` |
 | `hierarchycommands.cpp` | `view.prims.get/children`, `view.variant.set/reset`, `view.payload.load/unload/reset/policy` | `prim`, `prims`, `variant`, `variant-reset`, `load`, `unload`, `load-reset`, `load-policy` | `sessionopinions` |
 | `lodcommands.cpp` | `view.lod.set/reset/heuristic/tuning`, `view.lodgroups`, `view.streaming.reset` | `lod`, `lod-*`, `streaming-reset` | `lod`, `streaming`, `lodgroups` |
 | `cvarcommands.cpp` | `cvar.get/set/reset` | `cvar`, `cvar-reset` and the short forms | `config` |

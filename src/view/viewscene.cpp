@@ -549,6 +549,7 @@ auto ViewScene::applyOpen(const std::string& sceneId) -> void {
     requestedPacks.clear();
     meshPacks.clear();
     materialPacks.clear();
+    publishedMaterials.reset();
     texturePacks.clear();
     packHashes.clear();
     failedAssets.clear();
@@ -720,7 +721,8 @@ auto ViewScene::receive(const std::string& assetId) -> void {
         }
     } else if (packKind && *packKind == ScenePackKind::Material) {
         if (auto material = readMaterialPack(asset->bytes)) {
-            materialPacks[assetId] = std::move(*material);
+            materialPacks[assetId] = std::make_shared<MaterialPack>(std::move(*material));
+            publishedMaterials.reset();
             resetPlacements = resetPlacements || (refreshed && !unchanged);
         } else {
             failedAssets.insert(assetId);
@@ -1443,6 +1445,10 @@ auto ViewScene::publish() -> void {
         PROFILE_ZONE_VALUE(ids.size());
     }
     snapshot->assetIds = assetIdList;
+    if (!publishedMaterials) {
+        publishedMaterials = std::make_shared<SceneMaterialPacks>(materialPacks);
+    }
+    snapshot->materials = publishedMaterials;
     if (composer) {
         PROFILE_ZONE_DETAIL("ShareWorldState", Scene);
         const auto& world = composer->world();
@@ -1662,6 +1668,17 @@ auto ViewScene::mesh(const std::string& meshAsset) -> MeshHandle {
 // fill the renderer's texture slots with 1x1 textures of the same few colours). A bound material that authors neither a texture nor a
 // colour takes the display colour of the first mesh that asks for it in a pass, as it always has. The entry is kept while its
 // content is the same; content that changed (a repacked material or texture) makes a new entry.
+auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input) -> const char* {
+    if (!input.diagnostic.empty() && input.output.empty()) {
+        return "unsupported";
+    }
+    const auto& name = input.source.name;
+    if (name == "diffuseColor" || name == "opacityThreshold" || (name == "opacity" && pack.scalar("opacityThreshold", 0.0f) > 0.0f)) {
+        return "shaded";
+    }
+    return "packed";
+}
+
 auto ViewScene::resolveMaterial(const std::string& key) const -> ResolvedMaterial {
     ResolvedMaterial resolved;
     auto use = parseMaterialInstanceKey(key);
@@ -1670,17 +1687,24 @@ auto ViewScene::resolveMaterial(const std::string& key) const -> ResolvedMateria
     if (pack == materialPacks.end()) {
         return resolved;
     }
-    resolved.pack = &pack->second;
-    auto textureOf = [&use](const std::string& fallback, const std::string& input) {
-        if (!input.empty()) {
-            if (auto value = use.input(input)) {
+    resolved.pack = pack->second.get();
+    auto textureOf = [&](const char* name) -> std::string {
+        auto input = resolved.pack->input(name);
+        auto file = input ? input->parameter("file") : nullptr;
+        if (!file) {
+            return {};
+        }
+        if (!file->interfaceInput.empty()) {
+            if (auto value = use.input(file->interfaceInput)) {
                 return *value;
             }
         }
-        return fallback;
+        return file->value.strings.empty() ? std::string() : file->value.strings.front();
     };
-    resolved.baseColorTexture = textureOf(pack->second.baseColorTexture, pack->second.baseColorTextureInput);
-    resolved.opacityTexture = textureOf(pack->second.opacityTexture, pack->second.opacityTextureInput);
+    resolved.baseColorTexture = textureOf("diffuseColor");
+    if (resolved.pack->scalar("opacityThreshold", 0.0f) > 0.0f) {
+        resolved.opacityTexture = textureOf("opacity");
+    }
     return resolved;
 }
 
@@ -1697,15 +1721,20 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
     if (auto resolved = resolveMaterial(materialAsset); resolved.pack != nullptr) {
         const auto& material = *resolved.pack;
         desc.baseColorTexture = resolved.baseColorTexture.empty() ? TextureHandle{} : texture(resolved.baseColorTexture);
-        if (!desc.baseColorTexture && material.hasBaseColor) {
-            const auto& c = material.baseColor;
+        auto diffuse = material.input("diffuseColor");
+        if (!desc.baseColorTexture && diffuse && diffuse->source.value.numbers.size() == 3) {
+            const auto& c = diffuse->source.value.numbers;
             desc.baseColorFactor = glm::vec4(c[0], c[1], c[2], 1.0f);
         }
-        if (material.opacityThreshold > 0.0f) {
-            desc.opacityThreshold = material.opacityThreshold;
-            desc.opacity = material.opacity;
-            desc.opacityChannel = material.opacityChannel;
-            desc.opacityRaw = material.opacityRaw;
+        desc.opacityThreshold = material.scalar("opacityThreshold", 0.0f);
+        if (desc.opacityThreshold > 0.0f) {
+            desc.opacity = material.scalar("opacity", 1.0f);
+            if (auto opacity = material.input("opacity")) {
+                const auto& channel = opacity->channel;
+                desc.opacityChannel = channel == "g" ? 1 : (channel == "b" ? 2 : (channel == "a" ? 3 : 0));
+                auto space = opacity->parameter("sourceColorSpace");
+                desc.opacityRaw = space && !space->value.strings.empty() && space->value.strings.front() == "raw";
+            }
             if (!resolved.opacityTexture.empty() && resolved.opacityTexture == resolved.baseColorTexture && desc.baseColorTexture) {
                 desc.opacityFromBaseColor = true;
             } else if (!resolved.opacityTexture.empty()) {
