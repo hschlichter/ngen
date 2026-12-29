@@ -723,6 +723,15 @@ auto ViewScene::receive(const std::string& assetId) -> void {
         }
     } else if (packKind && *packKind == ScenePackKind::Material) {
         if (auto material = readMaterialPack(asset->bytes)) {
+            if (!unchanged) {
+                for (const auto& input : material->inputs) {
+                    if (!input.diagnostic.empty()) {
+                        LOG_WARNING("Scene", "MaterialInputUnsupported", assetId)
+                            .text(std::format("{} inputs:{}: {}", assetId, input.source.name, input.diagnostic))
+                            .field("input", input.source.name);
+                    }
+                }
+            }
             materialPacks[assetId] = std::make_shared<MaterialPack>(std::move(*material));
             publishedMaterials.reset();
             resetPlacements = resetPlacements || (refreshed && !unchanged);
@@ -1667,7 +1676,7 @@ auto ViewScene::mesh(const std::string& meshAsset) -> MeshHandle {
 }
 
 auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input) -> const char* {
-    if (!input.diagnostic.empty() && input.output.empty()) {
+    if (!input.diagnostic.empty()) {
         return "unsupported";
     }
     const auto& name = input.source.name;

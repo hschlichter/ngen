@@ -170,6 +170,13 @@ struct PackMaterialInput {
     std::vector<PackMaterialValue> parameters;
     std::string diagnostic;
 
+    auto message() const -> std::string {
+        if (output == "rgb" && channel == "r") {
+            return "The scalar input uses the red channel of outputs:rgb." + (diagnostic.empty() ? std::string{} : " " + diagnostic);
+        }
+        return diagnostic;
+    }
+
     auto parameter(const std::string& name) const -> const PackMaterialValue* {
         for (const auto& entry : parameters) {
             if (entry.name == name) {

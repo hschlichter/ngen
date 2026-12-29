@@ -19,6 +19,8 @@
             "expect": {
                 "prims": {"contains": "/World/Strip"},
                 "inputs.diffuseColor.channel": {"eq": "rgb"},
+                "inputs.diffuseColor.parameters.varname.value": {"eq": "detail"},
+                "instances[0].uvFallbacks": {"eq": []},
                 "inputs.roughness.output": {"eq": "r"},
                 "inputs.roughness.channel": {"eq": "r"},
                 "inputs.roughness.diagnostic": {"absent": true}

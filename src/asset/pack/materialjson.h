@@ -29,8 +29,8 @@ auto materialPackJson(const MaterialPack& pack) -> Json {
         for (const auto& field : input.parameters) {
             value["parameters"][field.name] = describe(field);
         }
-        if (!input.diagnostic.empty()) {
-            value["diagnostic"] = input.diagnostic;
+        if (auto message = input.message(); !message.empty()) {
+            value["diagnostic"] = message;
         }
         inputs[input.source.name] = std::move(value);
     }

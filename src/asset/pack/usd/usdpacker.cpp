@@ -551,7 +551,9 @@ auto shapeMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
     return true;
 }
 
-auto polygonMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
+using MaterialUvSets = std::map<UsdPrim, std::vector<std::string>>;
+
+auto polygonMesh(const UsdPrim& prim, MeshPack& mesh, const MaterialUvSets& materialUvSets) -> bool {
     UsdGeomMesh geomMesh(prim);
     if (!geomMesh) {
         return false;
@@ -583,7 +585,23 @@ auto polygonMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
         }
     }
     std::sort(mesh.uvSets.begin(), mesh.uvSets.end());
-    std::vector<std::string> candidates = {"st", "st0", "st1", "UVMap"};
+    auto subsets = UsdShadeMaterialBindingAPI(prim).GetMaterialBindSubsets();
+    std::vector<std::string> candidates;
+    auto addBoundSets = [&](const UsdPrim& target) {
+        auto material = UsdShadeMaterialBindingAPI(target).ComputeBoundMaterial();
+        if (material) {
+            if (auto it = materialUvSets.find(material.GetPrim()); it != materialUvSets.end()) {
+                candidates.insert(candidates.end(), it->second.begin(), it->second.end());
+            }
+        }
+    };
+    if (!materialUvSets.empty()) {
+        for (const auto& subset : subsets) {
+            addBoundSets(subset.GetPrim());
+        }
+        addBoundSets(prim);
+    }
+    candidates.insert(candidates.end(), {"st", "st0", "st1", "UVMap"});
     candidates.insert(candidates.end(), mesh.uvSets.begin(), mesh.uvSets.end());
     bool hasUv = false;
     for (const auto& name : candidates) {
@@ -697,7 +715,6 @@ auto polygonMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
             mesh.indices.push_back(faceStart[f] + j);
         }
     };
-    auto subsets = UsdShadeMaterialBindingAPI(prim).GetMaterialBindSubsets();
     std::vector<bool> assigned(faceCount.size(), false);
     for (const auto& subset : subsets) {
         VtArray<int> subsetFaces;
@@ -731,9 +748,9 @@ auto polygonMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
     return true;
 }
 
-auto packMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
+auto packMesh(const UsdPrim& prim, MeshPack& mesh, const MaterialUvSets& materialUvSets) -> bool {
     PROFILE_ZONE_DETAIL("PackMesh", Assets);
-    if (!shapeMesh(prim, mesh) && !polygonMesh(prim, mesh)) {
+    if (!shapeMesh(prim, mesh) && !polygonMesh(prim, mesh, materialUvSets)) {
         return false;
     }
     weldMesh(mesh);
@@ -757,13 +774,19 @@ auto packMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
 // ---- Material inputs and their texture networks.
 
 // The shader a connection ends at, through node graphs, and the name of the output it reads.
-auto resolveConnectedOutput(UsdShadeConnectableAPI source, TfToken sourceName) -> std::pair<UsdShadeShader, TfToken> {
-    for (int guard = 0; guard < 16 && source.GetPrim(); guard++) {
+auto resolveConnectedOutput(UsdShadeConnectableAPI source, TfToken sourceName, std::string& diagnostic) -> std::pair<UsdShadeShader, TfToken> {
+    std::set<SdfPath> visited;
+    while (source.GetPrim()) {
         if (source.GetPrim().IsA<UsdShadeShader>()) {
             return {UsdShadeShader(source.GetPrim()), sourceName};
         }
         auto output = source.GetOutput(sourceName);
         if (!output) {
+            break;
+        }
+        auto path = output.GetAttr().GetPath();
+        if (!visited.insert(path).second) {
+            diagnostic = std::format("Connection cycle at {}.", path.GetString());
             break;
         }
         UsdShadeConnectableAPI next;
@@ -786,15 +809,24 @@ auto shaderId(const UsdShadeShader& shader) -> std::string {
     return id.GetString();
 }
 
-auto materialValue(UsdShadeInput input, const UsdPrim& material, const std::string& fileId) -> PackMaterialValue {
+auto materialValue(UsdShadeInput input, const UsdPrim& material, const std::string& fileId, std::string& diagnostic) -> PackMaterialValue {
     PackMaterialValue result;
     result.name = input.GetBaseName().GetString();
     result.value.typeName = input.GetTypeName().GetAsToken().GetString();
-    for (int depth = 0; depth < 16; depth++) {
+    auto original = input;
+    std::set<SdfPath> visited;
+    for (;;) {
         UsdShadeConnectableAPI source;
         TfToken name;
         UsdShadeAttributeType type;
         if (!input.GetConnectedSource(&source, &name, &type) || type != UsdShadeAttributeType::Input) {
+            break;
+        }
+        auto path = input.GetAttr().GetPath();
+        if (!visited.insert(path).second) {
+            diagnostic = std::format("Connection cycle at {}.", path.GetString());
+            result.interfaceInput.clear();
+            input = original;
             break;
         }
         if (source.GetPrim() == material) {
@@ -814,28 +846,29 @@ auto materialValue(UsdShadeInput input, const UsdPrim& material, const std::stri
 
 auto packSurfaceInput(const UsdShadeInput& input, const UsdPrim& material, const std::string& fileId, LayerPack& layer) -> PackMaterialInput {
     PackMaterialInput result;
-    result.source = materialValue(input, material, fileId);
+    result.source = materialValue(input, material, fileId, result.diagnostic);
     UsdShadeConnectableAPI source;
     TfToken name;
     UsdShadeAttributeType type;
     if (!input.GetConnectedSource(&source, &name, &type) || type == UsdShadeAttributeType::Input) {
         return result;
     }
-    auto [texture, output] = resolveConnectedOutput(source, name);
+    auto [texture, output] = resolveConnectedOutput(source, name, result.diagnostic);
     if (!texture || shaderId(texture) != "UsdUVTexture") {
-        result.diagnostic = texture ? std::format("unsupported shader {}", shaderId(texture)) : "unresolved texture connection";
-        warn(layer, material.GetPath().GetString(), result.source.name + ": " + result.diagnostic);
+        if (result.diagnostic.empty()) {
+            result.diagnostic = texture ? std::format("Unsupported shader {} at {}.", shaderId(texture), texture.GetPath().GetString())
+                                        : std::format("Unresolved connection at {}.", input.GetAttr().GetPath().GetString());
+        }
         return result;
     }
     result.output = output.GetString();
     result.channel = result.output;
     if (result.output == "rgb" && result.source.value.typeName == "float") {
         result.channel = "r";
-        result.diagnostic = "The scalar input uses the red channel of outputs:rgb.";
     }
     auto parameter = [&](const UsdShadeShader& node, const char* field, const char* prefix) {
         if (auto attr = node.GetInput(TfToken(field))) {
-            auto value = materialValue(attr, material, fileId);
+            auto value = materialValue(attr, material, fileId, result.diagnostic);
             value.name = prefix + value.name;
             result.parameters.push_back(std::move(value));
         }
@@ -850,7 +883,7 @@ auto packSurfaceInput(const UsdShadeInput& input, const UsdPrim& material, const
     if (!st || !st.GetConnectedSource(&source, &name, &type)) {
         return result;
     }
-    auto node = resolveConnectedOutput(source, name).first;
+    auto node = resolveConnectedOutput(source, name, result.diagnostic).first;
     if (shaderId(node) == "UsdTransform2d") {
         for (auto field : {"scale", "rotation", "translation"}) {
             parameter(node, field, "transform:");
@@ -859,12 +892,16 @@ auto packSurfaceInput(const UsdShadeInput& input, const UsdPrim& material, const
         if (!in || !in.GetConnectedSource(&source, &name, &type)) {
             return result;
         }
-        node = resolveConnectedOutput(source, name).first;
+        node = resolveConnectedOutput(source, name, result.diagnostic).first;
     }
     if (shaderId(node) == "UsdPrimvarReader_float2") {
         parameter(node, "varname", "");
     } else {
-        warn(layer, material.GetPath().GetString(), std::format("{}: unsupported texture coordinates", result.source.name));
+        if (node) {
+            result.diagnostic = std::format("Unsupported coordinate shader {} at {}.", shaderId(node), node.GetPath().GetString());
+        } else if (result.diagnostic.empty()) {
+            result.diagnostic = std::format("Unresolved connection at {}.", st.GetAttr().GetPath().GetString());
+        }
     }
     return result;
 }
@@ -884,8 +921,12 @@ auto packMaterial(const UsdPrim& prim, const std::string& fileId, MaterialPack& 
     if (!surface || !surface.GetConnectedSource(&source, &sourceName, &sourceType)) {
         return false;
     }
-    auto shader = resolveConnectedOutput(source, sourceName).first;
+    std::string diagnostic;
+    auto shader = resolveConnectedOutput(source, sourceName, diagnostic).first;
     if (!shader) {
+        if (!diagnostic.empty()) {
+            warn(layer, prim.GetPath().GetString(), diagnostic);
+        }
         return false;
     }
     for (const auto& input : shader.GetInputs()) {
@@ -935,25 +976,41 @@ auto packUsdFile(const std::string& assetId, const std::string& sourcePath) -> U
         result.error = std::format("cannot compose {} on its own", sourcePath);
         return result;
     }
+    MaterialUvSets materialUvSets;
     for (const auto& prim : pack.prims) {
+        if (prim.materialAsset.empty()) {
+            continue;
+        }
         auto specPath = SdfPath(prim.path);
         auto stage = stages.stageFor(specPath);
-        auto composedPath = specPath.StripAllVariantSelections();
-        if (!prim.meshAsset.empty()) {
-            MeshPack mesh;
-            auto usdPrim = stage ? stage->GetPrimAtPath(composedPath) : UsdPrim();
-            if (usdPrim && packMesh(usdPrim, mesh)) {
-                result.meshes.emplace_back(prim.path, std::move(mesh));
-            } else {
-                warn(pack, prim.path, "defines no geometry the engine can draw");
+        auto usdPrim = stage ? stage->GetPrimAtPath(specPath.StripAllVariantSelections()) : UsdPrim();
+        MaterialPack material;
+        if (usdPrim && packMaterial(usdPrim, assetId, material, pack)) {
+            for (const auto& input : material.inputs) {
+                auto var = input.parameter("varname");
+                if (var && !var->value.strings.empty() && !var->value.strings.front().empty()) {
+                    auto& names = materialUvSets[usdPrim];
+                    const auto& name = var->value.strings.front();
+                    if (std::find(names.begin(), names.end(), name) == names.end()) {
+                        names.push_back(name);
+                    }
+                }
             }
+            result.materials.emplace_back(prim.path, std::move(material));
         }
-        if (!prim.materialAsset.empty()) {
-            MaterialPack material;
-            auto usdPrim = stage ? stage->GetPrimAtPath(composedPath) : UsdPrim();
-            if (usdPrim && packMaterial(usdPrim, assetId, material, pack)) {
-                result.materials.emplace_back(prim.path, std::move(material));
-            }
+    }
+    for (const auto& prim : pack.prims) {
+        if (prim.meshAsset.empty()) {
+            continue;
+        }
+        auto specPath = SdfPath(prim.path);
+        auto stage = stages.stageFor(specPath);
+        auto usdPrim = stage ? stage->GetPrimAtPath(specPath.StripAllVariantSelections()) : UsdPrim();
+        MeshPack mesh;
+        if (usdPrim && packMesh(usdPrim, mesh, materialUvSets)) {
+            result.meshes.emplace_back(prim.path, std::move(mesh));
+        } else {
+            warn(pack, prim.path, "defines no geometry the engine can draw");
         }
     }
     // A prim whose geometry or material didn't pack names no asset.

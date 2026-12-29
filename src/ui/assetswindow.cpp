@@ -116,8 +116,8 @@ auto showMaterial(const MaterialPack& pack) -> void {
         for (const auto& parameter : input.parameters) {
             showMaterialValue(parameter);
         }
-        if (!input.diagnostic.empty()) {
-            ImGui::TextWrapped("%s", input.diagnostic.c_str());
+        if (auto message = input.message(); !message.empty()) {
+            ImGui::TextWrapped("%s", message.c_str());
         }
         ImGui::Unindent();
     }

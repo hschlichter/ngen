@@ -143,12 +143,17 @@ editing one file of a scene repacks that file only.
   vertices and 124 triangles, never mixing materials, with a bounding sphere and a normal cone; `src/renderer/README.md`, "Meshlets").
   Deterministic: a repack gives the same bytes.
   The mesh pack stores one UV stream. `ngen-packdump` shows its name in `uvSet` and the authored `texCoord2f[]` names in `uvSets`.
-  The packer tries `st`, `st0`, `st1`, then `UVMap`. It then tries other texture coordinate names in alphabetical order.
+
+  The packer reads local materials before meshes. It tries the UV names from bound face subsets first, then the mesh binding.
+  If none resolve, it tries `st`, `st0`, `st1`, `UVMap`, then other texture coordinate names in alphabetical order.
 - **A material pack per `def Material` that authors its network.** Each surface input keeps its name, USD type, authored value, and any material
   interface connection. An absent input has no entry. An explicit zero stays zero.
 
   For a `UsdUVTexture`, the pack keeps the source output and effective channel separately. A scalar input connected to `outputs:rgb` uses red.
   The input diagnostic reports that conversion.
+
+  The packer tracks visited input and output paths when it follows connections. A repeated path stops the search.
+  The material pack keeps the diagnostic and the authored input value for a cycle or an unknown texture shader.
 
   Texture parameters include the file, colour space, wrap modes, fallback, scale, bias, one `UsdTransform2d`, and the primvar name when present.
   The `transform:` prefix distinguishes transform parameters from texture parameters. The packer follows node graph outputs.
