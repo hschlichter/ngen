@@ -94,6 +94,9 @@ its children: the instances and point instancers in it, and a placement per load
   The view converts the USD scale, rotation and translation to two affine rows for the mesh coordinates `(u, 1-v)`.
   It uses the opacity transform when only opacity has a texture. If two transforms differ, it logs `MaterialTransformConflict` and uses the colour transform.
 
+  The view resolves `wrapS` and `wrapT` per input. Missing modes and `useMetadata` mean repeat.
+  The view also uses repeat for `black` and reports the substitution in the material diagnostic.
+
 - **Transforms** in float, scaled to metres by `metersPerUnit`; the camera's up is the scene's up axis. A prim's transform and bounds for the queries
   are found in the published tree (`findTransform`, `PlacementBounds`).
 - **Lights**: with no distant light, a default one is added. The first drawn dome light with an HDR lat-long image becomes the sky

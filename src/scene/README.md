@@ -9,6 +9,9 @@ The plain types the renderer and ngen-view share for what is drawn. No USD, no r
 The view passes the UV transform and the independent colour and opacity scales and biases to the renderer in `MaterialDesc`.
 These values belong to the material instance. Two instances can use the same texture handle with different sampling parameters.
 
+The `baseColorAddress` and `opacityAddress` fields of `MaterialDesc` select repeat, clamp or mirror separately for S and T.
+The two inputs can share one `TextureHandle` with different address modes.
+
 | Files | What |
 |---|---|
 | `assetlibrary.h` | `AssetLibrary`: entries kept across rebuilds by key (an asset id), immutable, with handles never reused; new content is a new entry |

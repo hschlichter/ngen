@@ -1,0 +1,86 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "render",
+            "expect": {
+                "textures": {"count": {"eq": 1}},
+                "textures[0].materials": {"eq": 4},
+                "textures[0].bindings": {"count": {"eq": 3}},
+                "textures[0].bindings[wrapS=repeat][0].users": {"eq": 6},
+                "textures[0].bindings[wrapS=clamp][0].wrapT": {"eq": "mirror"},
+                "textures[0].bindings[wrapS=mirror][0].wrapT": {"eq": "clamp"}
+            }
+        },
+        {
+            "record": "materials",
+            "expect": {
+                "materials[0].inputs.diffuseColor.diagnostic": {"contains": "repeat instead of black"}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 635, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [1,0,0,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 1065, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0,0,1,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 1495, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0,1,0,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 1925, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [1,0,0,0], "tolerance": 0.005}}
+            }
+        },
+        {"call": "cvar.set", "params": {"name": "render.sampler.nearestMip", "value": true}},
+        {"call": "view.waitReady"},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 1065, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0,0,1,0], "tolerance": 0.005}}
+            }
+        },
+        {"call": "cvar.reset", "params": {"name": "render.sampler.nearestMip"}},
+        {"screenshot": "front"}
+    ]
+}

@@ -171,10 +171,20 @@ struct PackMaterialInput {
     std::string diagnostic;
 
     auto message() const -> std::string {
+        std::string text = diagnostic;
         if (output == "rgb" && channel == "r") {
-            return "The scalar input uses the red channel of outputs:rgb." + (diagnostic.empty() ? std::string{} : " " + diagnostic);
+            text = "The scalar input uses the red channel of outputs:rgb." + (text.empty() ? std::string{} : " " + text);
         }
-        return diagnostic;
+        for (auto axis : {"wrapS", "wrapT"}) {
+            auto field = parameter(axis);
+            if (field && !field->value.strings.empty() && field->value.strings.front() == "black") {
+                if (!text.empty()) {
+                    text += " ";
+                }
+                text += std::string(axis) + " uses repeat instead of black.";
+            }
+        }
+        return text;
     }
 
     auto parameter(const std::string& name) const -> const PackMaterialValue* {

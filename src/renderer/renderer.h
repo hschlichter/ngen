@@ -30,6 +30,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <map>
 #include <unordered_map>
 #include <vector>
 
@@ -159,11 +160,11 @@ private:
     uint64_t sceneTriangles = 0;           // every instance slot's triangles, culled or not: kept as the slots change, not summed each frame
     bool descriptorSetsDirty = false;      // a buffer they name was replaced; rewritten at the next frame
     uint32_t debugCulledInstances = 0;     // from the last snapshot, for the debug window
-    RhiSampler* materialSampler = nullptr;
+    std::map<TextureAddress, RhiSampler*> materialSamplers;
     RhiSampler* shadowSampler = nullptr; // compare sampler for the cascade atlas
     SamplerSettings materialSamplerSettings;
 
-    static auto toSamplerDesc(const SamplerSettings& settings) -> RhiSamplerDesc;
+    auto materialSampler(TextureAddress address) -> RhiSampler*;
     auto applySamplerSettings(const SamplerSettings& settings) -> void;
     // reason: geometry, sampler or instance_buffer (GeometryDescriptorsRebuilt observation).
     // The GPU tables' growths, each frame (BufferGrowth).

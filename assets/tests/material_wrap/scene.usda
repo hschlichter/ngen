@@ -1,0 +1,93 @@
+#usda 1.0
+(
+    doc = """Four cards share one image. From the front, expect red, blue, green and red.
+    The cards use repeat, clamp with mirror, mirror with clamp, and the repeat fallback for black.
+    Each mask reads red with repeat on both axes. The render record must show three bindings for one image."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Mesh "RepeatCard" (
+        prepend references = @./library.usda@</Library/Card>
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        rel material:binding = </World/Repeat>
+        double3 xformOp:translate = (-3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Material "Repeat" (
+        prepend references = @./library.usda@</Library/Paint>
+    )
+    {
+        token inputs:horizontal = "repeat"
+        token inputs:vertical = "repeat"
+    }
+
+    def Mesh "ClampCard" (
+        prepend references = @./library.usda@</Library/Card>
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        rel material:binding = </World/Clamp>
+        double3 xformOp:translate = (-1, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Material "Clamp" (
+        prepend references = @./library.usda@</Library/Paint>
+    )
+    {
+        token inputs:horizontal = "clamp"
+        token inputs:vertical = "mirror"
+    }
+
+    def Mesh "MirrorCard" (
+        prepend references = @./library.usda@</Library/Card>
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        rel material:binding = </World/Mirror>
+        double3 xformOp:translate = (1, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Material "Mirror" (
+        prepend references = @./library.usda@</Library/Paint>
+    )
+    {
+        token inputs:horizontal = "mirror"
+        token inputs:vertical = "clamp"
+    }
+
+    def Mesh "BlackCard" (
+        prepend references = @./library.usda@</Library/Card>
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        rel material:binding = </World/Black>
+        double3 xformOp:translate = (3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Material "Black" (
+        prepend references = @./library.usda@</Library/Paint>
+    )
+    {
+        token inputs:horizontal = "black"
+        token inputs:vertical = "useMetadata"
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 0, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

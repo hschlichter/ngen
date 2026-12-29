@@ -64,6 +64,9 @@ auto drawTextureInspector(const RenderDebugSnapshot& s, const PrimPathOf& primPa
     std::vector<uint32_t> materials;
     for (const auto& t : s.textures) {
         if (t.textureIndex == req.texture) {
+            for (const auto& binding : t.bindings) {
+                ImGui::Text("Slot %u: S %s, T %s (%u uses)", binding.slot, binding.wrapS, binding.wrapT, binding.users);
+            }
             materials = t.materials;
         }
     }

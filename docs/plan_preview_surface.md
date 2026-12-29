@@ -19,7 +19,10 @@ The subset test checks that `detail` wins over constant `st`. The input error te
 **Texture sampling.** The 80-byte GPU material stores colour scale and bias, two UV rows, and separate opacity scale and bias.
 The shaders use the same transform for colour, cutout, depth, shadows and debug views. The UV test checks the albedo and picks with both prepass settings.
 
-**Remaining work.** Resolve wrap modes per texture use and check sampler slot sharing.
+**Wrap modes.** The `material_wrap` test uses one GPU image, four materials and three sampler slots.
+It checks colour and opacity with different wrap modes, the fallback for `black` and the result after a live sampler change.
+
+**Remaining work.** Check the visibility of shader defaults and the slot limit before the final review.
 Keep the existing Lambert lighting until [PBR shading](plan_pbr_shading.md).
 
 ## Scope

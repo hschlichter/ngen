@@ -1699,6 +1699,23 @@ auto textureParameter(const PackMaterialInput& input, const char* name, glm::vec
     return fallback;
 }
 
+auto textureAddress(const PackMaterialInput& input) -> TextureAddress {
+    auto mode = [&](const char* name) {
+        auto parameter = input.parameter(name);
+        if (parameter && !parameter->value.strings.empty()) {
+            const auto& value = parameter->value.strings.front();
+            if (value == "clamp") {
+                return TextureWrap::Clamp;
+            }
+            if (value == "mirror") {
+                return TextureWrap::Mirror;
+            }
+        }
+        return TextureWrap::Repeat;
+    };
+    return {mode("wrapS"), mode("wrapT")};
+}
+
 auto textureTransform(const PackMaterialInput& input) -> TextureTransform {
     auto scale = textureParameter(input, "transform:scale", glm::vec4(1.0f));
     auto translation = textureParameter(input, "transform:translation", glm::vec4(0.0f));
@@ -1824,6 +1841,7 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
         desc.baseColorTexture = resolved.baseColorTexture.empty() ? TextureHandle{} : texture(resolved.baseColorTexture);
         auto diffuse = material.input("diffuseColor");
         if (desc.baseColorTexture && diffuse) {
+            desc.baseColorAddress = textureAddress(*diffuse);
             desc.baseColorScale = textureParameter(*diffuse, "scale", glm::vec4(1.0f));
             desc.baseColorBias = textureParameter(*diffuse, "bias", glm::vec4(0.0f));
             desc.uv = textureTransform(*diffuse);
@@ -1837,6 +1855,7 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
             if (auto opacity = material.input("opacity")) {
                 const auto& channel = opacity->channel;
                 desc.opacityChannel = channel == "g" ? 1 : (channel == "b" ? 2 : (channel == "a" ? 3 : 0));
+                desc.opacityAddress = textureAddress(*opacity);
                 desc.opacityScale = textureParameter(*opacity, "scale", glm::vec4(1.0f))[desc.opacityChannel];
                 desc.opacityBias = textureParameter(*opacity, "bias", glm::vec4(0.0f))[desc.opacityChannel];
                 if (!resolved.opacityTexture.empty()) {
@@ -1851,9 +1870,7 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
                 auto space = opacity->parameter("sourceColorSpace");
                 desc.opacityRaw = space && !space->value.strings.empty() && space->value.strings.front() == "raw";
             }
-            if (!resolved.opacityTexture.empty() && resolved.opacityTexture == resolved.baseColorTexture && desc.baseColorTexture) {
-                desc.opacityFromBaseColor = true;
-            } else if (!resolved.opacityTexture.empty()) {
+            if (!resolved.opacityTexture.empty()) {
                 desc.opacityTexture = texture(resolved.opacityTexture);
             }
         }

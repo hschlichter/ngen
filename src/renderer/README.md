@@ -200,9 +200,13 @@ Tables:
 - **Textures and slots.**
   - **One GPU texture per `TextureHandle`**: a texture asset, or a generated 1×1 of a constant colour, shared by the materials naming it.
   - **Created late.** It is created when its first level is copied, so creating large textures follows the upload budget.
-  - **A slot once complete.** It takes a slot in the texture array once every level is copied, at the start of the next frame (`beginFrame`). Slot 0
-    is the fallback texture and slot 1 a white 1×1, which a material samples while its texture uploads. Freed slots are reused, up to
-    `GpuScene::maxTextures` (1024).
+  - **Slots after upload.** At the next frame, `GpuScene` assigns a slot to each pair of S and T wrap modes that the image needs.
+    A colour input and an opacity input can share an image but use different slots. The last user releases the slot.
+
+    Slot 0 holds the fallback. Slot 1 holds white for pending uploads. The array has 1024 slots, including these two.
+
+    If the array is full, the renderer logs `TextureSlotsFull` and retries after a slot becomes free.
+    Until then, colour uses the fallback and the mask draws opaque. A sky image needs no material slot.
 - **Material table.** A `GpuMaterial` entry per `MaterialHandle`; freed entries are reused.
   - **Contents**: the base colour texture slot and, for a cutout material, the opacity: its texture slot (the base colour's when the opacity is that
     texture's channel), the channel and raw flag (`opacityInfo`), and the threshold.
@@ -565,9 +569,10 @@ Overlays and the UI draw on the backbuffer after the AA blit, so they are never 
 | Debug view resolve, one per frame context | `DebugViewResolve` | 0 the value target, 1 the colour image, 2 the streaming view's root states, 3 the lit image (the streaming view; the value target again in the others) |
 | Lighting, AA, debug lines | their passes | per-frame-context UBOs and the G-buffer, shadow and scene-colour textures |
 
-The texture array is fixed-size and fully written (unused slots hold the fallback). `gbuffer.mesh` looks up the slot through the instance's
-material and passes it flat to `gbuffer.frag`; a draw spans many instances, so the fragment shaders index it with `nonuniformEXT` (Vulkan's
-`shaderSampledImageArrayNonUniformIndexing`, required).
+The renderer writes every array element. Empty slots hold the fallback. The mesh shader passes the material index to the fragment shader.
+
+The fragment shader reads the texture slots from that material. A draw spans many instances, so the shader uses `nonuniformEXT`
+with Vulkan's `shaderSampledImageArrayNonUniformIndexing`.
 
 ## Resource lifetime and uploads
 
@@ -577,8 +582,10 @@ material and passes it flat to `gbuffer.frag`; a draw spans many instances, so t
   textures, and the scene's first upload (`flushSceneUploads`). The scene's uploads after that go through `GpuScene`'s per-frame queue.
 - **`ResourcePool`.** Transient textures for the frame graph, reused across frames by size, format and usage; flushed on swapchain recreation.
 - **Textures.** Material textures are RGBA8 sRGB with full mip chains; a dome's sky is `E5B9G9R9_UFLOAT` with one level ("The sky"). Textures from files arrive packed by the asset server with every level
-  (`src/asset/README.md`), and are uploaded as they are; the generated 1×1 textures of constant colours have one level. The material sampler is
-  trilinear with anisotropy and editable live (`SamplerSettings`, `sampler` console command); changing it rebuilds the geometry descriptor sets.
+  (`src/asset/README.md`), and are uploaded as they are; the generated 1×1 textures of constant colours have one level.
+
+  The renderer creates a sampler for each S and T pair on first use. All pairs share the live filter settings
+  (`SamplerSettings`, `sampler` console command). A change replaces the samplers and descriptor sets. The renderer defers destruction until the last frame that uses them ends.
 
 ## Shadows
 

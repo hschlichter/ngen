@@ -23,9 +23,16 @@ struct RenderDebugMesh {
     uint32_t instances = 0;    // GPU instances referencing this mesh (submeshes count separately)
 };
 
+struct RenderDebugBinding {
+    uint32_t slot = 0;
+    uint32_t users = 0;
+    const char* wrapS = "repeat";
+    const char* wrapT = "repeat";
+};
+
 struct RenderDebugTexture {
     uint32_t textureIndex = 0;       // TextureHandle::index
-    uint32_t slot = 0;               // in the texture array; 0 while it uploads
+    std::vector<RenderDebugBinding> bindings;
     std::vector<uint32_t> materials; // the materials naming it, by MaterialHandle::index
     uint32_t width = 0;
     uint32_t height = 0;

@@ -6,6 +6,11 @@ tool, so a program without the UI keeps every record and dump it serves.
 
 ![The Frame Graph window: every pass and resource of a frame, the lighting pass selected with what it reads and a preview of its output](../../screenshots/engine_eldermark_framegraph_01.png)
 
+The `render` record lists one entry per GPU image in `textures`. Its `bindings` array shows each slot, S and T wrap modes, and input count.
+The Render Debug texture inspector shows the same data.
+
+The `slot` field gives the first binding or zero if none exists. The `materials` field counts each material once, even if it uses the image twice.
+
 ## What is here
 
 | What | Files | Serves |
