@@ -1,0 +1,55 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_defaults/scene.usda#/World/Default"},
+            "expect": {
+                "inputs": {"eq": {}},
+                "defaults.diffuseColor.state": {"eq": "default"},
+                "defaults.diffuseColor.value": {"eq": [0.18, 0.18, 0.18]},
+                "defaults.roughness.value": {"eq": 0.5},
+                "defaults.metallic.value": {"eq": 0},
+                "defaults.ior.value": {"eq": 1.5},
+                "defaults.normal.value": {"eq": [0, 0, 1]},
+                "defaults.opacityMode.value": {"eq": "transparent"},
+                "defaults.clearcoatRoughness.value": {"eq": 0.01}
+            }
+        },
+        {
+            "record": "materials",
+            "expect": {
+                "materials[1].prims": {"eq": ["/World/WhiteBox"]},
+                "materials[1].inputs.roughness.value": {"eq": 0},
+                "materials[1].inputs.roughness.state": {"eq": "packed"},
+                "materials[1].defaults.roughness": {"absent": true},
+                "materials[1].defaults.diffuseColor": {"absent": true}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 900, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.18,0.18,0.18,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 1660, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [1,1,1,0], "tolerance": 0.005}}
+            }
+        },
+        {"screenshot": "front"}
+    ]
+}

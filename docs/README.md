@@ -72,7 +72,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_usd_lights.md](plan_usd_lights.md) — multiple USD lights in the deferred pass (in progress)
 - [usd_payloads_and_variants.md](usd_payloads_and_variants.md) — reference notes on payloads and variants
 - [plan_terrain.md](plan_terrain.md) — terrain: Caldera's ground looking good near and far at full map scale, the stress test the same work; measured first, then what the look needs (UVs fixed in the fork, the baked map, a layered material from MaterialX's standard nodes, PBR, clutter at scale); leans to terrain as meshes, no heightfield system (draft)
-- [plan_preview_surface.md](plan_preview_surface.md) — PBR materials, part 1: pack `UsdPreviewSurface` inputs and inspect resolved instances (in progress).
+- [plan_preview_surface.md](plan_preview_surface.md) — PBR materials, part 1: pack `UsdPreviewSurface` inputs and inspect resolved instances (landed).
 - [plan_pbr_shading.md](plan_pbr_shading.md) — PBR materials, part 2: GGX lighting, raw textures, normal maps, sky reflections, tone mapping, and numeric GPU checks (draft).
 - [usd_driven_scene_system_architecture_modern_c_engine.md](usd_driven_scene_system_architecture_modern_c_engine.md) — Model A vs Model B discussion behind the chosen design
 - [architecture_preview_vs_authoring.md](architecture_preview_vs_authoring.md) — preview vs authoring edit flow (no layer writes during preview)

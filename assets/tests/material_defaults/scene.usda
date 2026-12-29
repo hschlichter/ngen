@@ -1,0 +1,66 @@
+#usda 1.0
+(
+    doc = """The left cube uses the default diffuse colour. The right cube has explicit white and zero roughness.
+    Neither material uses the red display colour. Check the shader defaults and the albedo of both cubes."""
+    defaultPrim = "World"
+    upAxis = "Y"
+    metersPerUnit = 1
+)
+
+def Xform "World"
+{
+    def Cube "DefaultBox" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        double size = 2
+        color3f[] primvars:displayColor = [(1, 0, 0)]
+        rel material:binding = </World/Default>
+        double3 xformOp:translate = (-1.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Material "Default"
+    {
+        token outputs:surface.connect = </World/Default/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            token outputs:surface
+        }
+    }
+
+    def Cube "WhiteBox" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        double size = 2
+        color3f[] primvars:displayColor = [(1, 0, 0)]
+        rel material:binding = </World/White>
+        double3 xformOp:translate = (1.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Material "White"
+    {
+        token outputs:surface.connect = </World/White/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (1, 1, 1)
+            float inputs:roughness = 0
+            token outputs:surface
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 0, 8)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

@@ -1676,11 +1676,40 @@ auto ViewScene::mesh(const std::string& meshAsset) -> MeshHandle {
     return meshLibrary.add(meshAsset, std::move(desc));
 }
 
+auto previewSurfaceDefaults() -> const MaterialPack& {
+    static const MaterialPack defaults{.inputs = {
+        {.source = {.name = "diffuseColor", .value = {.typeName = "color3f", .numbers = {0.18, 0.18, 0.18}}}},
+        {.source = {.name = "emissiveColor", .value = {.typeName = "color3f", .numbers = {0.0, 0.0, 0.0}}}},
+        {.source = {.name = "useSpecularWorkflow", .value = {.typeName = "int", .numbers = {0}}}},
+        {.source = {.name = "specularColor", .value = {.typeName = "color3f", .numbers = {0.0, 0.0, 0.0}}}},
+        {.source = {.name = "metallic", .value = {.typeName = "float", .numbers = {0.0}}}},
+        {.source = {.name = "roughness", .value = {.typeName = "float", .numbers = {0.5}}}},
+        {.source = {.name = "clearcoat", .value = {.typeName = "float", .numbers = {0.0}}}},
+        {.source = {.name = "clearcoatRoughness", .value = {.typeName = "float", .numbers = {0.01}}}},
+        {.source = {.name = "opacity", .value = {.typeName = "float", .numbers = {1.0}}}},
+        {.source = {.name = "opacityMode", .value = {.typeName = "token", .strings = {"transparent"}}}},
+        {.source = {.name = "opacityThreshold", .value = {.typeName = "float", .numbers = {0.0}}}},
+        {.source = {.name = "ior", .value = {.typeName = "float", .numbers = {1.5}}}},
+        {.source = {.name = "normal", .value = {.typeName = "normal3f", .numbers = {0.0, 0.0, 1.0}}}},
+        {.source = {.name = "displacement", .value = {.typeName = "float", .numbers = {0.0}}}},
+        {.source = {.name = "occlusion", .value = {.typeName = "float", .numbers = {1.0}}}},
+    }};
+    return defaults;
+}
+
+auto usesSurfaceDefault(const MaterialPack& pack, const std::string& name) -> bool {
+    auto input = pack.input(name);
+    return !input || (input->output.empty() && input->source.value.numbers.empty() && input->source.value.strings.empty());
+}
+
 auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input) -> const char* {
     if (!input.diagnostic.empty()) {
         return "unsupported";
     }
     const auto& name = input.source.name;
+    if (usesSurfaceDefault(pack, name) && previewSurfaceDefaults().input(name)) {
+        return "default";
+    }
     if (name == "diffuseColor" || name == "opacityThreshold" || (name == "opacity" && pack.scalar("opacityThreshold", 0.0f) > 0.0f)) {
         return "shaded";
     }
@@ -1822,10 +1851,7 @@ auto ViewScene::resolveMaterial(const std::string& key) -> const ResolvedMateria
     return resolved;
 }
 
-// A material: by its asset id; with no material bound, one per display colour, shared (a scene of many unbound prims would otherwise
-// fill the renderer's texture slots with 1x1 textures of the same few colours). A bound material that authors neither a texture nor a
-// colour takes the display colour of the first mesh that asks for it in a pass, as it always has. The entry is kept while its
-// content is the same; content that changed (a repacked material or texture) makes a new entry.
+// A bound material uses its shader defaults. An unbound mesh uses its display colour.
 auto ViewScene::material(const std::string& materialAsset, const std::optional<std::array<float, 3>>& displayColor) -> MaterialHandle {
     std::string key = materialAsset;
     if (key.empty()) {
@@ -1845,8 +1871,8 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
             desc.baseColorScale = textureParameter(*diffuse, "scale", glm::vec4(1.0f));
             desc.baseColorBias = textureParameter(*diffuse, "bias", glm::vec4(0.0f));
             desc.uv = textureTransform(*diffuse);
-        } else if (diffuse && diffuse->source.value.numbers.size() == 3) {
-            const auto& c = diffuse->source.value.numbers;
+        } else {
+            const auto& c = diffuse && diffuse->source.value.numbers.size() == 3 ? diffuse->source.value.numbers : previewSurfaceDefaults().input("diffuseColor")->source.value.numbers;
             desc.baseColorFactor = glm::vec4(c[0], c[1], c[2], 1.0f);
         }
         desc.opacityThreshold = material.scalar("opacityThreshold", 0.0f);
@@ -1874,8 +1900,7 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
                 desc.opacityTexture = texture(resolved.opacityTexture);
             }
         }
-    }
-    if (!desc.baseColorTexture && desc.baseColorFactor == glm::vec4(1.0f) && displayColor) {
+    } else if (displayColor) {
         desc.baseColorFactor = glm::vec4((*displayColor)[0], (*displayColor)[1], (*displayColor)[2], 1.0f);
     }
     if (!desc.baseColorTexture) {

@@ -255,6 +255,13 @@ Scene → Assets (`window assets`, Ctrl+A) lists every asset the view requested 
 
   Use `view.material.get {asset}` or `material <asset>` with a pack id for authored inputs and all live instances.
   Use an instance key instead for its resolved inputs and prim paths.
+  Interface fields show the original `authoredValue` beside the resolved `value` when the pack contains a default.
+
+  The `defaults` object lists the Preview Surface defaults that apply when an input has no authored value or connection.
+  The Assets window shows these values under **Shader defaults**. An explicit zero remains in `inputs`.
+
+  A bound Preview Surface without diffuse colour uses linear grey 0.18. An unbound mesh uses its display colour.
+  An explicit white material stays white even if the mesh has a display colour.
 
   If the requested UV set differs from the packed set, the view uses the packed coordinates.
   The scene logs `MaterialUvFallback` once per mesh, material key and pair of UV names.

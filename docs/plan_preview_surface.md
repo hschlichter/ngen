@@ -1,6 +1,6 @@
 # UsdPreviewSurface read in full: texture transforms, scale and bias, every input packed
 
-**Status. In progress.** Decisions 1–3 locked 2026-11-22, each as recommended.
+**Status. Landed.** [ADR 118](adr/0118_resolve_material_inputs_per_instance.md) records the decision.
 
 ## Current state
 
@@ -22,8 +22,10 @@ The shaders use the same transform for colour, cutout, depth, shadows and debug 
 **Wrap modes.** The `material_wrap` test uses one GPU image, four materials and three sampler slots.
 It checks colour and opacity with different wrap modes, the fallback for `black` and the result after a live sampler change.
 
-**Remaining work.** Check the visibility of shader defaults and the slot limit before the final review.
-Keep the existing Lambert lighting until [PBR shading](plan_pbr_shading.md).
+**Defaults and capacity.** The `defaults` object shows shader values separately from authored `inputs`.
+The slot test fills 1022 material slots, checks the next image for overflow, then releases a slot and checks the recovered pixel.
+
+The view still uses Lambert lighting. [PBR shading](plan_pbr_shading.md) covers the lighting changes.
 
 ## Scope
 

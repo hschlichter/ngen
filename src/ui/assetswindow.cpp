@@ -105,6 +105,14 @@ auto showMaterialValue(const PackMaterialValue& field) -> void {
 }
 
 auto showMaterial(const MaterialPack& pack) -> void {
+    if (ImGui::BeginMenu("Shader defaults")) {
+        for (const auto& input : previewSurfaceDefaults().inputs) {
+            if (usesSurfaceDefault(pack, input.source.name)) {
+                showMaterialValue(input.source);
+            }
+        }
+        ImGui::EndMenu();
+    }
     for (const auto& input : pack.inputs) {
         ImGui::TextDisabled("%s", materialInputState(pack, input));
         ImGui::SameLine();

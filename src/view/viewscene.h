@@ -268,6 +268,8 @@ struct SceneEnvironment {
 
 using SceneMaterialPacks = std::map<std::string, std::shared_ptr<const MaterialPack>>;
 
+auto previewSurfaceDefaults() -> const MaterialPack&;
+auto usesSurfaceDefault(const MaterialPack& pack, const std::string& name) -> bool;
 auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input) -> const char*;
 
 struct SceneSnapshot {
