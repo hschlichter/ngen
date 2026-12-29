@@ -6,9 +6,11 @@
     = tall. From /Cameras/Overview, left to right: a cube, a red sphere, a blue sphere, a cube on a tall post. A correct run: the variants record has
     4 prims, /World/Default selecting post short and shape cube, /World/Sphere color red and shape sphere, /World/BlueSphere color blue and shape
     sphere, /World/Tall post tall and shape cube, and sets shape cube 2 and sphere 2, post short 3 and tall 1, color red 1 and blue 1; the render
-    record's draws name each lamp's Post and Head/Shade, and its scene.materials is 5. A known problem: the engine draws BlueSphere's shade red, with
+    record's draws name each lamp's Post and its Head/CubeShade or Head/Shade, and its scene.materials is 5. A known problem: the engine draws BlueSphere's shade red, with
     scene.materials 4, and logs nothing, as displayColor is read from the mesh pack, packed from lamp.usda with only the shape variant selected, not
-    composed; OpenUSD composes it blue."""
+    composed; OpenUSD composes it blue.
+    Use variant /World/Sphere shape cube to replace its Head/Shade draw with Head/CubeShade. All other draw paths stay the same.
+    Use variant-reset /World/Sphere shape to restore the sphere shade and its nested red variant selection."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"

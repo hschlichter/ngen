@@ -6,7 +6,9 @@
     From /Cameras/Overview: three crates, the middle one turned 30 degrees, and the tower on the right. A correct run: the scene record's
     meshInstances is 9 (the ground, two prims per crate, two for the tower); the render record's draws name /World/CrateA/Box, /World/CrateB/Box,
     /World/Copy/Box (each with its Lid) and /World/Tower/Block and /World/Tower/Cap, and its scene.materials is 5; the payloads record has count 1 and
-    loaded 1, /World/Tower loaded with worldBounds from (2.25, 0, -0.75) to (3.75, 3.75, 0.75); no warning or error is logged."""
+    loaded 1, /World/Tower loaded with worldBounds from (2.25, 0, -0.75) to (3.75, 3.75, 0.75); no warning or error is logged.
+    Use unload /World/Tower to remove only the Block and Cap draws. The payloads record shows loaded 0 and the same bounds.
+    Use load /World/Tower to restore both draws, with loaded 1 and the same bounds. Use load-reset /World/Tower to clear the load rule."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"

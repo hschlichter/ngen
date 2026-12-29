@@ -1,0 +1,21 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "scene",
+            "expect": {
+                "prototypes": {"eq": 1},
+                "meshInstances": {"eq": 3}
+            }
+        },
+        {"screenshot": "front"},
+        {"call": "view.pick", "params": {"x": 1280, "y": 720}},
+        {"record": "status", "expect": {"selected": {"eq": "/World/Near/Marker"}}},
+        {"call": "view.pick", "params": {"x": 1820, "y": 720}},
+        {"record": "status", "expect": {"selected": {"eq": "/World/Right/Marker"}}},
+        {"call": "view.pick", "params": {"x": 1280, "y": 465}},
+        {"record": "status", "expect": {"selected": {"eq": "/World/Rear"}}},
+        {"call": "view.pick", "params": {"x": 2200, "y": 400}},
+        {"record": "status", "expect": {"selected": {"eq": ""}}}
+    ]
+}

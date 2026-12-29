@@ -33,7 +33,7 @@ def Xform "Lamp" (
         "cube" {
             over "Head"
             {
-                def Cube "Shade"
+                def Cube "CubeShade"
                 {
                     double size = 0.6
                     color3f[] primvars:displayColor = [(0.9, 0.8, 0.2)]

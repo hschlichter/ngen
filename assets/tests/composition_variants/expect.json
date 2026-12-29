@@ -16,10 +16,10 @@
             "record": "render",
             "expect": {
                 "draws[pass=GeometryPass].prim": {"contains": [
-                    "/World/Default/Post", "/World/Default/Head/Shade",
+                    "/World/Default/Post", "/World/Default/Head/CubeShade",
                     "/World/Sphere/Post", "/World/Sphere/Head/Shade",
                     "/World/BlueSphere/Post", "/World/BlueSphere/Head/Shade",
-                    "/World/Tall/Post", "/World/Tall/Head/Shade"
+                    "/World/Tall/Post", "/World/Tall/Head/CubeShade"
                 ]}
             }
         },
@@ -30,6 +30,45 @@
                 "scene.materials": {"eq": 5}
             }
         },
-        {"screenshot": "overview"}
+        {"screenshot": "overview"},
+        {"call": "view.variant.set", "params": {"path": "/World/Sphere", "set": "shape", "variant": "cube"}},
+        {
+            "record": "variants",
+            "expect": {
+                "prims[path=/World/Sphere].selections": {"eq": [{"post": "short", "shape": "cube"}]},
+                "prims[path=/World/BlueSphere].selections": {"eq": [{"color": "blue", "post": "short", "shape": "sphere"}]}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": [
+                    "/World/Ground",
+                    "/World/Default/Post", "/World/Default/Head/CubeShade",
+                    "/World/Sphere/Post", "/World/Sphere/Head/CubeShade",
+                    "/World/BlueSphere/Post", "/World/BlueSphere/Head/Shade",
+                    "/World/Tall/Post", "/World/Tall/Head/CubeShade"
+                ]}
+            }
+        },
+        {"call": "view.variant.reset", "params": {"path": "/World/Sphere", "set": "shape"}},
+        {
+            "record": "variants",
+            "expect": {
+                "prims[path=/World/Sphere].selections": {"eq": [{"color": "red", "post": "short", "shape": "sphere"}]}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": [
+                    "/World/Ground",
+                    "/World/Default/Post", "/World/Default/Head/CubeShade",
+                    "/World/Sphere/Post", "/World/Sphere/Head/Shade",
+                    "/World/BlueSphere/Post", "/World/BlueSphere/Head/Shade",
+                    "/World/Tall/Post", "/World/Tall/Head/CubeShade"
+                ]}
+            }
+        }
     ]
 }

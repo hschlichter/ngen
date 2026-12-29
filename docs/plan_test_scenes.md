@@ -1,7 +1,6 @@
 # Plan: test scenes
 
-**Status. In progress.** Thirty-three scenes are written, the catalog but for live changes (deferred); the problems they found are listed
-below, to fix next.
+**Status. In progress.** The suite has 34 test scenes. Live changes remain out of scope.
 
 ## Current state
 
@@ -96,6 +95,11 @@ Locked with Henrik on 2026-12-27.
    four warnings expected) and `broken_outside_reference` (a reference above the asset server's directory, on its own because it hangs).
    Live changes (33) is deferred: a file changing while it is open is a sequence of edits, not a scene.
 
+10. **State changes and picking.** In `composition_references_payloads`, unload and reload Tower. Check its load state, draw paths, and bounds.
+    In `composition_variants`, switch Sphere to the cube shape and reset it. Check the selection and which shade draws. Add `picking_instances`
+    with two placements of one prototype and a cube behind the first placement. Check the expanded paths and the background through
+    `status.selected` after `view.pick`.
+
 ## Problems found
 
 Engine problems a scene shows, to fix in their own change; the scene's doc says today's result until then.
@@ -172,12 +176,15 @@ Engine problems a scene shows, to fix in their own change; the scene's doc says 
 
 None added: the scenes are content. What they show is read through the existing records (`render`, `scene`, `variants`, `lodgroups`), the view's
 windows and the editor's panes, and their viewpoints through the `cameras` record and the Camera window and pane.
+Step 10 uses the `payloads`, `variants`, `render`, and `status` records. It uses the existing payload and variant methods, `view.pick`, and their
+console commands. The Tests pane shows the checks, and the 3D View shows the scene.
 
 ## Verification
 
 - Each scene opens headless with no warning or error logged, and its records hold what its doc says, read with `record` at a frame after
   `camera-use` to its camera.
 - A screenshot from each camera shows what the doc describes.
+- The three tests in step 10 pass with `./ngen-cli test` and `--validation`. An incorrect expected pick path makes `picking_instances` fail.
 
 ## Deferred / follow-ups
 

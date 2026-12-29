@@ -30,6 +30,51 @@
                 "placements[path=/World/Tower][0].worldBounds.max": {"approx": {"value": [3.75, 3.75, 0.75], "tolerance": 0.001}}
             }
         },
-        {"screenshot": "overview"}
+        {"screenshot": "overview"},
+        {"call": "view.payload.unload", "params": {"path": "/World/Tower"}},
+        {
+            "record": "payloads",
+            "expect": {
+                "count": {"eq": 1},
+                "loaded": {"eq": 0},
+                "placements[path=/World/Tower].loaded": {"eq": [false]},
+                "placements[path=/World/Tower][0].worldBounds.min": {"approx": {"value": [2.25, 0, -0.75], "tolerance": 0.001}},
+                "placements[path=/World/Tower][0].worldBounds.max": {"approx": {"value": [3.75, 3.75, 0.75], "tolerance": 0.001}}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": [
+                    "/World/Ground",
+                    "/World/CrateA/Box", "/World/CrateA/Lid",
+                    "/World/CrateB/Box", "/World/CrateB/Lid",
+                    "/World/Copy/Box", "/World/Copy/Lid"
+                ]}
+            }
+        },
+        {"call": "view.payload.load", "params": {"path": "/World/Tower"}},
+        {
+            "record": "payloads",
+            "expect": {
+                "loaded": {"eq": 1},
+                "placements[path=/World/Tower].loaded": {"eq": [true]},
+                "placements[path=/World/Tower][0].worldBounds.min": {"approx": {"value": [2.25, 0, -0.75], "tolerance": 0.001}},
+                "placements[path=/World/Tower][0].worldBounds.max": {"approx": {"value": [3.75, 3.75, 0.75], "tolerance": 0.001}}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "draws[pass=GeometryPass].prim": {"same": [
+                    "/World/Ground",
+                    "/World/CrateA/Box", "/World/CrateA/Lid",
+                    "/World/CrateB/Box", "/World/CrateB/Lid",
+                    "/World/Copy/Box", "/World/Copy/Lid",
+                    "/World/Tower/Block", "/World/Tower/Cap"
+                ]}
+            }
+        },
+        {"call": "view.payload.reset", "params": {"path": "/World/Tower"}}
     ]
 }
