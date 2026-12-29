@@ -715,13 +715,36 @@ auto namedAssets(const LayerPack& pack) -> std::vector<NamedAsset> {
     return std::move(named.out);
 }
 
+auto materialTextureId(const PackMaterialInput& input) -> std::string {
+    auto file = input.parameter("file");
+    if (!file || file->value.strings.empty() || file->value.strings.front().empty()) {
+        return {};
+    }
+    const auto& id = file->value.strings.front();
+    auto space = input.parameter("sourceColorSpace");
+    if (!space || space->value.strings.empty() || space->value.strings.front() != "raw") {
+        return id;
+    }
+    if (input.source.name == "normal" && input.channel == "rgb") {
+        auto scale = input.parameter("scale");
+        auto bias = input.parameter("bias");
+        if (scale && bias && scale->value.numbers.size() >= 3 && bias->value.numbers.size() >= 3) {
+            for (size_t i = 0; i < 3; i++) {
+                if (scale->value.numbers[i] != 2.0 || bias->value.numbers[i] != -1.0) {
+                    return id + "#raw";
+                }
+            }
+            return id + "#raw-normal";
+        }
+    }
+    return id + "#raw";
+}
+
 auto namedAssets(const MaterialPack& pack) -> std::vector<NamedAsset> {
     NamedList named;
     for (const auto& input : pack.inputs) {
-        if (auto file = input.parameter("file")) {
-            for (const auto& id : file->value.strings) {
-                named.add(id, NamedAssetKind::Texture);
-            }
+        if (auto id = materialTextureId(input); !id.empty()) {
+            named.add(id, NamedAssetKind::Texture);
         }
     }
     return std::move(named.out);

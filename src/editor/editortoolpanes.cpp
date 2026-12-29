@@ -751,8 +751,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
         }
         // What the cache has of it, under its name: its packed file's size (the file and its hash in the tooltip) and the files it was packed from.
         if (!shown.selected.empty()) {
-            auto primary = shown.selected.substr(0, shown.selected.find('#'));
-            const auto* cached = assets.cached(primary);
+            const auto* cached = assets.cached(shown.selected);
             if (cached != nullptr) {
                 const auto& output = (*cached)["output"];
                 ImGui::TextDisabled("%s packed from", shortBytes(output.value("size", (uint64_t) 0)).c_str());

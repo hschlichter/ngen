@@ -33,6 +33,9 @@ auto jobKey(const PackRule& rule) -> uint64_t {
     for (const auto& [key, value] : rule.params) {
         hash = fnv1a64(key + "=" + value, fnv1a64(std::string_view("\0", 1), hash));
     }
+    for (const auto& form : rule.forms) {
+        hash = fnv1a64("#" + form, fnv1a64(std::string_view("\0", 1), hash));
+    }
     return hash;
 }
 
@@ -380,7 +383,7 @@ auto AssetServer::addRecords() -> void {
     records.add("status", "pid, variant, directory, clients connected, pack tasks running and queued, packer runs and their CPU time, the processes it runs now, packers and the asset scanner's ngen-scanner-usd (pid, asset, packer, ms), the USD files the catalog has still to read (catalogUsdLeft), the calls answered on the calls thread and queued for it, and the RPC server's counts (rpc: messages too large to send, connections closed by why)", [this](RpcResponder responder) {
         responder.respond(status());
     });
-    records.add("rules", "the pack rules from pack.cpp: extensions, packer, parameters, version", [this](RpcResponder responder) {
+    records.add("rules", "the pack rules from pack.cpp: extensions, packer, parameters, version, forms", [this](RpcResponder responder) {
         responder.respond(rulesRecord());
     });
     records.add("cache", "the cache in numbers: its directory, records (one per packed file), sub-assets, the packed files' bytes, the records by packer and its generation; asset.cache gives the entries, by id or a page at a time", [this](RpcResponder responder) {
@@ -748,6 +751,7 @@ auto AssetServer::rulesRecord() const -> rpc::Json {
             {"packer", rule.packer},
             {"params", params},
             {"version", rule.version},
+            {"forms", rule.forms},
         });
     }
     return result;
@@ -853,15 +857,14 @@ auto AssetServer::subscribe(const std::string& id, Subscriber subscriber, int64_
 auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
     PROFILE_ZONE("Pack", Assets);
     Outcome outcome;
-    // "<file>#<fragment>" names a sub-asset of <file>'s job: a mesh or material the file defines.
     auto hash = id.find('#');
-    auto primary = id.substr(0, hash);
-    if (!validId(primary)) {
+    auto source = id.substr(0, hash);
+    if (!validId(source)) {
         outcome.errors.push_back(std::format("{} is not an asset id: a relative path below the server's directory", id));
         logWarning("  {}  refused: not a relative path below the server's directory", id);
         return outcome;
     }
-    auto extension = fs::path(primary).extension().string();
+    auto extension = fs::path(source).extension().string();
     auto ruleIt = ruleByExtension.find(extension);
     if (ruleIt == ruleByExtension.end()) {
         outcome.errors.push_back(std::format("{}: no pack rule for '{}' files", id, extension));
@@ -869,18 +872,24 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
         return outcome;
     }
     const auto& rule = rules[ruleIt->second];
+    if (!rule.forms.empty() && hash != std::string::npos && !std::ranges::contains(rule.forms, id.substr(hash + 1))) {
+        outcome.errors.push_back(std::format("{}: unknown form for rule {}", id, rule.name));
+        logWarning("  {}  failed: unknown form for rule {}", id, rule.name);
+        return outcome;
+    }
+    const auto& primary = rule.forms.empty() ? source : id;
     outcome.packer = rule.packer;
     // The pack task, named after its rule.
     profile::ScopedZone ruleZone(profile::registerSourceLocation(rule.name.c_str(), profile::Group::Assets));
     std::error_code ec;
-    if (!fs::is_regular_file(primary, ec)) {
-        outcome.errors.push_back(std::format("{}: no such file", primary));
+    if (!fs::is_regular_file(source, ec)) {
+        outcome.errors.push_back(std::format("{}: no such file", source));
         logWarning("  {}  failed: no such file", id);
         return outcome;
     }
     auto key = jobKey(rule);
 
-    // One job per file at a time: the outputs of one file, requested together, pack it once.
+    // Each USD layer still has one job for all its outputs.
     std::shared_ptr<std::mutex> fileLock;
     {
         std::lock_guard lock(fileLocksMutex);
@@ -902,7 +911,7 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
         outcome.path = cache.outputPath(id).value_or((cacheDirectory / id).string());
         return true;
     };
-    // A forcing request packs each file once: the first of its ids for the file forces the job, the others find what it wrote.
+    // A request forces each job once.
     bool forced = false;
     bool packedByThisRequest = false;
     if (forceRequest != 0) {
@@ -922,7 +931,7 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
     }
     taskState(id, "packing", rule.packer);
     activityStep(id, "packing", {{"packer", rule.packer}});
-    auto ran = runPacker(primary, rule, key);
+    auto ran = runPacker(primary, source, rule, key);
     outcome.ranPacker = ran.ranPacker;
     outcome.cpuMs = ran.cpuMs;
     outcome.maxRssBytes = ran.maxRssBytes;
@@ -939,7 +948,7 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
     return outcome;
 }
 
-auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, uint64_t key) -> Outcome {
+auto AssetServer::runPacker(const std::string& primary, const std::string& source, const PackRule& rule, uint64_t key) -> Outcome {
     Outcome outcome;
     auto packer = (options.binDirectory / rule.packer).string();
     auto output = (cacheDirectory / primary).string();
@@ -953,7 +962,7 @@ auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, ui
         "--asset",
         primary,
         "--source",
-        primary,
+        source,
         "--out",
         output,
         "--depfile",
@@ -963,8 +972,10 @@ auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, ui
         argv.push_back("--param");
         argv.push_back(name + "=" + value);
     }
-    // A job writes its sub-assets afresh; an earlier run's list would name files that may no longer exist.
-    clearSubAssets(output);
+    // Only rules without forms can own secondary outputs.
+    if (rule.forms.empty()) {
+        clearSubAssets(output);
+    }
     logLine("  {}  packing with {}", primary, rule.packer);
     packerRuns++;
     auto started = std::chrono::steady_clock::now();
@@ -992,13 +1003,16 @@ auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, ui
     for (const auto& line : splitLines(result.output)) {
         logWarning("  {}    {}", primary, line);
     }
-    std::vector<std::string> inputs = {primary};
+    std::vector<std::string> inputs = {source};
     for (const auto& dep : parseDepfile(depfile)) {
         if (std::find(inputs.begin(), inputs.end(), dep) == inputs.end()) {
             inputs.push_back(dep);
         }
     }
-    auto subAssets = readSubAssets(output);
+    std::vector<std::pair<std::string, std::string>> subAssets;
+    if (rule.forms.empty()) {
+        subAssets = readSubAssets(output);
+    }
     PROFILE_ZONE_DETAIL("CacheRecord", Io);
     auto hash = cache.record(primary, key, packer, inputs, output, subAssets);
     if (!hash) {

@@ -122,7 +122,7 @@ def Xform "World"
             {
                 uniform token info:id = "UsdPreviewSurface"
                 color3f inputs:diffuseColor.connect = </World/Looks/Leaf/Texture.outputs:rgb>
-                float inputs:opacity.connect = </World/Looks/Leaf/Texture.outputs:a>
+                float inputs:opacity.connect = </World/Looks/Leaf/Mask.outputs:a>
                 float inputs:opacityThreshold = 0.5
                 token outputs:surface
             }
@@ -133,6 +133,14 @@ def Xform "World"
                 asset inputs:file = @./textures/leaf.png@
                 float2 inputs:st.connect = </World/Looks/Leaf/StReader.outputs:result>
                 color3f outputs:rgb
+            }
+
+            def Shader "Mask"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/leaf.png@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </World/Looks/Leaf/StReader.outputs:result>
                 float outputs:a
             }
 

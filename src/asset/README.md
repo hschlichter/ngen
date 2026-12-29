@@ -30,6 +30,10 @@ it.
 An asset's id is its source path relative to the server's working directory, with forward slashes: `shaders/gbuffer.mesh`,
 `assets/textures/brick.png`. `assetid.h` makes one from a path (empty for an absolute path or one above the root).
 
+A form is an independent asset from the same source file. Each form has its own pack job and cache record.
+The server passes the full ID as `--asset` and the file path as `--source`.
+The `rules` record lists the allowed fragments in `forms`. Rules with forms do not produce secondary outputs.
+
 - **Sub-assets**: a packer may write more assets from one file, each with the id `<file>#<fragment>`. A USD file's meshes and materials are
   `assets/layered/base.usda#/World/Group/Own`. A sub-asset is served by its file's job.
 - **Content hash**: the id never changes with the content; the hash of the packed file does (FNV-1a 64, `assethash.h`, sent as 16 hex digits).
@@ -42,10 +46,10 @@ An asset's id is its source path relative to the server's working directory, wit
   - `asset.data` `{request, id, hash, offset, total}` notifications, up to 1 MiB of the packed file each, as the frame's attachment;
   - then `asset.ready` `{request, id, hash, size, sent, packed, ms}`: `packed` when a packer ran, `sent: false` when `have` held the current hash;
   - or `asset.failed` `{request, id, errors, ms}`: no rule, no such file, an id outside the root, the packer's output, a missing sub-asset.
-- **`force: true`** packs even when the cache is up to date, each file's job once per request.
+- **`force: true`** packs even when the cache is up to date, each job once per request.
 - **`asset.hello`** `{process, pid}` names the client; the records and the log say `ngen-view 3195136` in place of a connection number.
 - **Parallel and shared**: a request's assets pack on one worker per hardware thread. An id already being packed for any client is not packed twice,
-  and one file is packed by one job at a time.
+  and each form has its own job.
 - **Streaming**: chunks of different assets interleave, so a large asset doesn't hold back small ones. At most 8 MiB is queued per connection; the next
   chunk goes as the queue drains, so a slow client is never dropped.
 - **Nothing packs without a request**, not at start-up and not on a change. To fill the cache for a whole scene, run `ngen-pack` ("Scene packs").
@@ -64,7 +68,7 @@ For every asset a connection was answered for, the server watches the files it w
 ## The cache
 
 `.ngen-assets/<platform>/<config>/` holds the packed files at `<asset id>` and `.ngen-assetcache`, which records per asset what it was packed from
-(`server/assetcache.*`): the job key (the rule's name, version, parameters and packer), the packer binary, the source and every file in its depfile,
+(`server/assetcache.*`): the job key (the rule's name, version, forms, parameters and packer), the packer binary, the source and every file in its depfile,
 and the packed file, each with size, time and content hash.
 
 ![The up-to-date check: the job key, then per recorded file size and mtime, then the content hash; any mismatch repacks](../../screenshots/asset_cache_check.svg)
@@ -104,7 +108,7 @@ names the catalog's roots (`scanRoots`, "The asset catalog").
 A packer is a standalone program (`src/apps/packer<type>.cpp`, on `pack/packer.h`), run with no shell:
 
 ```
-<packer> --rule <name> --rule-version <n> --asset <id> --source <id> --out <cache>/<id> --depfile <cache>/<id>.d [--param key=value]...
+<packer> --rule <name> --rule-version <n> --asset <id> --source <path> --out <cache>/<id> --depfile <cache>/<id>.d [--param key=value]...
 ```
 
 It reads `--source`, writes the packed asset to `--out` and a Make-format depfile of every file it read to `--depfile`, and exits nonzero with a
@@ -114,10 +118,19 @@ message when it fails; output on success is logged as a warning. Sub-assets go t
 | Program | Packs | Output |
 |---|---|---|
 | `ngen-packer-shader` | GLSL with `glslc`: `optimize` (`-O0` or `-O`), `debug_info` (`-g`); glslc's depfile gives the includes | SPIR-V |
-| `ngen-packer-texture` | `.png .jpg .jpeg` with stb_image; the full mip chain (`pack/mipchain.h`, 2×2 box in linear space) as a packed texture (`pack/packedtexture.h`) | RGBA8 sRGB, all mips |
+| `ngen-packer-texture` | `.png .jpg .jpeg` with stb_image; the full mip chain (`pack/mipchain.h`, 2×2 box in linear space) as a packed texture (`pack/packedtexture.h`) | RGBA8 sRGB, `#raw` and `#raw-normal` UNORM, all mips |
 | `ngen-packer-exr` | `.exr`, a dome light's lat-long sky, with tinyexr; one level plus its irradiance as 9 spherical-harmonic coefficients per channel | `Rgb9e5`, irradiance |
 | `ngen-packer-usd` | `.usda .usdc .usd`, one job per file ("Scene packs") | a layer pack, mesh and material packs |
 | `ngen-packer-copy` | `.hdr`: the bytes unchanged, a clone (`FICLONE`) where the filesystem has one | the source |
+
+The default texture uses sRGB. The two UNORM forms use the same source bytes at level zero.
+A source edit invalidates all forms. The next request for a form rebuilds only that form.
+
+- `#raw` averages stored RGB values and rounds ties to the even byte.
+- `#raw-normal` averages signed XYZ vectors and normalizes each result. A zero vector becomes positive Z.
+
+Use `ngen-packer-texture --self-test` to check the filters.
+`ngen-packdump --id '<image>#raw'` shows the format, dimensions, level count, payload bytes and final RGBA8 texel.
 
 ![The packed texture format: the 28-byte NGTX header, the optional 27-float irradiance block, the levels, and the Rgb9e5 texel's bits](../../screenshots/asset_packed_texture.svg)
 
@@ -170,7 +183,7 @@ A format change bumps `scenePackFormatVersion` and the `usd` rule's version.
 
 ![The scene pack format: the 32-byte NGPK header, the string table, the section table's 24-byte entries, and the section ids per kind](../../screenshots/asset_scene_pack.svg)
 
-- **`ngen-packdump`** (`src/apps/packdump.cpp`) prints scene packs as JSON, from files or fetched by `--id`; `--vertices` adds the vertices.
+- **`ngen-packdump`** (`src/apps/packdump.cpp`) prints scene and texture packs as JSON, from files or fetched by `--id`; `--vertices` adds the vertices.
 - **`ngen-pack`** (`./ngen-cli pack <scene>...`) fills the cache with everything a scene can reach, so a view opens it without waiting for packers.
   An ordinary client, it follows what each pack names (`namedAssets`, `pack/scenepack.h`) in batches of 512 until nothing new turns up. Nothing is
   composed, so every LOD level and variant is packed. It exits 1 when one fails. The streamtest world: 2,745 assets in 9.5 s from a mostly warm

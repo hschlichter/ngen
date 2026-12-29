@@ -209,7 +209,7 @@ Tables:
     Until then, colour uses the fallback and the mask draws opaque. A sky image needs no material slot.
 - **Material table.** A `GpuMaterial` entry per `MaterialHandle`; freed entries are reused.
   - **Contents**: the base colour texture slot and, for a cutout material, the opacity: its texture slot (the base colour's when the opacity is that
-    texture's channel), the channel and raw flag (`opacityInfo`), and the threshold.
+    texture's channel), the channel (`opacityInfo`), and the threshold.
   - **Sampling.** Each entry uses 96 bytes. The mesh shader passes the material index to the fragment shader.
     The fragment shader transforms the UV before sampling and uses that coordinate for the mip query.
 
@@ -524,8 +524,7 @@ so early depth testing holds for everything else. The debug views discard in `de
 
 - **The opacity** is one channel of a texture, or a constant. A constant at or above the threshold is opaque; below it, the surface is cut away
   entirely (opacity texture slot 0).
-- **Raw masks.** Textures are uploaded sRGB, so a mask authored `raw` is decoded as colour when sampled; the shader re-encodes the sampled value
-  (linear to sRGB, not for alpha) before the comparison, which gives back the stored value to 8-bit precision.
+- **Raw masks.** The renderer samples raw masks as UNORM. The cutout shader uses the selected channel directly.
 - **Shadows** are cut as the camera's view is: a prim with any cutout submesh casts per submesh.
 - **Picking** reads `gbuffer.instance`, so it goes through what is cut away.
 
@@ -598,7 +597,7 @@ with Vulkan's `shaderSampledImageArrayNonUniformIndexing`.
 - **`GpuUploader`.** One command buffer, a staging buffer per upload, one submit and a blocking fence wait in `end()`. Start-up only: the fallback
   textures, and the scene's first upload (`flushSceneUploads`). The scene's uploads after that go through `GpuScene`'s per-frame queue.
 - **`ResourcePool`.** Transient textures for the frame graph, reused across frames by size, format and usage; flushed on swapchain recreation.
-- **Textures.** Material textures are RGBA8 sRGB with full mip chains; a dome's sky is `E5B9G9R9_UFLOAT` with one level ("The sky"). Textures from files arrive packed by the asset server with every level
+- **Textures.** Material textures are RGBA8 sRGB or UNORM with full mip chains; a dome's sky is `E5B9G9R9_UFLOAT` with one level ("The sky"). Textures from files arrive packed by the asset server with every level
   (`src/asset/README.md`), and are uploaded as they are; the generated 1×1 textures of constant colours have one level.
 
   The renderer creates a sampler for each S and T pair on first use. All pairs share the live filter settings

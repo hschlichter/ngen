@@ -272,6 +272,9 @@ Scene → Assets (`window assets`, Ctrl+A) lists every asset the view requested 
   The view logs `MaterialInputUnsupported` for each input with a network error when it receives a new or changed material pack.
   A cache hit gives the same diagnostic. The RGB to red conversion is informational and does not trigger a warning.
 
+  The `materials` record, `view.material.get` and Assets show the selected form as `textureId`.
+  The view requests raw colour and mask textures by this ID. The GPU samples their stored values without an sRGB conversion.
+
   A `shaded` input affects colour, cutout opacity or direct light.
   With `render.specular` on, the `materials` record, `view.material.get` and Assets show constant roughness, metallic and IOR as shaded.
   A `packed` input is available for inspection but does not affect lighting. An `unsupported` connection includes a diagnostic.

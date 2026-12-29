@@ -7,7 +7,16 @@
                 "scene.cutoutMaterials": {"eq": 1},
                 "scene.cutoutInstances": {"eq": 2},
                 "scene.materials": {"eq": 3},
-                "textures[width=64].mips": {"eq": [7]}
+                "textures[width=64].mips": {"eq": [7, 7]},
+                "textures[format=R8G8B8A8_UNORM].width": {"eq": [64]}
+            }
+        },
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_cutout/scene.usda#/World/Looks/Leaf"},
+            "expect": {
+                "inputs.diffuseColor.textureId": {"eq": "assets/tests/material_cutout/textures/leaf.png"},
+                "inputs.opacity.textureId": {"eq": "assets/tests/material_cutout/textures/leaf.png#raw"}
             }
         },
         {

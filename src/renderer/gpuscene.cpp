@@ -528,12 +528,18 @@ auto GpuScene::addTexture(TextureHandle handle, std::shared_ptr<const TextureDes
     currentFrame = frame;
     // The GPU texture is made when its first level is recorded, so making textures (slow for large ones) follows the upload budget.
     auto mipLevels = std::max(1u, texture->mipLevels);
+    auto format = RhiFormat::R8G8B8A8_SRGB;
+    if (texture->format == TextureFormat::Rgb9e5) {
+        format = RhiFormat::E5B9G9R9_UFLOAT;
+    } else if (texture->format == TextureFormat::Rgba8Unorm) {
+        format = RhiFormat::R8G8B8A8_UNORM;
+    }
     gpuTextures[handle.index] = {
         .width = texture->width,
         .height = texture->height,
         .mipLevels = mipLevels,
         .bytes = texture->levels.size(),
-        .format = texture->format == TextureFormat::Rgb9e5 ? RhiFormat::E5B9G9R9_UFLOAT : RhiFormat::R8G8B8A8_SRGB,
+        .format = format,
     };
     textureData[handle.index] = std::move(texture);
     levelsLeft[handle.index] = mipLevels;
@@ -742,7 +748,7 @@ auto GpuScene::materialRecord(MaterialHandle handle) const -> GpuMaterial {
     if (!material.cutout()) {
         return record;
     }
-    record.opacityInfo = (material.opacityChannel & 3u) | (material.opacityRaw ? 4u : 0u);
+    record.opacityInfo = material.opacityChannel & 3u;
     if (material.opacityTexture) {
         auto slot = slotOf(material.opacityTexture, material.opacityAddress);
         if (slot && *slot != pendingSlot) {

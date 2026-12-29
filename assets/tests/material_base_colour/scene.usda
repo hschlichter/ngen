@@ -1,11 +1,7 @@
 #usda 1.0
 (
-    doc = """Base colour: four quads, left to right a constant diffuseColor, a PNG texture (a red and white checker), a JPG texture (a blue to
-    yellow gradient), and a PNG authored raw (sourceColorSpace "raw", a grey checker). Every texture packs as RGBA8 sRGB with its mips; the
-    raw one too, as the engine has no linear colour textures yet, so it shows darker than authored: a gap, recorded here as today's result.
-    A correct run, from /Cameras/Front: the render record's scene.instances is 4, scene.materials 4 (more is a leaked material table entry)
-    and scene.materialsWithTexture 3; its textures hold, beside a 1x1 one, 64x64 with 7 mips, 32x32 with 6 and 16x16 with 5, each
-    R8G8B8A8_SRGB; no warning or error is logged."""
+    doc = """The four quads show a constant colour, an sRGB PNG, an sRGB JPEG and a raw grey checker.
+    The checker uses five UNORM levels. Its two grey values must reach the albedo target without an sRGB conversion."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"

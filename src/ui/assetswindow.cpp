@@ -1,4 +1,5 @@
 #include "assetswindow.h"
+#include "scenepack.h"
 #include "viewscene.h"
 #include "uistyle.h"
 
@@ -118,6 +119,9 @@ auto showMaterial(const MaterialPack& pack) -> void {
         ImGui::SameLine();
         showMaterialValue(input.source);
         ImGui::Indent();
+        if (auto id = materialTextureId(input); !id.empty()) {
+            ImGui::Text("Texture: %s", id.c_str());
+        }
         if (!input.output.empty()) {
             ImGui::Text("Output: %s, channel: %s", input.output.c_str(), input.channel.c_str());
         }

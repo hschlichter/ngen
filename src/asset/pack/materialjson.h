@@ -1,6 +1,6 @@
 #pragma once
 
-#include "scenepacktypes.h"
+#include "scenepack.h"
 
 #include <utility>
 
@@ -22,6 +22,9 @@ auto materialPackJson(const MaterialPack& pack) -> Json {
     auto inputs = Json::object();
     for (const auto& input : pack.inputs) {
         auto value = describe(input.source);
+        if (auto id = materialTextureId(input); !id.empty()) {
+            value["textureId"] = id;
+        }
         if (!input.output.empty()) {
             value["output"] = input.output;
             value["channel"] = input.channel;

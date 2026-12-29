@@ -52,7 +52,7 @@ auto encodeUnorm(float value) -> uint8_t {
 
 // Rows [rowBegin, rowEnd) of one level down: each output texel averages the 2x2 block
 // above it. A 1-wide or 1-high source has no second column or row to pair with.
-auto downsampleRows(uint32_t srcW, uint32_t srcH, std::span<const uint8_t> src, MipLevel& out, uint32_t rowBegin, uint32_t rowEnd, bool srgb) -> void {
+auto downsampleRows(uint32_t srcW, uint32_t srcH, std::span<const uint8_t> src, MipLevel& out, uint32_t rowBegin, uint32_t rowEnd, MipFilter filter) -> void {
     const auto& toLinear = srgbToLinearTable();
     uint32_t stepX = srcW > 1 ? 2 : 1;
     uint32_t stepY = srcH > 1 ? 2 : 1;
@@ -63,27 +63,43 @@ auto downsampleRows(uint32_t srcW, uint32_t srcH, std::span<const uint8_t> src, 
             for (uint32_t dy = 0; dy < stepY; dy++) {
                 for (uint32_t dx = 0; dx < stepX; dx++) {
                     size_t i = (((size_t) (y * stepY) + dy) * srcW + ((size_t) (x * stepX) + dx)) * 4;
-                    if (srgb) {
+                    if (filter == MipFilter::Srgb) {
                         sum[0] += toLinear[src[i + 0]];
                         sum[1] += toLinear[src[i + 1]];
                         sum[2] += toLinear[src[i + 2]];
                     } else {
-                        sum[0] += (float) src[i + 0] * (1.0f / 255.0f);
-                        sum[1] += (float) src[i + 1] * (1.0f / 255.0f);
-                        sum[2] += (float) src[i + 2] * (1.0f / 255.0f);
+                        sum[0] += src[i + 0];
+                        sum[1] += src[i + 1];
+                        sum[2] += src[i + 2];
                     }
                     sum[3] += (float) src[i + 3] * (1.0f / 255.0f);
                 }
             }
             size_t o = (((size_t) y * out.width) + x) * 4;
-            if (srgb) {
+            if (filter == MipFilter::Normal) {
+                float nx = 2.0f * sum[0] * inv - 255.0f;
+                float ny = 2.0f * sum[1] * inv - 255.0f;
+                float nz = 2.0f * sum[2] * inv - 255.0f;
+                float lengthSquared = nx * nx + ny * ny + nz * nz;
+                if (lengthSquared == 0.0f) {
+                    out.pixels[o] = 128;
+                    out.pixels[o + 1] = 128;
+                    out.pixels[o + 2] = 255;
+                } else {
+                    float scale = 0.5f / std::sqrt(lengthSquared);
+                    out.pixels[o] = encodeUnorm(0.5f + nx * scale);
+                    out.pixels[o + 1] = encodeUnorm(0.5f + ny * scale);
+                    out.pixels[o + 2] = encodeUnorm(0.5f + nz * scale);
+                }
+            } else if (filter == MipFilter::Srgb) {
                 out.pixels[o + 0] = encodeSrgb(sum[0] * inv);
                 out.pixels[o + 1] = encodeSrgb(sum[1] * inv);
                 out.pixels[o + 2] = encodeSrgb(sum[2] * inv);
             } else {
-                out.pixels[o + 0] = encodeUnorm(sum[0] * inv);
-                out.pixels[o + 1] = encodeUnorm(sum[1] * inv);
-                out.pixels[o + 2] = encodeUnorm(sum[2] * inv);
+                // Round exact ties to the even byte. Otherwise each mip level biases the next level toward larger values.
+                out.pixels[o + 0] = (uint8_t) std::nearbyint(sum[0] * inv);
+                out.pixels[o + 1] = (uint8_t) std::nearbyint(sum[1] * inv);
+                out.pixels[o + 2] = (uint8_t) std::nearbyint(sum[2] * inv);
             }
             out.pixels[o + 3] = encodeUnorm(sum[3] * inv);
         }
@@ -92,7 +108,7 @@ auto downsampleRows(uint32_t srcW, uint32_t srcH, std::span<const uint8_t> src, 
 
 // One level down, rows split across threads for the large levels. The renderer library
 // does not see the engine's job system, and this runs once per texture at load.
-auto downsample(uint32_t srcW, uint32_t srcH, std::span<const uint8_t> src, bool srgb) -> MipLevel {
+auto downsample(uint32_t srcW, uint32_t srcH, std::span<const uint8_t> src, MipFilter filter) -> MipLevel {
     MipLevel out;
     out.width = std::max(1u, srcW / 2);
     out.height = std::max(1u, srcH / 2);
@@ -100,7 +116,7 @@ auto downsample(uint32_t srcW, uint32_t srcH, std::span<const uint8_t> src, bool
     constexpr uint32_t rowsPerThreadMin = 64;
     uint32_t threads = std::max(1u, std::min(std::thread::hardware_concurrency(), out.height / rowsPerThreadMin));
     if (threads <= 1) {
-        downsampleRows(srcW, srcH, src, out, 0, out.height, srgb);
+        downsampleRows(srcW, srcH, src, out, 0, out.height, filter);
         return out;
     }
     std::vector<std::jthread> workers;
@@ -116,7 +132,7 @@ auto downsample(uint32_t srcW, uint32_t srcH, std::span<const uint8_t> src, bool
             auto name = "Mip " + std::to_string(t);
             profile::registerThread(name.c_str());
             PROFILE_ZONE_DETAIL("DownsampleRows", Assets);
-            downsampleRows(srcW, srcH, src, out, rowBegin, rowEnd, srgb);
+            downsampleRows(srcW, srcH, src, out, rowBegin, rowEnd, filter);
         });
     }
     workers.clear(); // joins
@@ -135,13 +151,13 @@ auto mipLevelCount(uint32_t width, uint32_t height) -> uint32_t {
     return levels;
 }
 
-auto buildMipChain(uint32_t width, uint32_t height, std::span<const uint8_t> rgba, bool srgb) -> std::vector<MipLevel> {
+auto buildMipChain(uint32_t width, uint32_t height, std::span<const uint8_t> rgba, MipFilter filter) -> std::vector<MipLevel> {
     std::vector<MipLevel> chain;
     uint32_t w = width;
     uint32_t h = height;
     std::span<const uint8_t> src = rgba;
     while (w > 1 || h > 1) {
-        chain.push_back(downsample(w, h, src, srgb));
+        chain.push_back(downsample(w, h, src, filter));
         const auto& level = chain.back();
         w = level.width;
         h = level.height;

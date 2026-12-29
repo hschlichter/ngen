@@ -45,7 +45,11 @@ auto textureDesc(std::span<const std::byte> bytes) -> std::shared_ptr<const Text
     desc->width = texture->width;
     desc->height = texture->height;
     desc->mipLevels = texture->mipLevels;
-    desc->format = texture->format == PackedTextureFormat::Rgb9e5 ? TextureFormat::Rgb9e5 : TextureFormat::Rgba8Srgb;
+    if (texture->format == PackedTextureFormat::Rgb9e5) {
+        desc->format = TextureFormat::Rgb9e5;
+    } else if (texture->format == PackedTextureFormat::Rgba8Unorm) {
+        desc->format = TextureFormat::Rgba8Unorm;
+    }
     desc->levels.assign(texture->levels.begin(), texture->levels.end());
     if (texture->irradiance) {
         std::array<glm::vec3, 9> irradiance;
@@ -1842,11 +1846,7 @@ auto ViewScene::resolveMaterial(const std::string& key) -> const ResolvedMateria
     }
     auto textureOf = [&](const char* name) -> std::string {
         auto input = resolved.pack->input(name);
-        auto file = input ? input->parameter("file") : nullptr;
-        if (!file) {
-            return {};
-        }
-        return file->value.strings.empty() ? std::string() : file->value.strings.front();
+        return input ? materialTextureId(*input) : std::string{};
     };
     resolved.baseColorTexture = textureOf("diffuseColor");
     if (resolved.pack->scalar("opacityThreshold", 0.0f) > 0.0f) {
@@ -1901,8 +1901,6 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
                             .text(std::format("{} uses different colour and opacity transforms. Both use the colour transform.", key));
                     }
                 }
-                auto space = opacity->parameter("sourceColorSpace");
-                desc.opacityRaw = space && !space->value.strings.empty() && space->value.strings.front() == "raw";
             }
             if (!resolved.opacityTexture.empty()) {
                 desc.opacityTexture = texture(resolved.opacityTexture);

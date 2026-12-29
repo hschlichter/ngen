@@ -15,6 +15,32 @@ The Lambert screenshot matches the previous baseline byte for byte.
 At `/root/mtl/arch_stone_wall_01_usd`, GGX uses the constant IOR of 1.1.
 The roughness and metallic maps still use the default scalar values.
 
+### Texture cache measurement
+
+The release packer processed the 96 distinct images from the Sponza material record in sequence.
+Each run used an empty output directory. The operating system could cache the source files.
+
+| Outputs per image | Payload with headers | Elapsed | CPU | Peak RSS per process |
+|---|---:|---:|---:|---:|
+| Colour | 8 GiB | 21.8 s | 38.4 s | 243 MiB |
+| Colour, raw and normal | 24 GiB | 30.0 s | 73.4 s | 307 MiB |
+| Requested form only | 8 GiB | 25.8 s | 43.3 s | 307 MiB |
+
+The per-form run used the 96 distinct texture IDs from Sponza's material record: 25 colour, 48 raw and 23 normal.
+The view used 28 sRGB textures and one UNORM texture. The lighting pass does not yet sample normal, roughness or metallic maps.
+
+All 96 colour packs matched the baseline byte for byte. All three forms had identical level zero data.
+The 96 images use 6 GiB per copy of level zero.
+
+The wall roughness map had a mean of 177.555. Rounding ties upward at each level gave 179 at the last level.
+Rounding raw RGB ties to the even byte gave 178. The wall normal map ended at (128, 128, 255, 255).
+
+**Locked.** Use one pack job per requested form. The three-chain prototype tripled storage and nearly doubled CPU time.
+Keep the existing job for all outputs of a USD layer.
+
+The `materials` record, `view.material.get` and Assets show the selected form as `textureId`.
+The view requests raw colour and mask textures by this ID. The GPU samples their stored values without an sRGB conversion.
+
 ### Before implementation
 
 - **Shading is Lambert.** `shaders/lighting.frag` shades albedo × (the sun's radiance × N·L × shadow + the sky's irradiance ÷ π), or the
@@ -159,12 +185,10 @@ The numbers below group the work by component. Use this delivery order:
    metallic, occlusion) that resolves to sRGB gets a diagnostic. Sponza marks 73 texture nodes as `raw`. `GpuScene` creates the texture as `R8G8B8A8_UNORM` when flagged. The cutout's re-encode
    (`cutout.glsl`) goes, as the mask arrives raw.
 
-   The server runs one job per source file, not per fragment (`src/asset/README.md`, Sub-assets). With the existing protocol, decode once
-   and write the colour output plus `#raw` and `#raw-normal` through `subAssetPath` and the outputs list. Measure cache size and cold pack time
-   before a large run. See Open questions for the alternative.
-
    Add UNORM to `PackedTextureFormat` and its reader, `TextureFormat` in `src/scene/material.h`, the view decoder, and `GpuScene`.
    Change the texture and EXR rule versions in `pack.cpp` when each output changes. Test the same source as colour and data in one scene.
+
+   The texture rule declares the independent forms `raw` and `raw-normal`. Each form uses the same source path and a separate cache entry.
 
    Use `#raw-normal` for conventional unsigned XYZ maps. Average signed vectors, normalize, and encode again. Use +Z for a zero vector.
 
@@ -335,8 +359,6 @@ with the integration results.
 
 - **Occlusion.** I recommend applying material occlusion only to indirect light. Cascades already shadow the sun. Multiplying both can darken
   a directly lit surface twice.
-- **Texture cache.** Writing three mip chains per image keeps the current server contract but can triple cache bytes.
-  I recommend measuring that path first. On-demand forms save storage but need a separate asset job and invalidation design.
 - **Emission.** Sponza and the test tiles already author nonzero emission.
   I recommend a separate follow-up after the metallic workflow. Including emission now needs a path for HDR colour into deferred lighting.
 - **Exposure source.** `view.camera.use` places the camera rather than retaining a live camera binding. Decide when a camera exposure stops

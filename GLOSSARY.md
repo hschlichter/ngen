@@ -159,7 +159,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Depfile** — the Make-format list of every file a packer read; with the job key, what the up-to-date check compares.
 - **Discovery** — `.ngen-discovery/<kind>-<pid>.json` files an endpoint writes in its working directory, so processes in the same directory find
   each other. See [RPC](#runtime-access-rpc-records-log-profile-cvars).
-- **Fragment** — the part of a sub-asset's id after the `#`: for a USD file's meshes and materials, the prim path.
+- **Form** (asset) — an independent asset from the same source file. Each form has its own pack job and cache record.
+- **Fragment** — the part of an asset ID after `#`. It names a form such as `raw` or a sub-asset such as a USD mesh.
 - **Job** — one run of a packer for one source file; one job per file at a time, shared by every request for any of its ids.
 - **Job key** — a rule's name, version, parameters and packer name; part of the up-to-date check.
 - **Layer pack** — one USD file's own opinions, as written (no composition), in the scene pack format. The asset whose id is the file.

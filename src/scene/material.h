@@ -12,6 +12,7 @@
 #include <vector>
 
 enum class TextureFormat : uint8_t {
+    Rgba8Unorm,
     Rgba8Srgb, // an image's colour
     Rgb9e5,    // HDR linear radiance, shared exponent (a dome light's lat-long sky)
 };
@@ -66,7 +67,6 @@ struct MaterialDesc {
     float opacityThreshold = 0.0f;
     float opacity = 1.0f;
     uint32_t opacityChannel = 0; // 0 r, 1 g, 2 b, 3 a
-    bool opacityRaw = false;     // authored raw: the sampler's sRGB decode is undone before the comparison
     TextureHandle opacityTexture;
 
     auto cutout() const -> bool { return opacityThreshold > 0.0f; }

@@ -8,6 +8,8 @@
 
 #include "assetclient.h"
 #include "materialjson.h"
+#include "packedtexture.h"
+#include "mipchain.h"
 #include "profile.h"
 #include "scenepack.h"
 
@@ -195,6 +197,28 @@ auto meshJson(const MeshPack& pack, bool vertices) -> Json {
 
 // One pack's JSON, or an error.
 auto packJson(std::span<const std::byte> bytes, bool vertices) -> std::expected<Json, std::string> {
+    if (auto texture = readPackedTexture(bytes)) {
+        const char* format = "Rgba8Srgb";
+        if (texture->format == PackedTextureFormat::Rgba8Unorm) {
+            format = "Rgba8Unorm";
+        } else if (texture->format == PackedTextureFormat::Rgb9e5) {
+            format = "Rgb9e5";
+        }
+        Json out = {
+            {"kind", "texture"},
+            {"format", format},
+            {"width", texture->width},
+            {"height", texture->height},
+            {"mipLevels", texture->mipLevels},
+            {"bytes", texture->levels.size()},
+        };
+        if (texture->format != PackedTextureFormat::Rgb9e5 && texture->mipLevels == mipLevelCount(texture->width, texture->height)) {
+            for (auto channel : texture->levels.last(4)) {
+                out["lastMip"].push_back(std::to_integer<uint8_t>(channel));
+            }
+        }
+        return out;
+    }
     auto kind = scenePackKind(bytes);
     if (!kind) {
         return std::unexpected(kind.error());

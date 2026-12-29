@@ -52,3 +52,4 @@ struct NamedAsset {
 // variant). A pack's dependencies as ngen-pack follows them: a change to what the format can name changes these with it.
 auto namedAssets(const LayerPack& pack) -> std::vector<NamedAsset>;
 auto namedAssets(const MaterialPack& pack) -> std::vector<NamedAsset>;
+auto materialTextureId(const PackMaterialInput& input) -> std::string;

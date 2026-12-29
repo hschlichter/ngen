@@ -22,6 +22,7 @@
             "params": {"asset": "assets/tests/material_pbr_unsupported/scene.usda#/World/Looks/Normal"},
             "expect": {
                 "inputs.diffuseColor.state": {"eq": "shaded"},
+                "inputs.normal.textureId": {"eq": "assets/tests/material_pbr_unsupported/textures/normal.png#raw-normal"},
                 "inputs.normal.state": {"eq": "packed"},
                 "inputs.normal.channel": {"eq": "rgb"},
                 "inputs.normal.parameters.file.value": {"eq": "assets/tests/material_pbr_unsupported/textures/normal.png"},
@@ -36,6 +37,7 @@
             "params": {"asset": "assets/tests/material_pbr_unsupported/scene.usda#/World/Looks/RoughMetal"},
             "expect": {
                 "inputs.metallic.value": {"eq": 1},
+                "inputs.roughness.textureId": {"eq": "assets/tests/material_pbr_unsupported/textures/roughness.png#raw"},
                 "inputs.roughness.state": {"eq": "packed"},
                 "inputs.roughness.parameters.file.value": {"eq": "assets/tests/material_pbr_unsupported/textures/roughness.png"},
                 "inputs.roughness.output": {"eq": "rgb"},

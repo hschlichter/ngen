@@ -18,13 +18,14 @@ auto packRules(const std::string& config) -> std::vector<PackRule> {
         },
         .version = 3,
     });
-    // Images become engine-ready textures: RGBA8 sRGB with the full mip chain, decoded and mip-mapped once, here.
+    // The texture packer writes only the requested mip chain.
     rules.push_back(PackRule{
         .name = "texture",
         .extensions = {".png", ".jpg", ".jpeg"},
         .packer = "ngen-packer-texture",
         .params = {},
-        .version = 2,
+        .version = 4,
+        .forms = {"raw", "raw-normal"},
     });
     // OpenEXR images (a dome light's lat-long sky) become HDR textures, Rgb9e5, packed with the irradiance they cast.
     rules.push_back(PackRule{

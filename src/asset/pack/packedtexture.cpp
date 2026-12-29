@@ -60,7 +60,7 @@ auto readPackedTexture(std::span<const std::byte> bytes) -> std::optional<Packed
     }
     PackedTextureView view;
     auto format = getU32(bytes, 8);
-    if (format != (uint32_t) PackedTextureFormat::Rgba8Srgb && format != (uint32_t) PackedTextureFormat::Rgb9e5) {
+    if (format != (uint32_t) PackedTextureFormat::Rgba8Srgb && format != (uint32_t) PackedTextureFormat::Rgba8Unorm && format != (uint32_t) PackedTextureFormat::Rgb9e5) {
         return std::nullopt;
     }
     view.format = (PackedTextureFormat) format;

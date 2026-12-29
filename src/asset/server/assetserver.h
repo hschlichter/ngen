@@ -205,12 +205,12 @@ private:
 
     // `forceRequest` is the request that forces a repack of the asset, 0 for none.
     auto subscribe(const std::string& id, Subscriber subscriber, int64_t forceRequest) -> void;
-    // Packs an asset if it is out of date: "<file>" or "<file>#<fragment>", a sub-asset of <file>'s job.
+    // Pack the requested form or the file that owns the sub-asset.
     // Packs the asset when its cache is stale, or once per forcing request (`forceRequest`, 0 for none): the outputs of one file, forced
     // together, pack it once.
     auto pack(const std::string& id, int64_t forceRequest) -> Outcome;
     // Runs a file's packer and records its outputs, the file's own and its sub-assets.
-    auto runPacker(const std::string& primary, const PackRule& rule, uint64_t key) -> Outcome;
+    auto runPacker(const std::string& primary, const std::string& source, const PackRule& rule, uint64_t key) -> Outcome;
     // Runs a program the server starts (a packer, ngen-scanner-usd), listed in the status record's packers while it runs. `started` is
     // also called with its pid.
     auto runListed(const std::vector<std::string>& argv, const std::string& asset, const std::string& program, const std::function<void(int pid)>& started = {}) -> ProcessResult;
@@ -257,10 +257,10 @@ private:
     std::mutex inFlightMutex;
     std::unordered_map<std::string, std::vector<Subscriber>> inFlight;
 
-    // One lock per file, held while its job checks the cache and runs: requests for several outputs of one file pack it once.
+    // One lock per primary ID for the cache check and the packer run.
     std::mutex fileLocksMutex;
     std::unordered_map<std::string, std::shared_ptr<std::mutex>> fileLocks;
-    std::unordered_map<std::string, int64_t> forcedBy; // by file: the last request that forced its job; guarded by fileLocksMutex
+    std::unordered_map<std::string, int64_t> forcedBy; // by primary ID: the last request that forced its job; guarded by fileLocksMutex
 
     // The data introspect.list and introspect.get serve.
     RpcRecords records;
