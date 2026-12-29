@@ -1,10 +1,7 @@
 #usda 1.0
 (
-    doc = """From /Cameras/Front, four tiles share diffuse grey 0.6. The renderer still draws four flat grey tiles.
-    The materials record shows four packs. Plain has no normal. Normal has a raw RGB normal map with scale 2 and bias -1.
-    RoughMetal has metallic 1 and a raw roughness map. Its scalar input reads R from outputs:rgb, as in Sponza.
-    Emissive has emission (1, 0.5, 0.1). These inputs are packed but not shaded. The render record shows five materials
-    including the ground and no material with an image texture."""
+    doc = """The Normal tile uses a raw normal map. The RoughMetal tile uses the red channel for roughness.
+    The Emissive tile stores its emission value but does not emit light."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"

@@ -29,6 +29,7 @@ layout(location = 4) flat out uint fragInstance[];
 // (lodfade.glsl), for the cutout fragment shader; lodCoverAll when its group isn't fading. One output, so the opaque fragment shader, which
 // reads only x, still takes it.
 layout(location = 5) flat out uvec2 fragLod[];
+layout(location = 6) out vec4 fragWorld[];
 
 
 // Per meshlet of the pack: its instance's model, material index and LOD output, loaded once.
@@ -72,6 +73,8 @@ void main() {
         // Normalise here: the model matrix carries the scene's unit scale (Kitchen_set is authored in cm under a 0.01 root scale), which
         // would leave a near-zero normal for the fragment shader's zero guard to swallow.
         fragNormal[v] = normalize(mat3(model) * poolNormal(vertex));
+        vec3 world = (model * vec4(poolPosition(vertex), 1.0)).xyz;
+        fragWorld[v] = vec4(world, (push.flags & meshletFlagNormalMaps) != 0u ? 1.0 : 0.0);
         fragColor[v] = poolColor(vertex);
         fragTexCoord[v] = poolTexCoord(vertex);
         fragMaterial[v] = single ? singleMaterial : packMaterials[packed.meshlet];

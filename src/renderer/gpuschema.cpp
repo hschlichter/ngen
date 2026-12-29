@@ -65,6 +65,16 @@ auto makeMaterialSchema() -> GpuSchema {
             {"uvRow1", offsetof(GpuMaterial, uvRow1), GpuFieldType::Vec3},
             {"opacityBias", offsetof(GpuMaterial, opacityBias), GpuFieldType::F32},
             {"surface", offsetof(GpuMaterial, surface), GpuFieldType::Vec4},
+            {"roughnessTexture", offsetof(GpuMaterial, scalarTextures), GpuFieldType::U32},
+            {"metallicTexture", offsetof(GpuMaterial, scalarTextures) + 4, GpuFieldType::U32},
+            {"occlusionTexture", offsetof(GpuMaterial, scalarTextures) + 8, GpuFieldType::U32},
+            {"channels", offsetof(GpuMaterial, channels), GpuFieldType::Bits},
+            {"scalarScale", offsetof(GpuMaterial, scalarScale), GpuFieldType::Vec3},
+            {"scalarBias", offsetof(GpuMaterial, scalarBias), GpuFieldType::Vec3},
+            {"normalTexture", offsetof(GpuMaterial, normalTexture), GpuFieldType::U32},
+            {"hasNormal", offsetof(GpuMaterial, hasNormal), GpuFieldType::U32},
+            {"normalScale", offsetof(GpuMaterial, normalScale), GpuFieldType::Vec4},
+            {"normalBias", offsetof(GpuMaterial, normalBias), GpuFieldType::Vec4},
         },
     };
 }

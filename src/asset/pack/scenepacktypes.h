@@ -175,6 +175,15 @@ struct PackMaterialInput {
         if (output == "rgb" && channel == "r") {
             text = "The scalar input uses the red channel of outputs:rgb." + (text.empty() ? std::string{} : " " + text);
         }
+        if (parameter("file") && (source.name == "normal" || source.name == "roughness" || source.name == "metallic" || source.name == "occlusion")) {
+            auto space = parameter("sourceColorSpace");
+            if (!space || space->value.strings.empty() || space->value.strings.front() != "raw") {
+                if (!text.empty()) {
+                    text += " ";
+                }
+                text += "The data texture uses sRGB. Use raw values for this input.";
+            }
+        }
         for (auto axis : {"wrapS", "wrapT"}) {
             auto field = parameter(axis);
             if (field && !field->value.strings.empty() && field->value.strings.front() == "black") {

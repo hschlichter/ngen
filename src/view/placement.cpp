@@ -781,7 +781,7 @@ auto ViewScene::wantMaterial(const std::string& key, Placement& node) -> void {
         wantAsset(node, resolved.packId, AssetKind::Material);
         return;
     }
-    for (const auto& texture : {resolved.baseColorTexture, resolved.opacityTexture}) {
+    for (const auto& texture : resolved.textures) {
         if (!texture.empty() && !texturePacks.contains(texture)) {
             wantAsset(node, texture, AssetKind::Texture);
         }
@@ -835,7 +835,7 @@ auto ViewScene::resolveBinding(const std::string& meshAsset, const std::string& 
                 }
             }
         }
-        for (const auto& texture : {resolved.baseColorTexture, resolved.opacityTexture}) {
+        for (const auto& texture : resolved.textures) {
             if (!texture.empty()) {
                 uses->ids.push_back(texture);
             }
@@ -1836,7 +1836,7 @@ auto ViewScene::place() -> void {
         }
         materialsNow.insert(index);
         if (const auto* material = materialLibrary.get(MaterialHandle{index})) {
-            for (auto texture : {material->baseColorTexture, material->opacityTexture}) {
+            for (auto [texture, address] : material->bindings()) {
                 if (texture) {
                     texturesNow.insert(texture.index);
                 }

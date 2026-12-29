@@ -130,6 +130,7 @@ struct MeshletPush {
     uint32_t drawList = 0;
     uint32_t flags = 0;
 };
+inline constexpr uint32_t meshletFlagNormalMaps = 1u << 6;
 inline constexpr uint32_t meshletFlagCount = 1u << 0;      // the pass adds to the meshlet counts (the camera's geometry pass, the shadow pass)
 inline constexpr uint32_t meshletFlagSplit = 1u << 1;      // two mesh workgroups per meshlet (the debug views)
 inline constexpr uint32_t meshletFlagOcclusion = 1u << 2;  // meshlets against the depth pyramid (the second phase; after a prepass, the geometry pass)

@@ -629,8 +629,12 @@ auto GpuScene::changeBindings(uint32_t index, const MaterialDesc& material, bool
             }
         }
     };
-    change(material.baseColorTexture, material.baseColorAddress);
-    change(material.opacityTexture, material.opacityAddress);
+    auto bindings = material.bindings();
+    for (auto it = bindings.begin(); it != bindings.end(); ++it) {
+        if (std::find(bindings.begin(), it, *it) == it) {
+            change(it->texture, it->address);
+        }
+    }
 }
 
 auto GpuScene::setMaterial(MaterialHandle handle, const MaterialDesc& material) -> void {
@@ -686,9 +690,12 @@ auto GpuScene::materialsUsingTexture(uint32_t textureIndex) const -> std::vector
 auto GpuScene::texturedMaterialCount() const -> uint32_t {
     uint32_t count = 0;
     for (const auto& [index, material] : materialEntries) {
-        auto texture = gpuTextures.find(material.baseColorTexture.index);
-        if (texture != gpuTextures.end() && (texture->second.width > 1 || texture->second.height > 1)) {
-            count++;
+        for (auto [handle, address] : material.bindings()) {
+            auto texture = gpuTextures.find(handle.index);
+            if (texture != gpuTextures.end() && (texture->second.width > 1 || texture->second.height > 1)) {
+                count++;
+                break;
+            }
         }
     }
     return count;
@@ -745,6 +752,26 @@ auto GpuScene::materialRecord(MaterialHandle handle) const -> GpuMaterial {
     float ior = std::max(material.ior, 1.0f);
     float reflectance = (ior - 1.0f) / (ior + 1.0f);
     record.surface = {material.roughness, material.metallic, material.occlusion, reflectance * reflectance};
+    auto mapSlot = [&](const MaterialMap& map) {
+        auto slot = slotOf(map.texture, map.address);
+        return slot && *slot != pendingSlot ? *slot : 0u;
+    };
+    for (size_t i = 0; i < material.scalarMaps.size(); i++) {
+        const auto& map = material.scalarMaps[i];
+        record.scalarTextures[i] = mapSlot(map);
+        record.channels |= map.channel << (2 * i);
+        record.scalarScale[i] = map.scale.x;
+        record.scalarBias[i] = map.bias.x;
+    }
+    record.normalTexture = mapSlot(material.normalMap);
+    if (record.normalTexture != 0) {
+        record.hasNormal = 1;
+        record.normalScale = glm::vec4(material.normalMap.scale, 1.0f);
+        record.normalBias = glm::vec4(material.normalMap.bias, 0.0f);
+    } else if (material.tangentNormal != glm::vec3(0.0f, 0.0f, 1.0f)) {
+        record.hasNormal = 1;
+        record.normalBias = glm::vec4(material.tangentNormal, 0.0f);
+    }
     if (!material.cutout()) {
         return record;
     }

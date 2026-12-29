@@ -275,8 +275,11 @@ Scene → Assets (`window assets`, Ctrl+A) lists every asset the view requested 
   The `materials` record, `view.material.get` and Assets show the selected form as `textureId`.
   The view requests raw colour and mask textures by this ID. The GPU samples their stored values without an sRGB conversion.
 
-  A `shaded` input affects colour, cutout opacity or direct light.
-  With `render.specular` on, the `materials` record, `view.material.get` and Assets show constant roughness, metallic and IOR as shaded.
+  With `render.specular` on, constant IOR, roughness, metallic and occlusion affect lighting.
+  The `render.normalmaps` switch controls the normal input in this mode. The `materials` record, `view.material.get` and Assets show the active inputs as shaded.
+
+  The view requests each distinct texture ID once per material. The first active texture supplies the UV transform.
+  A missing map uses its authored fallback after scale and bias. The Assets window and the log identify the failed asset.
   A `packed` input is available for inspection but does not affect lighting. An `unsupported` connection includes a diagnostic.
 - **Go to** (double click, `goto-asset`, `view.gotoAsset`) frames the prims using the asset, nearest first (`ViewScene::primsUsing`).
 - **Selected prim's assets** (`assets-of`, `view.assetsOf`) selects every asset the selection uses (`ViewScene::assetsUnder`).

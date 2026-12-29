@@ -56,6 +56,7 @@ public:
         bool depthPrepassed,
         FgTextureHandle hzb,
         bool occlusion,
+        bool normalMaps,
         GeometryPhase phase,
         const GeometryPassData* first) -> const GeometryPassData&;
 

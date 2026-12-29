@@ -210,7 +210,7 @@ Tables:
 - **Material table.** A `GpuMaterial` entry per `MaterialHandle`; freed entries are reused.
   - **Contents**: the base colour texture slot and, for a cutout material, the opacity: its texture slot (the base colour's when the opacity is that
     texture's channel), the channel (`opacityInfo`), and the threshold.
-  - **Sampling.** Each entry uses 96 bytes. The mesh shader passes the material index to the fragment shader.
+  - **Sampling.** Each entry uses 176 bytes. The mesh shader passes the material index to the fragment shader.
     The fragment shader transforms the UV before sampling and uses that coordinate for the mip query.
 
     The colour scale and bias apply to the sampled RGB. Two three-component rows hold the affine UV transform.
@@ -567,7 +567,15 @@ The last two views isolate direct light even when the lit view uses the original
 The GPU Scene window shows the four material values before quantization.
 
 The `render` record shows the switch as `specular`. Use `cvar.set` or the console command `view specular` to select the specular view.
-This stage uses constant inputs only. Occlusion does not yet affect lighting.
+
+**Material maps.** The geometry pass samples roughness, metallic and occlusion from the selected channels before the cutout test.
+Each channel has its own scale and bias. A pending map uses the material constant or the vertex normal.
+
+With GGX on, `render.normalmaps` selects tangent space normals. The geometry pass derives the tangent frame from world position and UV derivatives.
+It reverses the V flip for the frame, preserves mirrored UVs and keeps the vertex normal for degenerate UVs.
+
+Occlusion scales only indirect light. The shadow cascades already attenuate sunlight.
+Use `cvar render.normalmaps off` or the Normal maps checkbox in Render Debug to compare the normals.
 
 **Picking** reads the id target: a pick asks the capture service for the one texel of `gbuffer.instance` under a pixel, right after the
 pass that writes it last that frame (`CaptureWatch::afterLastWrite`: `GeometryPassLate` with occlusion in the geometry pass, else

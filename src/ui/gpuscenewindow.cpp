@@ -163,6 +163,7 @@ auto drawGpuSceneWindow(bool& show,
                         ImGui::Text("U: %g, %g, %g", e.uvRow0.x, e.uvRow0.y, e.uvRow0.z);
                         ImGui::Text("V: %g, %g, %g", e.uvRow1.x, e.uvRow1.y, e.uvRow1.z);
                         ImGui::Text("Opacity: slot %u, scale %g, bias %g, threshold %g", e.opacityTexture, e.opacityScale, e.opacityBias, e.opacityThreshold);
+                        ImGui::Text("Texture slots: roughness %u, metallic %u, occlusion %u, normal %u", e.scalarTextures.x, e.scalarTextures.y, e.scalarTextures.z, e.normalTexture);
                         ImGui::Text("Roughness %g, metallic %g, occlusion %g, F0 %g", e.surface.x, e.surface.y, e.surface.z, e.surface.w);
                         ImGui::TreePop();
                     }

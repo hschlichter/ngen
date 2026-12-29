@@ -1080,6 +1080,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         LightingInputs lighting;
         lighting.eye = glm::vec3(glm::inverse(snapshot.viewMatrix)[3]);
         lighting.specular = snapshot.specular;
+        lighting.normalMaps = snapshot.normalMaps;
         lighting.up = snapshot.worldUp;
         lighting.ambient = snapshot.ambient;
         lighting.cascadeCamera = snapshot.cascadeCamera;
@@ -1179,12 +1180,12 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         // the pyramid newly shows, its meshlets tested against it.
         const GeometryPassData* geometryResult = nullptr;
         if (occlusionInGeometry) {
-            const auto& firstPhase = geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, false, hzbHandle, occlusion, GeometryPhase::First, nullptr);
+            const auto& firstPhase = geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, false, hzbHandle, occlusion, snapshot.normalMaps, GeometryPhase::First, nullptr);
             depthPyramid.addBuildPass(frameGraph, "HzbBuild", DepthPyramid::Source::View, firstPhase.depth, hzbHandle);
             instanceCullPass.addLatePasses(frameGraph, drawHandles, instanceHandle, hzbHandle, cullGroups, currentFrame);
-            geometryResult = &geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, false, hzbHandle, occlusion, GeometryPhase::Second, &firstPhase);
+            geometryResult = &geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, false, hzbHandle, occlusion, snapshot.normalMaps, GeometryPhase::Second, &firstPhase);
         } else {
-            geometryResult = &geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, prepass, hzbHandle, occlusion, GeometryPhase::Both, nullptr);
+            geometryResult = &geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, prepass, hzbHandle, occlusion, snapshot.normalMaps, GeometryPhase::Both, nullptr);
         }
         const auto& geomData = *geometryResult;
 

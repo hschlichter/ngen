@@ -102,6 +102,7 @@ auto GeometryPass::addPass(
     bool depthPrepassed,
     FgTextureHandle hzb,
     bool occlusion,
+    bool normalMaps,
     GeometryPhase phase,
     const GeometryPassData* first) -> const GeometryPassData& {
     FgTextureDesc albedoDesc = {
@@ -162,7 +163,7 @@ auto GeometryPass::addPass(
             }
             builder.setSideEffects(true);
         },
-        [bucketPipelines, depthPrepassed, extent, instances = &instances, &lists, drawHandles, &scene, descriptorSet, occlusion, phase, second](FrameGraphContext& ctx, const GeometryPassData& data) {
+        [bucketPipelines, depthPrepassed, extent, instances = &instances, &lists, drawHandles, &scene, descriptorSet, occlusion, normalMaps, phase, second](FrameGraphContext& ctx, const GeometryPassData& data) {
             auto* cmd = ctx.cmd();
 
             std::array<RhiRenderingAttachmentInfo, 4> colorAtts = {{
@@ -232,7 +233,7 @@ auto GeometryPass::addPass(
                     // One set for every draw: materials are indexed through the instance record, vertices pulled from the pool.
                     cmd->bindDescriptorSet(pip, 0, descriptorSet);
                     // The camera's meshlet counts come from this pass.
-                    MeshletPush push = {.drawList = drawList, .flags = meshletFlagCount | (testPyramid ? meshletFlagOcclusion : 0u)};
+                    MeshletPush push = {.drawList = drawList, .flags = meshletFlagCount | (testPyramid ? meshletFlagOcclusion : 0u) | (normalMaps ? meshletFlagNormalMaps : 0u)};
                     cmd->pushConstants(pip, RhiShaderStage::Task | RhiShaderStage::Mesh, 0, sizeof(push), &push);
                     PROFILE_GPU_ZONE(cmd, DrawLists::drawName(drawList), Geometry);
                     DrawLists::draw(cmd, drawListWork, drawList);

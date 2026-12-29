@@ -123,6 +123,8 @@ message when it fails; output on success is logged as a warning. Sub-assets go t
 | `ngen-packer-usd` | `.usda .usdc .usd`, one job per file ("Scene packs") | a layer pack, mesh and material packs |
 | `ngen-packer-copy` | `.hdr`: the bytes unchanged, a clone (`FICLONE`) where the filesystem has one | the source |
 
+The material record reports an sRGB data texture as a diagnostic. The packer preserves the authored colour space.
+
 The default texture uses sRGB. The two UNORM forms use the same source bytes at level zero.
 A source edit invalidates all forms. The next request for a form rebuilds only that form.
 

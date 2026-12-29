@@ -440,6 +440,7 @@ sense of a map; that is a scene.
 - **`RenderWorld`** — the renderer's scene input: instance slots, LOD groups, lights, environment.
 - **Reversed-Z** — camera depth `near / distance`, 1 at the near plane and 0 at infinity; no far plane.
 - **Texture reference** — a material input that names an image, its channel, UV source, transform, wrap modes, scale and bias.
+- **Tangent frame** — A tangent frame maps a normal from texture coordinates to world space. The surface normal and the U and V directions define the frame.
 - **Texture slot** — an index for an image and its S and T wrap modes in the array of 1024 combined image samplers.
   Slot 0 holds the fallback. Slot 1 holds white for pending uploads.
 - **Upload budget** — bytes of queued scene uploads a frame takes (`render.upload.budgetMiB`, 64 MiB).

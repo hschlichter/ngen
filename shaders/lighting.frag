@@ -306,7 +306,7 @@ vec3 sampleBuffer(int mode, vec2 uv) {
             return direct.specular * sun;
         }
         vec3 indirect = hasSky() ? skyIrradianceToward(N) / PI : light.lightColor.rgb * ambient;
-        lit = (direct.diffuse + direct.specular) * sun + albedo * (1.0 - surface.g) * indirect;
+        lit = (direct.diffuse + direct.specular) * sun + albedo * (1.0 - surface.g) * surface.b * indirect;
     } else if (hasSky()) {
         // The sky lights in place of the hemisphere ambient: a Lambert surface reflects albedo · E / π of the irradiance E.
         lit = albedo * (skyIrradianceToward(N) / PI + light.lightColor.rgb * diff * shadowFactor);

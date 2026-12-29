@@ -540,6 +540,7 @@ private:
         std::string packId;
         std::string baseColorTexture;
         std::string opacityTexture;
+        std::vector<std::string> textures;
     };
     std::unordered_map<std::string, ResolvedMaterial> resolvedMaterials;
     auto resolveMaterial(const std::string& key) -> const ResolvedMaterial&;

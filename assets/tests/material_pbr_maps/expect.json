@@ -1,0 +1,110 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "call": "cvar.set",
+            "params": {"values": {"render.specular": true, "render.normalmaps": true, "render.ambient.sky": [0, 0, 0], "render.ambient.ground": [0, 0, 0]}}
+        },
+        {"call": "view.waitReady"},
+        {
+            "record": "render",
+            "expect": {
+                "specular": {"eq": true},
+                "normalMaps": {"eq": true},
+                "textures[format=R8G8B8A8_UNORM]": {"count": {"eq": 2}},
+                "textures[width=2][0].bindings": {"count": {"eq": 1}},
+                "textures[width=2][0].bindings[0].users": {"eq": 1}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.material",
+                "region": {"x": 845, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.8,0.502,0.251,0.04], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.normal",
+                "region": {"x": 845, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.8,0.702,0.847,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.normal",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.5,0.5,1,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.normal",
+                "region": {"x": 1715, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.2,0.702,0.847,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.26,0.26,0.26,1], "tolerance": 0.009}}
+            }
+        },
+        {"call": "cvar.set", "params": {"values": {"render.ambient.sky": [1, 1, 1], "render.ambient.ground": [1, 1, 1]}}},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.325,0.325,0.325,1], "tolerance": 0.009}}
+            }
+        },
+        {"call": "cvar.set", "params": {"name": "render.normalmaps", "value": false}},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.normal",
+                "region": {"x": 845, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.5,0.5,1,0], "tolerance": 0.005}}
+            }
+        },
+        {"record": "render", "expect": {"normalMaps": {"eq": false}}},
+        {"call": "cvar.reset", "params": {"name": "render.ambient"}},
+        {"call": "cvar.reset", "params": {"name": "render.normalmaps"}},
+        {"call": "cvar.reset", "params": {"name": "render.specular"}}
+    ]
+}

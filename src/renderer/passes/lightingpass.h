@@ -58,6 +58,7 @@ struct LightingInputs {
     glm::vec3 eye = glm::vec3(0.0f);
     float angularRadiusSin = 0.0f;
     bool specular = false;
+    bool normalMaps = false;
     glm::vec3 direction = glm::vec3(0.0f, 1.0f, 0.0f); // unit vector pointing toward the light
     glm::vec3 radiance = glm::vec3(1.0f);              // color × intensity × 2^exposure, pre-scaled
     glm::vec3 shadowColor = glm::vec3(0.0f);           // attenuation tint from UsdLuxShadowAPI::shadow:color

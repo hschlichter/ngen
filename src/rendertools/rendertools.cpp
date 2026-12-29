@@ -355,6 +355,7 @@ auto RenderTools::buildRenderDebugSnapshot(const Renderer& renderer) const -> Re
     snap.hasSun = state.hasSun;
     snap.sunDirection = state.sun.direction;
     snap.specular = state.sun.specular;
+    snap.normalMaps = state.sun.normalMaps;
     snap.sunRadiance = state.sun.radiance;
     snap.sunShadowColor = state.sun.shadowColor;
     snap.shadowMapExtent = state.shadowAtlasExtent;

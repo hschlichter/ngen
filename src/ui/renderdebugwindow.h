@@ -18,6 +18,7 @@ struct RenderDebugViewFlags {
     ShadowCascadeSettings& shadow;
     AmbientSettings& ambient;
     bool& specular;
+    bool& normalMaps;
     bool& showBufferOverlay;
     bool& showShadowOverlay;
     bool& antiAliasing;

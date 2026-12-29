@@ -48,7 +48,20 @@ struct TextureAddress {
     auto operator<=>(const TextureAddress&) const = default;
 };
 
+struct MaterialMap {
+    TextureHandle texture;
+    TextureAddress address;
+    uint32_t channel = 0;
+    glm::vec3 scale = glm::vec3(1.0f);
+    glm::vec3 bias = glm::vec3(0.0f);
+
+    auto operator==(const MaterialMap&) const -> bool = default;
+};
+
 struct MaterialDesc {
+    std::array<MaterialMap, 3> scalarMaps;
+    MaterialMap normalMap;
+    glm::vec3 tangentNormal = {0.0f, 0.0f, 1.0f};
     TextureAddress baseColorAddress;
     TextureAddress opacityAddress;
     TextureTransform uv;
@@ -68,6 +81,23 @@ struct MaterialDesc {
     float opacity = 1.0f;
     uint32_t opacityChannel = 0; // 0 r, 1 g, 2 b, 3 a
     TextureHandle opacityTexture;
+
+    struct Binding {
+        TextureHandle texture;
+        TextureAddress address;
+        auto operator==(const Binding&) const -> bool = default;
+    };
+
+    auto bindings() const -> std::array<Binding, 6> {
+        std::array<Binding, 6> result = {};
+        result[0] = {baseColorTexture, baseColorAddress};
+        result[1] = {opacityTexture, opacityAddress};
+        result[2] = {normalMap.texture, normalMap.address};
+        for (size_t i = 0; i < scalarMaps.size(); i++) {
+            result[i + 3] = {scalarMaps[i].texture, scalarMaps[i].address};
+        }
+        return result;
+    }
 
     auto cutout() const -> bool { return opacityThreshold > 0.0f; }
     auto operator==(const MaterialDesc&) const -> bool = default;

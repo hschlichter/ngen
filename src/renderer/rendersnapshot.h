@@ -75,6 +75,7 @@ struct RenderSnapshot {
     ShadowCascadeSettings shadowSettings;
     AmbientSettings ambient;
     bool specular = false;
+    bool normalMaps = false;
     bool sky = true; // the scene's dome light, when it has one, drawn as the sky and lighting in place of `ambient`
     uint32_t cascadeCount = 0;
     std::array<ShadowCascade, maxShadowCascades> cascades;

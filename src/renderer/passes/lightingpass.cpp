@@ -303,6 +303,7 @@ cvar::Bool bufferOverlay{"render.overlay.buffer", false, "A strip of the G-buffe
 cvar::Bool shadowOverlay{"render.overlay.shadow", false, "A strip of the shadow cascades' maps along the bottom of the view."};
 cvar::Vec3 ambientSky{"render.ambient.sky", toArray(AmbientSettings{}.sky), "The hemisphere ambient on faces turned up, as a fraction of the sun's radiance."};
 cvar::Vec3 ambientGround{"render.ambient.ground", toArray(AmbientSettings{}.ground), "The hemisphere ambient on faces turned down, as a fraction of the sun's radiance."};
+cvar::Bool normalMaps{"render.normalmaps", true, "Use tangent space normal maps with GGX lighting."};
 cvar::Bool specular{"render.specular", false, "Use GGX and normalized diffuse for sunlight. Off keeps the original Lambert scale."};
 cvar::Bool skyOn{"render.sky.on", true, "The scene's dome light drawn as the sky and lighting the scene in place of the configured ambient; off, the clear colour and render.ambient.*."};
 

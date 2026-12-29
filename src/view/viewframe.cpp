@@ -489,6 +489,7 @@ auto ViewFrame::buildSnapshot() -> RenderSnapshot {
         .shadowSettings = rendercvars::shadowSettings(),
         .ambient = rendercvars::ambient(),
         .specular = rendercvars::specular.get(),
+        .normalMaps = rendercvars::specular.get() && rendercvars::normalMaps.get(),
         .sky = rendercvars::skyOn.get(),
         .cascadeCount = cascadeCount,
         .cascades = cascades,

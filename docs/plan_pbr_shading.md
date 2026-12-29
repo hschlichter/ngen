@@ -4,6 +4,18 @@
 
 ## Current state
 
+**Locked.** Apply material occlusion only to indirect light. Cascades already shadow the sun.
+
+**Map verification.** The portable `material_pbr_maps` scene checks shared channels, regular and mirrored UVs, degenerate UVs and ambient light.
+`material_failures` checks a missing normal map with an authored fallback.
+`material_pbr_spheres` checks that the renderer releases the UNORM images after a scene change.
+
+The Sponza wall check references `/root/mtl/arch_stone_wall_01_usd` on one card.
+The camera faces negative Z from (0, 0, 10). The sun has intensity 3 and a Y rotation of 60 degrees.
+
+With GGX on, both normal map settings use one sRGB image and three UNORM images.
+The screenshot difference has a normalized RMS of 0.02356. This check covers the wall material, not the memory cost of the full scene.
+
 **Direct light with constant inputs.** `render.specular` defaults to off until the texture and sky paths are ready.
 The sphere test checks the material target, normals, direct diffuse and specular light, and both lit modes.
 The USD packer now emits outward-facing sphere triangles.
@@ -27,7 +39,7 @@ Each run used an empty output directory. The operating system could cache the so
 | Requested form only | 8 GiB | 25.8 s | 43.3 s | 307 MiB |
 
 The per-form run used the 96 distinct texture IDs from Sponza's material record: 25 colour, 48 raw and 23 normal.
-The view used 28 sRGB textures and one UNORM texture. The lighting pass does not yet sample normal, roughness or metallic maps.
+The view used 28 sRGB textures and one UNORM texture. That measurement preceded the map implementation.
 
 All 96 colour packs matched the baseline byte for byte. All three forms had identical level zero data.
 The 96 images use 6 GiB per copy of level zero.
@@ -230,7 +242,7 @@ The numbers below group the work by component. Use this delivery order:
    fragment shaders sample the PBR inputs, build the cotangent frame, and write the mapped normal and the material.
 
    Use location 3 for the new target. Keep the instance id at location 2 for picking. Store roughness, metallic, occlusion, and dielectric F0
-   in RGBA so the lighting pass can read all four. Bind this target at 9 in `lightingpass.cpp` and `lighting.frag`.
+   in RGBA so the lighting pass can read all four. Bind this target at 8 in `lightingpass.cpp` and `lighting.frag`.
 
    Update attachment formats, clears, graph reads, and both geometry phases. The late phase must load the first phase's results.
    At 2560 × 1440 the target adds 14.06 MiB per image before alignment. Compare GPU time and memory at the same camera.
@@ -240,7 +252,7 @@ The numbers below group the work by component. Use this delivery order:
 
 
 4. **The prefiltered sky** (`src/apps/packerexr.cpp`, `packedtexture.h`). The packer writes `<file>#specular`, the GGX-prefiltered mips,
-   importance-sampled from the image. `RenderWorld::environment` names it. The lighting pass binds it at binding 8.
+   importance-sampled from the image. `RenderWorld::environment` names it. The lighting pass binds it at binding 9.
 
    Keep the original dome for the background and SH. Use the same pole axis, rotation, and radiance for the reflection.
    Sample level `roughness * (levelCount - 1)` with a matching bake schedule. Bind a valid fallback until the image arrives.
@@ -357,8 +369,6 @@ with the integration results.
 
 ## Open questions
 
-- **Occlusion.** I recommend applying material occlusion only to indirect light. Cascades already shadow the sun. Multiplying both can darken
-  a directly lit surface twice.
 - **Emission.** Sponza and the test tiles already author nonzero emission.
   I recommend a separate follow-up after the metallic workflow. Including emission now needs a path for HDR colour into deferred lighting.
 - **Exposure source.** `view.camera.use` places the camera rather than retaining a live camera binding. Decide when a camera exposure stops

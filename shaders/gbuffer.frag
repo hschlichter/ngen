@@ -19,15 +19,12 @@ layout(location = 1) out vec4 outNormal;
 layout(location = 2) out uint outInstance;
 layout(location = 3) out vec4 outMaterial;
 
-void main() {
-    outAlbedo = sampleAlbedo(fragMaterial, fragTexCoord, fragColor);
+#include "surface.glsl"
 
-    vec3 n = fragNormal;
-    if (dot(n, n) < 0.0001) {
-        n = vec3(0.0, 1.0, 0.0);
-    }
-    // Alpha carries the drawn LOD level + 1 (0 under no LOD root), for the LOD level view.
-    outNormal = vec4(normalize(n) * 0.5 + 0.5, float(fragLod.x));
+void main() {
+    vec3 n;
+    sampleSurface(fragMaterial, fragTexCoord, fragNormal, outMaterial, n);
+    outAlbedo = sampleAlbedo(fragMaterial, fragTexCoord, fragColor);
+    outNormal = vec4(n * 0.5 + 0.5, float(fragLod.x));
     outInstance = fragInstance;
-    outMaterial = materials.data[fragMaterial].surface;
 }

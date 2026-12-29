@@ -409,6 +409,9 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
     }
 
     ImGui::Checkbox("GGX sunlight and normalized diffuse", &view.specular);
+    ImGui::BeginDisabled(!view.specular);
+    ImGui::Checkbox("Normal maps", &view.normalMaps);
+    ImGui::EndDisabled();
     ImGui::SeparatorText("Ambient (hemisphere)");
     ImGui::TextDisabled("Faces out of the sun: sky colour facing up, ground colour facing down, as fractions of the sun's radiance.");
     if (uistyle::beginProperties("##ambient")) {

@@ -10,6 +10,14 @@ struct Material {
     vec3 uvRow1;
     float opacityBias;
     vec4 surface;
+    uvec3 scalarTextures;
+    uint channels;
+    vec3 scalarScale;
+    uint normalTexture;
+    vec3 scalarBias;
+    uint hasNormal;
+    vec4 normalScale;
+    vec4 normalBias;
 };
 
 layout(std430, set = 0, binding = 3) readonly buffer Materials {

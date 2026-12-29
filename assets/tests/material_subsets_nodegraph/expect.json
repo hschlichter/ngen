@@ -23,7 +23,8 @@
                 "instances[0].uvFallbacks": {"eq": []},
                 "inputs.roughness.output": {"eq": "r"},
                 "inputs.roughness.channel": {"eq": "r"},
-                "inputs.roughness.diagnostic": {"absent": true}
+                "inputs.roughness.textureId": {"eq": "assets/tests/material_subsets_nodegraph/textures/checker.png"},
+                "inputs.roughness.diagnostic": {"eq": "The data texture uses sRGB. Use raw values for this input."}
             }
         },
         {"screenshot": "front"}
