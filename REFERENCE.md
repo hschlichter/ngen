@@ -77,6 +77,7 @@ substring of a library, program, tool or alias name.
 | `ngen-editor` | The USD editor. |
 | `ngen-pack`, `ngen-packdump`, `ngen-worldcheck`, `ngen-usdcheck` | Asset and scene check tools. |
 | `ngen-packer-usd`, `-texture`, `-exr`, `-shader`, `-copy` | Packers, run by the asset server. |
+| `ngen-scanner-usd` | Reads USD layers' facts for the asset catalog, run by the asset server's scanner; packs nothing. |
 | `examples` | Every RHI example (`ngen-example-triangle` … `ngen-example-mipchain`). |
 | `format` | clang-format the tree (only when named). |
 | `tidy` | clang-tidy (only when named). |
@@ -261,7 +262,7 @@ or `src/asset/server/`.
 | Flag | Does |
 |---|---|
 | `--watch=inotify` | Watch sources with inotify (default). |
-| `--watch=poll` | Poll the sources of what clients received once a second. |
+| `--watch=poll` | Poll the sources of what clients received, and the asset catalog's roots, once a second. |
 | `--delay=<id pattern>:<ms>` | Test aid: hold answers for matching ids (`*` matches anything) that long after packing. Repeatable. |
 
 | Method | Does |
@@ -270,10 +271,15 @@ or `src/asset/server/`.
 | `asset.delay.set {pattern, ms}` | Change a test delay at runtime; 0 ms removes it. |
 | `asset.cache {ids}` or `{text, offset, limit}`, `since` | The cache's entries for these ids, or a page of them sorted by id and filtered by the text; `unchanged` when `since` is the cache's generation. |
 | `asset.changed` (notification) | Sent by the server when the sources of held assets change. |
+| `asset.catalog {offset, limit, under, match, type}` | A page of the asset catalog sorted by path: every file under `pack.cpp`'s roots with its type (a pack rule's name or `none`), size, time and a USD file's state; `match` takes `*`, against the name, or the whole path when it has a slash. |
+| `asset.catalog.dir {path}` | One directory's files and subdirectories (with the files under each); `""` lists the roots. |
+| `asset.catalog.entry {path}` | One file's entry with a USD layer's facts (doc, default prim, kind, up axis, units, sublayers, references, payloads); `entry: null` when not listed. |
+| `asset.catalog.changed` (topic) | `{generation, added, removed, changed, read}`: how many files were added, removed or changed on disk, and how many USD files had their facts read; `walked` once the walk at start finished. The paths are in the log (`CatalogChanged`) and in the catalog at `generation`. |
 | `introspect.list`, `introspect.get` | Its records. |
 
 Records: `status` (pid, variant, clients, pack tasks, packer runs and their CPU time, the packer processes running now), `rules` (pack rules from `pack.cpp`),
-`cache` (the cache in numbers; `asset.cache` gives its entries), `requests` (in flight and recent), `clients` (bytes queued, assets waiting).
+`cache` (the cache in numbers; `asset.cache` gives its entries), `catalog` (the asset catalog in numbers: roots, files by type, USD files read and
+waiting, `ngen-scanner-usd`'s runs, directories watched, changes), `requests` (in flight and recent), `clients` (bytes queued, assets waiting).
 
 ## ngen-introspect
 
@@ -426,11 +432,13 @@ its 3D View's ngen-view on the edits layer (`--host`), which needs the asset ser
 | | `editor.debugWindow {name, open}` | Open or close one of the 3D View's debugging windows (its Windows button). |
 | `repack <asset>...` | `assets.repack {ids}` | Have the asset server pack the assets again (the Assets pane's Repack). |
 | `assets-view key=value,...` | `assets.view` | Set the Assets pane's kinds and filter (`failed=off`, `text=textures`), the tab (`tab=cache`), the details (`details=off`, `detailsHeight=120`) and the asset whose steps they show (`select=assets/layered/rock.usda`, `select=none`). |
+| `assetbrowser-view key=value,...` | `assetbrowser.view` | Set the Asset Browser: select a file, its folders opened (`select=assets/tests/lod_groups/scene.usda`, `select=none`), filter by name (`filter=crate`), show some types (`types=usd,texture`; `types=` all), the details under the tree shown or not (`details=off`) and their height (`detailsHeight=200`, `0` their first). |
 | `help` (Console only) | `editor.console {line}` | Run a console line as the Console pane's command line does; the answer is logged (`ConsoleAnswered`). |
 | `console-view key=value,...` | `console.view` | Set the Console pane's chips and filter (`connections=on`, `text=Edits`), the details (`details=off`, `detailsHeight=120`, 0 the first height), select rows (`select=-3:-1`, `select=none`) and copy them (`copy=lines\|json`). |
 
 Records: `editor`, `history`, `viewpane` (the pane's view, the shared frames, the frame shown, frames shown, skipped and refused), `hostedview` (the 3D View's
-view as the editor drives it), `assetserver` (the link to the asset server, and whether the editor started it), `console` (the Console pane's lines and
+view as the editor drives it), `assetserver` (the link to the asset server, and whether the editor started it), `assetbrowser` (the Asset Browser: the
+folders open, the selection, the filter, the catalog's generation heard of, whether the details are open, its last error), `console` (the Console pane's lines and
 subscriptions), `heuristics` (the scene's LOD heuristics, as the LOD and Streaming panes list them) and `processes` (the editor, its view, the asset server
 and its packers, and the directory's other tools: state, CPU, memory, GPU and GPU memory, as the Processes pane lists them). The asset server's `assets`
 record has each asset's steps (queued, checking, packing, packed or up to date or failed, streaming, sent, held, changed) and its topic `asset.activity`

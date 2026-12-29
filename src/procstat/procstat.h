@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 // What a process costs, and the machine it runs on, as the OS counts them (src/procstat/README.md): CPU time and resident memory, and the
 // GPU's busy time and memory the GPU driver gives per process. Read from outside the process, by pid: the process does nothing for it. The
@@ -45,11 +46,13 @@ struct Machine {
 
 // Reads a process's counters; alive is false when there is no such process.
 auto sample(int pid) -> Sample;
+// The processes `pid` started that run now, as the OS lists them at the call (each of its threads' children).
+auto children(int pid) -> std::vector<int>;
 // Reads the machine's counters; the GPU's from `gpuDevice` (a PCI address a sample gave), or the first GPU that has them when empty.
 auto machine(const std::string& gpuDevice) -> Machine;
 
-// Rates for a set of processes: CPU % (one core is 100%) and GPU % (the GPU's engines busy for it) since the previous update, and the last
-// 120 updates of each, oldest first.
+// Rates for a set of processes: CPU % (one core is 100%) and GPU % (the GPU's engines busy for it) since the previous update, or since the
+// process started when this update is the first to see it, and the last 120 updates of each, oldest first.
 class Watch {
 public:
     static constexpr size_t historyLength = 120;

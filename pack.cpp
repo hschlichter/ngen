@@ -54,3 +54,13 @@ auto packRules(const std::string& config) -> std::vector<PackRule> {
     });
     return rules;
 }
+
+// The directories the asset scanner lists, every file under them with its type from the rules above, and the facts of each USD layer,
+// read without packing it. Paths are relative to the asset server's working directory, as asset ids are.
+auto scanRoots(const std::string& config) -> ScanRoots {
+    (void) config;
+    return ScanRoots{
+        .roots = {"assets"},
+        .exclude = {},
+    };
+}

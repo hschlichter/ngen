@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -15,8 +16,9 @@ class EditorAssets;
 class ViewProcess;
 
 // The processes the editor works with, and what each costs, for the Processes pane and the `processes` record: the editor, its hosted
-// view and the asset server, listed whether they run or not; the packers the asset server runs now (its status record), under it; and every
-// other process with an endpoint in the directory (.ngen-discovery), while it runs. Their CPU, memory and GPU are read from the OS by pid
+// view and the asset server, listed whether they run or not; the processes the asset server runs (packers, ngen-scanner-usd), under it while
+// they are alive at a sample, as the OS lists its children then, labelled by its status record; and every other process with an endpoint in
+// the directory (.ngen-discovery), while it runs. Their CPU, memory and GPU are read from the OS by pid
 // (procstat), twice a second: the main thread says what it knows of the view and the asset server, and a background job lists the endpoints
 // and samples, since reading /proc costs about a millisecond. The pane shows the last sample until the next is taken.
 class EditorProcesses {
@@ -30,7 +32,7 @@ public:
         bool expected = false; // the editor expects it, so it is listed when it doesn't run
         int parent = 0;        // a packer's asset server
         std::string program;   // a packer's program
-        double runningMs = 0;  // a packer's time so far
+        double runningMs = 0;  // a packer's time so far, at the sample
     };
 
     // On the main thread, each frame: takes the last sample once its job is done, and starts the next at most twice a second. `view` is the
@@ -47,9 +49,11 @@ public:
 private:
     // What a sample's job works on: the main thread fills `known` and leaves the rest to the job until its fence is ready.
     struct Work {
-        std::vector<Process> known; // the editor, its view, the asset server and its packers
-        std::vector<Process> list;  // `known`, then the other endpoints
-        procstat::Watch watch;      // kept from one sample to the next, for the rates and their history
+        std::vector<Process> known; // the editor, its view and the asset server
+        // What the asset server's status says of each process it runs, by pid: the asset (or files) and the program.
+        std::map<int, std::pair<std::string, std::string>> labels;
+        std::vector<Process> list; // `known`, then the other endpoints
+        procstat::Watch watch;     // kept from one sample to the next, for the rates and their history
         auto run() -> void;
     };
 

@@ -497,6 +497,7 @@ auto main(int argc, char** argv) -> int {
             .sources({
                 "src/apps/packerusd.cpp",
                 "src/asset/pack/usd/usdpacker.cpp",
+                "src/asset/pack/usd/usdlayer.cpp",
                 "src/asset/pack/usd/primshapemesh.cpp",
                 "src/asset/pack/meshletbuild.cpp",
             })
@@ -512,6 +513,7 @@ auto main(int argc, char** argv) -> int {
             .link(meshoptimizer)
             .warning_off("deprecated-declarations")
             .for_source("src/asset/pack/usd/usdpacker.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
+            .for_source("src/asset/pack/usd/usdlayer.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
             .link(packer)
             .link(profile)
             .link(tracy)
@@ -535,6 +537,40 @@ auto main(int argc, char** argv) -> int {
             .link_flag("-lusd_ts")
             .link_flag("-lusd_pegtl")
             .link_flag("-lusd_kind")
+            .link_flag("-ltbb");
+    // The asset scanner's USD reader (src/asset/README.md): each USD layer's own facts, read with Sdf, for the asset catalog. It packs
+    // nothing; the asset server runs it beside the packers. Its OpenUSD file builds as C++20, as OpenUSD's headers require.
+    auto scannerUsd =
+        cxx::program("ngen-scanner-usd")
+            .sources({
+                "src/apps/scannerusd.cpp",
+                "src/asset/scan/usdscan.cpp",
+                "src/asset/pack/usd/usdlayer.cpp",
+            })
+            .include({
+                "src/asset",
+                "src/asset/scan",
+                "src/asset/pack/usd",
+                "external/json/single_include",
+                "external/openusd_build/include",
+            })
+            .warning_off("deprecated-declarations")
+            .for_source("src/asset/scan/usdscan.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
+            .for_source("src/asset/pack/usd/usdlayer.cpp", [](cxx::ObjectFile& file) { file.std("c++20"); })
+            .lib_search("external/openusd_build/lib")
+            .rpath((std::filesystem::current_path() / "external/openusd_build/lib").string())
+            .link_flag("-lusd_sdf")
+            .link_flag("-lusd_tf")
+            .link_flag("-lusd_vt")
+            .link_flag("-lusd_gf")
+            .link_flag("-lusd_ar")
+            .link_flag("-lusd_arch")
+            .link_flag("-lusd_plug")
+            .link_flag("-lusd_js")
+            .link_flag("-lusd_work")
+            .link_flag("-lusd_trace")
+            .link_flag("-lusd_ts")
+            .link_flag("-lusd_pegtl")
             .link_flag("-ltbb");
     // ngen-worldcheck and ngen-usdcheck (src/world/README.md): a scene's fingerprint as the World composes it from packs, and as
     // OpenUSD composes it, to compare. ngen-usdcheck links OpenUSD and builds as C++20, as OpenUSD's headers require.
@@ -578,6 +614,7 @@ auto main(int argc, char** argv) -> int {
             .include({
                 "src/asset",
                 "src/asset/pack",
+                "src/asset/scan",
                 "src/asset/server",
             })
             .link(logLib)
@@ -592,7 +629,8 @@ auto main(int argc, char** argv) -> int {
             .depend_on(packerCopy)
             .depend_on(packerTexture)
             .depend_on(packerExr)
-            .depend_on(packerUsd);
+            .depend_on(packerUsd)
+            .depend_on(scannerUsd);
 
     auto view =
         cxx::program("ngen-view")
@@ -903,6 +941,7 @@ auto main(int argc, char** argv) -> int {
     p.target(packerTexture);
     p.target(packerExr);
     p.target(packerUsd);
+    p.target(scannerUsd);
     p.target(packDump);
     p.target(scenePack);
     p.target(worldCheck);

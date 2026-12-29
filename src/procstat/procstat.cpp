@@ -44,6 +44,15 @@ auto Watch::update(std::span<const int> pids) -> void {
             row.gpuHistory = old.gpuHistory;
             pushHistory(row.cpuHistory, row.cpuPercent);
             pushHistory(row.gpuHistory, row.gpuPercent);
+        } else if (row.sample.alive) {
+            // First seen: its rates since it started, as ps gives %CPU, so a process that lives less than an update between two samples
+            // still shows what it uses while it is alive.
+            auto nowUnixMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+            auto seconds = (double) (nowUnixMs - row.sample.startedUnixMs) / 1000.0;
+            row.cpuPercent = percentOf(row.sample.cpuNs, 0, seconds);
+            row.gpuPercent = percentOf(row.sample.gpuNs, 0, seconds);
+            pushHistory(row.cpuHistory, row.cpuPercent);
+            pushHistory(row.gpuHistory, row.gpuPercent);
         }
         if (device.empty() && row.sample.gpu) {
             device = row.sample.gpuDevice;

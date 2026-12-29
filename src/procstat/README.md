@@ -10,7 +10,10 @@ measured the same as one that answers. Standard library only: no RPC, no ImGui, 
 - **Outside in.** Every number is read from the OS about a pid; nothing asks the process. A process's own view of itself (the view's
   `view.status`, the asset server's `status`) says what it does; this says what it costs.
 - **Totals, then rates.** `sample(pid)` and `machine(device)` return counters as the OS keeps them (nanoseconds of CPU, bytes). `Watch` keeps
-  the last sample per pid and turns two into rates (CPU %, GPU %) and a minute of history (120 samples).
+  the last sample per pid and turns two into rates (CPU %, GPU %) and a minute of history (120 samples). A process an update sees for the
+  first time gets its rates since it started (its busy time over its age, as `ps` gives %CPU), so one that lives less than the time between
+  two updates (a packer, a run of `ngen-scanner-usd`) shows what it uses while it is listed. Both are counted in clock ticks (10 ms), so a
+  process a few ticks old reads coarse. `children(pid)` lists the processes a process started that run now, as the OS has them at the call.
 - **A pid names a process with its start time.** A pid can be reused; `Watch` keeps a row's history only while the pid's start time
   (`startTicks`) is the same.
 - **One core is 100%.** A process's CPU % is its CPU time over the wall time, so a process busy on four cores is 400%, as `top` shows it.

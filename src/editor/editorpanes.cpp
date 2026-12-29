@@ -4,6 +4,7 @@
 
 #include "appshell.h"
 #include "editorsession.h"
+#include "editortext.h"
 #include "editorviews.h"
 #include "icons.h"
 #include "uistyle.h"
@@ -21,8 +22,6 @@ namespace {
 
 // Tree depth past which children aren't drawn; a scene that deep is read through prim.children.
 constexpr int maxTreeDepth = 64;
-
-const ImVec4 errorText = ImVec4(1.0f, 0.45f, 0.4f, 1.0f);
 
 auto describe(const EditorEdit& edit) -> std::string {
     switch (edit.kind) {
@@ -142,7 +141,7 @@ auto valueText(const nlohmann::json& value) -> std::string {
 
 } // namespace
 
-auto EditorPanes::declare(appshell::Shell& shell) -> void {
+auto EditorPanes::declare(appshell::Shell& shell, EditorAssets& assets, EditorConsole& console) -> void {
     auto& panes = shell.panes();
     panes.declare({.name = "Scene",
                    .dock = appshell::PaneDock::Left,
@@ -211,6 +210,34 @@ auto EditorPanes::declare(appshell::Shell& shell) -> void {
                    .under = {"3D View"},
                    .focusWhenOpened = true,
                    .tooltip = "The asset server as it works: every asset asked for and its steps as they happen (queued, packing, packed or from the cache, sent), its clients, the cache"});
+    panes.declare({.name = "Asset Browser",
+                   .dock = appshell::PaneDock::Below,
+                   .open = &assetBrowserOpen,
+                   .extent = 300.0f,
+                   .under = {"3D View"},
+                   .focusWhenOpened = true,
+                   .tooltip = "The files under the asset server's catalog roots, as a tree: each one's type, a USD layer's doc, kind and the files it names; Open makes a USD layer the scene"});
+    // Whether each pane's details are open, kept between runs as the panes are.
+    panes.keepValue(
+        "Assets details",
+        [&assets] { return assets.shownNow().details; },
+        [&assets](bool open) {
+            auto shown = assets.shownNow();
+            shown.details = open;
+            assets.setShown(shown);
+        });
+    panes.keepValue(
+        "Asset Browser details",
+        [this] { return browser.detailsOpen(); },
+        [this](bool open) { browser.setDetailsOpen(open); });
+    panes.keepValue(
+        "Console details",
+        [&console] { return console.shownNow().details; },
+        [&console](bool open) {
+            auto shown = console.shownNow();
+            shown.details = open;
+            console.setShown(shown);
+        });
     panes.declare({.name = "Console",
                    .dock = appshell::PaneDock::Below,
                    .open = &consoleOpen,
@@ -423,6 +450,13 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         }
         uistyle::endPanel();
     });
+    panes.drawPane("Asset Browser", [&] {
+        PROFILE_ZONE("PaneAssetBrowser", Ui);
+        if (uistyle::beginPanel("##assetbrowser")) {
+            browser.draw(session);
+        }
+        uistyle::endPanel();
+    });
     panes.drawPane("Console", [&] {
         PROFILE_ZONE("PaneConsole", Ui);
         if (uistyle::beginPanel("##console")) {
@@ -507,10 +541,7 @@ auto EditorPanes::drawMenuBar(appshell::Shell& shell, EditorSession& session, Vi
     }
     ImGui::EndMainMenuBar();
     if (openRequested) {
-        auto current = session.sceneId();
-        auto length = std::min(current.size(), openPath.size() - 1);
-        current.copy(openPath.data(), length);
-        openPath[length] = '\0';
+        copyText(session.sceneId(), openPath);
         ImGui::OpenPopup("Open scene");
     }
     if (ImGui::BeginPopupModal("Open scene", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -610,7 +641,7 @@ auto EditorPanes::drawToolbar(appshell::Shell& shell, EditorSession& session, co
     }
     if (!lastError.empty()) {
         ImGui::SameLine();
-        ImGui::TextColored(errorText, "%s", lastError.c_str());
+        ImGui::TextColored(uistyle::errorColor, "%s", lastError.c_str());
     }
 
     // At the right: the editor's link to the asset server, dim while it is idle, in the changed colour while it packs, red while it isn't
@@ -757,9 +788,7 @@ auto layerShortName(const std::string& layer) -> std::string {
 auto EditorPanes::drawScene(EditorSession& session, ViewControls& controls) -> void {
     // The filter's text follows the session's when not typed in here: an agent sets it with scene.filter.
     if (!sceneFilterTyping && session.filter() != sceneFilter.data()) {
-        auto length = std::min(session.filter().size(), sceneFilter.size() - 1);
-        session.filter().copy(sceneFilter.data(), length);
-        sceneFilter[length] = '\0';
+        copyText(session.filter(), sceneFilter);
     }
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (ImGui::InputTextWithHint("##filter", "Filter: a name or a type", sceneFilter.data(), sceneFilter.size())) {
@@ -1261,10 +1290,7 @@ auto EditorPanes::drawAttribute(EditorSession& session, const std::string& path,
     } else {
         auto& text = attributeText[attribute.name];
         if (attributeTyping != attribute.name) {
-            auto current = valueText(value);
-            auto length = std::min(current.size(), text.size() - 1);
-            current.copy(text.data(), length);
-            text[length] = '\0';
+            copyText(valueText(value), text);
         }
         if (ImGui::InputText("##value", text.data(), text.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
             auto next = value.is_string() ? nlohmann::json(std::string(text.data())) : nlohmann::json::parse(text.data(), nullptr, false);
@@ -1576,7 +1602,7 @@ auto EditorPanes::drawChanges(EditorSession& session) -> void {
         ImGui::Indent();
         auto label = fieldLabel(entry);
         if (!entry.error.empty()) {
-            ImGui::TextColored(errorText, "%s", label.c_str());
+            ImGui::TextColored(uistyle::errorColor, "%s", label.c_str());
         } else {
             ImGui::TextUnformatted(label.c_str());
         }

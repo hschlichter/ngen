@@ -61,6 +61,9 @@ public:
     // Keeps which panes are open in the layout file, in a section [<section>][Panes] beside Dear ImGui's windows and dock nodes. Before the
     // first frame, which reads the file.
     auto keepInLayoutFile(std::string section) -> void;
+    // Keeps a switch of the tool's in the same section, by name (a pane's details shown, say): `set` with what the file holds before the
+    // first frame, `get` read after each frame and the file written when it changed. On the main thread.
+    auto keepValue(std::string name, std::function<bool()> get, std::function<void(bool)> set) -> void;
 
     // The dockspace, in the current window, `size` big: builds the layout the first time (or restores the kept one) and after a reset, and
     // docks panes that opened again.
@@ -117,6 +120,14 @@ private:
     bool layoutRestored = false;
     bool resetRequested = false;
     uint64_t savedBits = 0;
+    // keepValue's switches, and what was last written of each.
+    struct Value {
+        std::string name;
+        std::function<bool()> get;
+        std::function<void(bool)> set;
+        bool saved = false;
+    };
+    std::vector<Value> values;
     // Each pane by name: whether it was open last frame, and whether it was docked when last drawn.
     std::map<std::string, bool> paneShown;
     std::map<std::string, bool> paneDocked;

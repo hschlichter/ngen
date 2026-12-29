@@ -122,14 +122,24 @@ auto PaneSet::keepInLayoutFile(std::string name) -> void {
         if (equals == std::string_view::npos) {
             return;
         }
-        auto* pane = set.find(text.substr(0, equals));
+        auto name = text.substr(0, equals);
+        bool on = text.substr(equals + 1) == "1";
+        auto* pane = set.find(name);
         if (pane != nullptr && pane->desc.open != nullptr) {
-            *pane->desc.open = text.substr(equals + 1) == "1";
+            *pane->desc.open = on;
+        }
+        for (auto& value : set.values) {
+            if (value.name == name) {
+                value.set(on);
+            }
         }
     };
     handler.ApplyAllFn = [](ImGuiContext* /*context*/, ImGuiSettingsHandler* handler) {
         auto& set = *static_cast<PaneSet*>(handler->UserData);
         set.savedBits = set.openBits();
+        for (auto& value : set.values) {
+            value.saved = value.get();
+        }
     };
     handler.WriteAllFn = [](ImGuiContext* /*context*/, ImGuiSettingsHandler* handler, ImGuiTextBuffer* out) {
         const auto& set = *static_cast<const PaneSet*>(handler->UserData);
@@ -139,11 +149,19 @@ auto PaneSet::keepInLayoutFile(std::string name) -> void {
                 out->appendf("%s=%d\n", pane.desc.name.c_str(), *pane.desc.open ? 1 : 0);
             }
         }
+        for (const auto& value : set.values) {
+            out->appendf("%s=%d\n", value.name.c_str(), value.get() ? 1 : 0);
+        }
         out->append("\n");
     };
     handler.UserData = this;
     ImGui::AddSettingsHandler(&handler);
     savedBits = openBits();
+}
+
+auto PaneSet::keepValue(std::string name, std::function<bool()> get, std::function<void(bool)> set) -> void {
+    bool now = get();
+    values.push_back(Value{.name = std::move(name), .get = std::move(get), .set = std::move(set), .saved = now});
 }
 
 auto PaneSet::dockspace(ImVec2 size) -> void {
@@ -462,7 +480,15 @@ auto PaneSet::endFrame() -> void {
         return;
     }
     auto bits = openBits();
-    if (bits != savedBits) {
+    bool valuesChanged = false;
+    for (auto& value : values) {
+        bool now = value.get();
+        if (now != value.saved) {
+            value.saved = now;
+            valuesChanged = true;
+        }
+    }
+    if (bits != savedBits || valuesChanged) {
         savedBits = bits;
         ImGui::MarkIniSettingsDirty();
     }

@@ -94,7 +94,8 @@ is in front, and `bringToFront` picks another. A pane closed and opened again do
 flag has no close button (ngen-code's canvas).
 
 **The layout is kept between runs** in Dear ImGui's ini file: the windows and dock nodes as ImGui writes them, and a section of the shell's own,
-`[Ngen<Name>][Panes]`, with which panes are open. A person's run keeps it in `ShellOptions::defaultLayoutFile`; a scripted run keeps none
+`[Ngen<Name>][Panes]`, with which panes are open and the tool's own switches it asks to keep there (`PaneSet::keepValue`: whether
+ngen-editor's panes' details are open, say). A person's run keeps it in `ShellOptions::defaultLayoutFile`; a scripted run keeps none
 unless `--layout` names one. When the ini file holds the dockspace's node, the panes open where they were and the shell logs `LayoutRestored`;
 a pane the file has no window for (one newer than the file) docks where it starts, as a pane opened again does. Otherwise the shell builds
 the layout from the descriptions. *Reset* (`app.layout.reset`) builds it again. The shell logs `LayoutSaved` at the end.

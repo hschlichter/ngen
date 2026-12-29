@@ -9,6 +9,7 @@
 #include "editorconsole.h"
 #include "editorprocesses.h"
 #include "editorsession.h"
+#include "editortext.h"
 #include "icons.h"
 #include "logevent.h"
 #include "uistyle.h"
@@ -27,8 +28,6 @@
 #include <unordered_set>
 
 namespace {
-
-const ImVec4 errorText = ImVec4(1.0f, 0.45f, 0.4f, 1.0f);
 
 auto valueText(const nlohmann::json& value) -> std::string {
     if (value.is_string()) {
@@ -54,25 +53,16 @@ auto valueLabel(const std::string& name, bool streaming) -> const char* {
     return name.c_str();
 }
 
-auto copyText(const std::string& from, char* to, size_t size) -> void {
-    auto length = std::min(from.size(), size - 1);
-    from.copy(to, length);
-    to[length] = '\0';
-}
-
-auto clockText(uint64_t tsNs) -> std::string {
-    auto seconds = (std::time_t) (tsNs / 1000000000ull);
-    std::tm local{};
-    localtime_r(&seconds, &local);
-    return std::format("{:02}:{:02}:{:02}.{:03}", local.tm_hour, local.tm_min, local.tm_sec, (int) ((tsNs / 1000000ull) % 1000));
-}
-
 // A log event's time, which is CLOCK_MONOTONIC (shared by every process on the machine), on the wall clock.
-auto eventClockText(uint64_t tsNs) -> std::string {
+auto eventWallNs(uint64_t tsNs) -> uint64_t {
     auto wallNs = (uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     auto monotonicNs = logging::now();
     auto ago = monotonicNs > tsNs ? monotonicNs - tsNs : 0;
-    return clockText(wallNs - ago);
+    return wallNs - ago;
+}
+
+auto eventClockText(uint64_t tsNs) -> std::string {
+    return clockText(eventWallNs(tsNs));
 }
 
 // A count as the view's status bar shows it: 7.5K, 1.20M.
@@ -84,19 +74,6 @@ auto shortCount(uint64_t count) -> std::string {
         return std::format("{:.1f}K", (double) count / 1'000.0);
     }
     return std::format("{}", count);
-}
-
-auto shortBytes(uint64_t bytes) -> std::string {
-    if (bytes >= 1024ull * 1024 * 1024) {
-        return std::format("{:.2f} GB", (double) bytes / (1024.0 * 1024.0 * 1024.0));
-    }
-    if (bytes >= 1024ull * 1024) {
-        return std::format("{:.0f} MB", (double) bytes / (1024.0 * 1024.0));
-    }
-    if (bytes < 1024) {
-        return std::format("{} B", bytes);
-    }
-    return std::format("{:.0f} KB", (double) bytes / 1024.0);
 }
 
 } // namespace
@@ -198,7 +175,7 @@ auto EditorPanes::drawHeuristics(EditorSession& session, bool streaming) -> void
                 auto key = heuristic.path + " " + value.name;
                 auto& text = heuristicText[key];
                 if (heuristicTyping != key) {
-                    copyText(valueText(value.value), text.data(), text.size());
+                    copyText(valueText(value.value), text);
                 }
                 ImGui::SetNextItemWidth(valueWidth);
                 if (ImGui::InputText("##value", text.data(), text.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
@@ -344,10 +321,10 @@ auto EditorPanes::drawCamera(EditorSession& session, ViewControls& controls) -> 
         ImGui::SetTooltip("Add the 3D View's camera to the scene as /Cameras/<name>, a Camera prim, as an edit (camera.add)");
     }
     if (!cameraMessage.empty()) {
-        ImGui::TextColored(errorText, "%s", cameraMessage.c_str());
+        ImGui::TextColored(uistyle::errorColor, "%s", cameraMessage.c_str());
     }
     if (!view.lastError.empty()) {
-        ImGui::TextColored(errorText, "%s", view.lastError.c_str());
+        ImGui::TextColored(uistyle::errorColor, "%s", view.lastError.c_str());
     }
 }
 
@@ -450,23 +427,7 @@ auto answerRows(const std::string& text) -> std::vector<std::string> {
 
 // A log event's time on the wall clock with its date.
 auto eventDateText(uint64_t tsNs) -> std::string {
-    auto wallNs = (uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    auto monotonicNs = logging::now();
-    auto ago = monotonicNs > tsNs ? monotonicNs - tsNs : 0;
-    auto eventNs = wallNs - ago;
-    auto seconds = (std::time_t) (eventNs / 1000000000ull);
-    std::tm local{};
-    localtime_r(&seconds, &local);
-    return std::format("{:04}-{:02}-{:02} {}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, clockText(eventNs));
-}
-
-// A chip that switches what a list shows: in its colour while on, dim while off. True when clicked.
-auto toggleChip(const char* text, ImVec4 color, bool on, std::string_view tooltip) -> bool {
-    uistyle::chip(text, on ? color : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), tooltip);
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    }
-    return ImGui::IsItemClicked();
+    return dateText(eventWallNs(tsNs));
 }
 
 // The console command names the typed word starts, `help` among them.
@@ -483,39 +444,6 @@ auto commandMatches(const std::vector<std::string>& names, std::string_view word
 } // namespace
 
 namespace {
-
-// A splitter across a pane above the details under its list: a line, brighter while hovered or dragged, with a grip in the middle; dragging
-// it up makes the details taller. Sets `wanted` (the details' height) while dragged, and to 0 (their first height) on a double click.
-auto detailsSplitter(const char* id, float splitterHeight, float detailsHeight, float detailsMin, float& wanted) -> void {
-    auto splitterMin = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton(id, ImVec2(ImGui::GetContentRegionAvail().x, splitterHeight));
-    bool splitterHovered = ImGui::IsItemHovered();
-    bool splitterActive = ImGui::IsItemActive();
-    if (splitterHovered || splitterActive) {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
-    }
-    if (splitterHovered && !splitterActive) {
-        ImGui::SetTooltip("Drag to resize the details; a double click gives them their first height");
-    }
-    if (splitterActive && ImGui::GetIO().MouseDelta.y != 0.0f) {
-        wanted = std::max(detailsMin, detailsHeight - ImGui::GetIO().MouseDelta.y);
-    }
-    if (splitterHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        wanted = 0.0f;
-    }
-    auto splitterColor = ImGui::GetColorU32(splitterActive ? ImGuiCol_SeparatorActive : (splitterHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator));
-    float splitterY = std::floor(splitterMin.y + splitterHeight * 0.5f);
-    float splitterWidth = ImGui::GetItemRectSize().x;
-    ImGui::GetWindowDrawList()->AddLine(ImVec2(splitterMin.x, splitterY), ImVec2(splitterMin.x + splitterWidth, splitterY), splitterColor, splitterHovered || splitterActive ? 2.0f : 1.0f);
-    // A grip in the middle, in the dim text's colour until hovered: three short pairs of lines.
-    auto gripColor = splitterHovered || splitterActive ? splitterColor : ImGui::GetColorU32(ImGuiCol_TextDisabled);
-    float gripX = splitterMin.x + splitterWidth * 0.5f;
-    for (int i = -1; i <= 1; i++) {
-        float x = gripX + (float) i * ImGui::GetFontSize() * 0.35f;
-        ImGui::GetWindowDrawList()->AddLine(ImVec2(x - 4.0f, splitterY - 2.0f), ImVec2(x + 4.0f, splitterY - 2.0f), gripColor, 1.0f);
-        ImGui::GetWindowDrawList()->AddLine(ImVec2(x - 4.0f, splitterY + 2.0f), ImVec2(x + 4.0f, splitterY + 2.0f), gripColor, 1.0f);
-    }
-}
 
 // The colour of an asset's step: in progress in the LOD blue (waiting dim), packed and sent green, answered from the cache or held by the
 // client grey, failed red, changed on disk and delayed amber.
@@ -672,7 +600,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
     // The server and its clients, on one line.
     if (!server.connected) {
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(errorText, "No asset server");
+        ImGui::TextColored(uistyle::errorColor, "No asset server");
         ImGui::SameLine();
         ImGui::TextDisabled("%s", server.error.empty() ? "connecting" : server.error.c_str());
     } else {
@@ -688,6 +616,12 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
                 ImGui::TextColored(uistyle::lodColor, "· %lld packing, %lld queued", (long long) running, (long long) queued);
             } else {
                 ImGui::TextDisabled("· idle");
+            }
+            // The asset scanner reads USD files for the catalog apart from packing: shown so a busy server that packs nothing says why.
+            auto catalogUsdLeft = server.status.value("catalogUsdLeft", (int64_t) 0);
+            if (catalogUsdLeft > 0) {
+                ImGui::SameLine();
+                ImGui::TextColored(uistyle::lodColor, "· reading %lld USD files for the catalog", (long long) catalogUsdLeft);
             }
             ImGui::SameLine();
             ImGui::TextDisabled("· %lld packer runs", (long long) server.status.value("packerRuns", (int64_t) 0));
@@ -723,7 +657,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
     }
     auto copyFilter = [&]() {
         if (shown.text != assetFilter.data()) {
-            copyText(shown.text, assetFilter.data(), assetFilter.size());
+            copyText(shown.text, assetFilter);
         }
     };
     copyFilter();
@@ -772,7 +706,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
 
     // The selected asset's details: its steps, and what the cache has of it.
     auto details = [&](float detailsHeight) {
-        detailsSplitter("##assetsplitter", splitterHeight, detailsHeight, detailsMin, shown.detailsHeight);
+        uistyle::detailsSplitter("##assetsplitter", splitterHeight, detailsHeight, detailsMin, shown.detailsHeight);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
         ImGui::PushStyleColor(ImGuiCol_Border, ImGui::GetStyleColorVec4(ImGuiCol_Separator));
         ImGui::BeginChild("##assetdetails", ImVec2(0.0f, detailsHeight), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
@@ -861,7 +795,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
                     ImGui::TableNextColumn();
                     auto text = stepDetail(step);
                     if (step.state == "failed") {
-                        ImGui::TextColored(errorText, "%s", text.c_str());
+                        ImGui::TextColored(uistyle::errorColor, "%s", text.c_str());
                     } else {
                         ImGui::TextUnformatted(text.c_str());
                     }
@@ -948,7 +882,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
         for (size_t i = 0; i < EditorAssets::kindCount; i++) {
             auto kind = (EditorAssets::Kind) i;
             auto text = std::format("{} {}", kindLabel(kind), counts[i]);
-            if (toggleChip(text.c_str(), kindColor(kind), shown.kinds[i], kindTooltip(kind))) {
+            if (uistyle::toggleChip(text.c_str(), kindColor(kind), shown.kinds[i], kindTooltip(kind))) {
                 shown.kinds[i] = !shown.kinds[i];
             }
             ImGui::SameLine();
@@ -1012,7 +946,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
                         }
                         ImGui::TextColored(uistyle::addedColor, "packed %.0f ms", ms);
                     } else if (asset.outcome == "failed") {
-                        ImGui::TextColored(errorText, "failed");
+                        ImGui::TextColored(uistyle::errorColor, "failed");
                     } else if (asset.outcome == "up to date") {
                         ImGui::TextDisabled("from cache");
                     }
@@ -1059,7 +993,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
             if (cacheError.empty()) {
                 ImGui::TextDisabled("Asking the server for its cache...");
             } else {
-                ImGui::TextColored(errorText, "The asset server failed the cache: %s; asked again in 30 s", cacheError.c_str());
+                ImGui::TextColored(uistyle::errorColor, "The asset server failed the cache: %s; asked again in 30 s", cacheError.c_str());
             }
         } else {
             const auto& list = page["entries"];
@@ -1095,7 +1029,7 @@ auto EditorPanes::drawAssets(EditorAssets& assets) -> void {
             }
             if (!cacheError.empty()) {
                 ImGui::SameLine();
-                ImGui::TextColored(errorText, "failed: %s", cacheError.c_str());
+                ImGui::TextColored(uistyle::errorColor, "failed: %s", cacheError.c_str());
             }
             std::vector<const nlohmann::json*> rows;
             for (const auto& entry : list) {
@@ -1478,7 +1412,7 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
         if (source != nullptr && !source->subscribed) {
             color = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
         }
-        if (toggleChip(text.c_str(), color, on, tooltip)) {
+        if (uistyle::toggleChip(text.c_str(), color, on, tooltip)) {
             on = !on;
         }
     };
@@ -1488,17 +1422,17 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
     auto severityChip = [&](uint64_t count, const char* one, const char* many, ImVec4 color, bool& on, const char* what) {
         auto text = std::format("{} {}", count, count == 1 ? one : many);
         place(uistyle::chipWidth(text.c_str()), true);
-        if (toggleChip(text.c_str(), color, on, std::format("{} of the processes shown: a click hides them, or shows them again", what))) {
+        if (uistyle::toggleChip(text.c_str(), color, on, std::format("{} of the processes shown: a click hides them, or shows them again", what))) {
             on = !on;
         }
     };
     severityChip(severities[0], "info", "info", ImGui::GetStyleColorVec4(ImGuiCol_Text), shown.info, "Lines that narrate the flow");
     severityChip(severities[1], "warning", "warnings", warningText, shown.warnings, "Something that went wrong and was worked around");
-    severityChip(severities[2], "error", "errors", errorText, shown.errors, "Something that failed");
+    severityChip(severities[2], "error", "errors", uistyle::errorColor, shown.errors, "Something that failed");
     {
         auto text = std::format("{} {}", connections, connections == 1 ? "connection" : "connections");
         place(uistyle::chipWidth(text.c_str()), true);
-        if (toggleChip(text.c_str(), uistyle::lodColor, shown.connections, "RpcConnected and RpcDisconnected: a line each time a connection to one of these processes opens or closes, as every call an agent makes does. Hidden unless on; the rpc record lists the connections")) {
+        if (uistyle::toggleChip(text.c_str(), uistyle::lodColor, shown.connections, "RpcConnected and RpcDisconnected: a line each time a connection to one of these processes opens or closes, as every call an agent makes does. Hidden unless on; the rpc record lists the connections")) {
             shown.connections = !shown.connections;
         }
     }
@@ -1648,7 +1582,7 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
             };
             if (row.answerRow >= 0) {
                 at(textColumn + 2.0f);
-                auto color = entry.answerSeverity == "error" ? errorText : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+                auto color = entry.answerSeverity == "error" ? uistyle::errorColor : ImGui::GetStyleColorVec4(ImGuiCol_Text);
                 ImGui::TextColored(color, "%s", entry.answer[(size_t) row.answerRow].c_str());
                 return;
             }
@@ -1659,7 +1593,7 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
             // A command is marked as its answer is.
             auto rank = std::max(severityRank(line.severity), severityRank(entry.answerSeverity));
             if (rank == 2) {
-                drawList->AddCircleFilled(markCentre, markSize, ImGui::GetColorU32(errorText));
+                drawList->AddCircleFilled(markCentre, markSize, ImGui::GetColorU32(uistyle::errorColor));
             } else if (rank == 1) {
                 drawList->AddTriangleFilled(ImVec2(markCentre.x, markCentre.y - markSize), ImVec2(markCentre.x + markSize, markCentre.y + markSize * 0.8f), ImVec2(markCentre.x - markSize, markCentre.y + markSize * 0.8f), ImGui::GetColorU32(warningText));
             }
@@ -1677,7 +1611,7 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
             const auto& text = line.text.empty() ? line.name : line.text;
             auto color = ImGui::GetStyleColorVec4(ImGuiCol_Text);
             if (line.severity == "error") {
-                color = errorText;
+                color = uistyle::errorColor;
             } else if (line.severity == "warning") {
                 color = warningText;
             } else if (line.type == "ConsoleCommand") {
@@ -1718,7 +1652,7 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
     consoleView.end();
 
     if (detailsShown) {
-        detailsSplitter("##consolesplitter", splitterHeight, detailsHeight, detailsMin, shown.detailsHeight);
+        uistyle::detailsSplitter("##consolesplitter", splitterHeight, detailsHeight, detailsMin, shown.detailsHeight);
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
         ImGui::PushStyleColor(ImGuiCol_Border, ImGui::GetStyleColorVec4(ImGuiCol_Separator));
@@ -1733,7 +1667,7 @@ auto EditorPanes::drawConsole(appshell::Shell& shell, EditorConsole& console) ->
             auto from = line.pid != 0 ? std::format("{} {}", line.source, line.pid) : line.source;
             ImGui::TextColored(processColor(line.source), "%s", from.c_str());
             ImGui::SameLine();
-            auto severityColor = line.severity == "error" ? errorText : (line.severity == "warning" ? warningText : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            auto severityColor = line.severity == "error" ? uistyle::errorColor : (line.severity == "warning" ? warningText : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
             ImGui::TextColored(severityColor, "%s", line.severity.c_str());
             ImGui::SameLine();
             ImGui::Text("%s/%s", line.category.c_str(), line.type.c_str());

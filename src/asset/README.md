@@ -12,7 +12,8 @@ form, under the rules in the root `pack.cpp`.
 |---|---|
 | `assetclient.*` | `AssetClient`, the engine side of the stream |
 | `assethash.h` | the content hash of a packed asset |
-| `server/` | `ngen-asset-server`: requests, the cache (`assetcache.*`), the stream, and running packers (`packjobs.*`) |
+| `server/` | `ngen-asset-server`: requests, the cache (`assetcache.*`), the stream, running packers (`packjobs.*`), and the asset scanner (`assetscanner.*`) |
+| `scan/` | what the asset scanner reads of a USD layer (`usdfacts.h`) and how `ngen-scanner-usd` reads it (`usdscan.*`, OpenUSD's Sdf, with what it shares with the USD packer in `pack/usd/usdlayer.*`) |
 | `pack/` | packing: `packrule.h` (the rule type `pack.cpp` fills in), `packer.h` (what every packer program shares), the packed texture format (`packedtexture.*`) and the mip filter (`mipchain.*`), which the renderer uses too, the scene pack format (`scenepacktypes.h`, `scenepack.*`), and the USD packer (`usd/`) |
 
 The asset system is separate from the build system. `ngen-build` builds the asset server and the packers as ordinary programs, and knows nothing
@@ -52,6 +53,9 @@ auto packRules(const std::string& config) -> std::vector<PackRule> {
 
 No asset is listed anywhere: any file with a rule's extension can be requested. An extension belongs to one rule; two rules claiming the same one
 stop the server at start-up.
+
+`pack.cpp` also names the directories the asset scanner lists (`scanRoots`, below "The asset catalog"): what the project's server serves, not a
+list of assets.
 
 ## The asset server
 
@@ -95,7 +99,7 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
   thousands), and `total` and `matched`. Either with `since`, the `generation` of an earlier answer, answers `{generation, unchanged: true}`
   when the cache didn't change. The `cache` record is the cache in numbers: a cache of a large world holds over a hundred thousand files
   with over a million sub-assets, hundreds of megabytes as JSON.
-- **The calls thread.** `introspect.list`, `introspect.get`, `asset.cache`, `introspect.plot` and `introspect.profile` are answered on a thread
+- **The calls thread.** `introspect.list`, `introspect.get`, `asset.cache`, the `asset.catalog` methods, `introspect.plot` and `introspect.profile` are answered on a thread
   of their own ("Calls" in the profiler, `AnswerCall` its zone), in arrival order, not on the I/O thread: they build JSON for a while, and
   the I/O thread reads every request and streams every client's assets meanwhile. `asset.request`, `asset.hello` and `asset.delay.set` are
   answered on the I/O thread.
@@ -146,7 +150,8 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
   it: `./ngen-cli asset-server > /tmp/asset-server.log 2>&1 &`. Every line is a log event (category `Asset`, type `Message`, the line in
   `text`), streamed like any process's log (`src/log/README.md`), so `ngen-introspect` shows it next to the view's events. A request
   that fails (refused, no rule, no such file, the packer failed, and the packer's output) is a warning, on stderr; the rest is info, on stdout.
-- **The profiler** (`src/profile/README.md`): the server's threads are tracks (Main, RPC I/O, Log I/O, Pack N, File Watcher, Cache Saver);
+- **The profiler** (`src/profile/README.md`): the server's threads are tracks (Main, RPC I/O, Log I/O, Pack N, File Watcher, Cache Saver,
+  Scanner);
   a request (`AssetRequest`), a pack task (`Pack`, and inside it a zone named after the rule), the wait for a packer process (`PackerRun`, group
   Wait), the cache's records and saves, deliveries and pumping are zones. It has the `profile` and `zones` records and answers
   `introspect.profile` (a Chrome trace of its history), and starts Tracy's client at launch. A packer is profiled too (a zone per stage: read,
@@ -154,19 +159,88 @@ is in, `_out/<platform>/<config>/`. It uses nothing from `src/build/`: its own c
   in the server's environment, which its packers inherit; its zones reach nothing else.
 - **Records** (`introspect.list`, `introspect.get`; [`src/introspect/README.md`](../introspect/README.md)): `status` (pid, variant, clients,
   tasks running and queued, `packerRuns`, the number of packer processes run so far, and `packerCpuMs`, their CPU time; `packers`, the packer
-  processes running now (`pid`, `asset`, `packer`, `ms` so far), each listed from its spawn until `wait4` reaps it; `watchedDirectories` and
+  processes running now (`pid`, `asset`, `packer`, `ms` so far), each listed from its spawn until `wait4` reaps it, and the asset scanner's
+  run of `ngen-scanner-usd` among them (its first file and how many more as `asset`); `catalogUsdLeft`, the USD files the catalog has still to read; `watchedDirectories` and
   `polledDirectories`, `changeNotices` sent, `callsAnswered` and `callsQueued` on the calls thread, and `rpc`: the messages too large to send
   (`tooLarge`) and the connections closed by why (`closed`: `peer`, `stopped`, `queueFull`, `writeFailed`, `badFrame`); each message not sent
   is logged as `RpcNotSent`, each connection the server closed on its own as `RpcDisconnected`, a warning with its reason), `rules`, `cache` (the cache in numbers: its `records`, `subAssets`, the packed
   files' `outputBytes`, the records `byPacker` and its `generation`; `asset.cache` gives the entries), `requests` (in flight and recently finished) and `clients` (bytes
   queued and peak queued, assets waiting to stream, `received`, the assets it is watched for, and the `process` and `pid` it named), `assets`
-  (each asset's steps, above), and `packs`: the pack tasks, one per asset
+  (each asset's steps, above), `catalog` (the asset catalog, below), and `packs`: the pack tasks, one per asset
   id in flight, running (`checking` the cache or waiting for its file's job, `packing` while its packer runs) and `queued` for a worker, each
   with its request, whether it is forced, its packer, when it was queued (`queuedUnixMs`), how long it waited and has run; the last 200 that ran a packer or
   failed (`ms`, `packed` with the content hash, or the failure's last message); and how many were `packed`, `failed` and answered `upToDate`
   from the cache since the server started. ngen-editor's Assets pane shows the steps and the cache, its Processes pane the server and its
   running packers with what each costs (`src/editor/README.md`, "The tools"). For example
   `./ngen-cli introspect get asset packs`.
+
+## The asset catalog
+
+The **asset scanner** (`server/assetscanner.*`, `AssetScanner`) lists every file under the directories `pack.cpp` names, before anything asks
+for one, and keeps the list current while the server runs: that list is the **asset catalog**. It tells a client what there is to ask for, which
+the server otherwise knows only once asked (the cache, the steps). The scanner packs nothing and writes nothing to the cache: listing a file and
+packing it are separate, and only a request packs.
+
+```cpp
+auto scanRoots(const std::string& config) -> ScanRoots {
+    return ScanRoots{
+        .roots = {"assets"},
+        .exclude = {},
+    };
+}
+```
+
+- **The roots** (`scanRoots` in `pack.cpp`, `ScanRoots` in `pack/packrule.h`) are directories relative to the server's working directory, as asset
+  ids are, and `exclude` paths under them to leave out. A root that isn't a directory below the server's directory is refused (`CatalogRootRefused`,
+  a warning) and the others listed. No roots, no catalog: the methods answer empty, and the server serves assets as before.
+- **What is listed.** Every file under a root, links to directories followed (each directory once, however many paths reach it), with its
+  **type**, the name of the pack rule whose extension it has or `none`, its size and its modification time. A file or directory whose name
+  starts with `.` is left out, as is anything under an `exclude`. The path is the file's asset id.
+- **Live.** The scanner's thread walks the roots once at start, and has a `FileWatcher` of its own watch each directory it lists, before
+  listing it (`watchDirectory`: every file in it is reported, and every directory created or removed in it), through inotify, or polled once a
+  second when inotify is out of watches (`--watch=poll` polls them all). A file added, changed or removed, a directory created (walked and
+  watched the same way) or removed (its files and watches with it), is in the catalog after the watcher's 100 ms of settling, on the watcher's
+  thread, the disk read without the catalog's lock. A directory watched that is replaced (a link pointed elsewhere, a directory renamed over
+  it) is watched again as what is there now. If inotify's events overflow, every watch is dropped and the roots are walked and watched again.
+  Each change steps the catalog's `generation`.
+- **USD facts.** A USD file is read for what it says about itself, by `ngen-scanner-usd` (`src/apps/scannerusd.cpp`, `scan/usdscan.*`): the layer
+  alone, with OpenUSD's Sdf (`SdfLayer::FindOrOpen`), no stage, nothing it names opened. Its facts (`scan/usdfacts.h`, `UsdFacts`) are the
+  layer's `doc`, `defaultPrim`, the `kind` authored on the default prim in this layer (not what composition gives it), `upAxis`,
+  `metersPerUnit`, and the `sublayers`, `references` and `payloads` its prim specs name (in variants too), each an asset id resolved against the
+  layer's folder as the USD packer resolves it (the two share `pack/usd/usdlayer.*`: the layer's metadata, `resolveAssetId`, `forEachSpec`), or the path as authored when it doesn't resolve below the server's directory; and OpenUSD's
+  `warnings` while reading it. A layer that can't be read has an `error` in place of facts.
+- **How they are read.** The scanner's thread runs the program on the USD files waiting, 256 a run (`usdFilesPerRun`), one run at a time,
+  as the server runs a packer (listed in the `status` record's `packers` while it runs), but never in the pack queue: a client's request never
+  waits behind it. The program prints one JSON
+  line per file and runs OpenUSD on one thread (`WorkSetConcurrencyLimit(1)`): on Caldera's layers, many threads cost eight times the CPU for
+  half the time. A run that crashes has the first file it didn't print read alone, as the file it crashed on, and the files after it in a run of their
+  own, so a broken file fails only itself. Facts are
+  kept in memory with the file's size and time; a change to either has the file read again, and facts read from a file that changed during the
+  run are dropped. Files are read in path order, but one `asset.catalog.entry` asks for is read next. On this repository's `assets/` (Caldera
+  and the stream test world linked in) the walk lists 141,890 files and watches 6,712 directories in about 1 s, and the 116,963 USD files are read in 104 s, 85 s of CPU.
+- **Methods**, answered on the calls thread:
+  - `asset.catalog {offset?, limit?, under?, match?, type?}`: a page of entries sorted by path (500 by default, 5000 at most), those under a
+    directory, of a type, or matching a pattern (`*` any run; with a slash it is matched against the whole path, without one against the file's
+    name: `{match: "expect.json"}`), with `total`, `matched`, `generation` and `walked` (the walk at start finished). Entries carry `path`,
+    `type`, `size`, `modifiedNs`, and for a USD file its `state` (`waiting`, `read` or `failed`) and `error`; their facts come from
+    `asset.catalog.entry`.
+  - `asset.catalog.dir {path}`: one directory's files (as above) and subdirectories, each with the files under it; `""` lists the roots.
+  - `asset.catalog.entry {path}`: one entry with its `usd` facts, or `entry: null` when the catalog doesn't list it.
+- **The topic `asset.catalog.changed`** `{generation, added, removed, changed, read}` (counts): how many files were added, removed or changed
+  on disk, and how many USD files had their facts (or error) read; `walked: true` once, when the walk at start finished (everything before it
+  is new). A client subscribes with `rpc.subscribe` and asks again for what it shows; the answers carry the `generation` they were made at.
+  ngen-editor's Asset Browser does (`src/editor/README.md`). The paths are in the log's `CatalogChanged`.
+- **The `catalog` record**: the roots, excludes and those refused, the program, whether the walk at start finished and its time, the
+  `generation`, the files and the files `byType`, the USD files read, waiting, reading and failed, the program's runs with their time and CPU
+  time, `programError` when it can't be started (no USD file is read then, until the server restarts), the directories watched and polled,
+  and the files added, removed and changed since the walk.
+- **The log**: `CatalogRootsRead` (the roots), `CatalogScanned` (files, USD files, directories watched, ms), `CatalogChanged` (added, removed,
+  changed), `CatalogUsdRead` once the USD files waiting are all read (files, runs, failed, ms), `CatalogUsdFailed` (the file and why), and
+  `CatalogRootRefused`; category `Asset`. The scanner's thread is `Scanner` in the profiler, with `CatalogWalk`, `ScannerRun` (group Wait) and
+  `CatalogChange` zones.
+
+The catalog is the server's view of its roots, beside two others: the cache holds what was packed, and change notices tell a client that what
+it holds changed. The scanner's watcher and the change notices' watcher are separate instances, so each reports what it was asked for.
 
 ## The cache
 
