@@ -5,6 +5,7 @@
 #include "changespane.h"
 #include "codecanvas.h"
 #include "codeproject.h"
+#include "codetreemap.h"
 #include "flowpane.h"
 #include "textview.h"
 
@@ -20,7 +21,7 @@
 // ngen-code's window: a toolbar (back and forward, find, fit, all links, threads, follow, open flow, reindex, and at its right end a button
 // per pane), the panes docked under it (the outline of targets by row and the Changes pane as tabs, the canvas, the flow pane
 // and the code drawer under it, the inspector of the selection), and a status line saying where the data comes from and the base. Each pane is a window in a dockspace: dragged by its tab it docks
-// elsewhere or floats; the outline, the inspector, the flow pane and the drawer close.
+// elsewhere or floats; the treemap, a tab beside the canvas, the outline, the inspector, the flow pane and the drawer close.
 
 class CodeWindow {
 public:
@@ -52,6 +53,7 @@ private:
     auto nodeRow(const CodeModel& model, CanvasState& canvas, NodeId id, const char* suffix, const ChangeSet* marks = nullptr) -> void;
 
     CodeCanvas canvasView;
+    CodeTreemap treemapView;
     FlowPane flowPane;
     ChangesPane changesPane;
     std::string findText;

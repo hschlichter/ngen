@@ -85,17 +85,21 @@
   <text x="366" y="619" class="s">flows resolved to nodes, the threads found</text>
   <text x="366" y="638" class="s">from each main, the hand-offs (inferred)</text>
   <line x1="200" y1="646" x2="200" y2="668" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
-  <rect x="60" y="670" width="560" height="46" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
-  <text x="76" y="694" class="lib">layoutGraph (codelayout.*)</text>
-  <text x="300" y="694" class="s">rows, order, chips and bars; once per index, deterministic</text>
+  <rect x="60" y="670" width="270" height="50" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="76" y="691" class="lib">layoutGraph (codelayout.*)</text>
+  <text x="76" y="709" class="s">the canvas: rows, order, chips and bars</text>
+  <path d="M260,646 L260,658 L480,658 L480,668" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="350" y="670" width="270" height="50" rx="8" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.6"/>
+  <text x="366" y="691" class="lib">layoutTreemap (treemaplayout.*)</text>
+  <text x="366" y="709" class="s">the treemap: tiles, text columns, bands</text>
 
   <!-- the window -->
   <line x1="340" y1="732" x2="340" y2="776" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
   <text x="350" y="758" class="s">CodeProject::poll takes the CodeModel</text>
   <rect x="60" y="778" width="560" height="82" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
   <text x="76" y="802" class="lib">the window (ui/)</text>
-  <text x="76" y="821" class="t">canvas, outline, Changes, flow pane, code pane, inspector</text>
-  <text x="76" y="840" class="s">draws the layout at the zoom's level of detail, the selection's edges and the changes</text>
+  <text x="76" y="821" class="t">canvas, treemap, outline, Changes, flow, code, inspector</text>
+  <text x="76" y="840" class="s">draws the layouts at the zoom's level of detail, the selection's edges and the changes</text>
   <rect x="660" y="778" width="300" height="82" rx="8" fill="#ffffff" stroke="#2563eb" stroke-opacity="0.6"/>
   <text x="676" y="802" class="lib">codecommands.*</text>
   <text x="676" y="821" class="t">records, RPC methods, console commands</text>

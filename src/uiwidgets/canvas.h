@@ -18,6 +18,8 @@ namespace uiwidgets {
 struct MinimapDesc {
     float worldWidth = 1.0f;
     float worldHeight = 1.0f;
+    // Without it, the mouse reaches what would be under it and drawMinimap draws nothing: a tool whose whole world is in view.
+    bool shown = true;
 };
 
 // A rectangle the minimap draws, in world units.
@@ -95,6 +97,7 @@ private:
     // The minimap's rectangle on screen.
     ImVec2 miniMin;
     ImVec2 miniMax;
+    bool miniShown = true;
     float miniWidth = 0.0f;
     float miniHeight = 0.0f;
     float worldWidth = 1.0f;

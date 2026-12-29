@@ -43,6 +43,7 @@ auto Canvas::input(CanvasCamera& camera, const MinimapDesc& minimap) -> CanvasIn
 
     // The minimap's rectangle, bottom right: the world's shape, at most minimapWidth by minimapHeight. An empty world is drawn as one unit
     // square, so nothing divides by zero.
+    miniShown = minimap.shown;
     worldWidth = std::max(minimap.worldWidth, 1.0f);
     worldHeight = std::max(minimap.worldHeight, 1.0f);
     miniWidth = minimapWidth;
@@ -127,7 +128,7 @@ auto Canvas::view() const -> const CanvasView& {
 }
 
 auto Canvas::inMinimap(ImVec2 point) const -> bool {
-    return point.x >= miniMin.x && point.x <= miniMax.x && point.y >= miniMin.y && point.y <= miniMax.y;
+    return miniShown && point.x >= miniMin.x && point.x <= miniMax.x && point.y >= miniMin.y && point.y <= miniMax.y;
 }
 
 auto Canvas::clearLines() -> void {
@@ -243,6 +244,9 @@ auto Canvas::drawLineTip(std::string_view title, std::string_view action) -> voi
 }
 
 auto Canvas::drawMinimap(std::span<const MinimapItem> items, ImU32 viewColor) -> void {
+    if (!miniShown) {
+        return;
+    }
     list->AddRectFilled(miniMin - ImVec2(4.0f, 4.0f), miniMax + ImVec2(4.0f, 4.0f), panelColor, 4.0f);
     float scale = miniWidth / worldWidth;
     for (const auto& item : items) {

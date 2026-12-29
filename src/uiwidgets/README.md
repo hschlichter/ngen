@@ -3,7 +3,7 @@
 `uiwidgets` holds the widgets a tool draws with: a canvas the mouse zooms and drags, a text view whose rows the mouse selects, and icon
 buttons. Each draws
 with Dear ImGui into the window a tool is in, so ngen-view's windows can use them as well as the tools in the
-[app shell](../appshell/README.md). `ngen-code` draws its graph on the canvas and its code pane in the text view.
+[app shell](../appshell/README.md). `ngen-code` draws its graph and its treemap on canvases and its code pane in the text view.
 
 ## Rules
 
@@ -41,7 +41,7 @@ One frame, in order:
 | `hoverLines(tolerance, held)` | finds and highlights the hovered line |
 | the tool's overlays and `placeLineLabels(placer)` | the lines' labels, among the tool's own labels |
 | `drawLineTip(title, action)` | the hovered line's tip |
-| `drawMinimap(items, viewColor)`, `end()` | the minimap's rectangles and the view's frame, bottom right |
+| `drawMinimap(items, viewColor)`, `end()` | the minimap's rectangles and the view's frame, bottom right; nothing when `MinimapDesc::shown` is false |
 
 ## Text view
 

@@ -1,8 +1,10 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "codewindow.h"
 
+#include "canvasremap.h"
 #include "changemarks.h"
 #include "codeexcerpt.h"
+#include "codeline.h"
 #include "diffjson.h"
 #include "flowlayer.h"
 #include "flownav.h"
@@ -50,157 +52,16 @@ auto kindLabel(const Node& node) -> std::string {
     return std::string(nodeKindName(node.kind));
 }
 
-// C++ keywords the drawer colours; enough to read by, not a lexer.
-auto isKeyword(std::string_view word) -> bool {
-    static const std::set<std::string_view> keywords = {
-        "alignas",
-        "alignof",
-        "auto",
-        "bool",
-        "break",
-        "case",
-        "catch",
-        "char",
-        "class",
-        "concept",
-        "const",
-        "consteval",
-        "constexpr",
-        "constinit",
-        "continue",
-        "co_await",
-        "co_return",
-        "co_yield",
-        "decltype",
-        "default",
-        "delete",
-        "do",
-        "double",
-        "else",
-        "enum",
-        "explicit",
-        "export",
-        "extern",
-        "false",
-        "float",
-        "for",
-        "friend",
-        "if",
-        "inline",
-        "int",
-        "long",
-        "mutable",
-        "namespace",
-        "new",
-        "noexcept",
-        "nullptr",
-        "operator",
-        "private",
-        "protected",
-        "public",
-        "requires",
-        "return",
-        "short",
-        "signed",
-        "sizeof",
-        "static",
-        "static_assert",
-        "static_cast",
-        "struct",
-        "switch",
-        "template",
-        "this",
-        "thread_local",
-        "throw",
-        "true",
-        "try",
-        "typedef",
-        "typename",
-        "union",
-        "unsigned",
-        "using",
-        "virtual",
-        "void",
-        "volatile",
-        "while",
-        "uint8_t",
-        "uint16_t",
-        "uint32_t",
-        "uint64_t",
-        "int32_t",
-        "int64_t",
-        "size_t",
-        "float",
-        "override",
-        "final",
-    };
-    return keywords.contains(word);
-}
-
-// One line of code in colour: comments, strings, preprocessor lines, keywords and numbers.
+// One line of code in colour, at the cursor.
 auto drawCodeLine(std::string_view line, ImU32 baseColor) -> void {
     auto* list = ImGui::GetWindowDrawList();
     auto* font = ImGui::GetFont();
     float size = ImGui::GetFontSize();
     ImVec2 pos = ImGui::GetCursorScreenPos();
-    auto emit = [&](std::string_view text, ImU32 color) {
-        list->AddText(font, size, pos, color, text.data(), text.data() + text.size());
-        pos.x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.data(), text.data() + text.size()).x;
-    };
-    const ImU32 commentColor = IM_COL32(0x7a, 0x86, 0x78, 0xff);
-    const ImU32 stringColor = IM_COL32(0xb8, 0xc2, 0x7a, 0xff);
-    const ImU32 keywordColor = IM_COL32(0xc5, 0xa5, 0xf5, 0xff);
-    const ImU32 numberColor = IM_COL32(0xf0, 0xa3, 0x5e, 0xff);
-    const ImU32 preprocessorColor = IM_COL32(0x7f, 0xd1, 0xb9, 0xff);
-    auto first = line.find_first_not_of(" \t");
-    if (first != std::string_view::npos && line[first] == '#') {
-        emit(line, preprocessorColor);
-        ImGui::Dummy(ImVec2(1.0f, size));
-        return;
-    }
-    size_t i = 0;
-    while (i < line.size()) {
-        char c = line[i];
-        if (c == '/' && i + 1 < line.size() && line[i + 1] == '/') {
-            emit(line.substr(i), commentColor);
-            break;
-        }
-        if (c == '"' || c == '\'') {
-            size_t end = i + 1;
-            while (end < line.size() && line[end] != c) {
-                end += line[end] == '\\' ? 2 : 1;
-            }
-            end = std::min(end + 1, line.size());
-            emit(line.substr(i, end - i), stringColor);
-            i = end;
-            continue;
-        }
-        if (std::isalpha((unsigned char) c) != 0 || c == '_') {
-            size_t end = i;
-            while (end < line.size() && (std::isalnum((unsigned char) line[end]) != 0 || line[end] == '_')) {
-                end++;
-            }
-            auto word = line.substr(i, end - i);
-            emit(word, isKeyword(word) ? keywordColor : baseColor);
-            i = end;
-            continue;
-        }
-        if (std::isdigit((unsigned char) c) != 0) {
-            size_t end = i;
-            while (end < line.size() && (std::isalnum((unsigned char) line[end]) != 0 || line[end] == '.' || line[end] == '\'')) {
-                end++;
-            }
-            emit(line.substr(i, end - i), numberColor);
-            i = end;
-            continue;
-        }
-        size_t end = i + 1;
-        while (end < line.size() && std::isalnum((unsigned char) line[end]) == 0 && line[end] != '_' && line[end] != '"' && line[end] != '\'' &&
-               !(line[end] == '/' && end + 1 < line.size() && line[end + 1] == '/')) {
-            end++;
-        }
-        emit(line.substr(i, end - i), baseColor);
-        i = end;
+    for (const auto& token : codeTokens(line, baseColor)) {
+        const char* end = token.text.data() + token.text.size();
+        list->AddText(font, size, pos, token.color, token.text.data(), end);
+        pos.x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, token.text.data(), end).x;
     }
     ImGui::Dummy(ImVec2(1.0f, size));
 }
@@ -258,6 +119,14 @@ auto CodeWindow::declarePanes(appshell::Shell& shell, CodeProject& project, Canv
                    .tooltip = "Compare with a base: HEAD, the last commit, the branch against main or a revision, and its changes"});
     // The canvas has no close button: the panes are around it. It fills its window, drawing its own background.
     panes.declare({.name = "Canvas", .dock = appshell::PaneDock::Centre, .fillsWindow = true, .flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse});
+    // The code as a map of its lines, closed at the start; a tab beside the canvas until it is docked elsewhere.
+    panes.declare({.name = "Treemap",
+                   .dock = appshell::PaneDock::Centre,
+                   .open = &canvas.treemap.open,
+                   .focusWhenOpened = true,
+                   .fillsWindow = true,
+                   .flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse,
+                   .tooltip = "The code as tiles sized by lines, its source in them: zoom in to read it"});
     // The flow pane opens on the selected function's flow when it has one, empty otherwise; it takes half the canvas's column, at least its
     // height.
     panes.declare({.name = "Flow",
@@ -335,7 +204,15 @@ auto CodeWindow::draw(appshell::Shell& shell, CodeProject& project, CanvasState&
     panes.drawPane("Canvas", [&] {
         canvasView.draw(model, canvas, ImGui::GetContentRegionAvail(), marks);
     });
-    // The canvas, drawn above, and the outline select: the flow pane and the drawer show what they selected.
+    // A command that shows something on the map brings it to the front of its tabs.
+    if (canvas.treemap.open && canvas.treemap.raiseRequested) {
+        ImGui::SetNextWindowFocus();
+    }
+    canvas.treemap.raiseRequested = false;
+    panes.drawPane("Treemap", [&] {
+        treemapView.draw(model, canvas, ImGui::GetContentRegionAvail());
+    });
+    // The canvas and the treemap, drawn above, and the outline select: the flow pane and the drawer show what they selected.
     if (model != nullptr) {
         followSelection(*model, canvas);
     }
@@ -393,6 +270,16 @@ auto CodeWindow::drawToolbar(appshell::Shell& shell, CodeProject& project, Canva
     uistyle::checkbox("Threads", &canvas.showThreads);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Paint the code by the threads that run it: the selected function's program, or the one with most threads");
+    }
+
+    if (canvas.treemap.open) {
+        ImGui::SameLine();
+        bool vendored = canvas.treemap.vendored;
+        uistyle::checkbox("Vendored", &vendored);
+        showTreemapVendored(model, canvas.treemap, vendored);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Show the targets under external/ in the treemap too");
+        }
     }
 
     // Follow and the flow pane work on a function with steps: the selection, or the one followed.

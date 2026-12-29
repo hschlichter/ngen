@@ -6,6 +6,8 @@
 #include "codeflow.h"
 #include "codegraph.h"
 #include "codelayout.h"
+#include "sourcetext.h"
+#include "treemaplayout.h"
 
 #include <atomic>
 #include <cstdint>
@@ -62,6 +64,9 @@ struct IndexStats {
     double parseCpuMs = 0.0;
     double mergeMs = 0.0;
     double layoutMs = 0.0;
+    double treemapMs = 0.0;
+    // The text kept for the treemap.
+    uint64_t sourceBytes = 0;
     uint32_t rows = 0;
     uint32_t edgesDrawnByDefault = 0;
     // The flow model: functions with a flow, the calls in them, thread starts, programs with threads, and hand-offs.
@@ -77,9 +82,18 @@ struct CodeModel {
     BuildModel build;
     CodeGraph graph;
     CodeLayout layout;
+    // The files' text as it was indexed, and the treemaps that draw it, without and with the vendored targets. Empty in a model nothing draws.
+    SourceTexts sources;
+    TreemapLayout treemap;
+    TreemapLayout treemapWithVendored;
     FlowModel flow;
     IndexStats stats;
 };
+
+// The treemap the pane shows: with or without the vendored targets.
+inline auto treemapOf(const CodeModel& model, bool vendored) -> const TreemapLayout& {
+    return vendored ? model.treemapWithVendored : model.treemap;
+}
 
 struct IndexOptions {
     std::string platform;

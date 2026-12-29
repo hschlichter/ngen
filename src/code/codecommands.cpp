@@ -1,5 +1,6 @@
 #include "codecommands.h"
 
+#include "canvasremap.h"
 #include "codediff.h"
 #include "consolecommands.h"
 #include "diffjson.h"
@@ -298,7 +299,8 @@ auto indexJson(const CodeProject* project, const CodeModel* model) -> Json {
                         {"stale", stats.cacheStale},
                         {"bytes_read", stats.cacheBytesRead},
                         {"bytes_written", stats.cacheBytesWritten}};
-    out["ms"] = Json{{"import", stats.importMs}, {"parse", stats.parseMs}, {"parse_cpu", stats.parseCpuMs}, {"merge", stats.mergeMs}, {"layout", stats.layoutMs}};
+    out["ms"] = Json{{"import", stats.importMs}, {"parse", stats.parseMs}, {"parse_cpu", stats.parseCpuMs}, {"merge", stats.mergeMs}, {"layout", stats.layoutMs}, {"treemap", stats.treemapMs}};
+    out["source_bytes"] = stats.sourceBytes;
     out["rows"] = stats.rows;
     out["links_drawn_by_default"] = stats.edgesDrawnByDefault;
     return out;
@@ -622,6 +624,90 @@ auto layoutJson(const CodeModel& model) -> Json {
         {"chips", chips},
         {"edges", edges},
     };
+}
+
+auto rectJson(const TreemapRect& rect) -> Json {
+    return Json{{"x", round1(rect.x)}, {"y", round1(rect.y)}, {"w", round1(rect.width)}, {"h", round1(rect.height)}};
+}
+
+auto round3(float value) -> double {
+    return std::round((double) value * 1000.0) / 1000.0;
+}
+
+auto treemapLayoutJson(const CodeModel& model, bool vendored) -> Json {
+    const auto& graph = model.graph;
+    const auto& layout = treemapOf(model, vendored);
+    Json groups = Json::array();
+    for (const auto& group : layout.groups) {
+        Json tiles = Json::array();
+        for (auto index : group.tiles) {
+            const auto& tile = layout.tiles[index];
+            Json paths = Json::array();
+            for (const auto& path : tile.paths) {
+                paths.push_back(Json{{"path", path.path}, {"first_row", path.firstRow}, {"lines", path.lines}});
+            }
+            tiles.push_back(Json{
+                {"file", graph.node(tile.file).fullName},
+                {"rect", rectJson(tile.rect)},
+                {"rows", tile.rows},
+                {"columns", tile.columns},
+                {"rows_per_column", tile.rowsPerColumn},
+                {"text_scale", round3(tile.textScale)},
+                {"bands", tile.bands.size()},
+                {"paths", paths},
+            });
+        }
+        groups.push_back(Json{{"node", graph.node(group.node).fullName}, {"rect", rectJson(group.rect)}, {"heading", round1(group.heading)}, {"lines", group.lines}, {"tiles", tiles}});
+    }
+    return Json{
+        {"world", Json{{"w", round1(layout.worldWidth)}, {"h", round1(layout.worldHeight)}}},
+        {"vendored", vendored},
+        {"rows", layout.rows},
+        {"text_scale", round3(layout.medianTextScale)},
+        {"code_chars", layout.rules.codeChars},
+        {"groups", groups},
+    };
+}
+
+// What is at a world point of the treemap: the innermost node, and in a tile the path and line (0: the path's heading).
+auto treemapPointJson(const CodeModel& model, const TreemapLayout& layout, float x, float y) -> Json {
+    auto point = pointAt(layout, x, y);
+    Json out{{"node", point.node != rootNode ? briefJson(model.graph, point.node) : Json(nullptr)}};
+    if (point.tile != nullptr) {
+        out["file"] = model.graph.node(point.tile->file).fullName;
+    }
+    if (point.row) {
+        if (auto line = lineAt(*point.tile, *point.row); line.path != nullptr) {
+            out["path"] = line.path->path;
+            out["line"] = line.line;
+        }
+    }
+    return out;
+}
+
+auto treemapJson(const CodeModel* model, const CanvasState& canvas) -> Json {
+    const auto& state = canvas.treemap;
+    const auto& camera = state.camera;
+    Json out{
+        {"open", state.open},
+        {"centre", Json::array({round1(camera.centreX), round1(camera.centreY)})},
+        {"zoom", std::round((double) camera.zoom * 10000.0) / 10000.0},
+        {"flying", camera.flyFrames > 0 || state.fitRequested || state.showRequested},
+        {"viewport", Json::array({state.viewportWidth, state.viewportHeight})},
+        {"vendored", state.vendored},
+        {"drawn", Json{{"tiles", state.tilesDrawn}, {"by_detail", Json{{"tiles", state.tilesByDetail[0]}, {"lines", state.tilesByDetail[1]}, {"text", state.tilesByDetail[2]}}}, {"bands", state.bandsDrawn}, {"lines_as_bars", state.linesAsBars}, {"lines_as_text", state.linesAsText}}},
+        {"draw_ms", state.drawMs},
+        {"frame", state.frame},
+    };
+    if (model != nullptr) {
+        const auto& layout = treemapOf(*model, state.vendored);
+        float rowPixels = layout.rules.lineHeight * layout.medianTextScale * camera.zoom;
+        out["detail"] = treemapDetailName(treemapDetailFor(rowPixels));
+        out["row_pixels"] = round3(rowPixels);
+        out["middle"] = treemapPointJson(*model, layout, camera.centreX, camera.centreY);
+        out["layout"] = Json{{"groups", layout.groups.size()}, {"tiles", layout.tiles.size()}, {"rows", layout.rows}, {"bands", layout.bands}, {"text_scale", round3(layout.medianTextScale)}, {"world", Json::array({round1(layout.worldWidth), round1(layout.worldHeight)})}};
+    }
+    return out;
 }
 
 auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
@@ -1034,6 +1120,23 @@ auto viewParser(const std::string& args) -> std::expected<rpc::Json, std::string
     return rpc::Json{{"x", values[0]}, {"y", values[1]}, {"zoom", values[2]}};
 }
 
+// "[name]", "<path>:<line>"
+auto treemapShowParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    auto name = trim(args);
+    if (name.empty()) {
+        return rpc::Json::object();
+    }
+    auto colon = name.rfind(':');
+    if (colon != std::string::npos && colon + 1 < name.size()) {
+        uint32_t line = 0;
+        auto [ptr, ec] = std::from_chars(name.data() + colon + 1, name.data() + name.size(), line);
+        if (ec == std::errc() && ptr == name.data() + name.size()) {
+            return rpc::Json{{"name", name.substr(0, colon)}, {"line", line}};
+        }
+    }
+    return rpc::Json{{"name", name}};
+}
+
 // "dx,dy", screen pixels
 auto panParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     auto text = trim(args);
@@ -1163,6 +1266,10 @@ auto changesParser(const std::string& args) -> std::expected<rpc::Json, std::str
     return onOff(args, "show", "changes on|off");
 }
 
+auto treemapVendoredParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    return onOff(args, "show", "treemap-vendored on|off");
+}
+
 auto flowChangedParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     return onOff(args, "only", "flow-changed on|off");
 }
@@ -1242,6 +1349,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     (*producers)["code.canvas"] = [context] {
         return canvasJson(context->project->model().get(), *context->canvas);
     };
+    (*producers)["code.treemap"] = [context] {
+        return treemapJson(context->project->model().get(), *context->canvas);
+    };
     (*producers)["code.selection"] = [context] {
         return selectionJson(context->project->model().get(), *context->canvas, context->project->changes().get());
     };
@@ -1265,6 +1375,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     });
     records.add("code.index", "The code index: variant, libclang, counts of targets, files, symbols and edges, units with errors, timings", [producers](RpcResponder responder) {
         responder.respond(producers->at("code.index")());
+    });
+    records.add("code.treemap", "The treemap pane: centre, zoom, detail, what is drawn, the node, path and line at the middle of the view, the layout's counts, draw time", [producers](RpcResponder responder) {
+        responder.respond(producers->at("code.treemap")());
     });
     records.add("code.canvas", "The canvas: centre, zoom, level of detail, what is visible, draw and frame time, the code drawer", [producers](RpcResponder responder) {
         responder.respond(producers->at("code.canvas")());
@@ -1446,6 +1559,111 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             context->canvas->frameRequested = true;
             context->canvas->frameNode = *id;
             responder.respond(briefJson(model->graph, *id));
+        });
+    registry.add(
+        {
+            .name = "code.treemap.set",
+            .summary = "Move the treemap's view: centre and zoom, each optional; opens the pane",
+            .params = {optionalField("x", RpcType::Float, "world x at the centre"),
+                       optionalField("y", RpcType::Float, "world y at the centre"),
+                       optionalField("zoom", RpcType::Float, "pixels per world unit; at 1 text is about the code pane's size")},
+            .result = "the code.treemap record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            auto& state = context->canvas->treemap;
+            state.open = true;
+            state.raiseRequested = true;
+            state.fitRequested = false;
+            state.showRequested = false;
+            state.followed = context->canvas->selected;
+            state.camera.flyFrames = 0;
+            state.camera.centreX = params.value("x", state.camera.centreX);
+            state.camera.centreY = params.value("y", state.camera.centreY);
+            state.camera.zoom = std::clamp(params.value("zoom", state.camera.zoom), state.camera.minZoom, state.camera.maxZoom);
+            responder.respond(treemapJson(context->project->model().get(), *context->canvas));
+        });
+    registry.add(
+        {
+            .name = "code.treemap.frame",
+            .summary = "Show a node on the treemap: a target or file framed, a symbol or a line flown to as text; everything without a name. Opens the pane",
+            .params = {optionalField("name", RpcType::String, "full name, short name or #id; with line, a file's path"),
+                       optionalField("line", RpcType::Int, "a line of the path, from 1")},
+            .result = "the node, or {path, line}, or {fit: true}",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            auto& state = context->canvas->treemap;
+            auto name = params.value("name", "");
+            if (name.empty()) {
+                state.show(rootNode);
+                state.followed = context->canvas->selected;
+                responder.respond(Json{{"fit", true}});
+                return;
+            }
+            const auto* model = requireModel(*context, responder);
+            if (model == nullptr) {
+                return;
+            }
+            const auto& layout = treemapOf(*model, state.vendored);
+            if (params.contains("line")) {
+                auto line = params["line"].get<int64_t>();
+                auto rows = line > 0 ? rowOfLine(layout, name, (uint32_t) line) : std::nullopt;
+                if (!rows) {
+                    responder.fail(rpc::appError, std::format("no line {} of '{}' on the treemap", line, name));
+                    return;
+                }
+                state.show(layout.tiles[rows->tile].file);
+                state.showPath = name;
+                state.showLine = (uint32_t) line;
+                state.followed = context->canvas->selected;
+                responder.respond(Json{{"path", name}, {"line", line}});
+                return;
+            }
+            auto id = requireNode(*model, params, responder);
+            if (!id) {
+                return;
+            }
+            if (!layout.groupOf.contains(*id) && !layout.tileOf.contains(*id) && !rowsOf(model->graph, layout, *id)) {
+                responder.fail(rpc::appError, std::format("'{}' is not on the treemap{}", name, model->graph.node(*id).vendored && !state.vendored ? ": it is vendored (code.treemap.vendored shows it)" : ""));
+                return;
+            }
+            state.show(*id);
+            state.followed = context->canvas->selected;
+            responder.respond(briefJson(model->graph, *id));
+        });
+    registry.add(
+        {
+            .name = "code.treemap.at",
+            .summary = "What is at a world point of the treemap",
+            .params = {requiredField("x", RpcType::Float, "world x"), requiredField("y", RpcType::Float, "world y")},
+            .result = "{node, file, path, line}; line 0 is the path's heading",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            if (const auto* model = requireModel(*context, responder)) {
+                responder.respond(treemapPointJson(*model, treemapOf(*model, context->canvas->treemap.vendored), params["x"].get<float>(), params["y"].get<float>()));
+            }
+        });
+    registry.add(
+        {
+            .name = "code.treemap.vendored",
+            .summary = "Show the vendored targets on the treemap or not",
+            .params = {requiredField("show", RpcType::Bool, "with the targets under external/")},
+            .result = "the code.treemap record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            const auto* model = context->project->model().get();
+            showTreemapVendored(model, context->canvas->treemap, params["show"].get<bool>());
+            responder.respond(treemapJson(model, *context->canvas));
+        });
+    registry.add(
+        {
+            .name = "code.treemap.layout",
+            .summary = "The treemap's groups and tiles: rectangles in world units, text columns and scale, and each path's rows",
+            .result = "{world, rows, text_scale, groups: [{node, rect, tiles}]}",
+        },
+        [context](const rpc::Json&, RpcResponder responder) {
+            if (const auto* model = requireModel(*context, responder)) {
+                responder.respond(treemapLayoutJson(*model, context->canvas->treemap.vendored));
+            }
         });
     registry.add(
         {
@@ -1978,6 +2196,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("zoom", "code.canvas.set", zoomParser);
     console.add("look", "code.canvas.set", viewParser);
     console.add("pan", "code.canvas.pan", panParser);
+    console.add("treemap-look", "code.treemap.set", viewParser);
+    console.add("treemap-frame", "code.treemap.frame", treemapShowParser);
+    console.add("treemap-vendored", "code.treemap.vendored", treemapVendoredParser);
     console.add("drawer", "code.drawer.open", nameParser);
     console.add("drawer-close", "code.drawer.close", ConsoleCommands::none);
     console.add("drawer-file", "code.drawer.file", fileParser);
@@ -2008,7 +2229,7 @@ auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, 
         std::println("{}", value.dump(2));
     };
     if (args.empty()) {
-        std::println(stderr, "ngen-code: needs a query: index, find, node, edges, source or layout");
+        std::println(stderr, "ngen-code: needs a query: index, find, node, edges, source, layout or treemap");
         return 2;
     }
     const auto& verb = args[0];
@@ -2049,6 +2270,26 @@ auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, 
     }
     if (verb == "layout") {
         std::println("{}", layoutJson(model).dump(1));
+        return 0;
+    }
+    if (verb == "treemap") {
+        bool vendored = args.size() > 1 && args[1] == "vendored";
+        if (json) {
+            std::println("{}", treemapLayoutJson(model, vendored).dump(1));
+            return 0;
+        }
+        const auto& layout = treemapOf(model, vendored);
+        std::println("{} groups, {} tiles, {} rows; text scale {:.2f} (median)", layout.groups.size(), layout.tiles.size(), layout.rows, layout.medianTextScale);
+        std::vector<const TreemapGroup*> groups;
+        for (const auto& group : layout.groups) {
+            groups.push_back(&group);
+        }
+        std::ranges::stable_sort(groups, [](const TreemapGroup* a, const TreemapGroup* b) {
+            return a->lines > b->lines;
+        });
+        for (const auto* group : groups) {
+            std::println("{:>8} lines  {:>4} files  {}", group->lines, group->tiles.size(), graph.node(group->node).fullName);
+        }
         return 0;
     }
     if (args.size() < 2) {
