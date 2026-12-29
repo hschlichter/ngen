@@ -31,7 +31,7 @@ auto GeometryPass::init(RhiDevice* device, PipelineRegistry& pipelineRegistry, R
         .mesh = ShaderRef{.id = "shaders/gbuffer.mesh", .stage = RhiShaderStage::Mesh},
         .descriptorSetLayouts = {descSetLayout},
         .pushConstant = {.stage = RhiShaderStage::Task | RhiShaderStage::Mesh, .offset = 0, .size = sizeof(MeshletPush)},
-        .colorFormats = {R8G8B8A8_UNORM, normalTargetFormat, R32_UINT},
+        .colorFormats = {R8G8B8A8_UNORM, normalTargetFormat, R32_UINT, R8G8B8A8_UNORM},
         .depthFormat = depthFormat,
     };
     // Eight variants: opaque or cutout (gbuffercutout.frag discards where the material's
@@ -141,11 +141,13 @@ auto GeometryPass::addPass(
                 data.albedo = builder.write(first->albedo, FgAccessFlags::ColorAttachment);
                 data.normal = builder.write(first->normal, FgAccessFlags::ColorAttachment);
                 data.instance = builder.write(first->instance, FgAccessFlags::ColorAttachment);
+                data.material = builder.write(first->material, FgAccessFlags::ColorAttachment);
                 data.depth = builder.write(first->depth, FgAccessFlags::DepthAttachment);
             } else {
                 data.albedo = builder.write(builder.createTexture("gbuffer.albedo", albedoDesc), FgAccessFlags::ColorAttachment);
                 data.normal = builder.write(builder.createTexture("gbuffer.normal", normalDesc), FgAccessFlags::ColorAttachment);
                 data.instance = builder.write(builder.createTexture("gbuffer.instance", instanceDesc), FgAccessFlags::ColorAttachment);
+                data.material = builder.write(builder.createTexture("gbuffer.material", albedoDesc), FgAccessFlags::ColorAttachment);
                 data.depth = builder.write(depthHandle, FgAccessFlags::DepthAttachment);
             }
             builder.read(instanceBuffer, FgAccessFlags::StorageRead);
@@ -163,7 +165,7 @@ auto GeometryPass::addPass(
         [bucketPipelines, depthPrepassed, extent, instances = &instances, &lists, drawHandles, &scene, descriptorSet, occlusion, phase, second](FrameGraphContext& ctx, const GeometryPassData& data) {
             auto* cmd = ctx.cmd();
 
-            std::array<RhiRenderingAttachmentInfo, 3> colorAtts = {{
+            std::array<RhiRenderingAttachmentInfo, 4> colorAtts = {{
                 {
                     .texture = ctx.texture(data.albedo),
                     .state = RhiTextureState::ColorAttachment,
@@ -182,6 +184,12 @@ auto GeometryPass::addPass(
                     .state = RhiTextureState::ColorAttachment,
                     .clear = !second,
                     .clearColor = {0.0f, 0.0f, 0.0f, 0.0f},
+                },
+                {
+                    .texture = ctx.texture(data.material),
+                    .state = RhiTextureState::ColorAttachment,
+                    .clear = !second,
+                    .clearColor = {0.5f, 0.0f, 1.0f, 0.04f},
                 },
             }};
             // After the prepass the depth buffer already holds the frame; keep it.

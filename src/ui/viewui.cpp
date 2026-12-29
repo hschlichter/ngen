@@ -135,6 +135,7 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     auto sampler = rendercvars::samplerSettings();
     auto shadow = rendercvars::shadowSettings();
     auto ambient = rendercvars::ambient();
+    bool specular = rendercvars::specular.get();
     ViewMenuBarState menuState{
         .hasSelection = hasSelection,
         .requestDeselect = deselectRequested,
@@ -210,6 +211,7 @@ auto ViewUI::draw(const PrimPathOf& primPath,
             .sampler = sampler,
             .shadow = shadow,
             .ambient = ambient,
+            .specular = specular,
             .showBufferOverlay = bufferOverlay,
             .showShadowOverlay = shadowOverlay,
             .antiAliasing = antiAliasing,
@@ -232,6 +234,7 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     rendercvars::setSamplerSettings(sampler);
     rendercvars::setShadowSettings(shadow);
     rendercvars::setAmbient(ambient);
+    rendercvars::specular.set(specular);
     // An instance's prim path, looked up when a window names one: a table of every instance's prim costs milliseconds a frame in a large
     // scene.
     auto instancePath = [&](uint32_t instance) -> std::string {

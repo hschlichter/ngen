@@ -110,7 +110,7 @@ struct GpuMeshlet {
 };
 static_assert(sizeof(GpuMeshlet) == 32);
 
-// One entry of the GPU material table (std430, stride 80). baseColorTexture is a slot in
+// One entry of the GPU material table (std430, stride 96). baseColorTexture is a slot in
 // the geometry descriptor set's texture array; slot 0 is the fallback texture. A cutout
 // material (opacityThreshold > 0) is drawn where its opacity reaches the threshold
 // (shaders/cutout.glsl): the opacity texture's channel (opacityInfo bits 0-1; bit 2 when the
@@ -126,8 +126,10 @@ struct GpuMaterial {
     float opacityScale = 1.0f;
     glm::vec3 uvRow1 = {0.0f, 1.0f, 0.0f};
     float opacityBias = 0.0f;
+    glm::vec4 surface = {0.5f, 0.0f, 1.0f, 0.04f};
 };
-static_assert(sizeof(GpuMaterial) == 80);
+static_assert(sizeof(GpuMaterial) == 96);
+static_assert(offsetof(GpuMaterial, surface) == 80);
 static_assert(offsetof(GpuMaterial, opacityScale) == 60);
 static_assert(offsetof(GpuMaterial, opacityBias) == 76);
 

@@ -1078,6 +1078,8 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         // exists at all (pathological — USDScene would usually author one) just aim the sun
         // straight up the scene's up axis with unit radiance.
         LightingInputs lighting;
+        lighting.eye = glm::vec3(glm::inverse(snapshot.viewMatrix)[3]);
+        lighting.specular = snapshot.specular;
         lighting.up = snapshot.worldUp;
         lighting.ambient = snapshot.ambient;
         lighting.cascadeCamera = snapshot.cascadeCamera;
@@ -1099,6 +1101,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
             lighting.direction = glm::dot(raw, raw) > 1e-6f ? glm::normalize(raw) : snapshot.worldUp;
             lighting.radiance = picked->color * (picked->intensity * std::exp2(picked->exposure));
             lighting.shadowColor = picked->shadowColor;
+            lighting.angularRadiusSin = std::sin(glm::radians(std::clamp(picked->angle, 0.0f, 180.0f) * 0.5f));
         } else {
             lighting.direction = snapshot.worldUp;
         }
@@ -1195,7 +1198,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         float previewFar = projectionNear * 10.0f;
         const auto& sceneBounds = snapshot.sceneBounds;
         if (sceneBounds.valid()) {
-            auto eye = glm::vec3(glm::inverse(snapshot.viewMatrix)[3]);
+            auto eye = lighting.eye;
             for (int i = 0; i < 8; i++) {
                 glm::vec3 corner = {
                     (i & 1) != 0 ? sceneBounds.max.x : sceneBounds.min.x,

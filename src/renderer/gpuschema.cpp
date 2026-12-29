@@ -64,6 +64,7 @@ auto makeMaterialSchema() -> GpuSchema {
             {"opacityScale", offsetof(GpuMaterial, opacityScale), GpuFieldType::F32},
             {"uvRow1", offsetof(GpuMaterial, uvRow1), GpuFieldType::Vec3},
             {"opacityBias", offsetof(GpuMaterial, opacityBias), GpuFieldType::F32},
+            {"surface", offsetof(GpuMaterial, surface), GpuFieldType::Vec4},
         },
     };
 }

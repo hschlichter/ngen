@@ -19,7 +19,7 @@ auto LightingPass::init(RhiDevice* dev, PipelineRegistry& pipelines, uint32_t im
     registry = &pipelines;
     sceneColorFormat = colorFormat;
 
-    std::array<RhiDescriptorBinding, 8> bindings = {{
+    std::array<RhiDescriptorBinding, 9> bindings = {{
         {.binding = 0, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
         {.binding = 1, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
         {.binding = 2, .type = UniformBuffer, .stage = RhiShaderStage::Fragment},
@@ -28,6 +28,7 @@ auto LightingPass::init(RhiDevice* dev, PipelineRegistry& pipelines, uint32_t im
         {.binding = 5, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment}, // shadow atlas, compare sampler (PCF)
         {.binding = 6, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment}, // the sky's lat-long image
         {.binding = 7, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment}, // the depth pyramid (Hzb view), else the depth
+        {.binding = 8, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
     }};
     skySampler = device->createSampler({
         .mipmapMode = RhiMipmapMode::Nearest,
@@ -129,6 +130,7 @@ auto LightingPass::addPass(
         [&](FrameGraphBuilder& builder, LightingPassData& data) {
             data.albedo = builder.read(geomData.albedo, FgAccessFlags::ShaderRead);
             data.normal = builder.read(geomData.normal, FgAccessFlags::ShaderRead);
+            data.material = builder.read(geomData.material, FgAccessFlags::ShaderRead);
             data.depth = builder.read(depthHandle, FgAccessFlags::ShaderRead);
             data.shadowMap = builder.read(shadowHandle, FgAccessFlags::ShaderRead);
             // The pyramid is read only while its view is on, so every other frame's graph is unchanged; binding 7 then holds the depth.
@@ -143,13 +145,14 @@ auto LightingPass::addPass(
             auto* cmd = ctx.cmd();
 
             LightingUBO lightUbo = {
-                .lightDirection = glm::vec4(lightInputs.direction, 1.0f),
+                .renderEye = glm::vec4(lightInputs.eye, 1.0f),
+                .lightDirection = glm::vec4(lightInputs.direction, lightInputs.angularRadiusSin),
                 .lightColor = glm::vec4(lightInputs.radiance, 0.0f),
                 .depthParams = glm::vec4(projectionNear, previewFar, 0.0f, 0.0f),
                 .shadowTint = glm::vec4(lightInputs.shadowColor, 0.0f),
                 .invViewProj = invViewProj,
                 .cascadeParams = glm::vec4((float) cascadeCount, pcf ? 1.0f : 0.0f, (float) atlasExtent.width, 0.0f),
-                .ambientUp = glm::vec4(lightInputs.up, 0.0f),
+                .ambientUp = glm::vec4(lightInputs.up, lightInputs.specular ? 1.0f : 0.0f),
                 .skyAmbient = glm::vec4(lightInputs.ambient.sky, 0.0f),
                 .groundAmbient = glm::vec4(lightInputs.ambient.ground, 0.0f),
             };
@@ -174,7 +177,7 @@ auto LightingPass::addPass(
             }
             memcpy(uniformBuffersMapped[imageIndex], &lightUbo, sizeof(lightUbo));
 
-            std::array<RhiDescriptorWrite, 8> writes = {{
+            std::array<RhiDescriptorWrite, 9> writes = {{
                 {
                     .binding = 0,
                     .type = RhiDescriptorType::CombinedImageSampler,
@@ -221,6 +224,12 @@ auto LightingPass::addPass(
                     .binding = 7,
                     .type = RhiDescriptorType::CombinedImageSampler,
                     .texture = data.hzb.valid() ? ctx.texture(data.hzb) : ctx.texture(data.depth),
+                    .sampler = sampler,
+                },
+                {
+                    .binding = 8,
+                    .type = RhiDescriptorType::CombinedImageSampler,
+                    .texture = ctx.texture(data.material),
                     .sampler = sampler,
                 },
             }};
@@ -294,6 +303,7 @@ cvar::Bool bufferOverlay{"render.overlay.buffer", false, "A strip of the G-buffe
 cvar::Bool shadowOverlay{"render.overlay.shadow", false, "A strip of the shadow cascades' maps along the bottom of the view."};
 cvar::Vec3 ambientSky{"render.ambient.sky", toArray(AmbientSettings{}.sky), "The hemisphere ambient on faces turned up, as a fraction of the sun's radiance."};
 cvar::Vec3 ambientGround{"render.ambient.ground", toArray(AmbientSettings{}.ground), "The hemisphere ambient on faces turned down, as a fraction of the sun's radiance."};
+cvar::Bool specular{"render.specular", false, "Use GGX and normalized diffuse for sunlight. Off keeps the original Lambert scale."};
 cvar::Bool skyOn{"render.sky.on", true, "The scene's dome light drawn as the sky and lighting the scene in place of the configured ambient; off, the clear colour and render.ambient.*."};
 
 auto ambient() -> AmbientSettings {

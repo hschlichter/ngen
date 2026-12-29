@@ -1,8 +1,21 @@
 # PBR shading and tone mapping: UsdPreviewSurface's metallic workflow, normal maps, specular from the sun and the sky
 
-**Status. Draft.** Decisions 1–6 locked 2026-11-22, each as recommended. Follows [plan_preview_surface.md](plan_preview_surface.md), which packs every input this plan shades.
+**Status. In progress.** Decisions 1–6 locked 2026-11-22, each as recommended. Follows [plan_preview_surface.md](plan_preview_surface.md), which packs every input this plan shades.
 
 ## Current state
+
+**Direct light with constant inputs.** `render.specular` defaults to off until the texture and sky paths are ready.
+The sphere test checks the material target, normals, direct diffuse and specular light, and both lit modes.
+The USD packer now emits outward-facing sphere triangles.
+
+Sponza uses the default camera and the default settings except for the comparison switch.
+Both modes show 407 instances, 28 materials and 29 GPU textures.
+The Lambert screenshot matches the previous baseline byte for byte.
+
+At `/root/mtl/arch_stone_wall_01_usd`, GGX uses the constant IOR of 1.1.
+The roughness and metallic maps still use the default scalar values.
+
+### Before implementation
 
 - **Shading is Lambert.** `shaders/lighting.frag` shades albedo × (the sun's radiance × N·L × shadow + the sky's irradiance ÷ π), or the
   hemisphere ambient without a sky. There is no specular term anywhere. The sun is the first shadow-casting `DistantLight`, its radiance
@@ -47,6 +60,11 @@ Out:
 - BC5/BC7 compression. Raw textures make BC5 possible later, but it stays on the roadmap.
 
 ## Decisions
+
+### Sun calibration
+
+**Locked.** Use `baseColor / π` for direct Lambert diffuse in PBR mode. Keep the authored sun radiance unchanged.
+With `render.specular` off, keep the old diffuse scale for comparisons.
 
 ### 1. The G-buffer
 
@@ -321,8 +339,6 @@ with the integration results.
   I recommend measuring that path first. On-demand forms save storage but need a separate asset job and invalidation design.
 - **Emission.** Sponza and the test tiles already author nonzero emission.
   I recommend a separate follow-up after the metallic workflow. Including emission now needs a path for HDR colour into deferred lighting.
-- **Sun calibration.** I recommend physical Lambert normalization in PBR mode and the original scale in comparison mode.
-  Multiplying the sun by π preserves old diffuse brightness but changes the meaning of authored intensity.
 - **Exposure source.** `view.camera.use` places the camera rather than retaining a live camera binding. Decide when a camera exposure stops
   applying after movement. I recommend manual exposure first, then camera exposure with explicit ownership in `status`.
 

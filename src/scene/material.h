@@ -51,6 +51,10 @@ struct MaterialDesc {
     TextureAddress baseColorAddress;
     TextureAddress opacityAddress;
     TextureTransform uv;
+    float roughness = 0.5f;
+    float metallic = 0.0f;
+    float occlusion = 1.0f;
+    float ior = 1.5f;
     glm::vec4 baseColorScale = glm::vec4(1.0f);
     glm::vec4 baseColorBias = glm::vec4(0.0f);
     float opacityScale = 1.0f;

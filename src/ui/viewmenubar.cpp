@@ -64,6 +64,11 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
         uistyle::radioButton("Cascades", &state.viewMode, 9);
         uistyle::radioButton("LOD Level (Ctrl+4)", &state.viewMode, 10);
         uistyle::radioButton("Depth Pyramid (occlusion)", &state.viewMode, 11);
+        uistyle::radioButton("Roughness", &state.viewMode, 12);
+        uistyle::radioButton("Metallic", &state.viewMode, 13);
+        uistyle::radioButton("Occlusion", &state.viewMode, 14);
+        uistyle::radioButton("Direct diffuse", &state.viewMode, 15);
+        uistyle::radioButton("Direct specular", &state.viewMode, 16);
         uistyle::radioButton("Lit (Ctrl+5: everything off, again to restore)", &state.viewMode, 0);
         ImGui::Separator();
         ImGui::Text("Debug View");

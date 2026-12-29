@@ -272,7 +272,8 @@ Scene → Assets (`window assets`, Ctrl+A) lists every asset the view requested 
   The view logs `MaterialInputUnsupported` for each input with a network error when it receives a new or changed material pack.
   A cache hit gives the same diagnostic. The RGB to red conversion is informational and does not trigger a warning.
 
-  A `shaded` input feeds colour or cutout opacity.
+  A `shaded` input affects colour, cutout opacity or direct light.
+  With `render.specular` on, the `materials` record, `view.material.get` and Assets show constant roughness, metallic and IOR as shaded.
   A `packed` input is available for inspection but does not affect lighting. An `unsupported` connection includes a diagnostic.
 - **Go to** (double click, `goto-asset`, `view.gotoAsset`) frames the prims using the asset, nearest first (`ViewScene::primsUsing`).
 - **Selected prim's assets** (`assets-of`, `view.assetsOf`) selects every asset the selection uses (`ViewScene::assetsUnder`).

@@ -354,9 +354,8 @@ auto drawFrameTab(const RenderDebugSnapshot& s) -> void {
 
 auto drawViewTab(RenderDebugViewFlags& view) -> void {
     if (uistyle::beginProperties("##view")) {
-        static const char* modes[] = {"Lit", "Albedo", "Normals", "Depth", "Shadow factor", "Shadow map", "Shadow UV", "World position", "Mip level", "Cascades", "LOD level", "Depth pyramid"};
         uistyle::property("View mode", "What the viewport shows: the lit image, or one of the debug views.");
-        ImGui::Combo("##viewmode", &view.viewMode, modes, (int) (sizeof(modes) / sizeof(modes[0])));
+        ImGui::Combo("##viewmode", &view.viewMode, viewModeLabels.data(), (int) viewModeLabels.size());
         uistyle::endProperties();
     }
 
@@ -409,6 +408,7 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
         uistyle::endProperties();
     }
 
+    ImGui::Checkbox("GGX sunlight and normalized diffuse", &view.specular);
     ImGui::SeparatorText("Ambient (hemisphere)");
     ImGui::TextDisabled("Faces out of the sun: sky colour facing up, ground colour facing down, as fractions of the sun's radiance.");
     if (uistyle::beginProperties("##ambient")) {

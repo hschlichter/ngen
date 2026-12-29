@@ -19,7 +19,8 @@ struct RenderLight;
 struct GeometryPassData;
 
 struct LightingUBO {
-    glm::vec4 lightDirection;                     // xyz = direction toward light, w = unused
+    glm::vec4 renderEye;
+    glm::vec4 lightDirection;                     // xyz = direction toward light, w = sine of the angular radius
     glm::vec4 lightColor;                         // xyz = radiance (color * intensity * 2^exposure), w = unused
     glm::vec4 depthParams;                        // x = the camera's near plane, y = the depth preview's far end, zw = unused
     glm::vec4 shadowTint;                         // xyz = light contribution when shadowed (from UsdLuxShadowAPI::shadow:color), w = unused
@@ -30,7 +31,7 @@ struct LightingUBO {
     glm::vec4 cascadeTexelDepth;                  // ndc depth per texel, per cascade; bias unit
     glm::vec4 cascadeTexelWorld;                  // world size of one texel, per cascade; normal offset
     glm::vec4 cascadeParams;                      // x = count, y = pcf (0/1), z = atlas size in texels
-    glm::vec4 ambientUp;                          // xyz = the scene's up axis, w = unused
+    glm::vec4 ambientUp;                          // xyz = the scene up axis, w = 1 for GGX
     glm::vec4 skyAmbient;                         // xyz = ambient on faces turned up, as a fraction of the light's radiance
     glm::vec4 groundAmbient;                      // xyz = ambient on faces turned down, as a fraction of the light's radiance
     glm::vec4 cascadeEye;                         // xyz = the eye the cascades were fitted from, w = 1 when it isn't the camera rendered from
@@ -54,6 +55,9 @@ struct AmbientSettings {
 };
 
 struct LightingInputs {
+    glm::vec3 eye = glm::vec3(0.0f);
+    float angularRadiusSin = 0.0f;
+    bool specular = false;
     glm::vec3 direction = glm::vec3(0.0f, 1.0f, 0.0f); // unit vector pointing toward the light
     glm::vec3 radiance = glm::vec3(1.0f);              // color × intensity × 2^exposure, pre-scaled
     glm::vec3 shadowColor = glm::vec3(0.0f);           // attenuation tint from UsdLuxShadowAPI::shadow:color
@@ -72,9 +76,9 @@ struct LightingInputs {
 };
 
 // The view modes by name, in ViewMode's order: the `render.view.mode` cvar's choices.
-inline constexpr std::array<const char*, 12> viewModeNames = {"lit", "albedo", "normals", "depth", "shadowfactor", "shadowmap", "shadowuv", "worldpos", "miplevel", "cascades", "lodlevel", "hzb"};
+inline constexpr std::array<const char*, 17> viewModeNames = {"lit", "albedo", "normals", "depth", "shadowfactor", "shadowmap", "shadowuv", "worldpos", "miplevel", "cascades", "lodlevel", "hzb", "roughness", "metallic", "occlusion", "diffuse", "specular"};
 // What a menu shows for each, in the same order.
-inline constexpr std::array<const char*, 12> viewModeLabels = {"Lit", "Albedo", "Normals", "Depth", "Shadow Factor", "Shadow Map", "Shadow UV", "World Pos", "Mip Level", "Cascades", "LOD Level", "Depth Pyramid (occlusion)"};
+inline constexpr std::array<const char*, 17> viewModeLabels = {"Lit", "Albedo", "Normals", "Depth", "Shadow Factor", "Shadow Map", "Shadow UV", "World Pos", "Mip Level", "Cascades", "LOD Level", "Depth Pyramid (occlusion)", "Roughness", "Metallic", "Occlusion", "Direct diffuse", "Direct specular"};
 
 enum class ViewMode : int {
     Lit = 0,
@@ -91,10 +95,16 @@ enum class ViewMode : int {
     // Occlusion's depth pyramid at one level (RenderSnapshot::hzbLevel), the farthest depth each texel covers, coloured as the depth view;
     // dark red while occlusion didn't build it this frame.
     Hzb,
+    Roughness,
+    Metallic,
+    Occlusion,
+    Diffuse,
+    Specular,
 };
 
 struct LightingPassData {
     FgTextureHandle albedo;
+    FgTextureHandle material;
     FgTextureHandle normal;
     FgTextureHandle depth;
     FgTextureHandle shadowMap;

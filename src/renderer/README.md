@@ -210,7 +210,7 @@ Tables:
 - **Material table.** A `GpuMaterial` entry per `MaterialHandle`; freed entries are reused.
   - **Contents**: the base colour texture slot and, for a cutout material, the opacity: its texture slot (the base colour's when the opacity is that
     texture's channel), the channel and raw flag (`opacityInfo`), and the threshold.
-  - **Sampling.** Each entry uses 80 bytes. The mesh shader passes the material index to the fragment shader.
+  - **Sampling.** Each entry uses 96 bytes. The mesh shader passes the material index to the fragment shader.
     The fragment shader transforms the UV before sampling and uses that coordinate for the mip query.
 
     The colour scale and bias apply to the sampled RGB. Two three-component rows hold the affine UV transform.
@@ -543,7 +543,7 @@ so early depth testing holds for everything else. The debug views discard in `de
 | `DepthPyramid` | `HzbBuild`: the depth pyramid from occlusion's first phase, a dispatch per level; `HzbBuildFinal` again from the prepass's whole depth when the prepass runs the phases ("Occlusion culling"). Only with occlusion. |
 | `ShadowPass` | Depth-only into the cascade atlas: per cascade, the tile's viewport and scissor, the cascade matrix in the push constants, one `drawMeshTasksIndirect` per bucket (the cascade's draw list), meshlets frustum-culled in the task shader and counted. Position pool only, except the cutout buckets. |
 | `DepthPrepass` | Optional depth-only pass over the camera draw lists (`render.prepass`) so the geometry pass can use an Equal depth test and shade each pixel once. With occlusion it draws the first phase and `DepthPrepassLate` the second. While the culling camera isn't the rendered one, `DepthPrepassCull` and `DepthPrepassCullLate` draw both phases from the culling camera into `depth.cull`, for occlusion only. `depth.mesh` mirrors `gbuffer.mesh`'s position expression with `invariant gl_Position`. |
-| `GeometryPass` | G-buffer: albedo (RGBA8, alpha carries the sampled mip level for the mip view), normals (RGBA16F), the instance id (`gbuffer.instance`, R32_UINT: instance index + 1, 0 where nothing is drawn), depth. Eight pipelines: opaque or cutout, cull back or none, Greater-with-write or Equal-without after the prepass. With occlusion and no prepass (the default), `GeometryPass` draws the first phase and `GeometryPassLate` the second onto the same targets, its meshlets tested against the pyramid. |
+| `GeometryPass` | G-buffer: albedo (RGBA8, alpha carries the sampled mip level for the mip view), normals (RGBA16F), material (RGBA8), the instance id (`gbuffer.instance`, R32_UINT: instance index + 1, 0 where nothing is drawn), depth. Eight pipelines: opaque or cutout, cull back or none, Greater-with-write or Equal-without after the prepass. With occlusion and no prepass (the default), `GeometryPass` draws the first phase and `GeometryPassLate` the second onto the same targets, its meshlets tested against the pyramid. |
 | `DebugViewPass`, `DebugViewResolve` | Only while a debug view is on (`DebugView`): the camera draw lists drawn again through `meshlet.task`, `debugview.mesh` and `debugview.frag` into an RGBA32F value target (`debugview.value`), then coloured by `debugview.comp` into `debugview.color`, which the blit takes instead of the AA result. The streaming view writes each draw's streaming root slot and colours it by that root's state (`StreamingRootState`), from `RenderSnapshot::streamingStates`, which the CPU writes into a mapped buffer per frame context (`debugview.streaming.slot<n>`, 64 Ki roots), at half strength over the lit image (`sceneColor`, before AA; read only in that view, so the others still let the lighting pass be culled). The `meshlet` view colours each meshlet; `meshletcull` colours each by the test that culls it, into a depth buffer of its own (`debugview.depth`), then the x-ray of what depth hides. |
 | `CullReadback` (`DrawLists`) | Copies the culling totals, and when asked the visibility bits and draw records, into the slot's readback buffers ("Culling and draw lists", Readback). |
 | `LightingPass` | Fullscreen deferred shading into a float scene-colour target: one directional light (the first shadow-enabled directional light, else the first directional), cascade selection by view depth, hardware-compare PCF, shadow tint, and the ambient: with a sky (`RenderWorld::environment`, `render.sky.on`), the sky's irradiance at the normal (its 9 spherical-harmonic coefficients) × its scale ÷ π, and the sky's lat-long image where nothing is drawn in the lit view; without one, a hemisphere ambient (an engine sky colour on faces turned up and ground colour on faces turned down, as fractions of the light's radiance) and the clear colour. Then the debug views (`ViewMode`, the `hzb` view reading the depth pyramid) and overlays. |
@@ -552,6 +552,23 @@ so early depth testing holds for everything else. The debug views discard in `de
 | `DebugLinePass` (`DebugRenderer`) | Debug lines from `DebugDrawData` (AABBs, frustum outlines, light gizmos), depth-tested against the scene depth. `DebugDraw` (`debugdraw.*`) is the renderer's debug-line input: lines, boxes, circles and spheres the main thread adds and the frame's `RenderSnapshot` carries. |
 | *the extensions' overlays* | On the backbuffer after the debug lines, in the order the extensions were added: `GizmoPass` (`src/tools`, the gizmos' lines), `EditorUIPass` (`src/ui`, ImGui). |
 | `PresentPass` | Moves the backbuffer to `PresentSrc`; no GPU work. |
+
+**Direct sunlight.** The geometry pass writes roughness, metallic, occlusion and dielectric F0 to `gbuffer.material` (RGBA8 UNORM).
+The material table stores these four values in `surface` at byte 80. The lighting pass reads the target at binding 8.
+
+Use `cvar render.specular on` for GGX sunlight. The default is off for comparison with the original Lambert calculation.
+The renderer uses the render camera for the view vector and the authored sun radiance without a scale factor.
+
+The direct diffuse term is the base colour times (1 − Fresnel) times (1 − metallic), divided by π.
+The specular term uses GGX, correlated Smith visibility and Schlick Fresnel.
+The minimum GGX alpha is the larger of 0.001 and the sine of half the sun angle.
+
+The View menu and Render Debug show `roughness`, `metallic`, `occlusion`, `diffuse` and `specular`.
+The last two views isolate direct light even when the lit view uses the original Lambert calculation.
+The GPU Scene window shows the four material values before quantization.
+
+The `render` record shows the switch as `specular`. Use `cvar.set` or the console command `view specular` to select the specular view.
+This stage uses constant inputs only. Occlusion does not yet affect lighting.
 
 **Picking** reads the id target: a pick asks the capture service for the one texel of `gbuffer.instance` under a pixel, right after the
 pass that writes it last that frame (`CaptureWatch::afterLastWrite`: `GeometryPassLate` with occlusion in the geometry pass, else

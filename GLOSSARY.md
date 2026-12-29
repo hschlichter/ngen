@@ -406,7 +406,9 @@ sense of a map; that is a scene.
 - **Frame context** — the per-frame resources (command buffer, fence, UBO, staging, culling and readback buffers), one per swapchain image;
   everything the CPU shows about the GPU arrives one cycle of frame contexts late.
 - **Frame graph** — a frame's passes and resources: orders passes, culls unused ones, pools transient textures and records every barrier.
-- **G-buffer** — albedo, normals, instance id and depth, written by the geometry pass.
+- **F0** — the fraction of light that a surface reflects at normal incidence. For a dielectric in air, F0 is ((IOR − 1) / (IOR + 1))².
+- **G-buffer** — the geometry pass writes albedo, normals, material values, instance id and depth.
+- **GGX** — a distribution of microscopic surface normals. The renderer uses it to calculate the width and intensity of specular highlights.
 - **Geometry pool** — one vertex buffer, one position buffer and the meshlet buffers for every mesh; ranges per mesh, grows by doubling.
 - **GPU-driven** — the only path: persistent GPU tables, visibility and draw lists made on the GPU, one indirect call per draw list.
 - **GPU scene** (`GpuScene`) — the scene's GPU tables: geometry pool, mesh table, material table, texture array, instance buffer, LOD groups.

@@ -488,6 +488,7 @@ auto ViewFrame::buildSnapshot() -> RenderSnapshot {
         .lodFlashFrames = (uint32_t) std::clamp(std::lround(0.5f / std::max(dt, 1e-4f)), 1L, 127L),
         .shadowSettings = rendercvars::shadowSettings(),
         .ambient = rendercvars::ambient(),
+        .specular = rendercvars::specular.get(),
         .sky = rendercvars::skyOn.get(),
         .cascadeCount = cascadeCount,
         .cascades = cascades,

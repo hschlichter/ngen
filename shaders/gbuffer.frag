@@ -17,6 +17,7 @@ layout(location = 5) flat in uvec2 fragLod;
 layout(location = 0) out vec4 outAlbedo;
 layout(location = 1) out vec4 outNormal;
 layout(location = 2) out uint outInstance;
+layout(location = 3) out vec4 outMaterial;
 
 void main() {
     outAlbedo = sampleAlbedo(fragMaterial, fragTexCoord, fragColor);
@@ -28,4 +29,5 @@ void main() {
     // Alpha carries the drawn LOD level + 1 (0 under no LOD root), for the LOD level view.
     outNormal = vec4(normalize(n) * 0.5 + 0.5, float(fragLod.x));
     outInstance = fragInstance;
+    outMaterial = materials.data[fragMaterial].surface;
 }

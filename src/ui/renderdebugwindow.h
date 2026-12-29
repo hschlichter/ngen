@@ -17,6 +17,7 @@ struct RenderDebugViewFlags {
     SamplerSettings& sampler;
     ShadowCascadeSettings& shadow;
     AmbientSettings& ambient;
+    bool& specular;
     bool& showBufferOverlay;
     bool& showShadowOverlay;
     bool& antiAliasing;

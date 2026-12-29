@@ -4,6 +4,7 @@
 #include "log.h"
 #include "packedtexture.h"
 #include "profile.h"
+#include "rendercvars.h"
 #include "scenepack.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -1710,6 +1711,9 @@ auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input
     if (usesSurfaceDefault(pack, name) && previewSurfaceDefaults().input(name)) {
         return "default";
     }
+    if (rendercvars::specular.get() && input.output.empty() && (name == "metallic" || name == "roughness" || name == "ior")) {
+        return "shaded";
+    }
     if (name == "diffuseColor" || name == "opacityThreshold" || (name == "opacity" && pack.scalar("opacityThreshold", 0.0f) > 0.0f)) {
         return "shaded";
     }
@@ -1875,6 +1879,10 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
             const auto& c = diffuse && diffuse->source.value.numbers.size() == 3 ? diffuse->source.value.numbers : previewSurfaceDefaults().input("diffuseColor")->source.value.numbers;
             desc.baseColorFactor = glm::vec4(c[0], c[1], c[2], 1.0f);
         }
+        desc.roughness = material.scalar("roughness", desc.roughness);
+        desc.metallic = material.scalar("metallic", desc.metallic);
+        desc.occlusion = material.scalar("occlusion", desc.occlusion);
+        desc.ior = material.scalar("ior", desc.ior);
         desc.opacityThreshold = material.scalar("opacityThreshold", 0.0f);
         if (desc.opacityThreshold > 0.0f) {
             desc.opacity = material.scalar("opacity", 1.0f);

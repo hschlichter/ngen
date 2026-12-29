@@ -1,8 +1,10 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(set = 0, binding = 0) uniform sampler2D gbufferAlbedo;
 layout(set = 0, binding = 1) uniform sampler2D gbufferNormal;
 layout(set = 0, binding = 2) uniform LightUBO {
+    vec4 renderEye;
     vec4 lightDirection;
     vec4 lightColor;
     vec4 depthParams;
@@ -28,6 +30,8 @@ layout(set = 0, binding = 4) uniform sampler2D shadowMap;          // atlas, pla
 layout(set = 0, binding = 5) uniform sampler2DShadow shadowMapCmp; // atlas, hardware compare
 layout(set = 0, binding = 6) uniform sampler2D skyImage;           // the sky: an HDR lat-long, pole +Z
 layout(set = 0, binding = 7) uniform sampler2D hzb;                // the depth pyramid in the Hzb view; else the depth, unread
+
+layout(set = 0, binding = 8) uniform sampler2D gbufferMaterial;
 
 layout(push_constant) uniform Push {
     int viewMode;
@@ -58,6 +62,7 @@ float linearizeDepth(float d) {
 
 const vec3 BACKGROUND_COLOR = vec3(0.12, 0.12, 0.15);
 const float PI = 3.14159265358979;
+#include "brdf.glsl"
 
 bool hasSky() {
     return light.skyRadiance.w > 0.5;
@@ -245,6 +250,11 @@ vec3 sampleBuffer(int mode, vec2 uv) {
     vec3 normal = normalSample.rgb * 2.0 - 1.0;
     if (mode == 2) return normalize(normal) * 0.5 + 0.5;
     float depth = texture(gbufferDepth, uv).r;
+    vec4 surface = texture(gbufferMaterial, uv);
+    if (mode >= 12 && mode <= 14) {
+        return vec3(surface[mode - 12]);
+    }
+
     vec3 worldPos = reconstructWorld(uv, depth);
     // The depth that picks the cascade: from the camera the cascades were fitted to, which a debug camera rendered from isn't.
     float viewDepth = light.cascadeEye.w > 0.5 ? dot(worldPos - light.cascadeEye.xyz, light.cascadeForward.xyz) : linearizeDepth(depth);
@@ -283,10 +293,25 @@ vec3 sampleBuffer(int mode, vec2 uv) {
     float upness = dot(N, normalize(light.ambientUp.xyz)) * 0.5 + 0.5;
     vec3 ambient = mix(light.groundAmbient.rgb, light.skyAmbient.rgb, upness);
 
-    vec3 lit = albedo * light.lightColor.rgb * (ambient + diff * shadowFactor);
-    if (hasSky()) {
+    vec3 lit;
+    if (light.ambientUp.w > 0.5 || mode == 15 || mode == 16) {
+        vec3 toEye = light.renderEye.xyz - worldPos;
+        vec3 v = toEye * inversesqrt(max(dot(toEye, toEye), 1e-12));
+        DirectLight direct = directGgx(N, v, lightDir, albedo, surface, light.lightDirection.w);
+        vec3 sun = light.lightColor.rgb * shadowFactor;
+        if (mode == 15) {
+            return direct.diffuse * sun;
+        }
+        if (mode == 16) {
+            return direct.specular * sun;
+        }
+        vec3 indirect = hasSky() ? skyIrradianceToward(N) / PI : light.lightColor.rgb * ambient;
+        lit = (direct.diffuse + direct.specular) * sun + albedo * (1.0 - surface.g) * indirect;
+    } else if (hasSky()) {
         // The sky lights in place of the hemisphere ambient: a Lambert surface reflects albedo · E / π of the irradiance E.
         lit = albedo * (skyIrradianceToward(N) / PI + light.lightColor.rgb * diff * shadowFactor);
+    } else {
+        lit = albedo * light.lightColor.rgb * (ambient + diff * shadowFactor);
     }
     if (mode == 10) {
         return mix(lit, lodLevelTint(int(normalSample.a + 0.5)), LAYER_OPACITY);

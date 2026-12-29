@@ -9,6 +9,7 @@ struct Material {
     float opacityScale;
     vec3 uvRow1;
     float opacityBias;
+    vec4 surface;
 };
 
 layout(std430, set = 0, binding = 3) readonly buffer Materials {

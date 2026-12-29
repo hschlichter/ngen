@@ -736,6 +736,9 @@ auto GpuScene::materialRecord(MaterialHandle handle) const -> GpuMaterial {
     record.uvRow1 = material.uv.row1;
     record.opacityScale = material.opacityScale;
     record.opacityBias = material.opacityBias;
+    float ior = std::max(material.ior, 1.0f);
+    float reflectance = (ior - 1.0f) / (ior + 1.0f);
+    record.surface = {material.roughness, material.metallic, material.occlusion, reflectance * reflectance};
     if (!material.cutout()) {
         return record;
     }

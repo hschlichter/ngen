@@ -99,6 +99,7 @@ struct RenderDebugSnapshot {
     uint32_t lightCount = 0;
     bool hasSun = false;
     glm::vec3 sunDirection = glm::vec3(0.0f);
+    bool specular = false;
     glm::vec3 sunRadiance = glm::vec3(0.0f);
     glm::vec3 sunShadowColor = glm::vec3(0.0f);
     RhiExtent2D shadowMapExtent = {};
