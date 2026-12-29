@@ -3,7 +3,7 @@
 #include <set>
 #include <string>
 
-// The USD attributes the engine reads: what the USD packer keeps in a layer pack (src/asset/README.md, "The USD packer"), and so what
+// The USD attributes the engine reads: what the USD packer keeps in a layer pack (src/asset/README.md, "Scene packs"), and so what
 // ngen-editor edits as an attribute (src/editor/README.md). Plain strings, no OpenUSD.
 inline auto isEngineAttribute(const std::string& name) -> bool {
     static const std::set<std::string> names = {
