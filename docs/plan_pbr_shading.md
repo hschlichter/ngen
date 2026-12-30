@@ -43,6 +43,29 @@ The Lambert screenshot matches the previous baseline byte for byte.
 At `/root/mtl/arch_stone_wall_01_usd`, GGX uses the constant IOR of 1.1.
 The roughness and metallic maps still use the default scalar values.
 
+### Integration checks
+
+**Sponza.** The default camera was at (51.55966, −52.16271, 34.38586), yaw −135°, pitch −20°.
+GGX, normal maps and Neutral were on at zero stops. The 2560 × 1440 headless run took 19.58 seconds with a warm cache.
+The GPU pools grew during loading. Vulkan validation reported no errors.
+
+The renderer drew 407 instances with 25 sRGB and 71 UNORM textures at 4096 × 4096, plus three single pixels.
+The PNG SHA-256 was `6d4309e12aefda1e77f38a5d732a705aed56e30eeb92f66640a52d52f6bbf201`.
+The default camera shows the exterior.
+
+For `arch_stone_wall_01_usd`, the material record showed sRGB base colour, raw roughness and metallic, and a raw normal map.
+The last roughness mip was 178. On the wall card, the full albedo and instance captures matched byte for byte with normal maps off and on.
+The normal captures differed.
+
+**Storm.** The sphere comparison used `/Cameras/Front`, a 45° vertical field of view and 16:9 aspect ratio.
+Storm used a temporary camera override and no camera light. The ngen run used zero ambient light and no tone mapping.
+
+The sphere fixture sets `inputs:normalize = 1` on the sun. Without this setting, Storm scales intensity by the solid angle and the image is black.
+Storm matched its earlier image with the light override pixel for pixel. The ngen image did not change.
+
+Both renderers showed wider highlights as roughness increased and tinted metal reflections.
+This comparison checks the highlight shape, not identical light calibration.
+
 ### Texture cache measurement
 
 The release packer processed the 96 distinct images from the Sponza material record in sequence.
