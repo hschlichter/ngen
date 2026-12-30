@@ -52,7 +52,7 @@ auto DrawLists::bucketOf(const GpuInstance& instance) -> uint32_t {
 }
 
 // An instance of a LOD group counts in its cutout bucket as well as its own: while its group fades, the cull pass draws it there. A decal
-// stays in its own bucket, where the fade scales its opacity.
+// stays in its own bucket, whose shader has the fade's pattern.
 auto DrawLists::countInstance(const GpuInstance& instance, int delta) -> void {
     Counts counts;
     countInto(instance, delta, counts);
@@ -118,6 +118,7 @@ auto DrawLists::updateGroupBounds(const ChunkedList<GpuInstance>& instances, std
                 AABB box = {.min = glm::vec3(1e30f), .max = glm::vec3(-1e30f)};
                 bool unbounded = false;
                 uint32_t live = 0;
+                uint32_t decals = 0;
                 auto slotEnd = std::min<size_t>(((size_t) g + 1) * groupSize, instances.size());
                 for (size_t m = (size_t) g * groupSize; m < slotEnd; m++) {
                     const auto& instance = instances[m];
@@ -125,6 +126,9 @@ auto DrawLists::updateGroupBounds(const ChunkedList<GpuInstance>& instances, std
                         continue;
                     }
                     live++;
+                    if (instance.decal) {
+                        decals++;
+                    }
                     if (!instance.worldBounds.valid()) {
                         unbounded = true;
                         continue;
@@ -140,7 +144,7 @@ auto DrawLists::updateGroupBounds(const ChunkedList<GpuInstance>& instances, std
                 }
                 groupBoxes[g] = {
                     .min = glm::vec4(box.valid() ? box.min : glm::vec3(0.0f), kind),
-                    .max = glm::vec4(box.valid() ? box.max : glm::vec3(0.0f), (float) live),
+                    .max = glm::vec4(box.valid() ? box.max : glm::vec3(0.0f), (float) (live + (decals * groupDecalUnit))),
                 };
             }
         },
@@ -148,9 +152,7 @@ auto DrawLists::updateGroupBounds(const ChunkedList<GpuInstance>& instances, std
 }
 
 auto DrawLists::instancesFor(uint32_t drawList) const -> uint64_t {
-    auto view = drawList / bucketCount;
-    bool cascade = view != 0 && view != lateView;
-    if (cascade && holdsDecals(drawList)) {
+    if (holdsDecals(drawList) && drawList / bucketCount != 0) {
         return 0;
     }
     return buckets[drawList % bucketCount];
@@ -346,7 +348,8 @@ auto DrawLists::writeParams(uint32_t frameContext, uint32_t instanceCount, const
     params.cullEnabled = cullEnabled ? 1 : 0;
     params.commandCapacity = (uint32_t) commandCapacity;
     params.groupCount = groupCountFor(instanceCount);
-    // The draw lists one after another, each as large as the instances of its bucket: every view sees an instance in the same bucket, but a cascade no decals. While
+    // The draw lists one after another, each as large as the instances of its bucket: every view sees an instance in the same bucket, but decals are only in the
+    // camera's first lists. While
     // the commands wait for a growth, each draw list is cut to its share of the capacity; the cull drops (and counts) what doesn't fit.
     uint64_t wanted = commandsNeeded();
     uint32_t next = 0;

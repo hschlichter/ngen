@@ -380,7 +380,7 @@ Every window is under **Windows**; the overlays, purposes and camera modes under
 
 | Scene | Where |
 |---|---|
-| `assets/tests/` | In the repository: 50 small scenes, one per engine feature or failure, each with a doc saying what a correct run shows and an `expect.json`, the test `./ngen-cli test` runs (`src/testrunner/README.md`) |
+| `assets/tests/` | In the repository: 51 small scenes, one per engine feature or failure, each with a doc saying what a correct run shows and an `expect.json`, the test `./ngen-cli test` runs (`src/testrunner/README.md`) |
 | `assets/three_cubes.usda` | In the repository: three cubes on a fourth flattened into the ground; its one light is a sphere with a size, which the engine doesn't draw, so it is black until preview lighting is on |
 | Intel's New Sponza | Not in the repository: `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda` |
 | Eldermark | Not in the repository: a generated 10 km × 10 km world (about 24 GB), every cell a UsdLod root with payloaded levels, eleven authored cameras and a flight path, made by [world-generator](https://github.com/hschlichter/world-generator); `assets/streamtest-world/world/root.usda` |

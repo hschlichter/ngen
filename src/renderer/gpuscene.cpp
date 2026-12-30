@@ -784,16 +784,20 @@ auto GpuScene::materialRecord(MaterialHandle handle) const -> GpuMaterial {
         record.normalBias = glm::vec4(material.tangentNormal, 0.0f);
     }
     if (material.decal) {
-        // decal.frag reads sample * scale + bias: a constant opacity is the bias alone, 0 while one of the textures is uploading.
+        // decal.frag reads sample * scale + bias: a constant opacity is the bias alone. 0, so the decal doesn't show, while any of its textures
+        // is uploading or its opacity's waits for a slot: it would cover the surface with constants, or whole.
         record.opacityInfo = material.opacityChannel & 3u;
         auto slot = slotOf(material.opacityTexture, material.opacityAddress);
-        bool pending = record.baseColorTexture == pendingSlot || (slot && *slot == pendingSlot);
-        if (slot && !pending) {
+        bool hidden = record.baseColorTexture == pendingSlot || slot == pendingSlot || (material.opacityTexture && !slot);
+        for (const auto& map : material.scalarMaps) {
+            hidden = hidden || slotOf(map.texture, map.address) == pendingSlot;
+        }
+        if (slot && !hidden) {
             record.opacityTexture = *slot;
             return record;
         }
         record.opacityScale = 0.0f;
-        record.opacityBias = pending ? 0.0f : material.opacity;
+        record.opacityBias = hidden ? 0.0f : material.opacity;
         return record;
     }
     if (!material.cutout()) {

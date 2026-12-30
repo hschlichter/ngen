@@ -50,7 +50,7 @@ struct CullResult {
     uint32_t lateDrawn = 0;
     uint32_t occluded = 0;
     uint32_t drawListOverflow = 0; // draw records dropped past their draw list's end: the CPU's bucket counts disagree with the shader's (a bug)
-    // Per draw list (view * 4 + bucket, DrawLists::drawListName): the draws, their meshlets (the work items) and the instances' triangles.
+    // Per draw list (view * bucketCount + bucket, DrawLists::drawListName): the draws, their meshlets (the work items) and the instances' triangles.
     std::vector<uint32_t> drawListDraws;
     std::vector<uint32_t> drawListMeshlets;
     std::vector<uint64_t> drawListTriangles;
@@ -95,7 +95,8 @@ static_assert(sizeof(DrawRecord) == 16);
 
 // The box around a culling workgroup's slots (DrawLists::groupSize of them), which the cull pass tests before the slots: a group outside
 // every view skips its instances. min.w: 0 a box to test, 1 a live slot without bounds (always tested slot by slot), 2 no live slot. max.w:
-// how many of its slots are live, which a skipped group counts as culled (a dead slot counts in no view).
+// how many of its slots are live, plus groupDecalUnit for each that is a decal: a skipped group counts its live slots as culled (a dead slot
+// counts in no view), its decals only for the camera.
 struct GroupBox {
     glm::vec4 min = glm::vec4(0.0f, 0.0f, 0.0f, 2.0f);
     glm::vec4 max = glm::vec4(0.0f);
@@ -104,6 +105,7 @@ static_assert(sizeof(GroupBox) == 32);
 inline constexpr float groupBoxTested = 0.0f;
 inline constexpr float groupBoxUnbounded = 1.0f;
 inline constexpr float groupBoxEmpty = 2.0f;
+inline constexpr uint32_t groupDecalUnit = 1024;
 
 // One meshlet to draw (meshlet.glsl's work items): the instance and the meshlet's place in the meshlet pool.
 struct MeshletWorkItem {
@@ -195,7 +197,7 @@ public:
 
     static constexpr auto bucket(bool doubleSided, bool cutout) -> uint32_t { return (cutout ? 2 : 0) + (doubleSided ? 1 : 0); }
     static constexpr auto decalBucket(bool doubleSided) -> uint32_t { return solidBucketCount + (doubleSided ? 1 : 0); }
-    static constexpr auto decalDrawList(bool doubleSided, bool late) -> uint32_t { return ((late ? lateView : 0) * bucketCount) + decalBucket(doubleSided); }
+    static constexpr auto decalDrawList(bool doubleSided) -> uint32_t { return decalBucket(doubleSided); }
     static constexpr auto holdsDecals(uint32_t drawList) -> bool { return drawList % bucketCount >= solidBucketCount; }
     static constexpr auto cameraDrawList(bool doubleSided, bool cutout = false) -> uint32_t { return bucket(doubleSided, cutout); }
     static constexpr auto cameraLateDrawList(bool doubleSided, bool cutout = false) -> uint32_t { return (lateView * bucketCount) + bucket(doubleSided, cutout); }
@@ -236,7 +238,7 @@ public:
     // Recomputes the boxes of the culling workgroups holding the changed slots (and of every group past a change in the slot count); the
     // next writeParams copies them to the frame context's buffer.
     auto updateGroupBounds(const ChunkedList<GpuInstance>& instances, std::span<const uint32_t> changedSlots) -> void;
-    // The instances counted that can land in a draw list: its bucket's. A cascade holds no decals.
+    // The instances counted that can land in a draw list: its bucket's. Decals are in the camera's first lists only.
     auto instancesFor(uint32_t drawList) const -> uint64_t;
     // Whether any instance is a decal: without one the frame has no decal pass.
     auto hasDecals() const -> bool { return buckets[decalBucket(false)] + buckets[decalBucket(true)] > 0; }

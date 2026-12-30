@@ -59,7 +59,7 @@ allows it. The wall keeps its normal and its F0.
 
 ## Verification
 
-- `assets/tests/material_decal` (91 checks): decals at opacity 0, 0.25 and 1, one by a scaled mask and two inside an LOD blend band give the exact mix of
+- `assets/tests/material_decal` (108 checks): decals at opacity 0, 0.25 and 1, one by a scaled mask and three groups inside an LOD blend band give the exact mix of
   base colour, roughness, metalness and occlusion in the G-buffer, with the wall's normal and F0. A floating decal leaves the wall lit where a solid square
   leaves a shadow. A pick returns the wall. The same material in the `transparent` mode isn't a decal.
 - The test's image is pixel-identical with `render.prepass` on and with `render.culling.occlusion` off.
@@ -84,6 +84,16 @@ At 2560×1440 on an AMD Radeon 890M, release, medians of 7 samples, in ms:
 - A decal in a cascade has a cull code of its own (`B`), as the culling tools would otherwise show it as culled for no reason.
 - A decal whose textures are still uploading doesn't show, where a cutout draws opaque.
 - A fourth surface uses Sponza's dirt material: one face of `master_material`, Intel's swatch mesh. Nothing lies behind it, so it keeps the cutout.
+
+### After review
+
+- **Fades dither.** Step 3 scaled a decal's opacity by the fade's share. With the decal in both levels, the wall came through halfway: 25% of it at
+  opacity 1. Now each pixel keeps one level's decal, as solid surfaces do.
+- **Every decal in the frustum is in the first phase's draw lists.** In the late ones, two overlapping decals blended in the other order for the frame in
+  which one came into view.
+- **A decal waits for all its textures**, the roughness, metalness and occlusion ones too, and for its mask's slot when the texture array is full.
+- **The normal map isn't loaded**, and `view.material.get` shows a decal's `normal` and `ior` as packed, not shaded.
+- **The counts.** A cascade counts decals neither drawn nor culled. With `render.decals` off the camera's drawn instances leave them out.
 
 ## Deferred / follow-ups
 

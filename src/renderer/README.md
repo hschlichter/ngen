@@ -206,7 +206,7 @@ Tables:
     Slot 0 holds the fallback. Slot 1 holds white for pending uploads. The array has 1024 slots, including these two.
 
     If the array is full, the renderer logs `TextureSlotsFull` and retries after a slot becomes free.
-    Until then, colour uses the fallback and the mask draws opaque. A sky image needs no material slot.
+    Until then, colour uses the fallback and a cutout's mask draws opaque; a decal without its mask doesn't show. A sky image needs no material slot.
 - **Material table.** A `GpuMaterial` entry per `MaterialHandle`; freed entries are reused.
   - **Contents**: the base colour texture slot and, for a cutout material, the opacity: its texture slot (the base colour's when the opacity is that
     texture's channel), the channel (`opacityInfo`), and the threshold. A decal's opacity is the texture's channel times the scale plus the bias; a
@@ -219,7 +219,7 @@ Tables:
 
     The GPU Scene window shows these values in Materials. The capture schema for `gpuscene.materials` uses the same offsets as `material.glsl`.
   - **Rewritten when a texture it names takes its slot.** Until then it samples the white texture, and a cutout whose opacity texture is still
-    uploading draws opaque; a decal with a texture still uploading doesn't show.
+    uploading draws opaque; a decal doesn't show while any texture it blends is uploading, or while its opacity's waits for a slot.
 - **Instance buffer.** One `GpuInstanceRecord` (128 bytes, std430) per instance slot.
   - **Contents**: model matrix, material entry, mesh index, the submesh's meshlets (`meshletOffset` from the mesh's first, `meshletCount`) and
     `triangleCount`, world bounds (the submesh's box: `SubMesh::bounds`, from its triangles when the view loads the mesh), flags
@@ -504,8 +504,8 @@ frame graph orders in among them, as it orders every pass by what it reads and w
   lists) and pass the instance's coverage flat, and the fragment stages discard by a 4×4 ordered (Bayer) pattern in screen space
   (`lodfade.glsl`): the level fading in keeps the pattern's values below the share, the level drawn the rest, so every pixel is covered once.
   The depth prepass, the geometry pass and the shadow cascades dither alike. The CPU counts every LOD-group instance in its cutout bucket too
-  (`DrawLists::countInstance`), so the draw lists hold a fade of any group. A decal stays in its own bucket: `decal.frag` scales its opacity by the
-  fade's share instead. Opaque instances not fading keep the opaque pipelines and their early
+  (`DrawLists::countInstance`), so the draw lists hold a fade of any group. A decal stays in its own bucket, and `decal.frag`
+  discards by the same pattern. Opaque instances not fading keep the opaque pipelines and their early
   depth test. The pattern is fixed per pixel, so screenshots stay byte-identical; without temporal anti-aliasing it shows while a fade lasts.
 - **Residency** (`gpuscene.lodresidency`, a bit per level): the cull pass, which visits every alive slot, sets its level's bit when its mesh
   isn't in the pool (its mesh table entry is empty: not copied yet, or waiting for room); the next frame's pick reads and clears it.
@@ -542,11 +542,14 @@ mode, `transparent`, keeps the reflections of a surface at opacity 0, as glass d
   them into `gbuffer.albedo` and `gbuffer.material`. The surface behind keeps its normal, its F0 and its mip level (the targets' alphas), its instance and
   its depth.
 - **Behind it there must be a solid surface.** The pass tests depth (at the surface's or in front of it) and writes none. A decal against the sky shows
-  nothing, and two decals on top of each other blend in draw order. One exactly level with its surface but of another mesh can z-fight; the pass has no
-  depth bias.
-- **No shadow.** Decals are in no cascade; the cull code there is `B`.
+  nothing, and two decals on top of each other blend in draw order: the single-sided before the double-sided, each by instance slot. One exactly level
+  with its surface but of another mesh can z-fight; the pass has no depth bias.
+- **One draw list a side.** With occlusion on, a decal is in the first phase's list even when it wasn't seen the frame before, so the blend order
+  doesn't depend on what showed. It occludes nothing, and the pass tests its meshlets against the pyramid.
+- **No shadow.** Decals are in no cascade; the cull code there is `B`, and a cascade counts them neither drawn nor culled.
 - **Picking** gets the surface, as the pass doesn't write `gbuffer.instance`. The debug views don't draw decals either.
-- **LOD groups.** In a fade a decal's opacity is scaled by its level's share of the fade, without dither.
+- **LOD groups.** In a fade each pixel keeps one level's decal, by the pattern solid surfaces use (`lodfade.glsl`). A decal in both levels stays
+  as it is; both blended at a share each would let the surface behind through.
 - **Cost.** The pass is in the frame only while the scene has a decal and `render.decals` is on (also in Render Debug). Its meshlets count as the
   camera's. In Sponza at 2560×1440 on an AMD Radeon 890M it takes 0.5 to 0.7 ms.
 

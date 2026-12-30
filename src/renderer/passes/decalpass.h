@@ -10,7 +10,7 @@
 #include <cstdint>
 
 // Blends the decals' surfaces into the G-buffer, after the last geometry pass and before the lighting pass, so a decal is lit once, with the
-// surface it lies on. It draws the camera's decal draw lists of both occlusion phases with gbuffer.mesh (the geometry pass's position
+// surface it lies on. It draws the camera's two decal draw lists, which hold every decal in the frustum in instance order, with gbuffer.mesh (the geometry pass's position
 // expression, gl_Position invariant) and decal.frag, tested against the finished depth and writing none.
 //
 // By the decal's opacity it mixes the base colour, roughness, metalness and occlusion. The surface keeps its normal, its instance, its mip
@@ -20,8 +20,8 @@ public:
     // Uses the geometry pass's descriptor set layout, as the depth prepass does.
     auto init(PipelineRegistry& pipelines, RhiFormat depthFormat, RhiDescriptorSetLayout* geometrySetLayout) -> bool;
 
-    // Onto the geometry pass's targets; returns them as they are after the decals. With occlusion, the late phase's draw lists are drawn too
-    // and every meshlet is tested against the depth pyramid.
+    // Onto the geometry pass's targets; returns them as they are after the decals. With occlusion, every meshlet is tested against the depth
+    // pyramid.
     auto addPass(
         FrameGraph& fg,
         const GeometryPassData& geometry,

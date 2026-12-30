@@ -1755,6 +1755,9 @@ auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input
     if (usesSurfaceDefault(pack, name) && previewSurfaceDefaults().input(name)) {
         return "default";
     }
+    if (isDecal(pack) && (name == "normal" || name == "ior")) {
+        return "packed"; // the surface behind keeps its own
+    }
     if (rendercvars::specular.get() && (name == "metallic" || name == "roughness" || name == "occlusion" || (name == "ior" && input.output.empty()) ||
                                         (name == "normal" && rendercvars::normalMaps.get()))) {
         return "shaded";
@@ -1899,8 +1902,11 @@ auto ViewScene::resolveMaterial(const std::string& key) -> const ResolvedMateria
     if (usesOpacity(*resolved.pack)) {
         resolved.opacityTexture = textureOf("opacity");
     }
-    for (auto name : surfaceInputs) {
-        textureOf(name);
+    for (std::string_view name : surfaceInputs) {
+        if (name == "normal" && isDecal(*resolved.pack)) {
+            continue;
+        }
+        textureOf(name.data());
     }
     return resolved;
 }
@@ -1977,6 +1983,9 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
                 continue;
             }
             bool normal = i == desc.scalarMaps.size();
+            if (normal && desc.decal) {
+                continue; // the surface behind keeps its normal
+            }
             if (normal && input->source.value.numbers.size() == 3) {
                 const auto& value = input->source.value.numbers;
                 desc.tangentNormal = glm::vec3(value[0], value[1], value[2]);

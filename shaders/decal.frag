@@ -9,6 +9,8 @@ layout(set = 0, binding = 1) uniform sampler2D textures[1024];
 
 #include "material.glsl"
 #include "albedo.glsl"
+#define LOD_FADE_FRAGMENT
+#include "lodfade.glsl"
 
 layout(location = 0) in vec3 fragNormal;
 layout(location = 1) in vec3 fragColor;
@@ -21,16 +23,12 @@ layout(location = 1) out vec4 outMaterial;
 
 #include "surface.glsl"
 
-// The share of the decal its LOD group's fade shows: all of it when the group isn't fading, the share for the level fading in, the rest
-// for the level drawn. A solid surface dithers instead; a decal is blended anyway.
-float fadeShare(float coverage) {
-    if (coverage > 1.5) {
-        return 1.0;
-    }
-    return coverage >= 0.0 ? coverage : 1.0 + coverage;
-}
-
 void main() {
+    // In a LOD group's fade each pixel gets one level's decal, by the pattern solid surfaces use. Both levels blended at a share each would let
+    // the surface behind through where they cover the same pixels.
+    if (lodFadedAway(uintBitsToFloat(fragLod.y))) {
+        discard;
+    }
     vec3 n;
     vec4 surface;
     sampleSurface(fragMaterial, fragTexCoord, fragNormal, surface, n);
@@ -40,7 +38,7 @@ void main() {
     uint channel = materials.data[fragMaterial].opacityInfo & 3u;
     float opacity = texture(textures[nonuniformEXT(slot)], materialUv(fragMaterial, fragTexCoord))[channel];
     opacity = opacity * materials.data[fragMaterial].opacityScale + materials.data[fragMaterial].opacityBias;
-    opacity = clamp(opacity, 0.0, 1.0) * fadeShare(uintBitsToFloat(fragLod.y));
+    opacity = clamp(opacity, 0.0, 1.0);
     outAlbedo = vec4(color, opacity);
     outMaterial = vec4(surface.rgb, opacity);
 }

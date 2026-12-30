@@ -2,7 +2,10 @@
 (
     doc = """The camera sees the first cube on the right. It and 1021 cubes behind the camera fill all 1022 material slots.
     Enable the extra cube to trigger one TextureSlotsFull warning. Remove the first cube to free its slot.
-    The extra cube must then show green without another texture upload."""
+    The extra cube must then show green without another texture upload.
+
+    The same with Extra at stain: a cube in a colour of the pool, and before it a red decal whose opacity is the alpha of its colour's texture,
+    0.5. Without a slot for the texture the decal doesn't show, rather than cover the cube; with one it tints it."""
     defaultPrim = "World"
     upAxis = "Y"
     metersPerUnit = 1
@@ -1072,6 +1075,59 @@ def Xform "World"
                 {
                     color3f[] primvars:displayColor = [(0, 1, 0)]
                 }
+            }
+            "stain" {
+                def Cube "Box"
+                {
+                    color3f[] primvars:displayColor = [(0.032, 0.000, 0.5)]
+                }
+
+                def Mesh "Stain" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    int[] faceVertexCounts = [4]
+                    int[] faceVertexIndices = [0, 1, 2, 3]
+                    point3f[] points = [(-0.5, -0.5, 1.01), (0.5, -0.5, 1.01), (0.5, 0.5, 1.01), (-0.5, 0.5, 1.01)]
+                    texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                        interpolation = "vertex"
+                    )
+                    uniform token subdivisionScheme = "none"
+                    rel material:binding = </World/Looks/Stain>
+                }
+            }
+        }
+    }
+
+    def Scope "Looks"
+    {
+        def Material "Stain"
+        {
+            token outputs:surface.connect = </World/Looks/Stain/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </World/Looks/Stain/Texture.outputs:rgb>
+                float inputs:opacity.connect = </World/Looks/Stain/Texture.outputs:a>
+                token inputs:opacityMode = "presence"
+                token outputs:surface
+            }
+
+            def Shader "Texture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/stain.png@
+                float2 inputs:st.connect = </World/Looks/Stain/StReader.outputs:result>
+                color3f outputs:rgb
+                float outputs:a
+            }
+
+            def Shader "StReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+                float2 outputs:result
             }
         }
     }

@@ -93,22 +93,19 @@ auto DecalPass::addPass(
             cmd->setScissor(extent);
 
             auto* drawListWork = ctx.buffer(drawHandles.drawListWork);
-            uint32_t phases = occlusion ? 2 : 1;
-            for (uint32_t phase = 0; phase < phases; phase++) {
-                for (uint32_t side = 0; side < 2; side++) {
-                    if (!scene.poolReady() || descriptorSet == nullptr) {
-                        continue;
-                    }
-                    auto drawList = DrawLists::decalDrawList(side != 0, phase != 0);
-                    auto* pip = sidePipelines[side];
-                    cmd->bindPipeline(pip);
-                    cmd->bindDescriptorSet(pip, 0, descriptorSet);
-                    MeshletPush push = {.drawList = drawList, .flags = meshletFlagCount | (occlusion ? meshletFlagOcclusion : 0u)};
-                    cmd->pushConstants(pip, RhiShaderStage::Task | RhiShaderStage::Mesh, 0, sizeof(push), &push);
-                    PROFILE_GPU_ZONE(cmd, DrawLists::drawName(drawList), Geometry);
-                    DrawLists::draw(cmd, drawListWork, drawList);
-                    lists.report(ctx, drawList, *instances);
+            for (uint32_t side = 0; side < 2; side++) {
+                if (!scene.poolReady() || descriptorSet == nullptr) {
+                    continue;
                 }
+                auto drawList = DrawLists::decalDrawList(side != 0);
+                auto* pip = sidePipelines[side];
+                cmd->bindPipeline(pip);
+                cmd->bindDescriptorSet(pip, 0, descriptorSet);
+                MeshletPush push = {.drawList = drawList, .flags = meshletFlagCount | (occlusion ? meshletFlagOcclusion : 0u)};
+                cmd->pushConstants(pip, RhiShaderStage::Task | RhiShaderStage::Mesh, 0, sizeof(push), &push);
+                PROFILE_GPU_ZONE(cmd, DrawLists::drawName(drawList), Geometry);
+                DrawLists::draw(cmd, drawListWork, drawList);
+                lists.report(ctx, drawList, *instances);
             }
             cmd->endRendering();
         });

@@ -828,9 +828,9 @@ auto Renderer::rebuildGeometryDescriptorSets() -> void {
 }
 
 // A view's triangles over its buckets; the camera is view 0, the cascades 1...
-static auto trianglesIn(const DrawLists& drawLists, uint32_t view) -> uint64_t {
+static auto trianglesIn(const DrawLists& drawLists, uint32_t view, uint32_t buckets = DrawLists::bucketCount) -> uint64_t {
     uint64_t triangles = 0;
-    for (uint32_t b = 0; b < DrawLists::bucketCount; b++) {
+    for (uint32_t b = 0; b < buckets; b++) {
         triangles += drawLists.primitivesIn((view * DrawLists::bucketCount) + b);
     }
     return triangles;
@@ -848,11 +848,13 @@ static auto meshletCountsIn(const DrawLists& drawLists, uint32_t view) -> Meshle
 }
 
 auto Renderer::cullResult() const -> CullResult {
+    // What the camera draws: with render.decals off no pass draws the decal lists.
+    uint32_t cameraBuckets = debugDecals ? DrawLists::bucketCount : DrawLists::solidBucketCount;
     CullResult result = {
         .frame = drawLists.readbackFrame(),
         .instances = drawLists.instanceCount(),
         .cameraCulled = drawLists.cameraCulled(),
-        .cameraInstanceTriangles = trianglesIn(drawLists, 0) + trianglesIn(drawLists, DrawLists::lateView),
+        .cameraInstanceTriangles = trianglesIn(drawLists, 0, cameraBuckets) + trianglesIn(drawLists, DrawLists::lateView, cameraBuckets),
         .cascadeCount = drawLists.cascadeCount(),
         .drawListOverflow = drawLists.drawListOverflow(),
         .viewBits = drawLists.viewBits(),
@@ -879,7 +881,7 @@ auto Renderer::cullResult() const -> CullResult {
         result.drawListTriangles.push_back(drawLists.primitivesIn(drawList));
     }
     result.occluded = drawLists.cameraOccluded();
-    for (uint32_t b = 0; b < DrawLists::bucketCount; b++) {
+    for (uint32_t b = 0; b < cameraBuckets; b++) {
         result.earlyDrawn += drawLists.drawsIn(b);
         result.lateDrawn += drawLists.drawsIn((DrawLists::lateView * DrawLists::bucketCount) + b);
     }
@@ -1059,6 +1061,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
     bool prepass = snapshot.depthPrepass && !occlusionApart;
     bool occlusionInGeometry = occlusion && !prepass && !occlusionApart;
     bool decals = snapshot.decals && drawLists.hasDecals();
+    debugDecals = decals;
     bool litReady = instanceCullPass.ready() && lodSelectPass.ready() && shadowPass.ready() && geometryPass.ready() && (!prepass || depthPrepass.ready()) && (!decals || decalPass.ready()) && lightingPass.ready() &&
                     aaPass.ready();
     if (!litReady) {

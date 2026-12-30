@@ -173,6 +173,7 @@ private:
     auto growTables() -> void;
     auto rebuildGeometryDescriptorSets() -> void;
     std::optional<RenderEnvironment> environment; // the scene's dome light (RenderWorld::environment)
+    bool debugDecals = false;                     // the last frame had a decal pass
     bool debugSky = false;                        // the last frame drew the sky
     RhiDescriptorPool* geometryDescriptorPool = nullptr;
     std::vector<RhiDescriptorSet*> geometryDescriptorSets;

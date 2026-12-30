@@ -248,6 +248,7 @@ layout(std430, set = 0, binding = 16) readonly buffer GroupBounds {
 } groupBounds;
 const float groupBoxTested = 0.0;
 const float groupBoxEmpty = 2.0;
+const uint groupDecalUnit = 1024u; // max.w: the live slots, plus this for each that is a decal
 
 #include "hzb.glsl"
 
@@ -255,6 +256,7 @@ shared uint sharedCounters[counterCount];
 shared uint groupSkip;   // the whole workgroup is outside every view (or holds no live slot): its slots aren't read
 shared uint groupPlanes; // then, per view, the plane that rejects the group's box (cullPlanes' 4-bit codes)
 shared uint groupLive;   // then, its live slots (the box's w), which it counts as culled
+shared uint groupDecals; // and how many of those are decals, which count in no cascade
 shared uint scanData[256];
 shared uint scanItems[256];
 
@@ -286,12 +288,14 @@ void testGroup() {
     groupSkip = 0u;
     groupPlanes = 0u;
     groupLive = 0u;
+    groupDecals = 0u;
     if (params.cullEnabled == 0u) {
         return;
     }
     vec4 boxMin = groupBounds.data[gl_WorkGroupID.x * 2u];
     vec4 boxMax = groupBounds.data[gl_WorkGroupID.x * 2u + 1u];
-    groupLive = uint(boxMax.w);
+    groupLive = uint(boxMax.w) % groupDecalUnit;
+    groupDecals = uint(boxMax.w) / groupDecalUnit;
     if (boxMin.w == groupBoxEmpty) {
         groupSkip = 1u;
         for (uint v = 0; v < params.viewCount; v++) {
@@ -396,7 +400,7 @@ void cull() {
         if (lid == 0u) {
             sharedCounters[counterCameraCulled] = groupLive;
             for (uint c = 0; c + 1 < params.viewCount; c++) {
-                sharedCounters[counterCascadeCulled + c] = groupLive;
+                sharedCounters[counterCascadeCulled + c] = groupLive - groupDecals;
             }
         }
     } else if (m < params.instanceCount) {
@@ -440,8 +444,9 @@ void cull() {
             }
             atomicAdd(sharedCounters[counterLodDropped], 1u);
         }
-        // The first phase draws what the camera saw last frame.
-        if (params.occlusion != 0u && (bits & 1u) != 0u && (history.bits[m] & 1u) != 0u) {
+        // The first phase draws what the camera saw last frame. It takes every decal: they write no depth to occlude with, and split over the
+        // phases their blend order would change with what showed the frame before. The decal pass tests their meshlets against the pyramid.
+        if (params.occlusion != 0u && (bits & 1u) != 0u && (decal || (history.bits[m] & 1u) != 0u)) {
             bits |= bitEarly;
         }
         visibility.bits[m] = bits;
@@ -455,12 +460,13 @@ void cull() {
                 atomicAdd(sharedCounters[counterMeshlets + r], meshletsIn(inst));
             }
         }
-        // Statistics: culling per view over every live instance; a level not drawn counts as neither, and a dead slot (no draw) in no view.
+        // Statistics: culling per view over every live instance; a level not drawn counts as neither, a decal in no cascade, and a dead
+        // slot (no draw) in no view.
         bool counted = !dropped && inst.mesh != deadMesh;
         if ((bits & 1u) == 0 && counted) {
             atomicAdd(sharedCounters[counterCameraCulled], 1u);
         }
-        if (counted) {
+        if (counted && !decal) {
             for (uint c = 0; c + 1 < params.viewCount; c++) {
                 if ((bits & (1u << (c + 1))) != 0) {
                     atomicAdd(sharedCounters[counterCascadeDrawn + c], 1u);
