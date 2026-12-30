@@ -281,7 +281,10 @@ Scene → Assets (`window assets`, Ctrl+A) lists every asset the view requested 
   The `render.normalmaps` switch controls the normal input in this mode. The `materials` record, `view.material.get` and Assets show the active inputs as shaded.
 
   The view requests each distinct texture ID once per material. The first active texture supplies the UV transform.
-  A missing map uses its authored fallback after scale and bias. The Assets window and the log identify the failed asset.
+  A missing map uses its authored fallback after scale and bias. This also applies to diffuse colour and the selected opacity channel.
+  The Assets window and the log identify the failed asset.
+
+  An invalid interface value adds a diagnostic but keeps the authored default and the texture.
   A `packed` input is available for inspection but does not affect lighting. An `unsupported` connection includes a diagnostic.
 - **Go to** (double click, `goto-asset`, `view.gotoAsset`) frames the prims using the asset, nearest first (`ViewScene::primsUsing`).
 - **Selected prim's assets** (`assets-of`, `view.assetsOf`) selects every asset the selection uses (`ViewScene::assetsUnder`).

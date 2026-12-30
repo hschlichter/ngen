@@ -562,6 +562,12 @@ The direct diffuse term is the base colour times (1 − Fresnel) times (1 − me
 The specular term uses GGX, correlated Smith visibility and Schlick Fresnel.
 The minimum GGX alpha is the larger of 0.001 and the sine of half the sun angle.
 
+For GGX without a dome, the hemisphere ambient also uses the factor 1/π. This keeps the ambient settings relative to direct diffuse sunlight.
+The Lambert comparison keeps its original scale.
+
+The opaque and cutout geometry shaders reverse the vertex normal on back faces before they apply a normal map.
+At grazing angles, GGX clamps the eye cosine to 0.0001. A normal that faces the sun can still receive direct light.
+
 The View menu and Render Debug show `roughness`, `metallic`, `occlusion`, `diffuse` and `specular`.
 The last two views isolate direct light even when the lit view uses the original Lambert calculation.
 The GPU Scene window shows the four material values before quantization.

@@ -4,7 +4,7 @@ Date: 2026-12-30
 
 ## Status
 
-Accepted
+Superseded by [ADR 122](0122_limit_transfer_shares_and_retry_changed_packs.md)
 
 ## Context
 

@@ -38,13 +38,26 @@
             "params": {
                 "pass": "+",
                 "resource": "gbuffer.normal",
-                "region": {"x": 1570, "y": 610, "width": 1, "height": 1}
+                "region": {"x": 410, "y": 610, "width": 1, "height": 1}
             },
             "expect": {
                 "error": {"eq": ""},
                 "texels[0].value": {"approx": {"value": [0.5,0.5,1,0], "tolerance": 0.005}}
             }
         },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 990, "y": 610, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.6,0.25,0.5,0], "tolerance": 0.005}}
+            }
+        },
+        {"call": "view.pick", "params": {"x": 1570, "y": 610}, "expect": {"prim": {"eq": ""}}},
         {"call": "cvar.reset", "params": {"name": "render.specular"}},
         {"screenshot": "front"}
     ],

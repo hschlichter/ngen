@@ -45,6 +45,9 @@ The roughness and metallic maps still use the default scalar values.
 
 ### Integration checks
 
+**PR 33 review.** The `material_pbr_faces` scene checks opaque and cutout back faces and a mapped normal at a grazing angle.
+The mesh inside the variant uses the material's second UV set and a raw EXR. The failure and map scenes check fallback values and invalid interface inputs.
+
 **Final checks.** The Frame Graph window showed the RGBA8 UNORM material target and its preview.
 At zero stops with tone mapping and GGX off, the 2560 × 1440 `three_cubes` PNG matched the build from `323de3e` byte for byte.
 Both files had SHA-256 `e132d3783d6e79518d45d50e965efc8f6f7edd079b359b6b2bb1143a8aa6e790`.

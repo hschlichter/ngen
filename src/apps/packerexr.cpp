@@ -231,10 +231,8 @@ auto main(int argc, char** argv) -> int {
         return 1;
     }
 
-    std::ofstream out(args->out, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(packed->data()), (std::streamsize) packed->size());
-    if (!out) {
-        std::println(stderr, "ngen-packer-exr: cannot write {}", args->out);
+    if (auto result = writePackerFile(args->out, *packed); !result) {
+        std::println(stderr, "ngen-packer-exr: {}", result.error());
         return 1;
     }
     std::ofstream depfile(args->depfile, std::ios::trunc);

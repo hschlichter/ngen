@@ -169,13 +169,22 @@ struct PackMaterialInput {
     std::string channel;
     std::vector<PackMaterialValue> parameters;
     std::string diagnostic;
+    std::string interfaceDiagnostic;
 
     auto message() const -> std::string {
         std::string text = diagnostic;
+        if (!interfaceDiagnostic.empty()) {
+            if (!text.empty()) {
+                text += " ";
+            }
+            text += interfaceDiagnostic;
+        }
         if (output == "rgb" && channel == "r") {
             text = "The scalar input uses the red channel of outputs:rgb." + (text.empty() ? std::string{} : " " + text);
         }
-        if (parameter("file") && (source.name == "normal" || source.name == "roughness" || source.name == "metallic" || source.name == "occlusion")) {
+        auto file = parameter("file");
+        bool linearExr = file && !file->value.strings.empty() && file->value.strings.front().ends_with(".exr");
+        if (file && !linearExr && (source.name == "normal" || source.name == "roughness" || source.name == "metallic" || source.name == "occlusion")) {
             auto space = parameter("sourceColorSpace");
             if (!space || space->value.strings.empty() || space->value.strings.front() != "raw") {
                 if (!text.empty()) {

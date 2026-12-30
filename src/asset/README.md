@@ -58,14 +58,16 @@ The `rules` record lists the allowed fragments in `forms`. Rules with forms do n
 
 After a cache check or pack job, the server queues the file path, size and hash, not the file contents.
 The transfer thread alternates between two queues. All connections share 8 MiB for packs up to 1 MiB and 256 MiB for larger packs.
-A pack larger than 256 MiB can use the large queue alone.
+Each client can reserve 4 MiB for small packs and 128 MiB for large packs. The worker skips requests that exceed the available share.
+A pack above 128 MiB reserves that client's large share. The worker copies it to a temporary file in 1 MiB chunks.
 
-The worker reserves the full size before the read and checks the content hash before the first chunk.
-If a repack changes the file, the pending request gets `asset.failed` instead of bytes with the wrong hash.
+The worker checks the size and hash before the first chunk. On a mismatch, the server checks the cache again under the same request.
+After three retries it reports `asset.failed` and tracks the failure for change notices.
 An active transfer keeps its own copy until the last chunk enters the RPC queue or the client disconnects.
 
 The `clients` record separates pending file sizes (`pendingBytes`) from reserved memory (`activeBytes`, `peakActiveBytes`) and socket queues (`queuedBytes`, `peakQueuedBytes`).
 Each row repeats the server totals (`serverActiveBytes`, `serverPeakActiveBytes`) and limits (`smallBudgetBytes`, `largeBudgetBytes`).
+The client limits are `clientSmallBudgetBytes` and `clientLargeBudgetBytes`. Temporary storage for oversized packs is outside the memory budget.
 These limits exclude packer processes, completed files in the client and GPU uploads.
 
 ### Change notices
@@ -138,6 +140,9 @@ message when it fails; output on success is logged as a warning. Sub-assets go t
 | `ngen-packer-copy` | `.hdr`: the bytes unchanged, a clone (`FICLONE`) where the filesystem has one | the source |
 
 The material record reports an sRGB data texture as a diagnostic. The packer preserves the authored colour space.
+
+Material inputs use the plain EXR ID even for raw values because RGB9E5 is already linear. RGB9E5 has no alpha channel.
+The USD packer reads UV set names from the material on the mesh's own stage, including the selected variants.
 
 The EXR rule packs two forms independently. The source ID gives the original image and its diffuse irradiance.
 The `#specular` form contains seven RGB9E5 levels from 512 × 256 to 8 × 4.

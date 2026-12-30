@@ -4,6 +4,7 @@
     The left card uses regular UVs. The right card mirrors U.
 
     The centre card has constant UVs and must keep the vertex normal.
+    The four-component scale input gets three components from the material. The map must stay active with a diagnostic.
     Its occlusion channel must affect ambient light but not sunlight."""
     defaultPrim = "World"
     upAxis = "Y"
@@ -19,6 +20,7 @@ def Xform "World"
 
     def Material "Paint"
     {
+        float3 inputs:mapScale = (1, 1, 0.5)
         token outputs:surface.connect = </World/Paint/Surface.outputs:surface>
 
         def Shader "Surface"
@@ -37,7 +39,7 @@ def Xform "World"
             uniform token info:id = "UsdUVTexture"
             asset inputs:file = @./textures/orm.png@
             token inputs:sourceColorSpace = "raw"
-            float4 inputs:scale = (1, 1, 0.5, 1)
+            float4 inputs:scale.connect = </World/Paint.inputs:mapScale>
             float4 inputs:bias = (0, 0.3, 0.125, 0)
             float2 inputs:st.connect = </World/Paint/Reader.outputs:result>
             float outputs:r

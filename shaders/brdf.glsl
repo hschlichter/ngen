@@ -13,9 +13,9 @@ struct DirectLight {
 
 DirectLight directGgx(vec3 n, vec3 v, vec3 l, vec3 albedo, vec4 surface, float radiusSin) {
     float nl = clamp(dot(n, l), 0.0, 1.0);
-    float nv = clamp(dot(n, v), 0.0, 1.0);
+    float nv = clamp(dot(n, v), 1e-4, 1.0);
     vec3 sum = v + l;
-    if (nl <= 0.0 || nv <= 0.0 || dot(sum, sum) < 1e-8) {
+    if (nl <= 0.0 || dot(sum, sum) < 1e-8) {
         return DirectLight(vec3(0.0), vec3(0.0));
     }
     vec3 h = normalize(sum);

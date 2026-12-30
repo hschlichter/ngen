@@ -14,10 +14,12 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdio>
 #include <deque>
 #include <expected>
 #include <filesystem>
@@ -112,23 +114,31 @@ private:
     struct Subscriber {
         RpcServer::ConnectionId connection = 0;
         int64_t request = 0;
+        unsigned retries = 0;
         std::optional<std::string> held; // the hash the client already has
     };
 
     static constexpr size_t largeBudget = 256 * packChunk;
     static constexpr size_t smallBudget = packWindow;
+    static constexpr unsigned maxTransferRetries = 3;
 
     struct Outgoing {
         RpcServer::ConnectionId connection = 0;
         std::string path;
         size_t size = 0;
+        unsigned retries = 0;
         int64_t request = 0;
         std::string id;
         std::string hash;
         bool packed = false;
         double ms = 0.0;
         std::vector<std::byte> bytes;
+        std::unique_ptr<std::FILE, decltype(&std::fclose)> spill{nullptr, &std::fclose};
         size_t offset = 0;
+        bool chunkReady = false;
+
+        auto reservation() const -> size_t { return std::min(size, largeBudget / 2); }
+        auto read() -> bool;
     };
 
     // What the log reports when a request is done.
@@ -148,7 +158,9 @@ private:
         size_t peakQueued = 0;
         size_t pendingBytes = 0;
         size_t pendingCount = 0;
-        size_t activeBytes = 0;
+        size_t smallBytes = 0;
+        size_t largeBytes = 0;
+        auto activeBytes() const -> size_t { return smallBytes + largeBytes; }
         size_t peakActiveBytes = 0;
     };
 
@@ -225,8 +237,9 @@ private:
     // also called with its pid.
     auto runListed(const std::vector<std::string>& argv, const std::string& asset, const std::string& program, const std::function<void(int pid)>& started = {}) -> ProcessResult;
     auto deliver(const std::string& id, const Outcome& outcome) -> void;
+    auto retryTransfer(const std::string& id, Subscriber subscriber, double ms) -> void;
     auto transferLoop() -> void;
-    auto releaseTransfer(Stream& stream, size_t size) -> void;
+    auto releaseTransfer(Stream& stream, const Outgoing& item) -> void;
     auto pump(RpcServer::ConnectionId connection) -> void;
     // One of a request's assets was answered: sent with its bytes, held (the client had it), or failed.
     enum class Answer {
@@ -335,6 +348,7 @@ private:
     bool transfersStopping = false;
     std::deque<Outgoing> pendingSmall;
     std::deque<Outgoing> pendingLarge;
+    std::deque<Outgoing> pendingChunks;
     size_t largeBytes = 0;
     size_t smallBytes = 0;
     size_t peakTransferBytes = 0;

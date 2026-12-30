@@ -1846,10 +1846,10 @@ auto ViewScene::resolveMaterial(const std::string& key) -> const ResolvedMateria
         for (auto& input : instance->inputs) {
             auto apply = [&](PackMaterialValue& field) {
                 if (!applyInterfaceValue(field, use)) {
-                    if (!input.diagnostic.empty()) {
-                        input.diagnostic += " ";
+                    if (!input.interfaceDiagnostic.empty()) {
+                        input.interfaceDiagnostic += " ";
                     }
-                    input.diagnostic += std::format("Invalid inputs:{}. The authored default applies.", field.interfaceInput);
+                    input.interfaceDiagnostic += std::format("Invalid inputs:{}. The authored default applies.", field.interfaceInput);
                 }
             };
             apply(input.source);
@@ -1908,6 +1908,11 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
             desc.baseColorScale = textureParameter(*diffuse, "scale", glm::vec4(1.0f));
             desc.baseColorBias = textureParameter(*diffuse, "bias", glm::vec4(0.0f));
             useTransform(*diffuse);
+        } else if (diffuse && !resolved.baseColorTexture.empty() && diffuse->parameter("fallback")) {
+            auto fallback = textureParameter(*diffuse, "fallback", glm::vec4(0.0f));
+            auto scale = textureParameter(*diffuse, "scale", glm::vec4(1.0f));
+            auto bias = textureParameter(*diffuse, "bias", glm::vec4(0.0f));
+            desc.baseColorFactor = glm::vec4(glm::vec3(fallback * scale + bias), 1.0f);
         } else {
             const auto& c = diffuse && diffuse->source.value.numbers.size() == 3 ? diffuse->source.value.numbers : previewSurfaceDefaults().input("diffuseColor")->source.value.numbers;
             desc.baseColorFactor = glm::vec4(c[0], c[1], c[2], 1.0f);
@@ -1926,11 +1931,14 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
                 desc.opacityScale = textureParameter(*opacity, "scale", glm::vec4(1.0f))[desc.opacityChannel];
                 desc.opacityBias = textureParameter(*opacity, "bias", glm::vec4(0.0f))[desc.opacityChannel];
                 if (!resolved.opacityTexture.empty()) {
-                    useTransform(*opacity);
+                    desc.opacityTexture = texture(resolved.opacityTexture);
+                    if (desc.opacityTexture) {
+                        useTransform(*opacity);
+                    } else if (opacity->parameter("fallback")) {
+                        auto fallback = textureParameter(*opacity, "fallback", glm::vec4(0.0f));
+                        desc.opacity = fallback[desc.opacityChannel] * desc.opacityScale + desc.opacityBias;
+                    }
                 }
-            }
-            if (!resolved.opacityTexture.empty()) {
-                desc.opacityTexture = texture(resolved.opacityTexture);
             }
         }
         std::array constants = {&desc.roughness, &desc.metallic, &desc.occlusion};

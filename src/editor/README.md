@@ -238,7 +238,7 @@ commands aren't reachable from it.
 
 ### Processes
 
-The Processes pane shows the asset server's active and peak pack bytes, pending file sizes and shared limits.
+The Processes pane shows the asset server's active and peak pack bytes, pending file sizes, shared limits and per-client limits.
 The `clients` record supplies these values. They cover the step between packing and the RPC queue, not total process memory.
 
 ![The Processes pane: the machine's line (CPU 1.3 of 24 cores, memory, GPU 3%, VRAM, GTT), then ngen-editor, ngen-view with its scene and an idle chip, and ngen-asset-server with its variant, each with its pid, running, uptime, CPU and GPU with a minute's graph, memory and GPU memory](../../screenshots/editor_pane_processes.png)

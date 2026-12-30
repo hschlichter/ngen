@@ -551,9 +551,40 @@ auto shapeMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
     return true;
 }
 
-using MaterialUvSets = std::map<UsdPrim, std::vector<std::string>>;
+auto packMaterial(const UsdPrim& prim, const std::string& fileId, MaterialPack& material, LayerPack& layer) -> bool;
 
-auto polygonMesh(const UsdPrim& prim, MeshPack& mesh, const MaterialUvSets& materialUvSets) -> bool {
+auto readerNames(const MaterialPack& material) -> std::vector<std::string> {
+    std::vector<std::string> names;
+    for (const auto& input : material.inputs) {
+        auto var = input.parameter("varname");
+        if (var && !var->value.strings.empty() && !var->value.strings.front().empty()) {
+            const auto& name = var->value.strings.front();
+            if (std::find(names.begin(), names.end(), name) == names.end()) {
+                names.push_back(name);
+            }
+        }
+    }
+    return names;
+}
+
+struct MaterialUvSets {
+    const std::string& assetId;
+    std::map<UsdPrim, std::vector<std::string>> byPrim;
+
+    auto names(const UsdPrim& prim) -> const std::vector<std::string>& {
+        auto [it, added] = byPrim.try_emplace(prim);
+        if (added) {
+            LayerPack scratch;
+            MaterialPack material;
+            if (packMaterial(prim, assetId, material, scratch)) {
+                it->second = readerNames(material);
+            }
+        }
+        return it->second;
+    }
+};
+
+auto polygonMesh(const UsdPrim& prim, MeshPack& mesh, MaterialUvSets& materialUvSets) -> bool {
     UsdGeomMesh geomMesh(prim);
     if (!geomMesh) {
         return false;
@@ -590,12 +621,11 @@ auto polygonMesh(const UsdPrim& prim, MeshPack& mesh, const MaterialUvSets& mate
     auto addBoundSets = [&](const UsdPrim& target) {
         auto material = UsdShadeMaterialBindingAPI(target).ComputeBoundMaterial();
         if (material) {
-            if (auto it = materialUvSets.find(material.GetPrim()); it != materialUvSets.end()) {
-                candidates.insert(candidates.end(), it->second.begin(), it->second.end());
-            }
+            const auto& names = materialUvSets.names(material.GetPrim());
+            candidates.insert(candidates.end(), names.begin(), names.end());
         }
     };
-    if (!materialUvSets.empty()) {
+    if (!materialUvSets.byPrim.empty()) {
         for (const auto& subset : subsets) {
             addBoundSets(subset.GetPrim());
         }
@@ -748,7 +778,7 @@ auto polygonMesh(const UsdPrim& prim, MeshPack& mesh, const MaterialUvSets& mate
     return true;
 }
 
-auto packMesh(const UsdPrim& prim, MeshPack& mesh, const MaterialUvSets& materialUvSets) -> bool {
+auto packMesh(const UsdPrim& prim, MeshPack& mesh, MaterialUvSets& materialUvSets) -> bool {
     PROFILE_ZONE_DETAIL("PackMesh", Assets);
     if (!shapeMesh(prim, mesh) && !polygonMesh(prim, mesh, materialUvSets)) {
         return false;
@@ -976,7 +1006,7 @@ auto packUsdFile(const std::string& assetId, const std::string& sourcePath) -> U
         result.error = std::format("cannot compose {} on its own", sourcePath);
         return result;
     }
-    MaterialUvSets materialUvSets;
+    MaterialUvSets materialUvSets{assetId, {}};
     for (const auto& prim : pack.prims) {
         if (prim.materialAsset.empty()) {
             continue;
@@ -986,16 +1016,7 @@ auto packUsdFile(const std::string& assetId, const std::string& sourcePath) -> U
         auto usdPrim = stage ? stage->GetPrimAtPath(specPath.StripAllVariantSelections()) : UsdPrim();
         MaterialPack material;
         if (usdPrim && packMaterial(usdPrim, assetId, material, pack)) {
-            for (const auto& input : material.inputs) {
-                auto var = input.parameter("varname");
-                if (var && !var->value.strings.empty() && !var->value.strings.front().empty()) {
-                    auto& names = materialUvSets[usdPrim];
-                    const auto& name = var->value.strings.front();
-                    if (std::find(names.begin(), names.end(), name) == names.end()) {
-                        names.push_back(name);
-                    }
-                }
-            }
+            materialUvSets.byPrim[usdPrim] = readerNames(material);
             result.materials.emplace_back(prim.path, std::move(material));
         }
     }

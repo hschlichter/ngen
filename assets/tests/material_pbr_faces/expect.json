@@ -1,0 +1,104 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {"call": "cvar.set", "params": {"values": {"render.specular": true, "render.normalmaps": true, "render.view.mode": "diffuse", "render.shadow.distance": 1}}},
+        {"call": "view.waitReady"},
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_pbr_faces/scene.usda#/World/GrazingPaint"},
+            "expect": {
+                "inputs.normal.textureId": {"eq": "assets/tests/lighting_pbr_dome/textures/white.exr"},
+                "inputs.roughness.textureId": {"eq": "assets/tests/lighting_pbr_dome/textures/white.exr"},
+                "instances[0].uvFallbacks": {"eq": []}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.normal",
+                "region": {"x": 845, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.5,0.5,1,0], "tolerance": 0.009}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.normal",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.5,0.5,1,0], "tolerance": 0.009}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.normal",
+                "region": {"x": 1715, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.998,0.5,0.55,0], "tolerance": 0.009}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.material",
+                "region": {"x": 1715, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [1,0,1,0.04], "tolerance": 0.009}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 845, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.427,0.427,0.427,1], "tolerance": 0.009}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.427,0.427,0.427,1], "tolerance": 0.009}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1715, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.564,0.564,0.564,1], "tolerance": 0.009}}
+            }
+        },
+        {"call": "cvar.reset", "params": {"name": "render.shadow.distance"}},
+        {"call": "cvar.reset", "params": {"name": "render.view.mode"}},
+        {"call": "cvar.reset", "params": {"name": "render.normalmaps"}},
+        {"call": "cvar.reset", "params": {"name": "render.specular"}}
+    ]
+}

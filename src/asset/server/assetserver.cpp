@@ -56,26 +56,37 @@ auto validId(const std::string& id) -> bool {
     return true;
 }
 
-auto readBytes(const std::string& path, size_t expected) -> std::optional<std::vector<std::byte>> {
+} // namespace
+
+auto AssetServer::Outgoing::read() -> bool {
     PROFILE_ZONE_DETAIL("ReadPacked", Io);
     std::ifstream in(path, std::ios::binary | std::ios::ate);
-    if (!in) {
-        return std::nullopt;
-    }
-    auto size = (size_t) in.tellg();
-    if (size != expected) {
-        return std::nullopt;
+    if (!in || in.tellg() != static_cast<std::streamoff>(size)) {
+        return false;
     }
     in.seekg(0);
-    std::vector<std::byte> bytes(size);
-    in.read(reinterpret_cast<char*>(bytes.data()), (std::streamsize) size);
-    if (!in) {
-        return std::nullopt;
+    if (size <= largeBudget / 2) {
+        bytes.resize(size);
+        in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size));
+        return in && hashText(fnv1a64(bytes)) == hash;
     }
-    return bytes;
+    // A pack above the client limit uses a temporary file and one chunk of memory.
+    spill.reset(std::tmpfile());
+    if (!spill) {
+        return false;
+    }
+    bytes.resize(packChunk);
+    uint64_t digest = fnv1a64Seed;
+    for (size_t pos = 0; pos < size; pos += packChunk) {
+        auto count = std::min(packChunk, size - pos);
+        in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(count));
+        if (!in || std::fwrite(bytes.data(), 1, count, spill.get()) != count) {
+            return false;
+        }
+        digest = fnv1a64(std::span(bytes.data(), count), digest);
+    }
+    return hashText(digest) == hash && std::fseek(spill.get(), 0, SEEK_SET) == 0;
 }
-
-} // namespace
 
 auto AssetServer::start(const Options& startOptions) -> std::expected<void, std::string> {
     options = startOptions;
@@ -156,9 +167,16 @@ auto AssetServer::start(const Options& startOptions) -> std::expected<void, std:
             };
             std::erase_if(pendingSmall, disconnected);
             std::erase_if(pendingLarge, disconnected);
+            std::erase_if(pendingChunks, [&](const Outgoing& item) {
+                if (!disconnected(item)) {
+                    return false;
+                }
+                largeBytes -= item.reservation();
+                return true;
+            });
             if (auto it = streams.find(connection); it != streams.end()) {
                 for (const auto& item : it->second.queue) {
-                    releaseTransfer(it->second, item.size);
+                    releaseTransfer(it->second, item);
                 }
                 streams.erase(it);
             }
@@ -628,12 +646,14 @@ auto AssetServer::clientsRecord() -> rpc::Json {
             {"peakQueuedBytes", stream.peakQueued},
             {"assetsWaiting", stream.pendingCount + stream.queue.size()},
             {"pendingBytes", stream.pendingBytes},
-            {"activeBytes", stream.activeBytes},
+            {"activeBytes", stream.activeBytes()},
             {"peakActiveBytes", stream.peakActiveBytes},
             {"serverActiveBytes", largeBytes + smallBytes},
             {"serverPeakActiveBytes", peakTransferBytes},
             {"largeBudgetBytes", largeBudget},
             {"smallBudgetBytes", smallBudget},
+            {"clientLargeBudgetBytes", largeBudget / 2},
+            {"clientSmallBudgetBytes", smallBudget / 2},
             {"received", receivedCount[connection]},
         });
     }
@@ -1101,10 +1121,7 @@ auto AssetServer::deliver(const std::string& id, const Outcome& outcome) -> void
             continue;
         }
         if (fileError) {
-            auto error = std::format("Cannot read {}", outcome.path);
-            tell(subscriber.connection, rpc::makeNotification("asset.failed", {{"request", subscriber.request}, {"id", id}, {"errors", {error}}, {"ms", outcome.ms}}), std::format("asset.failed for {}", id));
-            activityStep(id, "failed", {{"error", error}}, subscriber.connection, subscriber.request);
-            answered(subscriber.request, Answer::Failed, 0);
+            retryTransfer(id, subscriber, outcome.ms);
             continue;
         }
         {
@@ -1122,6 +1139,7 @@ auto AssetServer::deliver(const std::string& id, const Outcome& outcome) -> void
                 .connection = subscriber.connection,
                 .path = outcome.path,
                 .size = size,
+                .retries = subscriber.retries,
                 .request = subscriber.request,
                 .id = id,
                 .hash = hash,
@@ -1136,60 +1154,96 @@ auto AssetServer::deliver(const std::string& id, const Outcome& outcome) -> void
     }
 }
 
-auto AssetServer::releaseTransfer(Stream& stream, size_t size) -> void {
-    stream.activeBytes -= size;
-    auto& used = size <= packChunk ? smallBytes : largeBytes;
-    used -= size;
+auto AssetServer::retryTransfer(const std::string& id, Subscriber subscriber, double ms) -> void {
+    if (subscriber.retries < maxTransferRetries) {
+        subscriber.retries++;
+        logLine("  {}  retry {} for request {}", id, subscriber.retries, subscriber.request);
+        subscribe(id, subscriber, 0);
+        return;
+    }
+    received(subscriber.connection, id, true);
+    auto error = std::format("Cannot read a stable version of {}", id);
+    tell(subscriber.connection, rpc::makeNotification("asset.failed", {{"request", subscriber.request}, {"id", id}, {"errors", {error}}, {"ms", ms}}), std::format("asset.failed for {}", id));
+    activityStep(id, "failed", {{"error", error}}, subscriber.connection, subscriber.request);
+    answered(subscriber.request, Answer::Failed, 0);
+}
+
+auto AssetServer::releaseTransfer(Stream& stream, const Outgoing& item) -> void {
+    auto& used = item.size <= packChunk ? smallBytes : largeBytes;
+    auto& client = item.size <= packChunk ? stream.smallBytes : stream.largeBytes;
+    client -= item.reservation();
+    used -= item.reservation();
 }
 
 auto AssetServer::transferLoop() -> void {
     profile::registerThread("Transfers");
     std::unique_lock lock(streamMutex);
     bool preferSmall = true;
+    bool preferChunk = false;
     while (!transfersStopping) {
-        // Alternate between the two queues when both have capacity. A single oversized pack can use the large queue alone.
-        bool small = !pendingSmall.empty() && pendingSmall.front().size <= smallBudget - smallBytes;
-        bool large = !pendingLarge.empty() && (largeBytes == 0 || (largeBytes < largeBudget && pendingLarge.front().size <= largeBudget - largeBytes));
-        if (!small && !large) {
+        // The first eligible request in each queue can pass a client at its limit.
+        auto eligible = [&](const Outgoing& item) {
+            const auto& stream = streams.at(item.connection);
+            if (item.size <= packChunk) {
+                return item.size <= smallBudget - smallBytes && item.size <= smallBudget / 2 - stream.smallBytes;
+            }
+            return item.reservation() <= largeBudget - largeBytes && item.reservation() <= largeBudget / 2 - stream.largeBytes;
+        };
+        auto small = std::ranges::find_if(pendingSmall, eligible);
+        auto large = std::ranges::find_if(pendingLarge, eligible);
+        bool canStart = small != pendingSmall.end() || large != pendingLarge.end();
+        if (!canStart && pendingChunks.empty()) {
             streamWake.wait(lock);
             continue;
         }
-        bool takeSmall = small && (!large || preferSmall);
-        preferSmall = !takeSmall;
-        auto& pending = takeSmall ? pendingSmall : pendingLarge;
-        auto item = std::move(pending.front());
-        pending.pop_front();
-        auto connection = item.connection;
-        auto& used = item.size <= packChunk ? smallBytes : largeBytes;
-        {
-            auto& stream = streams.at(connection);
+        bool refill = !pendingChunks.empty() && (!canStart || preferChunk);
+        preferChunk = !refill;
+        Outgoing item;
+        if (refill) {
+            item = std::move(pendingChunks.front());
+            pendingChunks.pop_front();
+        } else {
+            bool takeSmall = small != pendingSmall.end() && (large == pendingLarge.end() || preferSmall);
+            preferSmall = !takeSmall;
+            auto& pending = takeSmall ? pendingSmall : pendingLarge;
+            auto next = takeSmall ? small : large;
+            item = std::move(*next);
+            pending.erase(next);
+            auto& stream = streams.at(item.connection);
             stream.pendingBytes -= item.size;
-            stream.activeBytes += item.size;
-            stream.peakActiveBytes = std::max(stream.peakActiveBytes, stream.activeBytes);
-            used += item.size;
+            auto& client = takeSmall ? stream.smallBytes : stream.largeBytes;
+            client += item.reservation();
+            stream.peakActiveBytes = std::max(stream.peakActiveBytes, stream.activeBytes());
+            auto& used = takeSmall ? smallBytes : largeBytes;
+            used += item.reservation();
             peakTransferBytes = std::max(peakTransferBytes, largeBytes + smallBytes);
         }
+        auto connection = item.connection;
         // The reservation includes the file read. A disconnect can remove the stream during the read.
         lock.unlock();
-        auto bytes = readBytes(item.path, item.size);
-        bool valid = bytes && hashText(fnv1a64(*bytes)) == item.hash;
+        bool valid = refill || item.read();
+        if (valid && item.spill) {
+            auto count = std::min(packChunk, item.size - item.offset);
+            valid = std::fread(item.bytes.data(), 1, count, item.spill.get()) == count;
+            item.chunkReady = valid;
+        }
         lock.lock();
         auto it = streams.find(connection);
         if (it == streams.end()) {
-            used -= item.size;
+            auto& used = item.size <= packChunk ? smallBytes : largeBytes;
+            used -= item.reservation();
             continue;
         }
         auto& stream = it->second;
         stream.pendingCount--;
         if (!valid) {
-            releaseTransfer(stream, item.size);
-            auto error = std::format("Cannot read the requested version of {}", item.path);
-            tell(connection, rpc::makeNotification("asset.failed", {{"request", item.request}, {"id", item.id}, {"errors", {error}}, {"ms", item.ms}}), std::format("asset.failed for {}", item.id));
-            activityStep(item.id, "failed", {{"error", error}}, connection, item.request);
-            answered(item.request, Answer::Failed, 0);
+            releaseTransfer(stream, item);
+            lock.unlock();
+            auto retries = refill ? maxTransferRetries : item.retries;
+            retryTransfer(item.id, {.connection = connection, .request = item.request, .retries = retries, .held = std::nullopt}, item.ms);
+            lock.lock();
             continue;
         }
-        item.bytes = std::move(*bytes);
         stream.queue.push_back(std::move(item));
         lock.unlock();
         pump(connection);
@@ -1210,31 +1264,39 @@ auto AssetServer::pump(RpcServer::ConnectionId connection) -> void {
     // few hundred bytes of JSON).
     while (!stream.queue.empty() && rpc.queuedBytes(connection) + packChunk <= packWindow) {
         auto& outgoing = stream.queue.front();
-        const auto& bytes = outgoing.bytes;
-        auto count = std::min(packChunk, bytes.size() - outgoing.offset);
+        auto count = std::min(packChunk, outgoing.size - outgoing.offset);
         if (count > 0) {
+            // Read temporary files only on the transfer thread, never in the RPC drain callback.
+            if (outgoing.spill && !outgoing.chunkReady) {
+                pendingChunks.push_back(std::move(outgoing));
+                stream.queue.pop_front();
+                stream.pendingCount++;
+                continue;
+            }
+            auto* chunk = outgoing.bytes.data() + (outgoing.spill ? 0 : outgoing.offset);
             auto data = rpc::makeNotification("asset.data",
                                               {
                                                   {"request", outgoing.request},
                                                   {"id", outgoing.id},
                                                   {"hash", outgoing.hash},
                                                   {"offset", outgoing.offset},
-                                                  {"total", bytes.size()},
+                                                  {"total", outgoing.size},
                                               });
             // Not sent, the connection is gone or going: its close drops the stream.
-            if (!tell(connection, data, std::format("asset.data for {}", outgoing.id), std::span(bytes.data() + outgoing.offset, count))) {
+            if (!tell(connection, data, std::format("asset.data for {}", outgoing.id), std::span(chunk, count))) {
                 return;
             }
+            outgoing.chunkReady = false;
             outgoing.offset += count;
             stream.peakQueued = std::max(stream.peakQueued, rpc.queuedBytes(connection));
         }
-        if (outgoing.offset == bytes.size()) {
+        if (outgoing.offset == outgoing.size) {
             tell(connection,
-                 rpc::makeNotification("asset.ready", {{"request", outgoing.request}, {"id", outgoing.id}, {"hash", outgoing.hash}, {"size", bytes.size()}, {"sent", true}, {"packed", outgoing.packed}, {"ms", outgoing.ms}}),
+                 rpc::makeNotification("asset.ready", {{"request", outgoing.request}, {"id", outgoing.id}, {"hash", outgoing.hash}, {"size", outgoing.size}, {"sent", true}, {"packed", outgoing.packed}, {"ms", outgoing.ms}}),
                  std::format("asset.ready for {}", outgoing.id));
-            answered(outgoing.request, Answer::Sent, bytes.size());
-            activityStep(outgoing.id, "sent", {{"bytes", bytes.size()}, {"hash", outgoing.hash}}, connection, outgoing.request);
-            releaseTransfer(stream, outgoing.size);
+            answered(outgoing.request, Answer::Sent, outgoing.size);
+            activityStep(outgoing.id, "sent", {{"bytes", outgoing.size}, {"hash", outgoing.hash}}, connection, outgoing.request);
+            releaseTransfer(stream, outgoing);
             stream.queue.pop_front();
             continue;
         }

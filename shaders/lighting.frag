@@ -312,7 +312,7 @@ vec3 sampleBuffer(int mode, vec2 uv, bool preview) {
         if (mode == 16) {
             return direct.specular * sun;
         }
-        vec3 incident = hasSky() ? skyIrradianceToward(N) / PI : light.lightColor.rgb * ambient;
+        vec3 incident = (hasSky() ? skyIrradianceToward(N) : light.lightColor.rgb * ambient) / PI;
         vec3 indirect = albedo * (1.0 - surface.g) * incident;
         if (light.skyRadiance.w > 1.5) {
             vec3 f0 = mix(vec3(surface.a), albedo, surface.g);

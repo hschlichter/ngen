@@ -1135,6 +1135,9 @@ auto EditorPanes::drawProcesses(const EditorProcesses& processes, const EditorAs
         ImGui::TextDisabled("Shared limits: %s for large packs and %s for small packs.",
                             shortBytes(totals.value("largeBudgetBytes", uint64_t{})).c_str(),
                             shortBytes(totals.value("smallBudgetBytes", uint64_t{})).c_str());
+        ImGui::TextDisabled("Per client: %s for large packs and %s for small packs.",
+                            shortBytes(totals.value("clientLargeBudgetBytes", uint64_t{})).c_str(),
+                            shortBytes(totals.value("clientSmallBudgetBytes", uint64_t{})).c_str());
     }
     const auto& watch = processes.watch();
     const auto& machine = watch.machine();

@@ -29,7 +29,7 @@ layout(location = 3) out vec4 outMaterial;
 
 void main() {
     vec3 n;
-    sampleSurface(fragMaterial, fragTexCoord, fragNormal, outMaterial, n);
+    sampleSurface(fragMaterial, fragTexCoord, gl_FrontFacing ? fragNormal : -fragNormal, outMaterial, n);
     outAlbedo = sampleAlbedo(fragMaterial, fragTexCoord, fragColor);
     if (lodFadedAway(uintBitsToFloat(fragLod.y)) || cutAway(fragMaterial, fragTexCoord)) {
         discard;

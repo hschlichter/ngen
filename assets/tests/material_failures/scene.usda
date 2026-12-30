@@ -2,6 +2,7 @@
 (
     doc = """The four cards show a valid texture, a missing texture, a corrupt texture and an invalid material binding.
     The missing normal map uses the shader fallback after scale and bias. The other cards keep their vertex normals.
+    The missing diffuse texture uses its fallback after scale and bias. The corrupt mask cuts the third card away.
 
     Expect three SceneAssetFailed events and one CompositionMessage. The good texture has five mip levels."""
     defaultPrim = "World"
@@ -143,6 +144,9 @@ def Xform "World"
             {
                 uniform token info:id = "UsdUVTexture"
                 asset inputs:file = @./textures/missing.png@
+                float4 inputs:fallback = (0.25, 0.5, 0.75, 1)
+                float4 inputs:scale = (2, 0.5, 1, 1)
+                float4 inputs:bias = (0.1, 0, -0.25, 0)
                 float2 inputs:st.connect = </World/Looks/Missing/StReader.outputs:result>
                 color3f outputs:rgb
             }
@@ -175,6 +179,8 @@ def Xform "World"
             {
                 uniform token info:id = "UsdPreviewSurface"
                 color3f inputs:diffuseColor.connect = </World/Looks/Corrupt/Texture.outputs:rgb>
+                float inputs:opacity.connect = </World/Looks/Corrupt/Texture.outputs:g>
+                float inputs:opacityThreshold = 0.5
                 token outputs:surface
             }
 
@@ -182,6 +188,10 @@ def Xform "World"
             {
                 uniform token info:id = "UsdUVTexture"
                 asset inputs:file = @./textures/corrupt.png@
+                float4 inputs:fallback = (1, 0.8, 1, 1)
+                float4 inputs:scale = (1, 0.7, 1, 1)
+                float4 inputs:bias = (0, -0.1, 0, 0)
+                float outputs:g
                 float2 inputs:st.connect = </World/Looks/Corrupt/StReader.outputs:result>
                 color3f outputs:rgb
             }

@@ -724,6 +724,9 @@ auto materialTextureId(const PackMaterialInput& input) -> std::string {
         return {};
     }
     const auto& id = file->value.strings.front();
+    if (id.ends_with(".exr")) {
+        return id;
+    }
     auto space = input.parameter("sourceColorSpace");
     if (!space || space->value.strings.empty() || space->value.strings.front() != "raw") {
         return id;

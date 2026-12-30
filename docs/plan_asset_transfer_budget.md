@@ -20,7 +20,7 @@ The server reads every pack and the client allocates the full size on the first 
 3. Add a slow reader test with cache replacement and disconnect. Check the editor and server records.
 
 **Decision.** Use a shared byte budget. Smaller chunks alone do not limit the number of partial assets in the client.
-Use 256 MiB for large packs and 8 MiB for packs of at most 1 MiB. A larger single pack can use the large lane alone.
+Use 256 MiB for large packs and 8 MiB for packs of at most 1 MiB. [ADR 122](adr/0122_limit_transfer_shares_and_retry_changed_packs.md) limits each client to half of each budget.
 
 ## Visibility
 
@@ -40,7 +40,8 @@ The view reported 407 instances, 96 full textures and three single pixels. The s
 ## Deferred / follow-ups
 
 When ngen has a C++ test system, automate the slow reader checks from Verification.
-Pause one client and request a small asset from another. Replace a pending pack with different bytes of the same size.
-Check that the server rejects the stale request and releases the budget after a disconnect.
+Pause one client and replace a pending pack with different bytes of the same size.
+The second client must receive both small and large files before the first resumes.
+Check that the original request receives the replacement bytes and that a disconnect releases the budget.
 
 Measure completed texture residency separately if the view still exceeds machine capacity.

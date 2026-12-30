@@ -81,9 +81,15 @@ auto writePackerFile(const std::string& path, std::span<const std::byte> bytes) 
     PROFILE_ZONE_DETAIL("WriteOutput", Io);
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    auto temporary = path + ".tmp";
+    std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(bytes.data()), (std::streamsize) bytes.size());
-    if (!out) {
+    out.close();
+    if (out) {
+        std::filesystem::rename(temporary, path, ec);
+    }
+    if (!out || ec) {
+        std::filesystem::remove(temporary, ec);
         return std::unexpected(std::format("cannot write {}", path));
     }
     return {};

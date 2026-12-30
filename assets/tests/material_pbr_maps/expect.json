@@ -8,6 +8,14 @@
         },
         {"call": "view.waitReady"},
         {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_pbr_maps/scene.usda#/World/Paint"},
+            "expect": {
+                "instances[0].inputs.roughness.state": {"eq": "shaded"},
+                "instances[0].inputs.roughness.diagnostic": {"eq": "Invalid inputs:mapScale. The authored default applies."}
+            }
+        },
+        {
             "record": "render",
             "expect": {
                 "specular": {"eq": true},
@@ -89,7 +97,7 @@
             },
             "expect": {
                 "error": {"eq": ""},
-                "texels[0].value": {"approx": {"value": [0.325,0.325,0.325,1], "tolerance": 0.009}}
+                "texels[0].value": {"approx": {"value": [0.284,0.284,0.284,1], "tolerance": 0.009}}
             }
         },
         {"call": "cvar.set", "params": {"name": "render.normalmaps", "value": false}},
