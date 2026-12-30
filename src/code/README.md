@@ -222,7 +222,7 @@ the grid by itself (`GridText`).
 | Wheel, right-button drag, minimap | As on the canvas; the minimap shows when the whole map is not in view |
 | Click | Selects the innermost thing there: a symbol, else its file, else its target. The map does not move |
 | Double click | A target or a file: frames it. A symbol: flies to its lines, at the code pane's text size |
-| Hover | Names what is there, while the text is too small to read |
+| Hover | Names what is there, at every zoom: its kind, lines and file, its change against a base and its value under an overlay |
 | F, C, Escape | As on the canvas |
 
 - A selection made in another pane, by a command or by back and forward is flown to. The canvas does not follow the treemap: its camera stays.
@@ -239,6 +239,40 @@ the grid by itself (`GridText`).
   has a method that changed in another file has the outline and no marked lines.
 - Flying to a symbol taller than the pane goes to the first changed line in it.
 - A deleted file has no tile, and a removed line's text is not shown: the Changes pane and the code pane's diff have them.
+
+### Overlays
+
+An overlay colours the map by one measure of the code, in place of the symbols' kinds. Choose it at the treemap's top left corner
+(`TreemapOverlay`, one at a time). `makeOverlay` (`treemapoverlay.*`) computes it from the model, without the window.
+
+![The Function length overlay: long functions light, short ones dark, with the histogram and the longest functions in the legend](../../screenshots/code_treemap_overlay.png)
+
+| Overlay | Colours | By |
+|---|---|---|
+| Function length (`length`) | functions | their lines |
+| Branching (`branching`) | functions | their ifs, else ifs, switches and loops, and how deep they nest |
+| Types (`types`) | classes, structs, enums, in their kind's colour | their fields |
+| Usage (`usage`) | functions and types | the files that refer to them; blue-green when none does |
+| Churn (`churn`) | files | the commits that changed them in the last 90 days (`githistory.*`), renames followed |
+| Relations (`relations`) | symbols | the selection: what it uses (blue), what uses it (yellow, fainter at two and three steps), both (violet) |
+
+- **The scale is logarithmic and fixed** (`OverlayInfo::low`, `high`). A few functions are a hundred times the median, and a colour means the same
+  after every index.
+- **The legend** (`OverlayLegend`), under the picker, is the histogram and the ranking. A drag over the bars, or a click on one, keeps those values and dims the rest,
+  on the map and in the ranking. A second click on a single bar, or a click beside the bars, lets all through. A click on a row selects it and goes
+  there; under Relations it only goes there, because the overlay is about the selection.
+- **In a wide pane the map stays clear of the legend.** The camera takes nothing under it. In a pane too small for it, only the picker shows.
+- **Where the text is read**, a strip between the line numbers and the code keeps the colour, over a faint tint.
+- **With changes marked**, the unchanged files are dimmed as before and the changed lines keep only their bar at the edge: the measure of what
+  you changed.
+
+What the measures do not see:
+
+- *Usage* counts references that libclang resolves. A call in a template whose arguments depend on the template's types has none, nor has an override of a
+  class outside the project. No reference is a place to look, not proof of dead code. A constructor or an operator without one is left
+  out, as are destructors and `main`.
+- *Branching* leaves out the conditional operator, `&&` and `||`, and what a macro makes. A lambda's branches count for the function it is in.
+- *Churn* is read at each index: a commit made since is not in it.
 
 ## Flow and threads
 
@@ -455,9 +489,10 @@ Each command is an RPC method. The console commands call the same methods, and `
 
 | Record | Holds |
 |---|---|
-| `code.index` | variant; libclang's version; counts of targets, header groups, files, symbols and edges by kind; units done and with errors (the first error of each); the index cache (folder, units from it and parsed, stale entries, bytes read and written); times of import, units (wall and work), merge, layout and treemap; the bytes of source kept |
+| `code.index` | variant; libclang's version; counts of targets, header groups, files, symbols and edges by kind; units done and with errors (the first error of each); the index cache (folder, units from it and parsed, stale entries, bytes read and written); times of import, units (wall and work), merge, layout, treemap and git history; the bytes of source kept |
 | `code.canvas` | the view: centre, zoom, detail, viewport, `pan_pending`, visible boxes, chips and edges, draw and frame time; the code pane: node, file, files, mode, *Changes only*, current change or hunk and their count, selected lines and their location; the unfolded class and its member count; whether change marks show; the drawn edges (`edges`: index, kind, direction, near and far end, label, whether it leaves its box and its exit label shows, and what a click opens: a flow and call number, or a jump), the hovered edge and the edge a command holds |
 | `code.treemap` | the treemap pane: open or not, centre, zoom, detail and row height, whether it is flying, viewport; what was drawn (tiles by detail, bands, lines as bars and as text) and the draw time; the node, path and line at the middle of the view, and its change; against a base, the changed tiles, the hunks and those drawn; the vendored switch; the layout's groups, tiles, rows, bands, text scale and world |
+| `code.overlay` | the treemap's overlay: its measure and scale, the histogram, the first ten of its ranking with value, path and line; the range kept, how many are in it and were drawn |
 | `code.selection` | the selected node, its parent and children, its edge counts by kind and direction, a class's counts with its members' (`with_members`), its code files; against a base, its change (as `code.change`) |
 | `code.flow` | the flow pane: open or not, its columns (function, selected step), the focused column; for the focused column: the function, calls, groups (row, heading, kind, calls, calls in its head, open), the program and threads, the selected step (number, code, line, targets, hand-offs, inferred); the function followed; against a base: each column's calls added, removed and moved, the focused column's changed steps and rows and removed calls, *Changed only* |
 | `code.threads` | the threads overlay: on or off, the program, its threads (name, entry, functions reached), the number of hand-offs and of shared ones (inferred) |
@@ -478,7 +513,8 @@ Each command is an RPC method. The console commands call the same methods, and `
 | `code.edge.hover {index?}` | `edge-hover [n]` | Holds a drawn edge highlighted with its far end and action shown, as a hover does; no index lets go. The index counts in the edges of the frame that draws it |
 | `code.treemap.set {x?, y?, zoom?}` | `treemap-look x,y,zoom` | Sets the treemap's centre and zoom, and opens it |
 | `code.treemap.frame {name?, line?}` | `treemap-frame [name]`, `treemap-frame <path>:<line>` | Opens the treemap and frames a target or a file, or flies to a symbol or a line; no name fits the whole map. The selection does not change |
-| `code.treemap.at {x, y}` | — | The innermost node, path and line at a world point, and against a base the line's change |
+| `code.treemap.at {x, y}` | — | The innermost node, path and line at a world point, against a base the line's change, and under an overlay the value there |
+| `code.treemap.overlay {name, from?, to?}` | `treemap-overlay <name> [<from>-<to>]` | Colours the treemap by an overlay (`none` for none), kept to a range (`length 100-`, `usage 0-0`), and opens it |
 | `code.treemap.vendored {show}` | `treemap-vendored on\|off` | The *Vendored* switch |
 | `code.treemap.layout` | — | The groups and tiles: rectangles, text columns and scale, each path's rows |
 | `code.drawer.open {name, file?}` | `drawer <name>` | Opens the code pane on a symbol or file, at one of its files (a path or a file name) |
@@ -523,6 +559,7 @@ The log category is `Code`:
 | `CodeIndexStarted`, `CodeIndexFinished`, `CodeIndexFailed` | An index starts, ends, fails |
 | `CodeUnitFailed` | A unit did not parse (warning) |
 | `CodeLayoutFinished` | The layout is done |
+| `CodeHistoryFailed` | Warning: git gave no history, so Churn has nothing to show |
 | `CodeTreemapFinished` | The treemap's layouts are done: groups, tiles, rows, the median text scale |
 | `CodeFlowFinished` | Flows are done: functions with a flow, calls, thread starts, programs with threads, hand-offs |
 | `CodeSelected`, `CodeFound`, `CodeHistoryMoved` | A selection, a find, a move through the history |
@@ -552,6 +589,8 @@ Run it from the repository root. The variant is the binary's own (`_out/<platfor
 ./ngen-cli code source FrameGraph::compile
 ./ngen-cli code layout --json                     # deterministic: two runs are byte-identical
 ./ngen-cli code treemap                           # the targets by lines; --json for every tile, deterministic; `treemap vendored` with external/
+./ngen-cli code overlay length                    # a treemap overlay as text: histogram and top 20; --json for all of it
+./ngen-cli code overlay relations RhiDevice       # what a node uses and what uses it, to three steps
 ./ngen-cli code flow "main · ngen-view"           # the outline: groups and numbered calls, with where each lands and the code
 ./ngen-cli code threads ngen-view                 # the threads, their entries and the hand-offs (inferred)
 ./ngen-cli code diff last                         # the changes against HEAD~1: files, targets, files and symbols, edges, flows

@@ -131,6 +131,8 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Set variant** — the variant `ngen-cli` uses, stored in `_out/set`. Shared with the human's session: agents don't change it unless asked.
 - **Stem** (ngen-code) — a source path without its extension; `framegraph.h` and `framegraph.cpp` are one file node.
 - **Target** — a library, program, tool, alias or phony a build can name; with no target, every target except global tools is built.
+- **Overlay** (ngen-code) — a measure of the code the treemap is coloured by: length, branching, types, usage, churn, relations
+  (`TreemapOverlay`). Not the threads overlay, which paints the canvas, nor a viewport's.
 - **Text column** (ngen-code) — one of the columns a file's lines flow through in its *treemap tile*: line numbers and 120 characters.
 - **Treemap** (ngen-code) — the pane that shows the source as a map: groups (targets and header groups) of tiles, their area by lines
   (`TreemapLayout`).
@@ -550,6 +552,7 @@ sense of a map; that is a scene.
 | instance | a USD instance (shares a prototype); an instance the renderer draws (one prim's submesh, `RenderMeshInstance`) and its GPU record; a point of a PointInstancer is neither |
 | level | a LOD level; a mip level; a profile level (guide/detail); a depth pyramid level |
 | log | the log (a process's events, `LOG_EVENT`); the build log (`.ngen-buildlog`); the draw log (per-draw records); `AssetClient::log` (what a client asked for and received) |
+| overlay | shapes drawn over ngen-view's viewport; in `ngen-code`, a measure that colours the treemap, and the threads overlay on the canvas |
 | pack | to pack (the process); a pack (a packed scene file: layer, mesh, material pack); a meshlet pack (task shader output) |
 | pass | a frame-graph pass (GPU work); a placement pass (scene thread) |
 | phase | occlusion culling's first and second phase |

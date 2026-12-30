@@ -85,6 +85,8 @@ auto remapCanvas(const CodeModel& before, const CodeModel& after, CanvasState& c
     mapOrRoot(canvas.flySymbol);
     mapOrRoot(canvas.treemap.showNode);
     mapOrRoot(canvas.treemap.followed);
+    canvas.treemap.overlayData = nullptr;
+    canvas.treemap.overlayModel = nullptr;
     keepTreemapPlace(treemapOf(before, canvas.treemap.vendored), treemapOf(after, canvas.treemap.vendored), canvas.treemap);
     // The columns after one whose function is gone followed its selected step: they go with it. A column's step and closed groups are its
     // flow's rows, kept while the flow has as many steps.

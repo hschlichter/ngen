@@ -9,6 +9,7 @@
 #include "rpcregistry.h"
 #include "selectionhistory.h"
 #include "treemapchanges.h"
+#include "treemapoverlay.h"
 
 #include <nlohmann/json.hpp>
 
@@ -300,7 +301,7 @@ auto indexJson(const CodeProject* project, const CodeModel* model) -> Json {
                         {"stale", stats.cacheStale},
                         {"bytes_read", stats.cacheBytesRead},
                         {"bytes_written", stats.cacheBytesWritten}};
-    out["ms"] = Json{{"import", stats.importMs}, {"parse", stats.parseMs}, {"parse_cpu", stats.parseCpuMs}, {"merge", stats.mergeMs}, {"layout", stats.layoutMs}, {"treemap", stats.treemapMs}};
+    out["ms"] = Json{{"import", stats.importMs}, {"parse", stats.parseMs}, {"parse_cpu", stats.parseCpuMs}, {"merge", stats.mergeMs}, {"layout", stats.layoutMs}, {"treemap", stats.treemapMs}, {"history", stats.historyMs}};
     out["source_bytes"] = stats.sourceBytes;
     out["rows"] = stats.rows;
     out["links_drawn_by_default"] = stats.edgesDrawnByDefault;
@@ -672,7 +673,8 @@ auto treemapLayoutJson(const CodeModel& model, bool vendored) -> Json {
 
 // What is at a world point of the treemap: the innermost node, and in a tile the path and line (0: the path's heading).
 // Against a base, what the change did to the line.
-auto treemapPointJson(const CodeModel& model, const TreemapLayout& layout, float x, float y, const ChangeSet* changes) -> Json {
+// With an overlay, the value of the node there, or of its file.
+auto treemapPointJson(const CodeModel& model, const TreemapLayout& layout, float x, float y, const ChangeSet* changes, const OverlayData* overlay) -> Json {
     auto point = pointAt(layout, x, y);
     Json out{{"node", point.node != rootNode ? briefJson(model.graph, point.node) : Json(nullptr)}};
     if (point.tile != nullptr) {
@@ -688,13 +690,91 @@ auto treemapPointJson(const CodeModel& model, const TreemapLayout& layout, float
             }
         }
     }
+    if (overlay != nullptr && point.tile != nullptr) {
+        auto found = overlay->items.find(point.node);
+        if (found == overlay->items.end()) {
+            found = overlay->items.find(point.tile->file);
+        }
+        out["overlay"] = found != overlay->items.end() ? Json{{"value", found->second.value}, {"text", overlayText(model, *overlay, found->first)}} : Json(nullptr);
+    }
     return out;
 }
 
-auto treemapJson(const CodeProject& project, const CanvasState& canvas) -> Json {
+// An overlay's data: its scale, histogram and the first `most` of its ranking.
+auto overlayJson(const CodeModel& model, const OverlayData& data, size_t most) -> Json {
+    const auto& info = overlayInfo(data.overlay);
+    Json bins = Json::array();
+    for (const auto& bin : data.bins) {
+        bins.push_back(Json{{"from", bin.from}, {"to", bin.to}, {"count", bin.count}, {"lines", bin.lines}});
+    }
+    Json top = Json::array();
+    for (auto id : data.ranked) {
+        if (top.size() == most) {
+            break;
+        }
+        const auto& item = data.items.at(id);
+        const auto& node = model.graph.node(id);
+        Json row = briefJson(model.graph, id);
+        row["value"] = item.value;
+        row["text"] = overlayText(model, data, id);
+        if (isSymbol(node.kind)) {
+            row["path"] = node.definition.path;
+            row["line"] = node.definition.beginLine;
+        }
+        if (data.overlay == TreemapOverlay::Relations) {
+            row["relation"] = item.relation == relationUses ? "used by it" : item.relation == relationUsedBy ? "uses it"
+                                                                                                             : "both";
+        }
+        top.push_back(row);
+    }
+    Json out{
+        {"name", info.name},
+        {"title", info.title},
+        {"description", info.description},
+        {"unit", info.unit},
+        {"items", info.items},
+        {"count", data.items.size()},
+        {"scale", Json::array({info.low, info.high})},
+        {"histogram", bins},
+        {"top", top},
+    };
+    if (data.overlay == TreemapOverlay::Relations) {
+        out["about"] = data.subject != rootNode ? briefJson(model.graph, data.subject) : Json(nullptr);
+    }
+    if (data.overlay == TreemapOverlay::Churn) {
+        out["days"] = model.history.days;
+        out["commits"] = model.history.commits;
+    }
+    if (!data.note.empty()) {
+        out["note"] = data.note;
+    }
+    return out;
+}
+
+// The record code.overlay: the overlay the treemap shows, and the values it is kept to.
+auto overlayStateJson(const CodeProject& project, CanvasState& canvas) -> Json {
+    const auto* model = project.model().get();
+    auto& state = canvas.treemap;
+    const auto* data = model != nullptr ? overlayOf(*model, state, canvas.selected) : nullptr;
+    if (data == nullptr) {
+        return Json{{"name", overlayInfo(state.overlay).name}};
+    }
+    auto out = overlayJson(*model, *data, 10);
+    uint32_t shown = 0;
+    for (const auto& [id, item] : data->items) {
+        shown += overlayShows(state, item.value) ? 1 : 0;
+    }
+    out["from"] = state.overlayFrom ? Json(*state.overlayFrom) : Json(nullptr);
+    out["to"] = state.overlayTo ? Json(*state.overlayTo) : Json(nullptr);
+    out["shown"] = shown;
+    out["drawn"] = state.overlayDrawn;
+    return out;
+}
+
+auto treemapJson(const CodeProject& project, CanvasState& canvas) -> Json {
     const auto* model = project.model().get();
     auto changes = project.changes();
-    const auto& state = canvas.treemap;
+    auto& state = canvas.treemap;
     const auto& camera = state.camera;
     Json out{
         {"open", state.open},
@@ -705,6 +785,7 @@ auto treemapJson(const CodeProject& project, const CanvasState& canvas) -> Json 
         {"vendored", state.vendored},
         {"drawn", Json{{"tiles", state.tilesDrawn}, {"by_detail", Json{{"tiles", state.tilesByDetail[0]}, {"lines", state.tilesByDetail[1]}, {"text", state.tilesByDetail[2]}}}, {"bands", state.bandsDrawn}, {"lines_as_bars", state.linesAsBars}, {"lines_as_text", state.linesAsText}}},
         {"changes", Json{{"marked", state.marked}, {"tiles", state.tilesChanged}, {"hunks", state.hunks}, {"hunks_drawn", state.hunksDrawn}}},
+        {"overlay", overlayInfo(state.overlay).name},
         {"draw_ms", state.drawMs},
         {"frame", state.frame},
     };
@@ -713,7 +794,7 @@ auto treemapJson(const CodeProject& project, const CanvasState& canvas) -> Json 
         float rowPixels = layout.rules.lineHeight * layout.medianTextScale * camera.zoom;
         out["detail"] = treemapDetailName(treemapDetailFor(rowPixels));
         out["row_pixels"] = round3(rowPixels);
-        out["middle"] = treemapPointJson(*model, layout, camera.centreX, camera.centreY, changes.get());
+        out["middle"] = treemapPointJson(*model, layout, camera.centreX, camera.centreY, changes.get(), overlayOf(*model, state, canvas.selected));
         out["layout"] = Json{{"groups", layout.groups.size()}, {"tiles", layout.tiles.size()}, {"rows", layout.rows}, {"bands", layout.bands}, {"text_scale", round3(layout.medianTextScale)}, {"world", Json::array({round1(layout.worldWidth), round1(layout.worldHeight)})}};
     }
     return out;
@@ -1279,6 +1360,37 @@ auto treemapVendoredParser(const std::string& args) -> std::expected<rpc::Json, 
     return onOff(args, "show", "treemap-vendored on|off");
 }
 
+// "<name>", "<name> <from>-<to>", either end left out
+auto treemapOverlayParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
+    constexpr const char* usage = "needs a name, and optionally a range: length 100-, length 50-100, usage 0-0";
+    auto text = trim(args);
+    auto space = text.find(' ');
+    rpc::Json out{{"name", text.substr(0, space)}};
+    if (text.empty()) {
+        return std::unexpected(usage);
+    }
+    if (space == std::string::npos) {
+        return out;
+    }
+    auto range = trim(text.substr(space + 1));
+    auto dash = range.find('-');
+    if (dash == std::string::npos) {
+        return std::unexpected(usage);
+    }
+    for (const auto& [key, part] : {std::pair{"from", range.substr(0, dash)}, std::pair{"to", range.substr(dash + 1)}}) {
+        if (part.empty()) {
+            continue;
+        }
+        uint32_t value = 0;
+        auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), value);
+        if (error != std::errc() || end != part.data() + part.size()) {
+            return std::unexpected(usage);
+        }
+        out[key] = value;
+    }
+    return out;
+}
+
 auto flowChangedParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     return onOff(args, "only", "flow-changed on|off");
 }
@@ -1361,6 +1473,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     (*producers)["code.treemap"] = [context] {
         return treemapJson(*context->project, *context->canvas);
     };
+    (*producers)["code.overlay"] = [context] {
+        return overlayStateJson(*context->project, *context->canvas);
+    };
     (*producers)["code.selection"] = [context] {
         return selectionJson(context->project->model().get(), *context->canvas, context->project->changes().get());
     };
@@ -1387,6 +1502,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     });
     records.add("code.treemap", "The treemap pane: centre, zoom, detail, what is drawn, the node, path and line at the middle of the view, the layout's counts, draw time", [producers](RpcResponder responder) {
         responder.respond(producers->at("code.treemap")());
+    });
+    records.add("code.overlay", "The treemap's overlay: what it measures, its histogram, the first ten of its ranking, the range it is kept to and how many are in it", [producers](RpcResponder responder) {
+        responder.respond(producers->at("code.overlay")());
     });
     records.add("code.canvas", "The canvas: centre, zoom, level of detail, what is visible, draw and frame time, the code drawer", [producers](RpcResponder responder) {
         responder.respond(producers->at("code.canvas")());
@@ -1644,12 +1762,50 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             .name = "code.treemap.at",
             .summary = "What is at a world point of the treemap",
             .params = {requiredField("x", RpcType::Float, "world x"), requiredField("y", RpcType::Float, "world y")},
-            .result = "{node, file, path, line, change}; line 0 is the path's heading; change is there against a base",
+            .result = "{node, file, path, line, change, overlay}; line 0 is the path's heading; change is there against a base, overlay with one shown",
         },
         [context](const rpc::Json& params, RpcResponder responder) {
             if (const auto* model = requireModel(*context, responder)) {
-                responder.respond(treemapPointJson(*model, treemapOf(*model, context->canvas->treemap.vendored), params["x"].get<float>(), params["y"].get<float>(), context->project->changes().get()));
+                auto& state = context->canvas->treemap;
+                const auto* overlay = overlayOf(*model, state, context->canvas->selected);
+                responder.respond(treemapPointJson(*model, treemapOf(*model, state.vendored), params["x"].get<float>(), params["y"].get<float>(), context->project->changes().get(), overlay));
             }
+        });
+    registry.add(
+        {
+            .name = "code.treemap.overlay",
+            .summary = "Colour the treemap by a measure of the code, kept to a range of its values or not; opens the pane",
+            .params = {requiredField("name", RpcType::String, "none, length, branching, types, usage, churn or relations (of the selection)"),
+                       optionalField("from", RpcType::Int, "dim the values below"),
+                       optionalField("to", RpcType::Int, "dim the values above")},
+            .result = "the code.overlay record",
+        },
+        [context](const rpc::Json& params, RpcResponder responder) {
+            auto name = params["name"].get<std::string>();
+            auto overlay = TreemapOverlay::None;
+            if (!parseOverlay(name, overlay)) {
+                responder.fail(rpc::appError, std::format("no overlay '{}': {}", name, overlayNames()));
+                return;
+            }
+            auto bound = [&params](const char* key) -> std::optional<uint32_t> {
+                if (!params.contains(key)) {
+                    return std::nullopt;
+                }
+                return (uint32_t) std::clamp<int64_t>(params[key].get<int64_t>(), 0, UINT32_MAX);
+            };
+            auto from = bound("from");
+            auto to = bound("to");
+            if (from && to && *from > *to) {
+                responder.fail(rpc::appError, std::format("the range {} to {} is empty", *from, *to));
+                return;
+            }
+            auto& state = context->canvas->treemap;
+            state.open = true;
+            state.raiseRequested = true;
+            state.setOverlay(overlay);
+            state.overlayFrom = from;
+            state.overlayTo = to;
+            responder.respond(overlayStateJson(*context->project, *context->canvas));
         });
     registry.add(
         {
@@ -2207,6 +2363,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
     console.add("pan", "code.canvas.pan", panParser);
     console.add("treemap-look", "code.treemap.set", viewParser);
     console.add("treemap-frame", "code.treemap.frame", treemapShowParser);
+    console.add("treemap-overlay", "code.treemap.overlay", treemapOverlayParser);
     console.add("treemap-vendored", "code.treemap.vendored", treemapVendoredParser);
     console.add("drawer", "code.drawer.open", nameParser);
     console.add("drawer-close", "code.drawer.close", ConsoleCommands::none);
@@ -2238,7 +2395,7 @@ auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, 
         std::println("{}", value.dump(2));
     };
     if (args.empty()) {
-        std::println(stderr, "ngen-code: needs a query: index, find, node, edges, source, layout or treemap");
+        std::println(stderr, "ngen-code: needs a query: index, find, node, edges, source, layout, treemap or overlay");
         return 2;
     }
     const auto& verb = args[0];
@@ -2302,8 +2459,48 @@ auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, 
         return 0;
     }
     if (args.size() < 2) {
-        std::println(stderr, "ngen-code {}: needs a name", verb);
+        std::println(stderr, "ngen-code {}: needs a name{}", verb, verb == "overlay" ? ": " + overlayNames() : "");
         return 2;
+    }
+    if (verb == "overlay") {
+        auto overlay = TreemapOverlay::None;
+        if (!parseOverlay(args[1], overlay) || overlay == TreemapOverlay::None) {
+            std::println(stderr, "ngen-code overlay: no overlay '{}': {}", args[1], overlayNames());
+            return 2;
+        }
+        NodeId subject = rootNode;
+        if (overlay == TreemapOverlay::Relations) {
+            auto found = args.size() > 2 ? resolveNode(graph, args[2]) : std::nullopt;
+            if (!found) {
+                std::println(stderr, "ngen-code overlay relations: needs a target, a file or a symbol{}", args.size() > 2 ? std::format("; none is named '{}'", args[2]) : "");
+                return 2;
+            }
+            subject = *found;
+        }
+        auto data = makeOverlay(model, overlay, subject);
+        if (json) {
+            std::println("{}", overlayJson(model, data, data.ranked.size()).dump(1));
+            return 0;
+        }
+        const auto& info = overlayInfo(overlay);
+        std::println("{}: {} {}, by {}", info.title, data.items.size(), info.items, info.unit);
+        if (!data.note.empty()) {
+            std::println("{}", data.note);
+            return 0;
+        }
+        uint32_t most = 1;
+        for (const auto& bin : data.bins) {
+            most = std::max(most, bin.count);
+        }
+        for (const auto& bin : data.bins) {
+            auto range = bin.from == bin.to ? std::format("{}", bin.from) : std::format("{}-{}", bin.from, bin.to);
+            auto width = bin.count > 0 ? std::max<size_t>(1, 40 * (size_t) bin.count / most) : 0;
+            std::println("{:>11} {:>6}  {}", range, bin.count, std::string(width, '#'));
+        }
+        for (size_t i = 0; i < data.ranked.size() && i < 20; i++) {
+            std::println("{:>7}  {}  ({})", data.items.at(data.ranked[i]).value, graph.node(data.ranked[i]).fullName, overlayText(model, data, data.ranked[i]));
+        }
+        return 0;
     }
     if (verb == "find") {
         Json results = Json::array();

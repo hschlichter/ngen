@@ -240,8 +240,9 @@ Headless, with `SDL_VIDEODRIVER=offscreen ./ngen-cli code --script=…`, records
 ## Deferred / follow-ups
 
 - **Change marks.** Landed on 2026-12-30, after the plan (below).
-- **Other measures.** Area or colour by fan-in, references or changes over time. When a question comes up that line count does not answer.
-- **References on the map.** The selection's users, as marked lines or drawn curves. When reading on the map shows the need.
+- **Other measures.** Landed on 2026-12-30 as overlays: length, branching, types, usage, churn. Next: the profiler's times from a running view, threads
+  and locks, line age, struct size and padding.
+- **References on the map.** Landed with them, as the Relations overlay.
 - **Other files.** Shaders, `build.cpp`, documentation. When the graph gets them as nodes.
 - **libclang's tokens for colour.** When keyword colouring is not enough, for the code pane too.
 

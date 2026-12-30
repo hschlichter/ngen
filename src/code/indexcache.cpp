@@ -14,7 +14,7 @@ namespace {
 
 // "NGCU" and the format: a change to the layout below, or to what the walk records, bumps the version and every entry goes stale.
 constexpr uint32_t cacheMagic = 0x5543474e;
-constexpr uint32_t cacheVersion = 6;
+constexpr uint32_t cacheVersion = 7;
 
 // Little-endian fields, strings as a length and bytes. The body's strings go through a table, since USRs and paths repeat.
 class Writer {
@@ -152,6 +152,8 @@ auto writeBody(Writer& out, const UnitResult& result) -> void {
     for (const auto& flow : result.flows) {
         string(flow.functionUsr);
         string(flow.path);
+        fields.u32(flow.branches);
+        fields.u32(flow.nesting);
         fields.u32((uint32_t) flow.items.size());
         for (const auto& item : flow.items) {
             fields.u8((uint8_t) item.kind);
@@ -286,6 +288,8 @@ auto readBody(Reader& in, UnitResult& result) -> bool {
     for (auto& flow : result.flows) {
         string(flow.functionUsr);
         string(flow.path);
+        flow.branches = number();
+        flow.nesting = number();
         flow.items.resize(elements());
         if (!ok) {
             return false;

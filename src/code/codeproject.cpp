@@ -298,6 +298,7 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
             .beginLine = symbol.declarationLine,
             .endLine = symbol.declarationEndLine,
         };
+        node.defined = symbol.hasDefinition;
         if (symbol.hasDefinition) {
             auto definitionFile = fileOfPath.find(symbol.definitionPath);
             node.definition = SourceRange{
@@ -351,6 +352,14 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
                 site = file != fileOfPath.end() ? file->second : 0;
             }
             references.emplace(from->second, to->second, site, reference.kind);
+        }
+        for (const auto& flow : result.flows) {
+            auto function = symbolNodes.find(keyIn(unit, flow.functionUsr));
+            if (function != symbolNodes.end()) {
+                auto& node = graph.editNode(function->second);
+                node.branches = flow.branches;
+                node.nesting = flow.nesting;
+            }
         }
     }
     for (const auto& [from, to] : includes) {
@@ -630,6 +639,16 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
         model->treemapWithVendored = layoutTreemap(model->graph, model->sources, TreemapRules{.vendored = true});
     }
     stats.treemapMs = msSince(treemapStart);
+    auto historyStart = Clock::now();
+    if (options.layout) {
+        if (auto history = readFileHistory(churnDays)) {
+            model->history = std::move(*history);
+        } else {
+            model->historyError = history.error();
+            LOG_WARNING("Code", "CodeHistoryFailed", stats.variant).text(std::format("no git history for the treemap's churn: {}", history.error()));
+        }
+    }
+    stats.historyMs = msSince(historyStart);
     stats.rows = model->layout.rows;
     stats.edgesDrawnByDefault = (uint32_t) std::ranges::count_if(model->layout.edges, [](const LayoutEdge& edge) {
         return edge.drawnByDefault;

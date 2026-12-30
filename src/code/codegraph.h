@@ -77,6 +77,11 @@ struct Node {
     std::vector<std::string> paths;
     // Lines: a file's over its paths, a symbol's definition's, a target's over its files.
     uint32_t lines = 0;
+    // A symbol with a definition in the project, not only a declaration.
+    bool defined = false;
+    // A function's ifs, else ifs, switches and loops, and how deep they nest.
+    uint32_t branches = 0;
+    uint32_t nesting = 0;
     TargetKind targetKind = TargetKind::None;
     // A target whose sources are under external/: its files show, their symbols are not indexed.
     bool vendored = false;

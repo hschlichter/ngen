@@ -71,6 +71,8 @@ struct FlowItem {
     // A call made in a loop's or branch's head (its condition, a for's init and increment, a range-for's range): it decides the enclosing
     // item rather than being one of its steps.
     bool condition = false;
+    // A loop or branch a macro made: not one the function's own code has, so not counted. Known only during the walk, not cached.
+    bool fromMacro = false;
 };
 
 enum class AccessKind : uint8_t {
@@ -94,6 +96,9 @@ struct IndexedFlow {
     std::string functionUsr;
     // The project-relative path the definition is in.
     std::string path;
+    // Every if, else if, switch and loop written in it (a macro's are not), also those the items leave out for having no call in them, and how deep they nest.
+    uint32_t branches = 0;
+    uint32_t nesting = 0;
     std::vector<FlowItem> items;
     std::vector<MemberAccess> accesses;
 };

@@ -6,6 +6,7 @@
 #include "codeflow.h"
 #include "codegraph.h"
 #include "codelayout.h"
+#include "githistory.h"
 #include "sourcetext.h"
 #include "treemaplayout.h"
 
@@ -65,6 +66,7 @@ struct IndexStats {
     double mergeMs = 0.0;
     double layoutMs = 0.0;
     double treemapMs = 0.0;
+    double historyMs = 0.0;
     // The text kept for the treemap.
     uint64_t sourceBytes = 0;
     uint32_t rows = 0;
@@ -86,6 +88,9 @@ struct CodeModel {
     SourceTexts sources;
     TreemapLayout treemap;
     TreemapLayout treemapWithVendored;
+    // The commits that changed each file lately, and why there are none when git failed.
+    FileHistory history;
+    std::string historyError;
     FlowModel flow;
     IndexStats stats;
 };
@@ -94,6 +99,9 @@ struct CodeModel {
 inline auto treemapOf(const CodeModel& model, bool vendored) -> const TreemapLayout& {
     return vendored ? model.treemapWithVendored : model.treemap;
 }
+
+// The days the history goes back.
+inline constexpr uint32_t churnDays = 90;
 
 struct IndexOptions {
     std::string platform;
