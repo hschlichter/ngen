@@ -17,6 +17,9 @@ The `slot` field gives the first binding or zero if none exists. The `materials`
 The `render` record shows `exposure` in stops, `exposureSource` (`cvar`) and `tonemap` (`neutral` or `none`).
 Render Debug shows the grey response for the current settings. Use `cvar.set` or the console commands `cvar render.exposure 1` and `cvar render.tonemap neutral`.
 
+The Form column in Render Debug and `render.textures[].form` distinguish `colour`, `raw`, `raw-normal`, `sky`, `specular` and `generated`.
+The GPU format alone cannot distinguish the two raw forms.
+
 ## What is here
 
 | What | Files | Serves |

@@ -46,7 +46,7 @@ auto writeRenderDebugJson(FILE* f, const RenderDebugSnapshot& s, const std::func
     for (size_t i = 0; i < s.textures.size(); i++) {
         const auto& t = s.textures[i];
         auto firstSlot = t.bindings.empty() ? 0u : t.bindings.front().slot;
-        std::fprintf(f, "    {\"texture\": %u, \"slot\": %u, \"materials\": %zu, \"width\": %u, \"height\": %u, \"mips\": %u, \"format\": \"%s\", \"bytes\": %llu, \"bindings\": [", t.textureIndex, firstSlot, t.materials.size(), t.width, t.height, t.mipLevels, toString(t.format), (unsigned long long) t.bytes);
+        std::fprintf(f, "    {\"texture\": %u, \"slot\": %u, \"materials\": %zu, \"width\": %u, \"height\": %u, \"mips\": %u, \"format\": \"%s\", \"form\": \"%s\", \"bytes\": %llu, \"bindings\": [", t.textureIndex, firstSlot, t.materials.size(), t.width, t.height, t.mipLevels, toString(t.format), t.form.c_str(), (unsigned long long) t.bytes);
         for (size_t j = 0; j < t.bindings.size(); j++) {
             const auto& binding = t.bindings[j];
             std::fprintf(f, "%s{\"slot\": %u, \"users\": %u, \"wrapS\": \"%s\", \"wrapT\": \"%s\"}", j == 0 ? "" : ", ", binding.slot, binding.users, binding.wrapS, binding.wrapT);

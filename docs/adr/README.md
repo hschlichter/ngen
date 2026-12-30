@@ -135,12 +135,13 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [118](0118_resolve_material_inputs_per_instance.md) | 2026-12-29 | Pack authored material inputs and resolve each instance in the view | Accepted |
 | [119](0119_pack_each_texture_form_as_an_independent_asset.md) | 2026-12-29 | Pack each texture form as an independent asset | Accepted |
 | [120](0120_bound_active_asset_transfers_across_clients.md) | 2026-12-30 | Bound active asset transfers across clients | Accepted |
+| [121](0121_deferred_metallic_shading_and_display.md) | 2026-12-30 | Shade metallic materials and apply PBR Neutral in the deferred lighting pass | Accepted |
 
 ## By area
 
 - **Build:** 11, 12, 13, 14, 15, 16, 17, 18, 32, 33, 40
 - **RHI:** 2, 19, 20, 21, 25, 64, 100
-- **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79, 118
+- **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79, 118, 121
 - **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88, 98, 101, 102, 103, 104, 105, 106, 118
 - **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 107, 108, 109, 110, 111, 112, 114, 115, 116, 117, 119, 120
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73, 113

@@ -11,6 +11,17 @@
 #include <optional>
 #include <vector>
 
+enum class TextureForm : uint8_t {
+    Generated,
+    Colour,
+    Raw,
+    RawNormal,
+    Sky,
+    Specular,
+};
+
+inline constexpr std::array textureFormNames = {"generated", "colour", "raw", "raw-normal", "sky", "specular"};
+
 enum class TextureFormat : uint8_t {
     Rgba8Unorm,
     Rgba8Srgb, // an image's colour
@@ -24,6 +35,7 @@ struct TextureDesc {
     uint32_t height = 0;
     uint32_t mipLevels = 1;
     TextureFormat format = TextureFormat::Rgba8Srgb;
+    TextureForm form = TextureForm::Generated;
     std::vector<std::byte> levels;
     std::optional<std::array<glm::vec3, 9>> irradiance;
 };

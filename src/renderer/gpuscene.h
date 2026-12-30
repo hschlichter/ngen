@@ -161,6 +161,7 @@ struct GpuTextureInfo {
     uint32_t mipLevels = 1;
     uint64_t bytes = 0; // all levels
     RhiFormat format = RhiFormat::Undefined;
+    TextureForm form = TextureForm::Generated;
     bool ready = false;
     std::map<TextureAddress, TextureBinding> bindings;
 };

@@ -540,6 +540,7 @@ auto GpuScene::addTexture(TextureHandle handle, std::shared_ptr<const TextureDes
         .mipLevels = mipLevels,
         .bytes = texture->levels.size(),
         .format = format,
+        .form = texture->form,
     };
     textureData[handle.index] = std::move(texture);
     levelsLeft[handle.index] = mipLevels;

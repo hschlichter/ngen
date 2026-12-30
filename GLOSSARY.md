@@ -442,6 +442,7 @@ sense of a map; that is a scene.
   extensions' data. One slot with back-pressure.
 - **`RenderWorld`** — the renderer's scene input: instance slots, LOD groups, lights, environment.
 - **Reversed-Z** — camera depth `near / distance`, 1 at the near plane and 0 at infinity; no far plane.
+- **Texture form** — the purpose of a texture and its mip filter. A raw scalar map and a raw normal map use different filters but the same GPU format.
 - **Texture reference** — a material input that names an image, its channel, UV source, transform, wrap modes, scale and bias.
 - **Tangent frame** — A tangent frame maps a normal from texture coordinates to world space. The surface normal and the U and V directions define the frame.
 - **Texture slot** — an index for an image and its S and T wrap modes in the array of 1024 combined image samplers.

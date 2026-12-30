@@ -182,12 +182,13 @@ auto drawSceneTab(const RenderDebugSnapshot& s, const PrimPathOf& primPath, Rend
     }
 
     ImGui::TextUnformatted("Textures");
-    if (ImGui::BeginTable("##textures", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp, ImVec2(0, 180.0f))) {
+    if (ImGui::BeginTable("##textures", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp, ImVec2(0, 180.0f))) {
         ImGui::TableSetupColumn("Texture", ImGuiTableColumnFlags_WidthFixed, 70.0f);
         ImGui::TableSetupColumn("Size");
         ImGui::TableSetupColumn("Format");
         ImGui::TableSetupColumn("Mips");
         ImGui::TableSetupColumn("Bytes");
+        ImGui::TableSetupColumn("Form");
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
         for (const auto& t : s.textures) {
@@ -210,6 +211,8 @@ auto drawSceneTab(const RenderDebugSnapshot& s, const PrimPathOf& primPath, Rend
             ImGui::Text("%u", t.mipLevels);
             ImGui::TableSetColumnIndex(4);
             ImGui::TextUnformatted(formatBytes(t.bytes, buf, sizeof(buf)));
+            ImGui::TableSetColumnIndex(5);
+            ImGui::TextUnformatted(t.form.c_str());
         }
         ImGui::EndTable();
     }

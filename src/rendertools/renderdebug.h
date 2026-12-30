@@ -38,6 +38,7 @@ struct RenderDebugTexture {
     uint32_t height = 0;
     uint32_t mipLevels = 1;
     RhiFormat format = RhiFormat::Undefined;
+    std::string form;
     uint64_t bytes = 0;
 };
 

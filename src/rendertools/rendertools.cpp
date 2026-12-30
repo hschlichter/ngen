@@ -343,6 +343,7 @@ auto RenderTools::buildRenderDebugSnapshot(const Renderer& renderer) const -> Re
             .height = info.height,
             .mipLevels = info.mipLevels,
             .format = info.format,
+            .form = textureFormNames[static_cast<size_t>(info.form)],
             .bytes = info.bytes,
         });
         for (const auto& [address, binding] : info.bindings) {

@@ -33,10 +33,9 @@ The first plan (v1) was the same split with less detail; v2 is the one that land
 - Sources: [basic_lighting_pass_plan.md](../basic_lighting_pass_plan.md), [basic_lighting_pass_plan_v2.md](../basic_lighting_pass_plan_v2.md),
   [plan_geometry_pass_cost.md](../plan_geometry_pass_cost.md), [plan_compute_aa_pass.md](../plan_compute_aa_pass.md).
 - Code:
-  - `src/renderer/passes/geometrypass.cpp:33`: colour formats `{R8G8B8A8_UNORM, normalTargetFormat, R32_UINT}`; `:24-26` choose a 16-bit float
-    normal target, falling back to 32-bit with a warning.
-  - `src/renderer/passes/lightingpass.cpp:106-109`: the lighting pass writes a scene-colour target.
+  - `src/renderer/passes/geometrypass.cpp` writes albedo, normal, instance ID and material values.
+    [ADR 121](0121_deferred_metallic_shading_and_display.md) describes the fourth attachment and the display transform.
   - `src/renderer/passes/aapass.cpp:33-39`: anti-aliasing is a compute pass (FXAA) after lighting.
 - Differs from plan:
-  - v2 wrote the lit result to the swapchain; it now goes to a float scene-colour target, then compute FXAA, then a blit.
+  - v2 wrote the lit result to the swapchain; it now goes to a scene-colour target, then compute FXAA, then a blit.
   - Normals moved from 32-bit to 16-bit float, and an `R32_UINT` instance-id target was added.

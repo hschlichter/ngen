@@ -9,6 +9,9 @@ The plain types the renderer and ngen-view share for what is drawn. No USD, no r
 The view passes the UV transform and the independent colour and opacity scales and biases to the renderer in `MaterialDesc`.
 The same descriptor carries roughness, metallic, occlusion and index of refraction (IOR).
 The scalar maps select individual channels. The normal map uses RGB.
+The view sets `TextureDesc::form` from the asset ID and packed format. It uses `generated` for textures that have no source file.
+The renderer keeps this value after it releases the upload data.
+
 `MaterialDesc::bindings()` lists the texture handles and wrap modes for scene retention and GPU slot allocation.
 The renderer converts IOR to dielectric reflectance at normal incidence (F0).
 These values belong to the material instance. Two instances can use the same texture handle with different sampling parameters.

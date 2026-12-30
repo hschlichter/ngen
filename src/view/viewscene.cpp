@@ -35,7 +35,7 @@ auto toVertex(const PackVertex& vertex) -> Vertex {
 }
 
 // A packed texture as the renderer takes it; null when the bytes aren't one.
-auto textureDesc(std::span<const std::byte> bytes) -> std::shared_ptr<const TextureDesc> {
+auto textureDesc(std::string_view assetId, std::span<const std::byte> bytes) -> std::shared_ptr<const TextureDesc> {
     PROFILE_ZONE_DETAIL("ReadTextureDesc", Assets);
     auto texture = readPackedTexture(bytes);
     if (!texture) {
@@ -47,8 +47,12 @@ auto textureDesc(std::span<const std::byte> bytes) -> std::shared_ptr<const Text
     desc->mipLevels = texture->mipLevels;
     if (texture->format == PackedTextureFormat::Rgb9e5) {
         desc->format = TextureFormat::Rgb9e5;
+        desc->form = assetId.ends_with("#specular") ? TextureForm::Specular : TextureForm::Sky;
     } else if (texture->format == PackedTextureFormat::Rgba8Unorm) {
         desc->format = TextureFormat::Rgba8Unorm;
+        desc->form = assetId.ends_with("#raw-normal") ? TextureForm::RawNormal : TextureForm::Raw;
+    } else {
+        desc->form = TextureForm::Colour;
     }
     desc->levels.assign(texture->levels.begin(), texture->levels.end());
     if (texture->irradiance) {
@@ -744,7 +748,7 @@ auto ViewScene::receive(const std::string& assetId) -> void {
         } else {
             failedAssets.insert(assetId);
         }
-    } else if (auto desc = textureDesc(asset->bytes)) {
+    } else if (auto desc = textureDesc(assetId, asset->bytes)) {
         texturePacks[assetId] = std::move(desc);
         if (!unchanged) {
             textureLibrary.forget(assetId);

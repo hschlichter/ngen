@@ -1,6 +1,6 @@
 # PBR shading and tone mapping: UsdPreviewSurface's metallic workflow, normal maps, specular from the sun and the sky
 
-**Status. In progress.** Decisions 1–6 locked 2026-11-22, each as recommended. Follows [plan_preview_surface.md](plan_preview_surface.md), which packs every input this plan shades.
+**Status. Landed.** Decisions 1–6 locked 2026-11-22, each as recommended. Follows [plan_preview_surface.md](plan_preview_surface.md), which packs every input this plan shades.
 
 ## Current state
 
@@ -45,6 +45,15 @@ The roughness and metallic maps still use the default scalar values.
 
 ### Integration checks
 
+**Final checks.** The Frame Graph window showed the RGBA8 UNORM material target and its preview.
+At zero stops with tone mapping and GGX off, the 2560 × 1440 `three_cubes` PNG matched the build from `323de3e` byte for byte.
+Both files had SHA-256 `e132d3783d6e79518d45d50e965efc8f6f7edd079b359b6b2bb1143a8aa6e790`.
+
+The picking and dome tests check both depth paths after a GPU capture. The roughness view gave the same value at −4 and +4 stops.
+The map test failed when it expected two raw normal textures instead of one.
+
+The final CLI run passed 42 tests with one known timeout in `broken_outside_reference`. All 263 checks passed across nine editor tests.
+
 **Sponza.** The default camera was at (51.55966, −52.16271, 34.38586), yaw −135°, pitch −20°.
 GGX, normal maps and Neutral were on at zero stops. The 2560 × 1440 headless run took 19.58 seconds with a warm cache.
 The GPU pools grew during loading. Vulkan validation reported no errors.
@@ -52,6 +61,8 @@ The GPU pools grew during loading. Vulkan validation reported no errors.
 The renderer drew 407 instances with 25 sRGB and 71 UNORM textures at 4096 × 4096, plus three single pixels.
 The PNG SHA-256 was `6d4309e12aefda1e77f38a5d732a705aed56e30eeb92f66640a52d52f6bbf201`.
 The default camera shows the exterior.
+
+The final `render` record showed 25 colour, 48 raw, 23 raw normal and three generated textures. The screenshot matched the baseline byte for byte.
 
 For `arch_stone_wall_01_usd`, the material record showed sRGB base colour, raw roughness and metallic, and a raw normal map.
 The last roughness mip was 178. On the wall card, the full albedo and instance captures matched byte for byte with normal maps off and on.
@@ -346,8 +357,8 @@ A screenshot alone cannot pass a numeric check.
 |---|---|---|
 | Direct light | `material_pbr_spheres` | Material channels, F0, centre and off-centre highlights, no diffuse light on a metal |
 | Maps | `material_pbr_unsupported`, `material_base_colour` | Normal decode, roughness, raw and sRGB formats, explicit status of emission |
-| Channel selection | `material_pbr_channels` | Distinct RGB channels from one image, scale and bias, and one shared raw slot |
-| Normal mapping | `material_pbr_normals` | Neutral, tilted, mirrored, and degenerate UV cases with normal maps on and off |
+| Channel selection | `material_pbr_maps` | Distinct RGB channels from one image, scale and bias, and one shared raw slot |
+| Normal mapping | `material_pbr_maps` | Neutral, tilted, mirrored, and degenerate UV cases with normal maps on and off |
 | Asset failure | `material_failures` | Missing normal map, authored fallback, exact warning count, and no effect on a neighbouring material |
 | Sky | `lighting_pbr_dome` | White reference, rotated bright patch, roughness levels, indirect occlusion, and no dome |
 | Display | `lighting_pbr_exposure` | Zero and one stop, Neutral curve samples, and unchanged diagnostic colours |
@@ -417,6 +428,5 @@ with the integration results.
 - **Automatic exposure** (decision 6, B). Trigger: a scene that goes between interior and exterior light.
 - **MikkTSpace tangents** (decision 2, B). Trigger: a baked normal map that shows seams with the derived frame.
 - **The specular workflow.** Trigger: a scene that authors `useSpecularWorkflow = 1`.
-- **Emissive.** The content trigger is met. Keep the input visible as `packed` until its lighting path lands.
 - **Clearcoat.** Trigger: a scene that authors a non-zero `clearcoat`.
 - **Specular occlusion from the depth** (screen-space). Trigger: interiors whose corners shine with sky light.

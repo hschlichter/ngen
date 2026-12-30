@@ -169,6 +169,32 @@
                 "texels[0].value": {"approx": {"value": [1,1,1,1], "tolerance": 0.004}}
             }
         },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "roughness", "render.exposure": -4}}},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.737,0.737,0.737,1], "tolerance": 0.005}}
+            }
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "roughness", "render.exposure": 4}}},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.737,0.737,0.737,1], "tolerance": 0.005}}
+            }
+        },
         {"call": "cvar.set", "params": {"values": {"render.view.mode":"exposure","render.exposure":0}}},
         {
             "call": "capture.request",
