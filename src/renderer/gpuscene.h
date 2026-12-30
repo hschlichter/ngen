@@ -38,6 +38,7 @@ struct GpuInstance {
     uint32_t meshletCount = 0;
     bool doubleSided = false; // drawn with the cull-none pipeline
     bool cutout = false;      // its material is cutout: drawn by the cutout pipelines
+    bool decal = false;       // its material is a decal: drawn by the decal pass alone
     uint32_t lodLevel = 0;    // the drawn level + 1 of the LOD root above it, 0 under none (RenderMeshInstance::lodLevel)
     uint32_t lodDepth = 0;    // RenderMeshInstance::lodDepth, for the LOD level view
     uint32_t lodGroup = 0;    // its LOD group + 1, 0 for none: drawn while the group picks lodLevel - 1
@@ -46,10 +47,11 @@ struct GpuInstance {
     bool alive = false;       // a dead slot is never drawn
 };
 
-// Flags in GpuInstanceRecord::flags (bits 0 and 4 are free).
+// Flags in GpuInstanceRecord::flags (bit 0 is free).
 inline constexpr uint32_t gpuInstanceDoubleSided = 1u << 1; // cull-none pipeline bucket
 inline constexpr uint32_t gpuInstanceBoundsValid = 1u << 2; // otherwise never culled
 inline constexpr uint32_t gpuInstanceCutout = 1u << 3;      // cutout pipeline bucket
+inline constexpr uint32_t gpuInstanceDecal = 1u << 4;       // decal pipeline bucket
 
 // One entry of the GPU instance buffer (std430, stride 128), read by the task and mesh shaders
 // and by the culling passes. material indexes the material table, mesh the mesh table;
@@ -300,6 +302,7 @@ public:
     auto materialsUsingTexture(uint32_t textureIndex) const -> std::vector<uint32_t>;
     auto texturedMaterialCount() const -> uint32_t; // base colour from a texture bigger than 1x1
     auto cutoutMaterialCount() const -> uint32_t;
+    auto decalMaterialCount() const -> uint32_t;
 
     // The instance buffer: a record per instance slot. updateInstances marks the changed slots for upload. growInstances, each frame, grows it
     // towards `count` slots (BufferGrowth): a grown buffer is a new one (instanceGeneration() changes) with the old records copied in.

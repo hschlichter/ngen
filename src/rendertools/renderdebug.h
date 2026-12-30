@@ -94,6 +94,8 @@ struct RenderDebugSnapshot {
     uint32_t materialsWithTexture = 0;
     uint32_t cutoutMaterials = 0; // drawn only where their opacity reaches the threshold
     uint32_t cutoutInstances = 0; // in the cutout buckets
+    uint32_t decalMaterials = 0;  // blended into the surface behind them
+    uint32_t decalInstances = 0;  // in the decal buckets
     std::vector<RenderDebugMesh> meshes;
     std::vector<RenderDebugTexture> textures;
     RenderDebugTextureInspect inspect;

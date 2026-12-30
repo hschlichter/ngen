@@ -25,20 +25,20 @@
 // its meshlet work items, every drawn instance's meshlets in order, in the slot's one work item buffer; the scan lays the draw lists out in it
 // and writes each draw list's draw (DrawListWork: the task workgroups for its items, 32 meshlets each, meshlet.task).
 //
-// Draw lists: view * 4 + bucket; view 0 is the camera, views 1..4 the shadow cascades, view 5 the camera's late phase; bucket bit 0
-// is double-sided, bit 1 cutout. Every draw list holds the instances whose mesh is in the pool and that its view sees, each drawing its
+// Draw lists: view * bucketCount + bucket; view 0 is the camera, views 1..4 the shadow cascades, view 5 the camera's late phase; bucket bit 0
+// is double-sided, bit 1 cutout, bit 2 decal (drawn by the decal pass for the camera, in no cascade). Every draw list holds the instances whose mesh is in the pool and that its view sees, each drawing its
 // submesh's meshlets: a prim draws one instance per submesh, in the camera and in the cascades alike, each culled by its submesh's box.
 //
 // LOD groups: an instance of a LOD group is drawn only when the group draws its level, or fades its level in (lodselect.comp ran
 // before); one whose mesh isn't in the pool marks its level in the group's residency mask, which the next frame's selection reads. While a
 // group fades, both its levels' instances draw in the cutout buckets, whose pipelines dither them (lodfade.glsl); the CPU counts every
-// LOD-group instance in its cutout bucket too (DrawLists::countInstance), so the draw lists hold them.
+// LOD-group instance in its cutout bucket too (DrawLists::countInstance), so the draw lists hold them. A decal stays in its own bucket.
 
 layout(local_size_x = 256) in;
 
 const uint maxViews = 6;
 const uint lateView = 5;
-const uint bucketCount = 4;
+const uint bucketCount = 6;
 const uint drawListCount = maxViews * bucketCount;
 const uint lateDrawList = lateView * bucketCount; // the first late draw list
 // Counter layout per workgroup and in the totals.
@@ -62,6 +62,7 @@ const uint bitEarly = 1u << 6;       // drawn in the first phase (visible last f
 const uint flagDoubleSided = 1u << 1;
 const uint flagBoundsValid = 1u << 2;
 const uint flagCutout = 1u << 3;
+const uint flagDecal = 1u << 4;
 // Meshlets per task workgroup (meshlet.task's local size), and the task workgroups a draw launches in x before it goes on in y.
 const uint meshletsPerTask = 32;
 const uint maxTaskGroupsX = 32768;
@@ -174,13 +175,14 @@ layout(std430, set = 0, binding = 7) buffer Totals {
 } totals;
 
 // Why each instance was culled, 4 bits per view: 0..5 the frustum plane that rejected it
-// (left, right, bottom, top, near, far), 0xC hidden by the depth pyramid (the camera), 0xD a LOD level its group doesn't draw, 0xE
+// (left, right, bottom, top, near, far), 0xB a decal in a cascade (it casts no shadow), 0xC hidden by the depth pyramid (the camera), 0xD a LOD level its group doesn't draw, 0xE
 // visible, 0xF not tested (culling off or no bounds).
 const uint planeVisible = 0xEu;
 const uint planeNotTested = 0xFu;
 const uint planeLevelNotDrawn = 0xDu; // a LOD-group level its group doesn't draw, in every view
 const uint deadMesh = 0xFFFFFFFFu;     // a dead slot's mesh (GpuScene): past the mesh table, never drawn
 const uint planeOccluded = 0xCu;
+const uint planeNoShadow = 0xBu; // a decal, in the cascades
 layout(std430, set = 0, binding = 8) buffer CullPlanes {
     uint codes[];
 } cullPlanes;
@@ -323,10 +325,12 @@ bool cameraView(uint view) {
     return view == 0u || view == lateView;
 }
 
-// The instance's bucket: double-sided, and cutout; every instance of a fading group draws in the cutout buckets.
+// The instance's bucket: double-sided, and cutout or decal; every other instance of a fading group draws in the cutout buckets.
 uint bucketOf(Instance inst, bool fading) {
     uint bucket = (inst.flags & flagDoubleSided) != 0 ? 1u : 0u;
-    if ((inst.flags & flagCutout) != 0 || fading) {
+    if ((inst.flags & flagDecal) != 0) {
+        bucket += 4u;
+    } else if ((inst.flags & flagCutout) != 0 || fading) {
         bucket += 2u;
     }
     return bucket;
@@ -414,7 +418,13 @@ void cull() {
         if (fading) {
             atomicAdd(sharedCounters[counterFading], 1u);
         }
+        // A decal is in no cascade: it casts no shadow.
+        bool decal = (inst.flags & flagDecal) != 0;
         for (uint v = 0; v < params.viewCount && !dropped; v++) {
+            if (decal && v != 0u) {
+                planes |= planeNoShadow << (4 * v);
+                continue;
+            }
             uint code = planeNotTested;
             if (params.cullEnabled != 0 && (inst.flags & flagBoundsValid) != 0) {
                 code = rejectingPlane(inst, v);

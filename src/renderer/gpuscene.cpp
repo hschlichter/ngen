@@ -712,6 +712,16 @@ auto GpuScene::cutoutMaterialCount() const -> uint32_t {
     return count;
 }
 
+auto GpuScene::decalMaterialCount() const -> uint32_t {
+    uint32_t count = 0;
+    for (const auto& [index, material] : materialEntries) {
+        if (material.decal) {
+            count++;
+        }
+    }
+    return count;
+}
+
 auto GpuScene::materialEntry(MaterialHandle handle) const -> uint32_t {
     auto it = entryOf.find(handle.index);
     if (it == entryOf.end()) {
@@ -721,7 +731,7 @@ auto GpuScene::materialEntry(MaterialHandle handle) const -> uint32_t {
 }
 
 // The table entry for a material from what is on the GPU now: a texture still uploading samples the white pending texture, and an
-// opacity texture still uploading draws the material opaque.
+// opacity texture still uploading draws a cutout opaque and a decal not at all.
 auto GpuScene::materialRecord(MaterialHandle handle) const -> GpuMaterial {
     auto it = materialEntries.find(handle.index);
     if (it == materialEntries.end()) {
@@ -772,6 +782,19 @@ auto GpuScene::materialRecord(MaterialHandle handle) const -> GpuMaterial {
     } else if (material.tangentNormal != glm::vec3(0.0f, 0.0f, 1.0f)) {
         record.hasNormal = 1;
         record.normalBias = glm::vec4(material.tangentNormal, 0.0f);
+    }
+    if (material.decal) {
+        // decal.frag reads sample * scale + bias: a constant opacity is the bias alone, 0 while one of the textures is uploading.
+        record.opacityInfo = material.opacityChannel & 3u;
+        auto slot = slotOf(material.opacityTexture, material.opacityAddress);
+        bool pending = record.baseColorTexture == pendingSlot || (slot && *slot == pendingSlot);
+        if (slot && !pending) {
+            record.opacityTexture = *slot;
+            return record;
+        }
+        record.opacityScale = 0.0f;
+        record.opacityBias = pending ? 0.0f : material.opacity;
+        return record;
     }
     if (!material.cutout()) {
         return record;
@@ -1417,6 +1440,9 @@ auto GpuScene::addInstanceUploadPasses(FrameGraph& fg, const ChunkedList<GpuInst
                     }
                     if (inst.cutout) {
                         flags |= gpuInstanceCutout;
+                    }
+                    if (inst.decal) {
+                        flags |= gpuInstanceDecal;
                     }
                     // Built here and written once: the staging buffer is CpuToGpu memory, not CPU-cached, so reading it back is slow.
                     GpuInstanceRecord record;

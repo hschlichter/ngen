@@ -812,6 +812,7 @@ private:
     struct ResolvedBinding {
         std::vector<MaterialHandle> materials;
         std::vector<bool> cutout;
+        std::vector<bool> decal;
         std::shared_ptr<const PrimAssets> uses;
     };
     std::unordered_map<std::string, std::shared_ptr<const ResolvedBinding>> resolvedBindings;

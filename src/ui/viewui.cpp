@@ -139,6 +139,7 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     int toneMap = (int) rendercvars::toneMap.get();
     bool specular = rendercvars::specular.get();
     bool normalMaps = rendercvars::normalMaps.get();
+    bool decals = rendercvars::decals.get();
     ViewMenuBarState menuState{
         .hasSelection = hasSelection,
         .requestDeselect = deselectRequested,
@@ -219,6 +220,7 @@ auto ViewUI::draw(const PrimPathOf& primPath,
             .toneMap = toneMap,
             .specular = specular,
             .normalMaps = normalMaps,
+            .decals = decals,
             .showBufferOverlay = bufferOverlay,
             .showShadowOverlay = shadowOverlay,
             .antiAliasing = antiAliasing,
@@ -245,6 +247,7 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     (void) rendercvars::toneMap.set((size_t) toneMap);
     rendercvars::specular.set(specular);
     rendercvars::normalMaps.set(normalMaps);
+    rendercvars::decals.set(decals);
     // An instance's prim path, looked up when a window names one: a table of every instance's prim costs milliseconds a frame in a large
     // scene.
     auto instancePath = [&](uint32_t instance) -> std::string {

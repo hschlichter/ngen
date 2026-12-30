@@ -104,7 +104,7 @@ auto drawSceneTab(const RenderDebugSnapshot& s, const PrimPathOf& primPath, Rend
     char buf[32];
     char buf2[32];
     ImGui::Text("%u instances (%u culled), %zu meshes, %llu triangles, %llu vertices, %s", s.instanceCount, s.culledInstances, s.meshes.size(), (unsigned long long) triangles, (unsigned long long) vertices, formatBytes(meshBytes, buf, sizeof(buf)));
-    ImGui::Text("%u materials, %u with a texture, %u cutout (%u instances), %zu textures, %s", s.materialCount, s.materialsWithTexture, s.cutoutMaterials, s.cutoutInstances, s.textures.size(), formatBytes(textureBytes, buf2, sizeof(buf2)));
+    ImGui::Text("%u materials, %u with a texture, %u cutout (%u instances), %u decal (%u instances), %zu textures, %s", s.materialCount, s.materialsWithTexture, s.cutoutMaterials, s.cutoutInstances, s.decalMaterials, s.decalInstances, s.textures.size(), formatBytes(textureBytes, buf2, sizeof(buf2)));
     ImGui::Text("Lighting: %s (the Lights window has every light)", s.lightingMode.c_str());
     if (s.hasSun) {
         ImGui::Text("%u direct lights; sun direction (%.2f %.2f %.2f) radiance (%.2f %.2f %.2f) shadow colour (%.2f %.2f %.2f); shadow map %ux%u", s.lightCount, s.sunDirection.x, s.sunDirection.y, s.sunDirection.z, s.sunRadiance.x, s.sunRadiance.y, s.sunRadiance.z, s.sunShadowColor.x, s.sunShadowColor.y, s.sunShadowColor.z, s.shadowMapExtent.width, s.shadowMapExtent.height);
@@ -415,6 +415,7 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
         uistyle::endProperties();
     }
 
+    ImGui::Checkbox("Decals", &view.decals);
     ImGui::Checkbox("GGX sunlight and normalized diffuse", &view.specular);
     ImGui::BeginDisabled(!view.specular);
     ImGui::Checkbox("Normal maps", &view.normalMaps);

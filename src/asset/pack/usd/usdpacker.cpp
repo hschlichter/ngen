@@ -968,7 +968,10 @@ auto packMaterial(const UsdPrim& prim, const std::string& fileId, MaterialPack& 
         material.inputs.push_back(packSurfaceInput(input, prim, fileId, layer));
     }
     auto opacity = material.input("opacity");
-    if (material.scalar("opacityThreshold", 0.0f) <= 0.0f && ((opacity && opacity->parameter("file")) || material.scalar("opacity", 1.0f) < 1.0f)) {
+    // In the "presence" mode the engine blends the surface into the one behind it (a decal).
+    auto mode = material.input("opacityMode");
+    bool presence = mode && mode->source.value.strings.size() == 1 && mode->source.value.strings.front() == "presence";
+    if (!presence && material.scalar("opacityThreshold", 0.0f) <= 0.0f && ((opacity && opacity->parameter("file")) || material.scalar("opacity", 1.0f) < 1.0f)) {
         warn(layer, prim.GetPath().GetString(), "The engine draws translucent materials as opaque.");
     }
     return true;

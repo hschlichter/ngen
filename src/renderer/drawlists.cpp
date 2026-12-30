@@ -45,10 +45,14 @@ auto DrawLists::bucketOf(const GpuInstance& instance) -> uint32_t {
     if (!instance.alive) {
         return noBucket;
     }
+    if (instance.decal) {
+        return decalBucket(instance.doubleSided);
+    }
     return bucket(instance.doubleSided, instance.cutout);
 }
 
-// An instance of a LOD group counts in its cutout bucket as well as its own: while its group fades, the cull pass draws it there.
+// An instance of a LOD group counts in its cutout bucket as well as its own: while its group fades, the cull pass draws it there. A decal
+// stays in its own bucket, where the fade scales its opacity.
 auto DrawLists::countInstance(const GpuInstance& instance, int delta) -> void {
     Counts counts;
     countInto(instance, delta, counts);
@@ -143,12 +147,21 @@ auto DrawLists::updateGroupBounds(const ChunkedList<GpuInstance>& instances, std
         "GroupBoundsRange");
 }
 
-auto DrawLists::commandsNeeded() const -> uint64_t {
-    uint64_t live = 0;
-    for (uint32_t b = 0; b < bucketCount; b++) {
-        live += buckets[b];
+auto DrawLists::instancesFor(uint32_t drawList) const -> uint64_t {
+    auto view = drawList / bucketCount;
+    bool cascade = view != 0 && view != lateView;
+    if (cascade && holdsDecals(drawList)) {
+        return 0;
     }
-    return live * viewCount;
+    return buckets[drawList % bucketCount];
+}
+
+auto DrawLists::commandsNeeded() const -> uint64_t {
+    uint64_t needed = 0;
+    for (uint32_t r = 0; r < drawListCount; r++) {
+        needed += instancesFor(r);
+    }
+    return needed;
 }
 
 auto DrawLists::ensureCapacity(uint32_t instanceCount, uint64_t commandCount, uint64_t frame) -> bool {
@@ -333,15 +346,12 @@ auto DrawLists::writeParams(uint32_t frameContext, uint32_t instanceCount, const
     params.cullEnabled = cullEnabled ? 1 : 0;
     params.commandCapacity = (uint32_t) commandCapacity;
     params.groupCount = groupCountFor(instanceCount);
-    // The draw lists one after another, each as large as the instances of its bucket: every view sees an instance in the same bucket. While
+    // The draw lists one after another, each as large as the instances of its bucket: every view sees an instance in the same bucket, but a cascade no decals. While
     // the commands wait for a growth, each draw list is cut to its share of the capacity; the cull drops (and counts) what doesn't fit.
-    uint64_t wanted = 0;
-    for (uint32_t r = 0; r < drawListCount; r++) {
-        wanted += buckets[r % bucketCount];
-    }
+    uint64_t wanted = commandsNeeded();
     uint32_t next = 0;
     for (uint32_t r = 0; r < drawListCount; r++) {
-        auto size = (uint32_t) buckets[r % bucketCount];
+        auto size = (uint32_t) instancesFor(r);
         if (wanted > commandCapacity) {
             size = (uint32_t) ((uint64_t) size * commandCapacity / wanted);
         }
@@ -576,43 +586,56 @@ auto DrawLists::draw(RhiCommandBuffer* cmd, RhiBuffer* drawListWork, uint32_t dr
 }
 
 auto DrawLists::drawName(uint32_t drawList) -> const char* {
-    // Every view's four draw lists are consecutive, in this order (drawListName).
-    static constexpr std::array<const char*, 4> names = {
+    // Every view's draw lists are consecutive, in this order (drawListName).
+    static constexpr std::array<const char*, bucketCount> names = {
         "Opaque",
         "Opaque two-sided",
         "Cutout",
         "Cutout two-sided",
+        "Decal",
+        "Decal two-sided",
     };
     return names[drawList % names.size()];
 }
 
 auto DrawLists::drawListName(uint32_t drawList) -> const char* {
-    static constexpr std::array<const char*, 24> names = {
+    static constexpr std::array<const char*, drawListCount> names = {
         "camera.single",
         "camera.double",
         "camera.single.cutout",
         "camera.double.cutout",
+        "camera.single.decal",
+        "camera.double.decal",
         "cascade0.single",
         "cascade0.double",
         "cascade0.single.cutout",
         "cascade0.double.cutout",
+        "cascade0.single.decal",
+        "cascade0.double.decal",
         "cascade1.single",
         "cascade1.double",
         "cascade1.single.cutout",
         "cascade1.double.cutout",
+        "cascade1.single.decal",
+        "cascade1.double.decal",
         "cascade2.single",
         "cascade2.double",
         "cascade2.single.cutout",
         "cascade2.double.cutout",
+        "cascade2.single.decal",
+        "cascade2.double.decal",
         "cascade3.single",
         "cascade3.double",
         "cascade3.single.cutout",
         "cascade3.double.cutout",
+        "cascade3.single.decal",
+        "cascade3.double.decal",
         "camera.late.single",
         "camera.late.double",
         "camera.late.single.cutout",
         "camera.late.double.cutout",
+        "camera.late.single.decal",
+        "camera.late.double.decal",
     };
-    static_assert(names.size() == drawListCount);
     return drawList < names.size() ? names[drawList] : "drawlist.invalid";
 }

@@ -4,6 +4,7 @@
 #include "capture.h"
 #include "debugrenderer.h"
 #include "debugviewpass.h"
+#include "decalpass.h"
 #include "deletionqueue.h"
 #include "depthprepass.h"
 #include "depthpyramid.h"
@@ -195,6 +196,7 @@ private:
     ShadowPass shadowPass;
     DepthPrepass depthPrepass;
     GeometryPass geometryPass;
+    DecalPass decalPass;
     DebugViewPass debugViewPass;
     DirectLights directLights; // the frame's direct lights, read by the lighting pass
     LightingPass lightingPass;

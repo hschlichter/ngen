@@ -1,0 +1,276 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {"call": "cvar.set", "params": {"values": {"render.tonemap": "none", "render.exposure": 0}}},
+        {"call": "view.waitReady"},
+        {"record": "render", "expect": {"scene.decalMaterials": {"eq": 4}, "scene.decalInstances": {"eq": 7}, "scene.cutoutInstances": {"eq": 0}}},
+        {
+            "record": "culling",
+            "expect": {
+                "drawLists[drawList=camera.single].draws": {
+                    "eq": [
+                        2
+                    ]
+                },
+                "drawLists[drawList=camera.double].draws": {
+                    "eq": [
+                        1
+                    ]
+                },
+                "drawLists[drawList=camera.single.decal].draws": {
+                    "eq": [
+                        5
+                    ]
+                },
+                "drawLists[drawList=camera.double.decal].draws": {
+                    "eq": [
+                        2
+                    ]
+                },
+                "drawLists[drawList=cascade0.single.decal].draws": {
+                    "eq": []
+                },
+                "drawLists[drawList=cascade0.double.decal].draws": {
+                    "eq": []
+                },
+                "drawLists[drawList=cascade1.single.decal].draws": {
+                    "eq": []
+                },
+                "drawLists[drawList=cascade1.double.decal].draws": {
+                    "eq": []
+                },
+                "drawLists[drawList=cascade2.single.decal].draws": {
+                    "eq": []
+                },
+                "drawLists[drawList=cascade2.double.decal].draws": {
+                    "eq": []
+                },
+                "drawLists[drawList=cascade3.single.decal].draws": {
+                    "eq": []
+                },
+                "drawLists[drawList=cascade3.double.decal].draws": {
+                    "eq": []
+                }
+            }
+        },
+        {
+            "call": "view.material.get",
+            "params": {
+                "asset": "assets/tests/material_decal/scene.usda#/World/Looks/Decal25"
+            },
+            "expect": {
+                "inputs.opacityMode.value": {
+                    "eq": "presence"
+                },
+                "inputs.opacityMode.state": {
+                    "eq": "shaded"
+                },
+                "inputs.opacity.state": {
+                    "eq": "shaded"
+                }
+            }
+        },
+        {
+            "call": "view.material.get",
+            "params": {
+                "asset": "assets/tests/material_decal/scene.usda#/World/Looks/Transparent"
+            },
+            "expect": {
+                "inputs.opacityMode.value": {
+                    "eq": "transparent"
+                },
+                "inputs.opacityMode.state": {
+                    "eq": "packed"
+                },
+                "inputs.opacity.state": {
+                    "eq": "packed"
+                }
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 460, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.5, 0.5, 0.5, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 460, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.8, 0, 1, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 870, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.625, 0.375, 0.375, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 870, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.65, 0.25, 0.875, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 1280, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [1, 0, 0, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 1280, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.2, 1, 0.5, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 1610, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.6255, 0.3745, 0.3745, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 1610, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.6494, 0.251, 0.8745, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 1790, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.5, 0.5, 0.5, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 2100, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [1, 0, 0, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 2100, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.2, 1, 0.5, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 1996, "y": 1027, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.875, 0.125, 0.125, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 1996, "y": 1027, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.35, 0.75, 0.625, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 2303, "y": 1027, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.625, 0.375, 0.375, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 2303, "y": 1027, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.65, 0.25, 0.875, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.normal", "region": {"x": 1280, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.5, 0.5, 1, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 870, "y": 1027, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.6196, 0.6196, 0.6196, 1], "tolerance": 0.01}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1690, "y": 1027, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.01}}}
+        },
+        {"call": "view.pick", "params": {"x": 1280, "y": 412}, "expect": {"prim": {"eq": "/World/Wall"}}},
+        {"call": "view.pick", "params": {"x": 585, "y": 1067}, "expect": {"prim": {"eq": "/World/Wall"}}},
+        {"call": "view.pick", "params": {"x": 2100, "y": 412}, "expect": {"prim": {"eq": "/World/Transparent"}}},
+        {"call": "view.pick", "params": {"x": 20, "y": 20}, "expect": {"prim": {"eq": "/World/Wall"}}},
+        {"call": "view.waitReady"},
+        {"screenshot": "front"},
+        {"call": "cvar.set", "params": {"name": "render.prepass", "value": true}},
+        {"call": "view.waitReady"},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 460, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.5, 0.5, 0.5, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 460, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.8, 0, 1, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 870, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.625, 0.375, 0.375, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 870, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.65, 0.25, 0.875, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 1280, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [1, 0, 0, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 1280, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.2, 1, 0.5, 0.04], "tolerance": 0.005}}}
+        },
+        {"screenshot": "prepass"},
+        {"call": "cvar.reset", "params": {"name": "render.prepass"}},
+        {"call": "cvar.set", "params": {"name": "render.culling.occlusion", "value": false}},
+        {"call": "view.waitReady"},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 460, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.5, 0.5, 0.5, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 460, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.8, 0, 1, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 870, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.625, 0.375, 0.375, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 870, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.65, 0.25, 0.875, 0.04], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 1280, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [1, 0, 0, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 1280, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.2, 1, 0.5, 0.04], "tolerance": 0.005}}}
+        },
+        {"screenshot": "occlusion"},
+        {"call": "cvar.reset", "params": {"name": "render.culling.occlusion"}},
+        {"call": "cvar.set", "params": {"name": "render.decals", "value": false}},
+        {"call": "view.waitReady"},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 870, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.5, 0.5, 0.5, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 1280, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.5, 0.5, 0.5, 0], "tolerance": 0.005}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.material", "region": {"x": 1280, "y": 412, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.8, 0, 1, 0.04], "tolerance": 0.005}}}
+        },
+        {"screenshot": "without_decals"},
+        {"call": "cvar.reset", "params": {"name": "render.decals"}},
+        {"call": "cvar.reset", "params": {"name": "render.tonemap"}},
+        {"call": "cvar.reset", "params": {"name": "render.exposure"}}
+    ]
+}

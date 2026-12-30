@@ -193,6 +193,9 @@ editing one file of a scene repacks that file only.
   For a `UsdUVTexture`, the pack keeps the source output and effective channel separately. A scalar input connected to `outputs:rgb` uses red.
   The input diagnostic reports that conversion.
 
+  The packer warns about a translucent material the engine draws opaque: an opacity without a threshold, unless `opacityMode` is `presence`, which
+  the renderer blends as a decal (`src/renderer/README.md`, "Decals").
+
   The packer tracks visited input and output paths when it follows connections. A repeated path stops the search.
   The material pack keeps the diagnostic and the authored input value for a cycle or an unknown texture shader.
 

@@ -48,8 +48,8 @@ auto DepthPrepass::addPass(
     FgTextureHandle hzb,
     bool late,
     bool cullCamera) -> const DepthPrepassData& {
-    std::array<RhiPipeline*, DrawLists::bucketCount> bucketPipelines = {};
-    for (uint32_t bucket = 0; bucket < DrawLists::bucketCount; bucket++) {
+    std::array<RhiPipeline*, DrawLists::solidBucketCount> bucketPipelines = {};
+    for (uint32_t bucket = 0; bucket < DrawLists::solidBucketCount; bucket++) {
         bucketPipelines[bucket] = registry->get(pipelines[bucket]);
     }
 
@@ -87,7 +87,7 @@ auto DepthPrepass::addPass(
 
             // The camera draw lists the geometry pass draws, one indirect call per bucket, culling the same meshlets (it doesn't count them).
             auto* drawListWork = ctx.buffer(drawHandles.drawListWork);
-            for (uint32_t bucket = 0; bucket < DrawLists::bucketCount; bucket++) {
+            for (uint32_t bucket = 0; bucket < DrawLists::solidBucketCount; bucket++) {
                 bool cutout = bucket >= 2;
                 auto drawList = late ? DrawLists::cameraLateDrawList(bucket % 2 != 0, cutout) : DrawLists::cameraDrawList(bucket % 2 != 0, cutout);
                 // The GPU-written count decides how many commands draw; an empty draw list costs one call.

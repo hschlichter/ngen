@@ -140,12 +140,13 @@ locked; **Superseded by N** — replaced, kept as a record.
 | [123](0123_light_a_view_with_the_scenes_lights_only.md) | 2026-12-30 | Light a view with the scene's lights only; preview lighting is an explicit switch of the view (`render.lightingMode`) | Accepted |
 | [124](0124_take_light_strength_from_usdlux.md) | 2026-12-30 | Take a light's strength from UsdLux, `inputs:normalize` and size included, and report the lights the engine can't draw | Accepted |
 | [125](0125_sum_direct_lights_from_a_storage_buffer.md) | 2026-12-30 | Sum any number of direct lights from a growable storage buffer; the first shadowed sun by instance path has the cascades | Accepted |
+| [126](0126_blend_presence_surfaces_into_the_g_buffer.md) | 2026-12-30 | Blend presence-mode surfaces into the G-buffer as decals | Accepted |
 
 ## By area
 
 - **Build:** 11, 12, 13, 14, 15, 16, 17, 18, 32, 33, 40
 - **RHI:** 2, 19, 20, 21, 25, 64, 100
-- **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79, 118, 121, 123, 125
+- **Renderer:** 5, 7, 8, 22, 26, 27, 28, 29, 30, 41, 55, 56, 68, 78, 79, 118, 121, 123, 125, 126
 - **Scene, USD and world:** 1, 3, 4, 6, 9, 52, 53, 54, 58, 66, 88, 98, 101, 102, 103, 104, 105, 106, 118, 124
 - **Tools, RPC and assets:** 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 57, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 107, 108, 109, 110, 111, 112, 114, 115, 116, 117, 119, 120, 122
 - **Streaming, LOD and camera:** 49, 50, 51, 59, 60, 61, 65, 67, 69, 70, 71, 72, 73, 113

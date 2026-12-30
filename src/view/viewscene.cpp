@@ -1733,6 +1733,20 @@ auto usesSurfaceDefault(const MaterialPack& pack, const std::string& name) -> bo
     return !input || (input->output.empty() && input->source.value.numbers.empty() && input->source.value.strings.empty());
 }
 
+// Whether the engine draws the material as a decal. In UsdPreviewSurface's "presence" mode the opacity fades the whole surface, its
+// reflections too, so the surface can be mixed into the one behind it before lighting. "transparent", the default, keeps the reflections at
+// opacity 0, as glass does. A threshold above 0 cuts the surface out in either mode.
+auto isDecal(const MaterialPack& pack) -> bool {
+    auto mode = pack.input("opacityMode");
+    bool presence = mode && mode->source.value.strings.size() == 1 && mode->source.value.strings.front() == "presence";
+    return presence && pack.scalar("opacityThreshold", 0.0f) <= 0.0f;
+}
+
+// Whether the engine reads the material's opacity: a cutout tests it, a decal blends by it.
+auto usesOpacity(const MaterialPack& pack) -> bool {
+    return pack.scalar("opacityThreshold", 0.0f) > 0.0f || isDecal(pack);
+}
+
 auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input) -> const char* {
     if (!input.diagnostic.empty()) {
         return "unsupported";
@@ -1745,7 +1759,7 @@ auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input
                                         (name == "normal" && rendercvars::normalMaps.get()))) {
         return "shaded";
     }
-    if (name == "diffuseColor" || name == "opacityThreshold" || (name == "opacity" && pack.scalar("opacityThreshold", 0.0f) > 0.0f)) {
+    if (name == "diffuseColor" || name == "opacityThreshold" || (name == "opacity" && usesOpacity(pack)) || (name == "opacityMode" && isDecal(pack))) {
         return "shaded";
     }
     return "packed";
@@ -1882,7 +1896,7 @@ auto ViewScene::resolveMaterial(const std::string& key) -> const ResolvedMateria
         return id;
     };
     resolved.baseColorTexture = textureOf("diffuseColor");
-    if (resolved.pack->scalar("opacityThreshold", 0.0f) > 0.0f) {
+    if (usesOpacity(*resolved.pack)) {
         resolved.opacityTexture = textureOf("opacity");
     }
     for (auto name : surfaceInputs) {
@@ -1936,7 +1950,8 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
         desc.occlusion = material.scalar("occlusion", desc.occlusion);
         desc.ior = material.scalar("ior", desc.ior);
         desc.opacityThreshold = material.scalar("opacityThreshold", 0.0f);
-        if (desc.opacityThreshold > 0.0f) {
+        desc.decal = isDecal(material);
+        if (usesOpacity(material)) {
             desc.opacity = material.scalar("opacity", 1.0f);
             if (auto opacity = material.input("opacity")) {
                 const auto& channel = opacity->channel;

@@ -1,0 +1,425 @@
+#usda 1.0
+(
+    doc = """Decals: materials in UsdPreviewSurface's presence mode with no threshold. On a grey wall, four red metal squares in a row at opacity 0,
+    0.25, 1 and by a mask (its left half 0.5 scaled by 0.5, its right half 0), and a fifth at 0.25 in the transparent mode. The first shows nothing,
+    the second tints the wall, the third covers it, the fourth tints it on its left half alone; the fifth isn't a decal and draws solid (its
+    packer warns). Below, two red squares float a metre before the wall, lit from the left: the decal on the left casts no shadow, the solid one on
+    the right does. Right of them, two covering decals in LOD groups a quarter into a blend band: the level fading out shows at 0.75, the one
+    fading in at 0.25.
+
+    A correct run: the G-buffer under each decal holds the exact mix of the decal's and the wall's base colour, roughness, metalness and
+    occlusion, and the wall's normal and F0; a pick through a decal selects the wall; the same with the depth prepass, without occlusion
+    culling, and with render.decals off the wall alone."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Mesh "Wall" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-7.0, -4.0, 0), (7.0, -4.0, 0), (7.0, 4.0, 0), (-7.0, 4.0, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Grey>
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Zero" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-0.75, -0.75, 0), (0.75, -0.75, 0), (0.75, 0.75, 0), (-0.75, 0.75, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Decal0>
+        double3 xformOp:translate = (-4, 1.5, 0.01)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Quarter" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-0.75, -0.75, 0), (0.75, -0.75, 0), (0.75, 0.75, 0), (-0.75, 0.75, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Decal25>
+        double3 xformOp:translate = (-2, 1.5, 0.01)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Full" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-0.75, -0.75, 0), (0.75, -0.75, 0), (0.75, 0.75, 0), (-0.75, 0.75, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Decal100>
+        double3 xformOp:translate = (0, 1.5, 0.01)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Masked" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-0.75, -0.75, 0), (0.75, -0.75, 0), (0.75, 0.75, 0), (-0.75, 0.75, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        uniform bool doubleSided = 1
+        rel material:binding = </World/Looks/DecalMask>
+        double3 xformOp:translate = (2, 1.5, 0.01)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Transparent" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-0.75, -0.75, 0), (0.75, -0.75, 0), (0.75, 0.75, 0), (-0.75, 0.75, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Transparent>
+        double3 xformOp:translate = (4, 1.5, 0.01)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "FloatingDecal" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        uniform bool doubleSided = 1
+        rel material:binding = </World/Looks/Decal100>
+        double3 xformOp:translate = (-3, -1.5, 1)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "FloatingSolid" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        uniform bool doubleSided = 1
+        rel material:binding = </World/Looks/Solid>
+        double3 xformOp:translate = (1, -1.5, 1)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "FadingOut"
+    {
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 0
+            rel lod:heuristics = </World/FadingOut/Heuristic>
+
+            def Xform "lod0"
+            {
+            def Mesh "Shape" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 2, 3]
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "vertex"
+                )
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "vertex"
+                )
+                uniform token subdivisionScheme = "none"
+                rel material:binding = </World/Looks/Decal100>
+                double3 xformOp:translate = (3.5, -1.5, 0.01)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+            }
+
+            def Xform "lod1"
+            {
+            }
+        }
+
+        # The camera is at 8.5: a quarter into the band.
+        def LODDistanceHeuristic "Heuristic"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [7.5]
+            uniform float[] blendThresholds = [11.5]
+        }
+    }
+
+    def Xform "FadingIn"
+    {
+        def "lod" (
+            prepend apiSchemas = ["LODRootAPI"]
+        )
+        {
+            int lod:default:index = 1
+            rel lod:heuristics = </World/FadingIn/Heuristic>
+
+            def Xform "lod0"
+            {
+            }
+
+            def Xform "lod1"
+            {
+            def Mesh "Shape" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 2, 3]
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "vertex"
+                )
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "vertex"
+                )
+                uniform token subdivisionScheme = "none"
+                rel material:binding = </World/Looks/Decal100>
+                double3 xformOp:translate = (5, -1.5, 0.01)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+            }
+        }
+
+        # The camera is at 8.5: a quarter into the band.
+        def LODDistanceHeuristic "Heuristic"
+        {
+            float3 center = (0, 0, 0)
+            uniform token lod:domain = "imaging"
+            uniform float[] thresholds = [7.5]
+            uniform float[] blendThresholds = [11.5]
+        }
+    }
+
+    def DistantLight "Sun"
+    {
+        float inputs:intensity = 3
+        bool inputs:normalize = 1
+        float3 xformOp:rotateXYZ = (0, -45, 0)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+
+    def Scope "Looks"
+    {
+        def Material "Grey"
+        {
+            token outputs:surface.connect = </World/Looks/Grey/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.5, 0.5, 0.5)
+                float inputs:roughness = 0.8
+                token outputs:surface
+            }
+        }
+
+        def Material "Decal0"
+        {
+            token outputs:surface.connect = </World/Looks/Decal0/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (1, 0, 0)
+                float inputs:roughness = 0.2
+                float inputs:metallic = 1
+                float inputs:occlusion = 0.5
+                float inputs:opacity = 0
+                token inputs:opacityMode = "presence"
+                float inputs:opacityThreshold = 0
+                token outputs:surface
+            }
+        }
+
+        def Material "Decal25"
+        {
+            token outputs:surface.connect = </World/Looks/Decal25/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (1, 0, 0)
+                float inputs:roughness = 0.2
+                float inputs:metallic = 1
+                float inputs:occlusion = 0.5
+                float inputs:opacity = 0.25
+                token inputs:opacityMode = "presence"
+                float inputs:opacityThreshold = 0
+                token outputs:surface
+            }
+        }
+
+        def Material "Decal100"
+        {
+            token outputs:surface.connect = </World/Looks/Decal100/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (1, 0, 0)
+                float inputs:roughness = 0.2
+                float inputs:metallic = 1
+                float inputs:occlusion = 0.5
+                float inputs:opacity = 1
+                token inputs:opacityMode = "presence"
+                float inputs:opacityThreshold = 0
+                token outputs:surface
+            }
+        }
+
+        def Material "DecalMask"
+        {
+            token outputs:surface.connect = </World/Looks/DecalMask/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (1, 0, 0)
+                float inputs:roughness = 0.2
+                float inputs:metallic = 1
+                float inputs:occlusion = 0.5
+                float inputs:opacity.connect = </World/Looks/DecalMask/Mask.outputs:r>
+                token inputs:opacityMode = "presence"
+                float inputs:opacityThreshold = 0
+                token outputs:surface
+            }
+
+            def Shader "Mask"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/mask.png@
+                token inputs:sourceColorSpace = "raw"
+                token inputs:wrapS = "clamp"
+                token inputs:wrapT = "clamp"
+                float4 inputs:scale = (0.5, 0.5, 0.5, 0.5)
+                float2 inputs:st.connect = </World/Looks/DecalMask/StReader.outputs:result>
+                float outputs:r
+            }
+
+            def Shader "StReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+                float2 outputs:result
+            }
+        }
+
+        def Material "Transparent"
+        {
+            token outputs:surface.connect = </World/Looks/Transparent/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (1, 0, 0)
+                float inputs:roughness = 0.2
+                float inputs:metallic = 1
+                float inputs:occlusion = 0.5
+                float inputs:opacity = 0.25
+                token inputs:opacityMode = "transparent"
+                float inputs:opacityThreshold = 0
+                token outputs:surface
+            }
+        }
+
+        def Material "Solid"
+        {
+            token outputs:surface.connect = </World/Looks/Solid/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (1, 0, 0)
+                float inputs:roughness = 0.2
+                float inputs:metallic = 1
+                float inputs:occlusion = 0.5
+                float inputs:opacity = 1
+                float inputs:opacityThreshold = 0
+                token outputs:surface
+            }
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 0, 8.5)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

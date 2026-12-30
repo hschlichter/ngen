@@ -137,6 +137,9 @@ auto Renderer::init(RhiDevice* rhiDevice, AssetClient* shaders, RhiSwapchain* gi
     if (!depthPrepass.init(pipelineRegistry, depthFmt, geometryPass.descriptorSetLayout())) {
         return std::unexpected(1);
     }
+    if (!decalPass.init(pipelineRegistry, depthFmt, geometryPass.descriptorSetLayout())) {
+        return std::unexpected(1);
+    }
     if (!instanceCullPass.init(device, pipelineRegistry)) {
         return std::unexpected(1);
     }
@@ -494,6 +497,7 @@ auto Renderer::applySceneChanges(const SceneChanges& changes) -> void {
                             .meshletCount = inst.meshletCount,
                             .doubleSided = inst.doubleSided,
                             .cutout = inst.cutout,
+                            .decal = inst.decal,
                             .lodLevel = inst.lodLevel,
                             .lodDepth = inst.lodDepth,
                             .lodGroup = inst.lodGroup,
@@ -1054,7 +1058,8 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
     bool occlusionApart = occlusion && snapshot.cullCameraSeparate;
     bool prepass = snapshot.depthPrepass && !occlusionApart;
     bool occlusionInGeometry = occlusion && !prepass && !occlusionApart;
-    bool litReady = instanceCullPass.ready() && lodSelectPass.ready() && shadowPass.ready() && geometryPass.ready() && (!prepass || depthPrepass.ready()) && lightingPass.ready() &&
+    bool decals = snapshot.decals && drawLists.hasDecals();
+    bool litReady = instanceCullPass.ready() && lodSelectPass.ready() && shadowPass.ready() && geometryPass.ready() && (!prepass || depthPrepass.ready()) && (!decals || decalPass.ready()) && lightingPass.ready() &&
                     aaPass.ready();
     if (!litReady) {
         addClearPass(frameGraph, colorHandle, ext);
@@ -1187,6 +1192,10 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
             geometryResult = &geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, false, hzbHandle, occlusion, snapshot.normalMaps, GeometryPhase::Second, &firstPhase);
         } else {
             geometryResult = &geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, prepass, hzbHandle, occlusion, snapshot.normalMaps, GeometryPhase::Both, nullptr);
+        }
+        // The decals, blended into the whole camera's surfaces before anything reads them.
+        if (decals) {
+            geometryResult = &decalPass.addPass(frameGraph, *geometryResult, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, hzbHandle, occlusion);
         }
         const auto& geomData = *geometryResult;
 

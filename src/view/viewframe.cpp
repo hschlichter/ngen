@@ -481,6 +481,7 @@ auto ViewFrame::buildSnapshot() -> RenderSnapshot {
         .showShadowOverlay = rendercvars::shadowOverlay.get(),
         .antiAliasing = rendercvars::antiAliasing.get(),
         .depthPrepass = rendercvars::depthPrepass.get(),
+        .decals = rendercvars::decals.get(),
         .occlusion = rendercvars::cullingOcclusion.get(),
         .cullCameraSeparate = cameras.cull != cameras.view || cullState.frozenActive,
         .sampler = rendercvars::samplerSettings(),

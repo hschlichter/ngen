@@ -132,6 +132,7 @@ struct RenderMeshInstance {
     uint32_t meshletCount = 0;
     bool doubleSided = false;
     bool cutout = false;   // its material is cutout: drawn by the cutout pipelines
+    bool decal = false;    // its material is a decal: blended into the surface behind it by the decal pass, casting no shadow
     uint32_t lodLevel = 0; // the drawn level + 1 of the nearest LOD root above its prim, 0 under none; for the LOD level view
     uint32_t lodDepth = 0; // how many LOD roots its prim is under, 0 under none; the LOD level view's hue
     // Its LOD group + 1, 0 for none: drawn only while the group picks its level (lodLevel - 1).

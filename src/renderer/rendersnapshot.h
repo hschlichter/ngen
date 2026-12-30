@@ -48,6 +48,7 @@ struct RenderSnapshot {
     // A window's swapchain presents with vsync (view.vsync); one with no window has no display, and ignores it.
     bool vsync = false;
     bool depthPrepass = false; // off by default: costs more than it saves without heavy overdraw; with it on, occlusion's phases draw in it
+    bool decals = true;        // the decal pass (render.decals), when the scene has any
     // Two-phase occlusion culling of the camera's instances and meshlets against a depth pyramid (DepthPyramid): the geometry pass draws
     // the two phases, or the depth prepass when it is on. Skipped while culling is off.
     bool occlusion = true;

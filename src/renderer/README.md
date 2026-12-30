@@ -209,7 +209,8 @@ Tables:
     Until then, colour uses the fallback and the mask draws opaque. A sky image needs no material slot.
 - **Material table.** A `GpuMaterial` entry per `MaterialHandle`; freed entries are reused.
   - **Contents**: the base colour texture slot and, for a cutout material, the opacity: its texture slot (the base colour's when the opacity is that
-    texture's channel), the channel (`opacityInfo`), and the threshold.
+    texture's channel), the channel (`opacityInfo`), and the threshold. A decal's opacity is the texture's channel times the scale plus the bias; a
+    constant one is the bias alone.
   - **Sampling.** Each entry uses 176 bytes. The mesh shader passes the material index to the fragment shader.
     The fragment shader transforms the UV before sampling and uses that coordinate for the mip query.
 
@@ -218,11 +219,11 @@ Tables:
 
     The GPU Scene window shows these values in Materials. The capture schema for `gpuscene.materials` uses the same offsets as `material.glsl`.
   - **Rewritten when a texture it names takes its slot.** Until then it samples the white texture, and a cutout whose opacity texture is still
-    uploading draws opaque.
+    uploading draws opaque; a decal with a texture still uploading doesn't show.
 - **Instance buffer.** One `GpuInstanceRecord` (128 bytes, std430) per instance slot.
   - **Contents**: model matrix, material entry, mesh index, the submesh's meshlets (`meshletOffset` from the mesh's first, `meshletCount`) and
     `triangleCount`, world bounds (the submesh's box: `SubMesh::bounds`, from its triangles when the view loads the mesh), flags
-    (`doubleSided`, `boundsValid`, `cutout`), the drawn LOD level + 1 of the LOD root above it (0 under none), which the geometry pass
+    (`doubleSided`, `boundsValid`, `cutout`, `decal`), the drawn LOD level + 1 of the LOD root above it (0 under none), which the geometry pass
     writes to the normal target's alpha for the LOD level view (with its group's flags: "LOD groups", the LOD tag), its LOD group + 1
     (0 for none), its streaming root's slot + 1 (`streamRoot`, 0 under none) for the streaming view, and how many LOD roots it is under
     (`lodDepth`, 0 under none) for the LOD level view.
@@ -310,17 +311,18 @@ as the last change says; the bucket counts and triangles are summed per range an
 `DrawLists` defines the command layout and owns the per-frame-context culling buffers; `InstanceCullPass` runs `shaders/instancecull.comp` in six modes: cull,
 scan, layout and scatter for every view, occlusion for the camera's second phase ("Occlusion culling"), and clear for a new history buffer.
 
-![InstanceCull tests each workgroup's group box and then its slots and counts draws and meshlets per workgroup and draw list; InstanceCullScan turns the counts into workgroup offsets and draw list totals; InstanceCullLayout lays the draw lists out in the work items and writes each draw list's DrawListWork; InstanceCullScatter writes, in instance order, a DrawRecord per drawn instance and its meshlet work items; each of the 24 draw lists (view × 4 + bucket) is drawn with one drawMeshTasksIndirect](../../screenshots/renderer_culling_scan.svg)
+![InstanceCull tests each workgroup's group box and then its slots and counts draws and meshlets per workgroup and draw list; InstanceCullScan turns the counts into workgroup offsets and draw list totals; InstanceCullLayout lays the draw lists out in the work items and writes each draw list's DrawListWork; InstanceCullScatter writes, in instance order, a DrawRecord per drawn instance and its meshlet work items; each of the 36 draw lists (view × 6 + bucket) is drawn with one drawMeshTasksIndirect](../../screenshots/renderer_culling_scan.svg)
 
-- **Draw lists.** One draw list per (view, bucket), four buckets per view (`DrawLists::bucket`): single-sided (back-face culling), double-sided, and the
-  same two for cutout materials. View 0 is the camera, views 1..4 the shadow cascades, view 5 the camera's second phase of occlusion culling
+- **Draw lists.** One draw list per (view, bucket), six buckets per view (`DrawLists::bucket`, `decalBucket`): single-sided (back-face culling),
+  double-sided, the same two for cutout materials, and the same two for decals. The first four are the *solid* buckets, which write depth; the
+  decal ones are drawn by the decal pass alone, and hold nothing in the cascades. View 0 is the camera, views 1..4 the shadow cascades, view 5 the camera's second phase of occlusion culling
   (below). A prim's mesh draws as one instance per submesh, in every view: each draw list holds the visible instances with a mesh in the pool,
   each drawing its submesh's meshlets and culled by its submesh's box, so one submesh of a large mesh can be culled while another is drawn.
   (Cascades once drew a prim's whole mesh from its first instance; with one draw per draw list that saved nothing, and it needed the mesh's box.)
 - **Draw list sizes.** An instance's bucket follows from its flags and is the same in every view, so it can land in one draw list per view. The
   renderer keeps the live instances per bucket as slots change (`DrawLists::countInstance`, the shader's bucket rule on the CPU), and each frame
-  `writeParams` packs the draw lists one after another, each as large as its bucket's count (`CullParams::drawListOffsets`): the draw record buffer
-  holds the live instances once per view, not every instance in every draw list. The scatters never write past a draw list's end; a record they
+  `writeParams` packs the draw lists one after another, each as large as its bucket's count (`CullParams::drawListOffsets`; a cascade's decal lists
+  have no room, `DrawLists::instancesFor`): the draw record buffer holds the live instances once per view, not every instance in every draw list. The scatters never write past a draw list's end; a record they
   drop there is counted (`counterDrawListOverflow`, the `culling` record's `drawListOverflow`) and logged (`CullDrawListOverflow`, a warning, once
   per change): the CPU's bucket rule and the shader's disagree, and those draws are missing from the tools. It is 0 otherwise.
 - **Visibility.** Each instance's world bounds are tested against six normalized planes per view (`Frustum::fromViewProj`, computed on the CPU into the
@@ -502,7 +504,8 @@ frame graph orders in among them, as it orders every pass by what it reads and w
   lists) and pass the instance's coverage flat, and the fragment stages discard by a 4×4 ordered (Bayer) pattern in screen space
   (`lodfade.glsl`): the level fading in keeps the pattern's values below the share, the level drawn the rest, so every pixel is covered once.
   The depth prepass, the geometry pass and the shadow cascades dither alike. The CPU counts every LOD-group instance in its cutout bucket too
-  (`DrawLists::countInstance`), so the draw lists hold a fade of any group. Opaque instances not fading keep the opaque pipelines and their early
+  (`DrawLists::countInstance`), so the draw lists hold a fade of any group. A decal stays in its own bucket: `decal.frag` scales its opacity by the
+  fade's share instead. Opaque instances not fading keep the opaque pipelines and their early
   depth test. The pattern is fixed per pixel, so screenshots stay byte-identical; without temporal anti-aliasing it shows while a fade lasts.
 - **Residency** (`gpuscene.lodresidency`, a bit per level): the cull pass, which visits every alive slot, sets its level's bit when its mesh
   isn't in the pool (its mesh table entry is empty: not copied yet, or waiting for room); the next frame's pick reads and clears it.
@@ -516,7 +519,7 @@ frame graph orders in among them, as it orders every pass by what it reads and w
 
 ## Cutout materials
 
-A material with `opacityThreshold > 0` (`MaterialDesc::cutout`) draws only where its opacity reaches the threshold; there is no blending. Its
+A material with `opacityThreshold > 0` (`MaterialDesc::cutout`) draws only where its opacity reaches the threshold; there is no blending ("Decals" has it). Its
 instances go to the cutout buckets, whose pipelines `discard` below the threshold (`shaders/cutout.glsl`, `cutAway`): the geometry pass through
 `gbuffercutout.frag`, the depth prepass and the shadow pass through `cutout.frag` with `depthcutout.mesh` and `shadowcutout.mesh`, which also pull
 the texture coordinate from the vertex pool. The opaque buckets keep shaders without `discard`,
@@ -528,9 +531,28 @@ so early depth testing holds for everything else. The debug views discard in `de
 - **Shadows** are cut as the camera's view is: a prim with any cutout submesh casts per submesh.
 - **Picking** reads `gbuffer.instance`, so it goes through what is cut away.
 
+## Decals
+
+A material in UsdPreviewSurface's `presence` opacity mode with no threshold (`MaterialDesc::decal`) is a decal: a mesh that lies on a surface and is
+blended into it, such as dirt on a wall. In that mode the opacity fades the whole surface, its reflections too, so the mix can happen in the G-buffer,
+before lighting: `DecalPass` draws after the last geometry pass, and the lighting pass shades each pixel once and doesn't know of decals. The default
+mode, `transparent`, keeps the reflections of a surface at opacity 0, as glass does; it can't be mixed this way and still draws opaque.
+
+- **What is mixed.** `decal.frag` writes the base colour, roughness, metalness and occlusion with the opacity as alpha, and the pipeline's blend mixes
+  them into `gbuffer.albedo` and `gbuffer.material`. The surface behind keeps its normal, its F0 and its mip level (the targets' alphas), its instance and
+  its depth.
+- **Behind it there must be a solid surface.** The pass tests depth (at the surface's or in front of it) and writes none. A decal against the sky shows
+  nothing, and two decals on top of each other blend in draw order. One exactly level with its surface but of another mesh can z-fight; the pass has no
+  depth bias.
+- **No shadow.** Decals are in no cascade; the cull code there is `B`.
+- **Picking** gets the surface, as the pass doesn't write `gbuffer.instance`. The debug views don't draw decals either.
+- **LOD groups.** In a fade a decal's opacity is scaled by its level's share of the fade, without dither.
+- **Cost.** The pass is in the frame only while the scene has a decal and `render.decals` is on (also in Render Debug). Its meshlets count as the
+  camera's. In Sponza at 2560×1440 on an AMD Radeon 890M it takes 0.5 to 0.7 ms.
+
 ## Passes
 
-![Every pass of a lit frame in the order the frame graph ran them, from the uploads through LOD-group selection and the first culling phase, the shadow and first geometry pass, occlusion's second phase (pyramid build, the late culling passes, the late geometry pass), then readback, lighting, AA, the debug view and the blit to the overlays and present, against the buffers and textures each writes and reads](../../screenshots/renderer_frame_passes.svg)
+![Every pass of a lit frame in the order the frame graph ran them, from the uploads through LOD-group selection and the first culling phase, the shadow and first geometry pass, occlusion's second phase (pyramid build, the late culling passes, the late geometry pass), then the decals, readback, lighting, AA, the debug view and the blit to the overlays and present, against the buffers and textures each writes and reads](../../screenshots/renderer_frame_passes.svg)
 
 | Pass | What it does |
 |---|---|
@@ -543,6 +565,7 @@ so early depth testing holds for everything else. The debug views discard in `de
 | `ShadowPass` | Depth-only into the cascade atlas: per cascade, the tile's viewport and scissor, the cascade matrix in the push constants, one `drawMeshTasksIndirect` per bucket (the cascade's draw list), meshlets frustum-culled in the task shader and counted. Position pool only, except the cutout buckets. Without a light that casts shadows it isn't there: `ShadowEmpty` clears a 1×1 map to lit in its place. |
 | `DepthPrepass` | Optional depth-only pass over the camera draw lists (`render.prepass`) so the geometry pass can use an Equal depth test and shade each pixel once. With occlusion it draws the first phase and `DepthPrepassLate` the second. While the culling camera isn't the rendered one, `DepthPrepassCull` and `DepthPrepassCullLate` draw both phases from the culling camera into `depth.cull`, for occlusion only. `depth.mesh` mirrors `gbuffer.mesh`'s position expression with `invariant gl_Position`. |
 | `GeometryPass` | G-buffer: albedo (RGBA8, alpha carries the sampled mip level for the mip view), normals (RGBA16F), material (RGBA8), the instance id (`gbuffer.instance`, R32_UINT: instance index + 1, 0 where nothing is drawn), depth. Eight pipelines: opaque or cutout, cull back or none, Greater-with-write or Equal-without after the prepass. With occlusion and no prepass (the default), `GeometryPass` draws the first phase and `GeometryPassLate` the second onto the same targets, its meshlets tested against the pyramid. |
+| `DecalPass` | Only while the scene has decals and `render.decals` is on: blends their base colour, roughness, metalness and occlusion into the albedo and material targets, against the finished depth ("Decals"). Two pipelines, cull back or none; both occlusion phases' decal lists, the meshlets tested against the pyramid. |
 | `DebugViewPass`, `DebugViewResolve` | Only while a debug view is on (`DebugView`): the camera draw lists drawn again through `meshlet.task`, `debugview.mesh` and `debugview.frag` into an RGBA32F value target (`debugview.value`), then coloured by `debugview.comp` into `debugview.color`, which the blit takes instead of the AA result. The streaming view writes each draw's streaming root slot and colours it by that root's state (`StreamingRootState`), from `RenderSnapshot::streamingStates`, which the CPU writes into a mapped buffer per frame context (`debugview.streaming.slot<n>`, 64 Ki roots), at half strength over the lit image (`sceneColor`, before AA; read only in that view, so the others still let the lighting pass be culled). The `meshlet` view colours each meshlet; `meshletcull` colours each by the test that culls it, into a depth buffer of its own (`debugview.depth`), then the x-ray of what depth hides. |
 | `CullReadback` (`DrawLists`) | Copies the culling totals, and when asked the visibility bits and draw records, into the slot's readback buffers ("Culling and draw lists", Readback). |
 | `LightingPass` | Fullscreen deferred shading into a float scene-colour target: every direct light of the frame, summed ("Lights"), the shadow owner's shadowed by the cascade the view depth selects (hardware-compare PCF, shadow tint); and the indirect light: with a sky (`RenderWorld::environment`, `render.sky.on`), the sky's irradiance at the normal (its 9 spherical-harmonic coefficients) × its scale ÷ π, and the sky's lat-long image where nothing is drawn in the lit view; without one, none and the clear colour; in preview, a hemisphere fill (a sky colour on faces turned up and a ground colour on faces turned down, as fractions of the preview sun). Then the debug views (`ViewMode`, the `hzb` view reading the depth pyramid) and overlays. |
@@ -564,6 +587,8 @@ The minimum GGX alpha is the larger of 0.001 and the sine of half the sun angle;
 
 For GGX, the preview's hemisphere fill also uses the factor 1/π. This keeps its settings relative to the preview sun's direct diffuse light.
 The Lambert comparison keeps its original scale.
+
+The decal pass can change every value but F0 before the lighting pass reads them.
 
 The opaque and cutout geometry shaders reverse the vertex normal on back faces before they apply a normal map.
 At grazing angles, GGX clamps the eye cosine to 0.0001. A normal that faces a light can still receive direct light.
@@ -607,7 +632,7 @@ Overlays and the UI draw on the backbuffer after the AA blit, so they are never 
 
 | Set | Used by | Bindings |
 |---|---|---|
-| Geometry, one per frame context | every mesh pass: `GeometryPass`, `DepthPrepass`, `ShadowPass`, `DebugViewPass` | 0 view UBO, 1 `sampler2D textures[1024]`, 2 instance buffer, 3 material table, 4-9 the geometry pool (vertices, positions, meshlets, meshlet vertices, meshlet triangles, mesh table), 10-12 the slot's meshlet work items, culling parameters and meshlet counts, 13 the depth pyramid, 14 the slot's draw list draws, 15 the LOD-group state (fades and the LOD tag) |
+| Geometry, one per frame context | every mesh pass: `GeometryPass`, `DecalPass`, `DepthPrepass`, `ShadowPass`, `DebugViewPass` | 0 view UBO, 1 `sampler2D textures[1024]`, 2 instance buffer, 3 material table, 4-9 the geometry pool (vertices, positions, meshlets, meshlet vertices, meshlet triangles, mesh table), 10-12 the slot's meshlet work items, culling parameters and meshlet counts, 13 the depth pyramid, 14 the slot's draw list draws, 15 the LOD-group state (fades and the LOD tag) |
 | Culling, one per frame context | the cull passes | params, the instance buffer's culling records (an offset binding), mesh table, visibility, counters, offsets, commands, counts, LOD-group state and residency, meshlet counts, depth pyramid, history, draw list draws, work items, group boxes |
 | Debug view resolve, one per frame context | `DebugViewResolve` | 0 the value target, 1 the colour image, 2 the streaming view's root states, 3 the lit image (the streaming view; the value target again in the others) |
 | Lighting, AA, debug lines | their passes | per-frame-context UBOs and the G-buffer, shadow and scene-colour textures; the lighting pass's binding 10 the direct lights |
@@ -773,6 +798,7 @@ pipeline statistics for the counters (optional; they count no mesh shading work:
 
 ## Known gaps
 
+- No sorted transparency: glass draws opaque, with a packer warning. Decals need a solid surface behind them and don't blend its normal.
 - Only distant lights and points are shaded: no spots, no lights with a size, no light culling. One light casts shadows.
 - No per-draw GPU timing. A timing zone cannot open inside a multi-draw call; the finest GPU time is per draw list (one indirect call).
 - The draw log and per-pass draw counts are read back, so they lag, and the log exists only while the render debugger is open.

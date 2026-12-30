@@ -6,6 +6,8 @@ Date: 2026-10-13
 
 Accepted
 
+Amended by [ADR 126](0126_blend_presence_surfaces_into_the_g_buffer.md): two more buckets, for decals, which are blended and cast no shadow.
+
 ## Context
 
 UsdPreviewSurface materials can author an opacity and an opacity threshold: below the threshold the surface is cut away. Sponza's decals drew as

@@ -251,7 +251,7 @@ are drawn (`debug-camera trail`). The `debugcamera` record has its pose and trai
 ![Picking: a click's capture watch on gbuffer.instance after the geometry pass that writes it last, read back a few frames later and mapped through instancePath to the selected prim](../../screenshots/view_picking.svg)
 
 The selection is a prim's full path, instances expanded. A click picks on the GPU (`viewpicking.*`): the geometry pass writes each pixel's instance
-into `gbuffer.instance`, the click reads that texel back a few frames later and maps it to its prim (`instancePath`); nothing there deselects.
+into `gbuffer.instance` (a decal doesn't: a click takes the surface it lies on), the click reads that texel back a few frames later and maps it to its prim (`instancePath`); nothing there deselects.
 `pick <x> <y>` and `view.pick` pick at a pixel; `select` and `view.select` select by path. Z deselects, R selects the parent, F frames.
 
 **A gizmo drag** is the view's own opinion on the prim's local transform (`setLocalTransform`), never saved: the placements holding the prim are
@@ -322,6 +322,9 @@ Scene → Assets (`window assets`, Ctrl+A) lists every asset the view requested 
 
   With `render.specular` on, constant IOR, roughness, metallic and occlusion affect lighting.
   The `render.normalmaps` switch controls the normal input in this mode. The `materials` record, `view.material.get` and Assets show the active inputs as shaded.
+
+  The opacity is shaded in a cutout (`opacityThreshold` above 0) and in a decal (`opacityMode` `presence`, no threshold); otherwise it is only packed.
+  `opacityMode` is shaded in a decal.
 
   The view requests each distinct texture ID once per material. The first active texture supplies the UV transform.
   A missing map uses its authored fallback after scale and bias. This also applies to diffuse colour and the selected opacity channel.

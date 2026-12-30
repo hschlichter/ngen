@@ -193,6 +193,7 @@ auto drawGpuSceneWindow(bool& show,
             ImGui::BulletText("hidden by the depth pyramid (occlusion, camera): %u", byReason[0xC]);
             ImGui::BulletText("not tested (culling off or no bounds): %u", byReason[0xF]);
             ImGui::BulletText("a LOD level its group doesn't draw: %u", byReason[0xD]);
+            ImGui::BulletText("a decal, which casts no shadow (cascades): %u", byReason[0xB]);
             ImGui::SeparatorText("Culled instances");
             ImGui::BeginChild("##culled");
             // Monospace, so the padded instance indices line up.

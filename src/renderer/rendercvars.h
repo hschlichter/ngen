@@ -23,6 +23,8 @@ extern cvar::Bool specular;
 extern cvar::Bool normalMaps;
 extern cvar::Bool skyOn;        // render.sky.on: the scene's dome light as sky and light
 extern cvar::Enum lightingMode; // LightingMode, by lightingModeNames
+// decalpass.cpp
+extern cvar::Bool decals;
 // debugviewpass.cpp
 extern cvar::Enum debugView; // DebugView, by debugViewNames
 // renderer.cpp
