@@ -4,6 +4,7 @@
 #include "codegraph.h"
 #include "history.h"
 #include "textselection.h"
+#include "treemapstate.h"
 
 #include <cstdint>
 #include <string>
@@ -96,6 +97,9 @@ struct CanvasState {
     // A request to move the camera to a symbol's row, done by the canvas over `flyFrames` frames.
     bool flyRequested = false;
     NodeId flySymbol = 0;
+
+    // The treemap pane: its own camera, the same selection.
+    TreemapState treemap;
 
     // Back and forward through what was selected. Written by noteSelection() once a frame.
     appshell::SelectionHistory<NodeId> history;

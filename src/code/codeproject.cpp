@@ -11,7 +11,6 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <map>
 #include <optional>
 #include <set>
@@ -46,26 +45,14 @@ auto baseName(const std::string& path) -> std::string {
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
-auto countLines(const std::string& root, const std::string& path) -> uint32_t {
-    std::ifstream in(root + "/" + path, std::ios::binary);
-    if (!in) {
-        return 0;
-    }
-    uint32_t lines = 0;
-    char buffer[65536];
-    while (in.read(buffer, sizeof(buffer)) || in.gcount() > 0) {
-        lines += (uint32_t) std::count(buffer, buffer + in.gcount(), '\n');
-    }
-    return lines;
-}
-
 struct Unit {
     std::string target;
     std::string source;
     const std::vector<std::string>* arguments = nullptr;
 };
 
-auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& stats) -> std::shared_ptr<CodeModel> {
+// `keepSources`: keep the files' text in the model, for the treemap.
+auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& stats, bool keepSources) -> std::shared_ptr<CodeModel> {
     auto model = std::make_shared<CodeModel>();
     auto& graph = model->graph;
     const auto& root = build.projectRoot;
@@ -175,7 +162,12 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
         });
         node.paths = ordered;
         for (const auto& path : ordered) {
-            node.lines += countLines(root, path);
+            auto text = readFileText(root + "/" + path).value_or(std::string());
+            node.lines += countLines(text);
+            if (keepSources) {
+                stats.sourceBytes += text.size();
+                model->sources.emplace(path, makeSourceText(std::move(text)));
+            }
         }
         graph.editNode(node.parent).lines += node.lines;
         auto id = graph.addNode(node);
@@ -293,6 +285,7 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
             .beginLine = symbol.declarationLine,
             .endLine = symbol.declarationEndLine,
         };
+        node.defined = symbol.hasDefinition;
         if (symbol.hasDefinition) {
             auto definitionFile = fileOfPath.find(symbol.definitionPath);
             node.definition = SourceRange{
@@ -346,6 +339,14 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
                 site = file != fileOfPath.end() ? file->second : 0;
             }
             references.emplace(from->second, to->second, site, reference.kind);
+        }
+        for (const auto& flow : result.flows) {
+            auto function = symbolNodes.find(keyIn(unit, flow.functionUsr));
+            if (function != symbolNodes.end()) {
+                auto& node = graph.editNode(function->second);
+                node.branches = flow.branches;
+                node.nesting = flow.nesting;
+            }
         }
     }
     for (const auto& [from, to] : includes) {
@@ -611,7 +612,7 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
     }
 
     auto mergeStart = Clock::now();
-    auto model = mergeModel(std::move(*build), results, stats);
+    auto model = mergeModel(std::move(*build), results, stats, options.layout);
     stats.mergeMs = msSince(mergeStart);
 
     auto layoutStart = Clock::now();
@@ -619,6 +620,22 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
         model->layout = layoutGraph(model->graph, LayoutRules{});
     }
     stats.layoutMs = msSince(layoutStart);
+    auto treemapStart = Clock::now();
+    if (options.layout) {
+        model->treemap = layoutTreemap(model->graph, model->sources, TreemapRules{});
+        model->treemapWithVendored = layoutTreemap(model->graph, model->sources, TreemapRules{.vendored = true});
+    }
+    stats.treemapMs = msSince(treemapStart);
+    auto historyStart = Clock::now();
+    if (options.layout) {
+        if (auto history = readFileHistory(churnDays)) {
+            model->history = std::move(*history);
+        } else {
+            model->historyError = history.error();
+            LOG_WARNING("Code", "CodeHistoryFailed", stats.variant).text(std::format("no git history for the treemap's churn: {}", history.error()));
+        }
+    }
+    stats.historyMs = msSince(historyStart);
     stats.rows = model->layout.rows;
     stats.edgesDrawnByDefault = (uint32_t) std::ranges::count_if(model->layout.edges, [](const LayoutEdge& edge) {
         return edge.drawnByDefault;
@@ -668,6 +685,14 @@ auto buildCodeModel(const IndexOptions& options, std::atomic<uint32_t>* unitsDon
             .field("boxes", (uint64_t) model->layout.boxes.size())
             .field("rows", stats.rows)
             .field("ms", stats.layoutMs);
+        const auto& treemap = model->treemap;
+        LOG_EVENT("Code", "CodeTreemapFinished", stats.variant)
+            .text(std::format("code treemap: {} groups, {} tiles, {} rows of text at scale {:.2f}, in {:.0f} ms", treemap.groups.size(), treemap.tiles.size(), treemap.rows, treemap.medianTextScale, stats.treemapMs))
+            .field("groups", (uint64_t) treemap.groups.size())
+            .field("tiles", (uint64_t) treemap.tiles.size())
+            .field("rows", treemap.rows)
+            .field("text_scale", (double) treemap.medianTextScale)
+            .field("ms", stats.treemapMs);
     }
     return std::shared_ptr<const CodeModel>(std::move(model));
 }

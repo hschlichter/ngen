@@ -3,7 +3,7 @@
 `uiwidgets` holds the widgets a tool draws with: a canvas the mouse zooms and drags, a text view whose rows the mouse selects, and icon
 buttons. Each draws
 with Dear ImGui into the window a tool is in, so ngen-view's windows can use them as well as the tools in the
-[app shell](../appshell/README.md). `ngen-code` draws its graph on the canvas and its code pane in the text view.
+[app shell](../appshell/README.md). `ngen-code` draws its graph and its treemap on canvases and its code pane in the text view.
 
 ## Rules
 
@@ -36,12 +36,12 @@ One frame, in order:
 |---|---|
 | `begin(id, size, background)` | an invisible button over the area, clipped to it and filled |
 | the tool's requests | the tool moves the camera: `fitRect`, `frameRect`, `flyTo`, then `stepFlight`, and `takePan` when nothing else moves it |
-| `input(camera, MinimapDesc)` | the mouse moves the camera; returns the view, a click (or the line clicked), a double click, the mouse in world units, and whether the keys are the canvas's |
+| `input(camera, MinimapDesc)` | the mouse moves the camera; returns the view, a click (or the line clicked), a double click, the mouse in world units, and whether the keys are the canvas's (not while a popup is open, nor in the frame its Escape closes it) |
 | `clearLines`, then the tool draws | the tool draws its world into `drawList()` and calls `addLine` for each line it wants hoverable |
 | `hoverLines(tolerance, held)` | finds and highlights the hovered line |
 | the tool's overlays and `placeLineLabels(placer)` | the lines' labels, among the tool's own labels |
 | `drawLineTip(title, action)` | the hovered line's tip |
-| `drawMinimap(items, viewColor)`, `end()` | the minimap's rectangles and the view's frame, bottom right |
+| `drawMinimap(items, viewColor)`, `end()` | the minimap's rectangles and the view's frame, bottom right; nothing when `MinimapDesc::shown` is false |
 
 ## Text view
 
@@ -76,7 +76,7 @@ toolbar, and its Scene and Properties panes for the prims' kinds, visibility, pa
 | File | What it holds |
 |---|---|
 | `canvascamera.h` | `CanvasCamera`, `flyFrameCount`; no ImGui |
-| `canvasview.h` | `CanvasView`: world to screen and back |
+| `canvasview.h` | `CanvasView`: a world point or rectangle to screen, and a point back |
 | `canvasline.*` | `CanvasLine`, the curve's hit test (`distanceToLine`), where it leaves its box (`exitPoint`), `verticalCurve`, `brighter` |
 | `labelplacer.*` | `LabelPlacer` |
 | `canvas.*` | `Canvas`, `CanvasInput`, `MinimapDesc`, `MinimapItem` |

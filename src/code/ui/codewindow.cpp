@@ -1,8 +1,11 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "codewindow.h"
 
+#include "canvasremap.h"
 #include "changemarks.h"
+#include "codecolors.h"
 #include "codeexcerpt.h"
+#include "codeline.h"
 #include "diffjson.h"
 #include "flowlayer.h"
 #include "flownav.h"
@@ -13,7 +16,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <charconv>
 #include <cstring>
 #include <filesystem>
@@ -25,9 +27,6 @@
 
 namespace {
 
-constexpr ImVec4 dimText(0.54f, 0.57f, 0.62f, 1.0f);
-constexpr ImVec4 accent(0.44f, 0.73f, 0.98f, 1.0f);
-constexpr ImVec4 incoming(0.91f, 0.77f, 0.41f, 1.0f);
 constexpr size_t listLimit = 200;
 
 auto kindLabel(const Node& node) -> std::string {
@@ -50,157 +49,16 @@ auto kindLabel(const Node& node) -> std::string {
     return std::string(nodeKindName(node.kind));
 }
 
-// C++ keywords the drawer colours; enough to read by, not a lexer.
-auto isKeyword(std::string_view word) -> bool {
-    static const std::set<std::string_view> keywords = {
-        "alignas",
-        "alignof",
-        "auto",
-        "bool",
-        "break",
-        "case",
-        "catch",
-        "char",
-        "class",
-        "concept",
-        "const",
-        "consteval",
-        "constexpr",
-        "constinit",
-        "continue",
-        "co_await",
-        "co_return",
-        "co_yield",
-        "decltype",
-        "default",
-        "delete",
-        "do",
-        "double",
-        "else",
-        "enum",
-        "explicit",
-        "export",
-        "extern",
-        "false",
-        "float",
-        "for",
-        "friend",
-        "if",
-        "inline",
-        "int",
-        "long",
-        "mutable",
-        "namespace",
-        "new",
-        "noexcept",
-        "nullptr",
-        "operator",
-        "private",
-        "protected",
-        "public",
-        "requires",
-        "return",
-        "short",
-        "signed",
-        "sizeof",
-        "static",
-        "static_assert",
-        "static_cast",
-        "struct",
-        "switch",
-        "template",
-        "this",
-        "thread_local",
-        "throw",
-        "true",
-        "try",
-        "typedef",
-        "typename",
-        "union",
-        "unsigned",
-        "using",
-        "virtual",
-        "void",
-        "volatile",
-        "while",
-        "uint8_t",
-        "uint16_t",
-        "uint32_t",
-        "uint64_t",
-        "int32_t",
-        "int64_t",
-        "size_t",
-        "float",
-        "override",
-        "final",
-    };
-    return keywords.contains(word);
-}
-
-// One line of code in colour: comments, strings, preprocessor lines, keywords and numbers.
+// One line of code in colour, at the cursor.
 auto drawCodeLine(std::string_view line, ImU32 baseColor) -> void {
     auto* list = ImGui::GetWindowDrawList();
     auto* font = ImGui::GetFont();
     float size = ImGui::GetFontSize();
     ImVec2 pos = ImGui::GetCursorScreenPos();
-    auto emit = [&](std::string_view text, ImU32 color) {
-        list->AddText(font, size, pos, color, text.data(), text.data() + text.size());
-        pos.x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.data(), text.data() + text.size()).x;
-    };
-    const ImU32 commentColor = IM_COL32(0x7a, 0x86, 0x78, 0xff);
-    const ImU32 stringColor = IM_COL32(0xb8, 0xc2, 0x7a, 0xff);
-    const ImU32 keywordColor = IM_COL32(0xc5, 0xa5, 0xf5, 0xff);
-    const ImU32 numberColor = IM_COL32(0xf0, 0xa3, 0x5e, 0xff);
-    const ImU32 preprocessorColor = IM_COL32(0x7f, 0xd1, 0xb9, 0xff);
-    auto first = line.find_first_not_of(" \t");
-    if (first != std::string_view::npos && line[first] == '#') {
-        emit(line, preprocessorColor);
-        ImGui::Dummy(ImVec2(1.0f, size));
-        return;
-    }
-    size_t i = 0;
-    while (i < line.size()) {
-        char c = line[i];
-        if (c == '/' && i + 1 < line.size() && line[i + 1] == '/') {
-            emit(line.substr(i), commentColor);
-            break;
-        }
-        if (c == '"' || c == '\'') {
-            size_t end = i + 1;
-            while (end < line.size() && line[end] != c) {
-                end += line[end] == '\\' ? 2 : 1;
-            }
-            end = std::min(end + 1, line.size());
-            emit(line.substr(i, end - i), stringColor);
-            i = end;
-            continue;
-        }
-        if (std::isalpha((unsigned char) c) != 0 || c == '_') {
-            size_t end = i;
-            while (end < line.size() && (std::isalnum((unsigned char) line[end]) != 0 || line[end] == '_')) {
-                end++;
-            }
-            auto word = line.substr(i, end - i);
-            emit(word, isKeyword(word) ? keywordColor : baseColor);
-            i = end;
-            continue;
-        }
-        if (std::isdigit((unsigned char) c) != 0) {
-            size_t end = i;
-            while (end < line.size() && (std::isalnum((unsigned char) line[end]) != 0 || line[end] == '.' || line[end] == '\'')) {
-                end++;
-            }
-            emit(line.substr(i, end - i), numberColor);
-            i = end;
-            continue;
-        }
-        size_t end = i + 1;
-        while (end < line.size() && std::isalnum((unsigned char) line[end]) == 0 && line[end] != '_' && line[end] != '"' && line[end] != '\'' &&
-               !(line[end] == '/' && end + 1 < line.size() && line[end + 1] == '/')) {
-            end++;
-        }
-        emit(line.substr(i, end - i), baseColor);
-        i = end;
+    for (const auto& token : codeTokens(line, baseColor)) {
+        const char* end = token.text.data() + token.text.size();
+        list->AddText(font, size, pos, token.color, token.text.data(), end);
+        pos.x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, token.text.data(), end).x;
     }
     ImGui::Dummy(ImVec2(1.0f, size));
 }
@@ -258,6 +116,14 @@ auto CodeWindow::declarePanes(appshell::Shell& shell, CodeProject& project, Canv
                    .tooltip = "Compare with a base: HEAD, the last commit, the branch against main or a revision, and its changes"});
     // The canvas has no close button: the panes are around it. It fills its window, drawing its own background.
     panes.declare({.name = "Canvas", .dock = appshell::PaneDock::Centre, .fillsWindow = true, .flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse});
+    // The code as a map of its lines, closed at the start; a tab beside the canvas until it is docked elsewhere.
+    panes.declare({.name = "Treemap",
+                   .dock = appshell::PaneDock::Centre,
+                   .open = &canvas.treemap.open,
+                   .focusWhenOpened = true,
+                   .fillsWindow = true,
+                   .flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse,
+                   .tooltip = "The code as tiles sized by lines, its source in them: zoom in to read it"});
     // The flow pane opens on the selected function's flow when it has one, empty otherwise; it takes half the canvas's column, at least its
     // height.
     panes.declare({.name = "Flow",
@@ -307,7 +173,7 @@ auto CodeWindow::draw(appshell::Shell& shell, CodeProject& project, CanvasState&
     auto& panes = shell.panes();
     appshell::beginMainWindow("ngen-code");
     const auto* model = project.model().get();
-    // The changes against the base, for the drawer's Diff mode; the marks on the canvas, the flow pane and the inspector unless hidden.
+    // The changes against the base, for the drawer's Diff mode; the marks on the canvas, the treemap, the flow pane and the inspector unless hidden.
     auto changesHeld = project.changes();
     const auto* changes = changesHeld.get();
     changesShown = changesHeld;
@@ -335,7 +201,15 @@ auto CodeWindow::draw(appshell::Shell& shell, CodeProject& project, CanvasState&
     panes.drawPane("Canvas", [&] {
         canvasView.draw(model, canvas, ImGui::GetContentRegionAvail(), marks);
     });
-    // The canvas, drawn above, and the outline select: the flow pane and the drawer show what they selected.
+    // A command that shows something on the map brings it to the front of its tabs.
+    if (canvas.treemap.open && canvas.treemap.raiseRequested) {
+        ImGui::SetNextWindowFocus();
+    }
+    canvas.treemap.raiseRequested = false;
+    panes.drawPane("Treemap", [&] {
+        treemapView.draw(model, canvas, ImGui::GetContentRegionAvail(), marks != nullptr ? changesHeld : nullptr);
+    });
+    // The canvas and the treemap, drawn above, and the outline select: the flow pane and the drawer show what they selected.
     if (model != nullptr) {
         followSelection(*model, canvas);
     }
@@ -395,6 +269,16 @@ auto CodeWindow::drawToolbar(appshell::Shell& shell, CodeProject& project, Canva
         ImGui::SetTooltip("Paint the code by the threads that run it: the selected function's program, or the one with most threads");
     }
 
+    if (canvas.treemap.open) {
+        ImGui::SameLine();
+        bool vendored = canvas.treemap.vendored;
+        uistyle::checkbox("Vendored", &vendored);
+        showTreemapVendored(model, canvas.treemap, vendored);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Show the targets under external/ in the treemap too");
+        }
+    }
+
     // Follow and the flow pane work on a function with steps: the selection, or the one followed.
     bool hasFlow = model != nullptr && canvas.selected != rootNode && model->flow.flowOf(canvas.selected) != nullptr;
     ImGui::SameLine();
@@ -444,7 +328,7 @@ auto CodeWindow::drawToolbar(appshell::Shell& shell, CodeProject& project, Canva
 auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas, const ChangeSet* marks) -> void {
     const auto& graph = model.graph;
     if (!findText.empty()) {
-        ImGui::TextColored(accent, "FIND");
+        ImGui::TextColored(accentText, "FIND");
         ImGui::SameLine();
         ImGui::TextColored(dimText, "%zu results", findResults.size());
         for (auto id : findResults) {
@@ -460,7 +344,7 @@ auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas, const 
                 changed.push_back(box.node);
             }
         }
-        ImGui::TextColored(accent, "CHANGED");
+        ImGui::TextColored(accentText, "CHANGED");
         ImGui::SameLine();
         ImGui::TextColored(dimText, "%zu %s against %s", changed.size(), changed.size() == 1 ? "target" : "targets", marks->tree.label.c_str());
         for (auto id : changed) {
@@ -468,7 +352,7 @@ auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas, const 
         }
         ImGui::Separator();
     }
-    ImGui::TextColored(accent, "TARGETS BY ROW");
+    ImGui::TextColored(accentText, "TARGETS BY ROW");
     std::map<uint32_t, std::vector<const LayoutBox*>> rows;
     for (const auto& box : model.layout.boxes) {
         rows[box.row].push_back(&box);
@@ -485,7 +369,7 @@ auto CodeWindow::drawOutline(const CodeModel& model, CanvasState& canvas, const 
         ImGui::Unindent(8.0f);
     }
     ImGui::Spacing();
-    ImGui::TextColored(accent, "ENCODING");
+    ImGui::TextColored(accentText, "ENCODING");
     for (auto kind : {NodeKind::Class, NodeKind::Struct, NodeKind::Union, NodeKind::Enum, NodeKind::Function}) {
         auto pos = ImGui::GetCursorScreenPos();
         float h = ImGui::GetTextLineHeight();
@@ -506,7 +390,7 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas, cons
     const auto& graph = model.graph;
     const auto& stats = model.stats;
     if (canvas.selected == rootNode) {
-        ImGui::TextColored(accent, "THE INDEX");
+        ImGui::TextColored(accentText, "THE INDEX");
         if (uistyle::beginProperties("##index")) {
             uistyle::property("Variant");
             ImGui::TextUnformatted(stats.variant.c_str());
@@ -558,7 +442,7 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas, cons
 
     auto id = canvas.selected;
     const auto& node = graph.node(id);
-    ImGui::TextColored(accent, "%s", kindLabel(node).c_str());
+    ImGui::TextColored(accentText, "%s", kindLabel(node).c_str());
     ImGui::PushTextWrapPos(0.0f);
     ImGui::PushFont(nullptr, ImGui::GetFontSize() * 1.25f);
     ImGui::TextUnformatted(node.fullName.c_str());
@@ -656,8 +540,8 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas, cons
     std::map<NodeId, std::string> none;
 
     if (node.kind == NodeKind::Target || node.kind == NodeKind::HeaderGroup) {
-        section("LINKS", collect(EdgeKind::Links, Direction::Out), accent, none);
-        section("LINKED BY", collect(EdgeKind::Links, Direction::In), incoming, none);
+        section("LINKS", collect(EdgeKind::Links, Direction::Out), accentText, none);
+        section("LINKED BY", collect(EdgeKind::Links, Direction::In), incomingText, none);
         std::vector<NodeId> groups;
         std::vector<NodeId> includers;
         for (const auto& edge : model.layout.edges) {
@@ -668,14 +552,14 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas, cons
                 includers.push_back(edge.from);
             }
         }
-        section("INCLUDES HEADERS OF", groups, accent, none);
-        section("HEADERS INCLUDED BY", includers, incoming, none);
+        section("INCLUDES HEADERS OF", groups, accentText, none);
+        section("HEADERS INCLUDED BY", includers, incomingText, none);
         drawProgramThreads(model, canvas, id);
         std::vector<NodeId> files(graph.children(id).begin(), graph.children(id).end());
         section("FILES", files, ImGui::GetStyleColorVec4(ImGuiCol_Text), none);
     } else if (node.kind == NodeKind::File) {
-        section("INCLUDES", collect(EdgeKind::Includes, Direction::Out), accent, none);
-        section("INCLUDED BY", collect(EdgeKind::Includes, Direction::In), incoming, none);
+        section("INCLUDES", collect(EdgeKind::Includes, Direction::Out), accentText, none);
+        section("INCLUDED BY", collect(EdgeKind::Includes, Direction::In), incomingText, none);
         std::vector<NodeId> symbols(graph.children(id).begin(), graph.children(id).end());
         section("SYMBOLS", symbols, ImGui::GetStyleColorVec4(ImGuiCol_Text), none);
     } else {
@@ -706,11 +590,11 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas, cons
             auto [uses, usesVia] = rolled(Direction::Out);
             auto [users, usersVia] = rolled(Direction::In);
             ImGui::TextColored(dimText, "With its members: what they use and who uses them.");
-            section("USES", uses, accent, usesVia);
-            section("USED BY", users, incoming, usersVia);
+            section("USES", uses, accentText, usesVia);
+            section("USED BY", users, incomingText, usersVia);
             return;
         }
-        section("USES", collect(EdgeKind::References, Direction::Out), accent, none);
+        section("USES", collect(EdgeKind::References, Direction::Out), accentText, none);
         // Who uses it, with the files the uses are written in.
         std::map<NodeId, std::set<std::string>> sites;
         std::set<NodeId> siteFiles;
@@ -732,7 +616,7 @@ auto CodeWindow::drawInspector(const CodeModel& model, CanvasState& canvas, cons
         if (!users.empty()) {
             ImGui::TextColored(dimText, "Used in %zu files", siteFiles.size());
         }
-        section("USED BY", users, incoming, suffixes);
+        section("USED BY", users, incomingText, suffixes);
     }
 }
 
@@ -742,7 +626,7 @@ auto CodeWindow::drawProgramThreads(const CodeModel& model, CanvasState& canvas,
     if (program == nullptr) {
         return;
     }
-    ImGui::PushStyleColor(ImGuiCol_Text, accent);
+    ImGui::PushStyleColor(ImGuiCol_Text, accentText);
     bool open = ImGui::CollapsingHeader(std::format("THREADS · {}###THREADS", program->threads.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen);
     ImGui::PopStyleColor();
     if (open) {
@@ -764,7 +648,7 @@ auto CodeWindow::drawProgramThreads(const CodeModel& model, CanvasState& canvas,
     for (const auto& handOff : program->handOffs) {
         shared += handOff.shared ? 1 : 0;
     }
-    ImGui::PushStyleColor(ImGuiCol_Text, incoming);
+    ImGui::PushStyleColor(ImGuiCol_Text, incomingText);
     open = ImGui::CollapsingHeader(std::format("HAND-OFFS · {}###PROGRAMHANDOFFS", program->handOffs.size() - shared).c_str());
     ImGui::PopStyleColor();
     if (!open) {
@@ -797,7 +681,7 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
         return open;
     };
 
-    if (flow != nullptr && header("FLOW", flow->steps.size(), accent)) {
+    if (flow != nullptr && header("FLOW", flow->steps.size(), accentText)) {
         auto outline = outlineOf(graph, *flow);
         size_t groups = std::ranges::count_if(outline.rows, [](const FlowRow& row) {
             return row.kind == FlowRowKind::Group;
@@ -826,7 +710,7 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
     const auto* column = canvas.focusedFlow();
     if (flow != nullptr && column != nullptr && column->function == id && column->step >= 0 && column->step < (int32_t) flow->steps.size()) {
         const auto& step = flow->steps[(size_t) column->step];
-        if (header("STEP", (size_t) flowStepNumber(model, canvas), accent)) {
+        if (header("STEP", (size_t) flowStepNumber(model, canvas), accentText)) {
             if (uistyle::beginProperties("##step")) {
                 uistyle::property("Code");
                 ImGui::TextUnformatted(step.text.c_str());
@@ -867,7 +751,7 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
             return graph.node(a.first).fullName < graph.node(b.first).fullName;
         });
     }
-    if (!calledFrom.empty() && header("CALLED FROM", calledFrom.size(), incoming)) {
+    if (!calledFrom.empty() && header("CALLED FROM", calledFrom.size(), incomingText)) {
         for (size_t i = 0; i < calledFrom.size() && i < listLimit; i++) {
             auto suffix = calledFrom[i].second > 1 ? std::format("{} steps", calledFrom[i].second) : std::string();
             nodeRow(model, canvas, calledFrom[i].first, suffix.c_str());
@@ -891,7 +775,7 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
             }
         }
     }
-    if (!runs.empty() && header("RUNS ON", runs.size(), accent)) {
+    if (!runs.empty() && header("RUNS ON", runs.size(), accentText)) {
         const ProgramThreads* last = nullptr;
         for (const auto& [program, t] : runs) {
             if (program != last) {
@@ -905,7 +789,7 @@ auto CodeWindow::drawFlowSections(const CodeModel& model, CanvasState& canvas, N
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(threadColor(t)), "%s", program->threads[t].name.c_str());
         }
     }
-    if (!handOffs.empty() && header("HAND-OFFS", handOffs.size(), incoming)) {
+    if (!handOffs.empty() && header("HAND-OFFS", handOffs.size(), incomingText)) {
         ImGui::PushTextWrapPos(0.0f);
         for (const auto& [program, handOff] : handOffs) {
             std::string members;
@@ -996,7 +880,7 @@ auto CodeWindow::drawChangeSection(const ChangeSet& changes, CanvasState& canvas
         for (size_t i = 0; i < members.size() && i < listLimit; i++) {
             const auto* memberChange = nodeChangeOf(changes, members[i]);
             changeMark(memberChange->change);
-            auto counts = std::format("+{} −{}", memberChange->linesAdded, memberChange->linesRemoved);
+            auto counts = lineCountsText(memberChange->linesAdded, memberChange->linesRemoved);
             nodeRow(*changes.head, canvas, members[i], counts.c_str());
         }
         for (const auto& gone : json["removed_members"]) {
@@ -1070,7 +954,7 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const C
     auto files = codeFilesOf(graph, id);
     if (id == rootNode || files.empty()) {
         if (uistyle::beginPanel("##drawer")) {
-            ImGui::TextColored(accent, "CODE");
+            ImGui::TextColored(accentText, "CODE");
             ImGui::SameLine();
             ImGui::TextColored(dimText, "Nothing to show. Select a symbol or a file: its code opens here.");
         }
@@ -1092,7 +976,7 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const C
         drawerScroll = true;
     }
     if (uistyle::beginPanel("##drawer")) {
-        ImGui::TextColored(accent, "CODE");
+        ImGui::TextColored(accentText, "CODE");
         // A tab per file the node's code is in: a file's header and source, a class's header and the source its members are defined in.
         for (const auto& each : files) {
             ImGui::SameLine();
@@ -1162,16 +1046,16 @@ auto CodeWindow::drawDrawer(const CodeModel& model, CanvasState& canvas, const C
                 auto number = row + 1;
                 bool focused = number >= drawerFocusLine && drawerFocusEnd != 0 && number <= drawerFocusEnd;
                 if (focused) {
-                    ImGui::GetWindowDrawList()->AddRectFilled(min, max, IM_COL32(0x70, 0xba, 0xfa, 0x22));
+                    ImGui::GetWindowDrawList()->AddRectFilled(min, max, withAlpha(accentColor, 0.133f));
                 }
                 if (stepLine != 0 && number >= stepLine && number <= stepEnd) {
-                    ImGui::GetWindowDrawList()->AddRectFilled(min, max, IM_COL32(0x70, 0xba, 0xfa, 0x55));
+                    ImGui::GetWindowDrawList()->AddRectFilled(min, max, withAlpha(accentColor, 0.333f));
                 }
             };
             auto foreground = [&](uint32_t row, ImVec2, ImVec2) {
                 ImGui::TextColored(dimText, "%5u", row + 1);
                 ImGui::SameLine();
-                drawCodeLine(drawerLines[row], IM_COL32(0xcd, 0xcf, 0xd2, 0xff));
+                drawCodeLine(drawerLines[row], textColor);
             };
             textView.rows((uint32_t) drawerLines.size(), canvas.drawerSelection, background, foreground);
             auto view = "current " + drawerPath;
@@ -1373,7 +1257,7 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
         }
         const ImU32 addedFill = changeColor(Change::Added, 0.16f);
         const ImU32 removedFill = changeColor(Change::Removed, 0.16f);
-        const ImU32 hunkFill = IM_COL32(0x70, 0xba, 0xfa, 0x22);
+        const ImU32 hunkFill = withAlpha(accentColor, 0.133f);
         // The hunk or change shown: a bar along its lines.
         uint32_t shownHead = canvas.drawerHunk >= 0 && canvas.drawerHunk < hunkCount ? diffHunks[(size_t) canvas.drawerHunk] : UINT32_MAX;
         uint32_t shownEnd = shownHead;
@@ -1383,7 +1267,7 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
                 shownEnd++;
             }
         }
-        const ImU32 nodeFill = IM_COL32(0x70, 0xba, 0xfa, 0x14);
+        const ImU32 nodeFill = withAlpha(accentColor, 0.078f);
         float lineHeight = textView.lineHeight();
         auto background = [&](uint32_t row, ImVec2 min, ImVec2 max) {
             const auto& line = diffLines[row];
@@ -1399,10 +1283,10 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
         auto foreground = [&](uint32_t row, ImVec2 min, ImVec2) {
             const auto& line = diffLines[row];
             if (row >= shownHead && row < shownEnd) {
-                ImGui::GetWindowDrawList()->AddRectFilled(min, min + ImVec2(3.0f, lineHeight), IM_COL32(0x70, 0xba, 0xfa, 0xff));
+                ImGui::GetWindowDrawList()->AddRectFilled(min, min + ImVec2(3.0f, lineHeight), accentColor);
             }
             if (line.kind == '@') {
-                ImGui::TextColored(accent, "%s", line.text.c_str());
+                ImGui::TextColored(accentText, "%s", line.text.c_str());
                 return;
             }
             auto number = [](uint32_t value) {
@@ -1421,7 +1305,7 @@ auto CodeWindow::drawDiff(const CodeModel& model, CanvasState& canvas, const Cha
             if (line.kind == '\\') {
                 ImGui::TextColored(dimText, "%s", line.text.c_str());
             } else {
-                drawCodeLine(line.text, IM_COL32(0xcd, 0xcf, 0xd2, 0xff));
+                drawCodeLine(line.text, textColor);
             }
         };
         textView.rows((uint32_t) diffLines.size(), canvas.drawerSelection, background, foreground);
@@ -1524,6 +1408,6 @@ auto CodeWindow::drawStatus(const CodeProject& project, const CanvasState& canva
             }
         }
         ImGui::SameLine();
-        ImGui::TextColored(accent, "· %s", flow.c_str());
+        ImGui::TextColored(accentText, "· %s", flow.c_str());
     }
 }

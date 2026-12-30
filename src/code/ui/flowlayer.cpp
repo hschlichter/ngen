@@ -1,6 +1,8 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "flowlayer.h"
 
+#include "codecolors.h"
+
 #include "codelayout.h"
 #include "flownav.h"
 
@@ -14,11 +16,8 @@
 
 namespace {
 
-constexpr ImU32 followColor = IM_COL32(0x70, 0xba, 0xfa, 0x80);
-constexpr ImU32 stepColor = IM_COL32(0x70, 0xba, 0xfa, 0xff);
-constexpr ImU32 textColor = IM_COL32(0xcd, 0xcf, 0xd2, 0xff);
-constexpr ImU32 dimTextColor = IM_COL32(0x8a, 0x91, 0x9d, 0xff);
-constexpr ImU32 pillBackground = IM_COL32(0x17, 0x1a, 0x21, 0xe8);
+constexpr ImU32 followColor = withAlpha(accentColor, 0.502f);
+constexpr ImU32 pillBackground = withAlpha(labelColor, 0.91f);
 constexpr ImU32 unfoldedColor = IM_COL32(0x2a, 0x30, 0x3b, 0xff);
 
 constexpr std::array<ImU32, 10> threadColors = {
@@ -33,10 +32,6 @@ constexpr std::array<ImU32, 10> threadColors = {
     IM_COL32(0xa8, 0xc8, 0x6a, 0xff),
     IM_COL32(0x9a, 0xa1, 0xad, 0xff),
 };
-
-auto withAlpha(ImU32 color, uint8_t alpha) -> ImU32 {
-    return (color & ~IM_COL32_A_MASK) | ((ImU32) alpha << IM_COL32_A_SHIFT);
-}
 
 auto curvePoints(const uiwidgets::CanvasView& view, ImVec2 from, ImVec2 to) -> std::array<ImVec2, 4> {
     auto a = view.toScreen(from.x, from.y);
@@ -184,7 +179,7 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
             if (box == nullptr) {
                 continue;
             }
-            auto color = destination.selected ? stepColor : followColor;
+            auto color = destination.selected ? accentColor : followColor;
             auto min = view.toScreen(box->x, box->y);
             auto max = view.toScreen(box->x + box->width, box->y + box->height);
             list->AddRect(min, max, color, 4.0f, 0, destination.selected ? 3.0f : 1.5f);
@@ -242,7 +237,7 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
             continue;
         }
         drawUnfolded(symbol, *place);
-        auto color = destination.selected ? stepColor : followColor;
+        auto color = destination.selected ? accentColor : followColor;
         auto min = view.toScreen(place->x0 - 4.0f, place->y0 - 2.0f);
         auto max = view.toScreen(place->x1 + 4.0f, place->y1 + 2.0f);
         list->AddRect(min, max, color, 2.0f, 0, destination.selected ? 2.5f : 1.2f);
@@ -278,7 +273,7 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
             auto* font = ImGui::GetFont();
             auto textSize = font->CalcTextSizeA(11.0f, FLT_MAX, 0.0f, text.c_str());
             ImVec2 pos(min.x - textSize.x - 8.0f, (min.y + max.y - textSize.y) * 0.5f);
-            list->AddRectFilled(pos - ImVec2(3.0f, 1.0f), pos + textSize + ImVec2(3.0f, 1.0f), destination.selected ? stepColor : pillBackground, 3.0f);
+            list->AddRectFilled(pos - ImVec2(3.0f, 1.0f), pos + textSize + ImVec2(3.0f, 1.0f), destination.selected ? accentColor : pillBackground, 3.0f);
             list->AddText(font, 11.0f, pos, destination.selected ? IM_COL32(0x10, 0x12, 0x16, 0xff) : textColor, text.c_str());
         }
         // The selected step's callee off screen: a marker at the canvas's edge, pointing at it.
@@ -290,12 +285,12 @@ auto FlowLayer::drawFollow(const CodeModel& model, const CanvasState& canvas, co
                 float scaleX = direction.x != 0.0f ? (view.size.x * 0.5f - 24.0f) / std::abs(direction.x) : FLT_MAX;
                 float scaleY = direction.y != 0.0f ? (view.size.y * 0.5f - 24.0f) / std::abs(direction.y) : FLT_MAX;
                 ImVec2 at = middle + direction * std::min(scaleX, scaleY);
-                list->AddCircleFilled(at, 7.0f, stepColor);
+                list->AddCircleFilled(at, 7.0f, accentColor);
                 auto name = graph.node(symbol).name + (direction.x >= 0.0f ? "  ›" : "");
                 auto textSize = ImGui::CalcTextSize(name.c_str());
                 ImVec2 textPos = at + ImVec2(direction.x >= 0.0f ? -textSize.x - 14.0f : 14.0f, -textSize.y * 0.5f);
                 list->AddRectFilled(textPos - ImVec2(4.0f, 2.0f), textPos + textSize + ImVec2(4.0f, 2.0f), pillBackground, 3.0f);
-                list->AddText(textPos, stepColor, name.c_str());
+                list->AddText(textPos, accentColor, name.c_str());
             }
         }
     }
@@ -419,7 +414,7 @@ auto FlowLayer::drawThreads(const CodeModel& model, const CanvasState& canvas, c
             continue;
         }
         auto color = threadColor(handOff.from);
-        drawEdge(list, view, rowMid(*writer, true), rowMid(*reader, false), withAlpha(color, 0xd0), 2.0f, true);
+        drawEdge(list, view, rowMid(*writer, true), rowMid(*reader, false), withAlpha(color, 0.816f), 2.0f, true);
         auto points = curvePoints(view, rowMid(*writer, true), rowMid(*reader, false));
         auto middle = bezier(points, 0.5f);
         std::string members;
@@ -476,7 +471,7 @@ auto FlowLayer::drawThreadLegend(const CodeModel& model, const CanvasState& canv
     }
     ImVec2 pos(view.origin.x + view.size.x - width - 28.0f, view.origin.y + 44.0f);
     ImVec2 max(pos.x + width + 16.0f, pos.y + lineHeight * (float) (program->threads.size() + 1) + 10.0f);
-    list->AddRectFilled(pos, max, IM_COL32(0x1e, 0x22, 0x29, 0xe8), 4.0f);
+    list->AddRectFilled(pos, max, panelColor, 4.0f);
     list->AddText(font, 13.0f, pos + ImVec2(8.0f, 5.0f), dimTextColor, title.c_str());
     for (uint32_t t = 0; t < program->threads.size(); t++) {
         ImVec2 row = pos + ImVec2(8.0f, 5.0f + lineHeight * (float) (t + 1));

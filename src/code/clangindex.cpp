@@ -1,6 +1,7 @@
 #include "clangindex.h"
 
 #include "assethash.h"
+#include "sourcetext.h"
 
 #include <clang-c/Index.h>
 #include <unistd.h>
@@ -9,8 +10,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -89,9 +88,7 @@ struct Walk {
         if (it != texts.end()) {
             return it->second;
         }
-        std::ifstream in(root + "/" + path, std::ios::binary);
-        std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        return texts.emplace(path, std::move(contents)).first->second;
+        return texts.emplace(path, readFileText(root + "/" + path).value_or(std::string())).first->second;
     }
 
     auto span(CXCursor cursor) -> Span {
@@ -208,10 +205,6 @@ auto symbolKind(CXCursor cursor, NodeKind& out) -> bool {
         default:
             return false;
     }
-}
-
-auto isFunctionKind(NodeKind kind) -> bool {
-    return kind == NodeKind::Function || kind == NodeKind::Method;
 }
 
 auto qualifiedName(CXCursor cursor) -> std::string {
@@ -927,6 +920,7 @@ auto visitFlowNode(CXCursor cursor, CXCursorKind kind, Scope& scope) -> void {
         }
         FlowItem item;
         item.kind = isLoopCursor(kind) ? FlowKind::Loop : FlowKind::Branch;
+        item.fromMacro = inMacroBody(clang_getRangeStart(clang_getCursorExtent(cursor)));
         item.line = site.line;
         item.endLine = site.endLine;
         item.text = head;
@@ -1160,6 +1154,25 @@ auto visitFlow(CXCursor cursor, CXCursor parent, Scope& scope) -> void {
     }
 }
 
+// Counts what decides which way a function goes, before finishFlow leaves out what has no call in it.
+auto countBranches(IndexedFlow& flow) -> void {
+    std::vector<uint32_t> depths(flow.items.size(), 0);
+    for (size_t i = 0; i < flow.items.size(); i++) {
+        const auto& item = flow.items[i];
+        // An else alone decides nothing, but what is in it is a level deeper, as in the branch before it.
+        bool decides = item.kind == FlowKind::Loop || item.kind == FlowKind::Branch || (item.kind == FlowKind::Else && item.text != "else");
+        depths[i] = item.parent >= 0 ? depths[(size_t) item.parent] : 0;
+        if (item.fromMacro) {
+            continue;
+        }
+        if (decides || item.kind == FlowKind::Else) {
+            depths[i]++;
+        }
+        flow.branches += decides ? 1 : 0;
+        flow.nesting = std::max(flow.nesting, depths[i]);
+    }
+}
+
 // Keeps the items a reader follows: calls, indirect calls, thread starts, exits, and what contains them. A function's last `return x;` at
 // its top level says nothing the end of the function does not.
 auto finishFlow(IndexedFlow& flow) -> void {
@@ -1258,7 +1271,7 @@ auto visit(CXCursor cursor, CXCursor parent, CXClientData data) -> CXChildVisitR
                 inner.current = usr;
             }
         }
-        if (isFunctionKind(symbolKindValue)) {
+        if (isFunction(symbolKindValue)) {
             if (clang_isCursorDefinition(cursor) == 0) {
                 // A declaration's parameter and return types still reference what they name.
                 walkChildren(cursor, inner);
@@ -1282,8 +1295,9 @@ auto visit(CXCursor cursor, CXCursor parent, CXClientData data) -> CXChildVisitR
                 inner.locks.clear();
                 walkChildren(cursor, inner);
                 auto& walked = walk.result->flows.back();
+                countBranches(walked);
                 finishFlow(walked);
-                if (walked.items.empty() && walked.accesses.empty()) {
+                if (walked.items.empty() && walked.accesses.empty() && walked.branches == 0) {
                     walk.result->flows.pop_back();
                 }
                 return CXChildVisit_Continue;

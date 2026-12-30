@@ -191,8 +191,12 @@ auto isType(NodeKind kind) -> bool {
     return kind == NodeKind::Class || kind == NodeKind::Struct || kind == NodeKind::Union || kind == NodeKind::Enum;
 }
 
+auto isFunction(NodeKind kind) -> bool {
+    return kind == NodeKind::Function || kind == NodeKind::Method;
+}
+
 auto isSymbol(NodeKind kind) -> bool {
-    return isType(kind) || kind == NodeKind::Function || kind == NodeKind::Method || kind == NodeKind::Field || kind == NodeKind::Variable ||
+    return isType(kind) || isFunction(kind) || kind == NodeKind::Field || kind == NodeKind::Variable ||
            kind == NodeKind::TypeAlias;
 }
 

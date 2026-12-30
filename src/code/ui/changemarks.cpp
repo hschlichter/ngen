@@ -5,6 +5,8 @@
 
 #include <imgui_internal.h>
 
+#include <format>
+
 auto changeColorVec(Change change) -> ImVec4 {
     switch (change) {
         case Change::Added:
@@ -54,6 +56,10 @@ auto lineCounts(uint32_t added, uint32_t removed) -> void {
     ImGui::TextColored(uistyle::addedColor, "+%u", added);
     ImGui::SameLine(0.0f, 4.0f);
     ImGui::TextColored(uistyle::removedColor, "−%u", removed);
+}
+
+auto lineCountsText(uint32_t added, uint32_t removed) -> std::string {
+    return std::format("+{} −{}", added, removed);
 }
 
 auto shownChanges(const ChangeSet* changes, bool show) -> const ChangeSet* {

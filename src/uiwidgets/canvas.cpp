@@ -21,6 +21,10 @@ constexpr float minimapWidth = 220.0f;
 constexpr float minimapHeight = 180.0f;
 constexpr float minimapMargin = 12.0f;
 
+auto popupOpen() -> bool {
+    return ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+}
+
 } // namespace
 
 auto Canvas::begin(const char* id, ImVec2 size, ImU32 background) -> void {
@@ -43,6 +47,7 @@ auto Canvas::input(CanvasCamera& camera, const MinimapDesc& minimap) -> CanvasIn
 
     // The minimap's rectangle, bottom right: the world's shape, at most minimapWidth by minimapHeight. An empty world is drawn as one unit
     // square, so nothing divides by zero.
+    miniShown = minimap.shown;
     worldWidth = std::max(minimap.worldWidth, 1.0f);
     worldHeight = std::max(minimap.worldHeight, 1.0f);
     miniWidth = minimapWidth;
@@ -106,7 +111,7 @@ auto Canvas::input(CanvasCamera& camera, const MinimapDesc& minimap) -> CanvasIn
         }
     }
     result.doubleClicked = hovered && !onLine && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !inMinimap(io.MousePos);
-    result.keys = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !io.WantTextInput;
+    result.keys = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !io.WantTextInput && !popupOpen() && !popupWasOpen;
     return result;
 }
 
@@ -127,7 +132,7 @@ auto Canvas::view() const -> const CanvasView& {
 }
 
 auto Canvas::inMinimap(ImVec2 point) const -> bool {
-    return point.x >= miniMin.x && point.x <= miniMax.x && point.y >= miniMin.y && point.y <= miniMax.y;
+    return miniShown && point.x >= miniMin.x && point.x <= miniMax.x && point.y >= miniMin.y && point.y <= miniMax.y;
 }
 
 auto Canvas::clearLines() -> void {
@@ -243,6 +248,9 @@ auto Canvas::drawLineTip(std::string_view title, std::string_view action) -> voi
 }
 
 auto Canvas::drawMinimap(std::span<const MinimapItem> items, ImU32 viewColor) -> void {
+    if (!miniShown) {
+        return;
+    }
     list->AddRectFilled(miniMin - ImVec2(4.0f, 4.0f), miniMax + ImVec2(4.0f, 4.0f), panelColor, 4.0f);
     float scale = miniWidth / worldWidth;
     for (const auto& item : items) {
@@ -256,6 +264,7 @@ auto Canvas::drawMinimap(std::span<const MinimapItem> items, ImU32 viewColor) ->
 }
 
 auto Canvas::end() -> void {
+    popupWasOpen = popupOpen();
     list->PopClipRect();
 }
 

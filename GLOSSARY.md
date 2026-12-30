@@ -71,6 +71,7 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 
 `src/build/README.md`; the project's own description is the root `build.cpp`.
 
+- **Band** (ngen-code) — a symbol's lines in a *treemap tile*, coloured by its kind (`TreemapBand`).
 - **Bootstrap / seed** — the one `c++` command that compiles `src/build/bootstrap.cpp` into `_out/ngen-build`. Re-run when the bootstrap or
   the IR format changes.
 - **Base** (ngen-code) — the commit the working tree is compared with: HEAD, HEAD~1, the merge base with main or any revision. Checked out
@@ -87,7 +88,7 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
   links, includes, references and inheritance as edges. Built from `--dump-targets` and libclang.
 - **Config** (build configuration) — `debug`, `release` or `gamerelease`; with the platform it names a variant. `gamerelease` compiles out
   the RPC endpoint (`NGEN_INTROSPECTION`) and Tracy's client.
-- **Detail** (ngen-code) — what the canvas shows at a zoom: *Targets*, *Files* or *Symbols*.
+- **Detail** (ngen-code) — what the canvas shows at a zoom: *Targets*, *Files* or *Symbols*. On the treemap, per tile: *Tiles*, *Lines* or *Text*.
 - **Drawn edge** (ngen-code) — a line the canvas drew this frame for the selection or Follow, as a *canvas line*, which a hover highlights
   and a click opens: a link, include or base jumps to its far end; a reference or a Follow call opens a flow at the call (`DrawnEdge`,
   `code.canvas`'s `edges`).
@@ -130,6 +131,12 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Set variant** — the variant `ngen-cli` uses, stored in `_out/set`. Shared with the human's session: agents don't change it unless asked.
 - **Stem** (ngen-code) — a source path without its extension; `framegraph.h` and `framegraph.cpp` are one file node.
 - **Target** — a library, program, tool, alias or phony a build can name; with no target, every target except global tools is built.
+- **Overlay** (ngen-code) — a measure of the code the treemap is coloured by: length, branching, types, usage, churn, relations
+  (`TreemapOverlay`). Not the threads overlay, which paints the canvas, nor a viewport's.
+- **Text column** (ngen-code) — one of the columns a file's lines flow through in its *treemap tile*: line numbers and 120 characters.
+- **Treemap** (ngen-code) — the pane that shows the source as a map: groups (targets and header groups) of tiles, their area by lines
+  (`TreemapLayout`).
+- **Treemap tile** (ngen-code) — a file (one *stem*) on the treemap, its source text in it (`TreemapTile`).
 - **Variant** — a (platform, config) pair, `linux-vulkan/debug`; each has its own output folder, binaries, asset server and cache.
 
 ## Assets and packing
@@ -531,19 +538,21 @@ sense of a map; that is a scene.
 | base | a class's base (an *inherits* edge); the base a change is compared with in `ngen-code` |
 | batch | an upload batch (`UploadBatch`); a batch of events on the log stream. The scene thread's round is a *scene update* |
 | bucket | a culling bucket (single/double-sided × opaque/cutout); nothing else |
-| cell, region, tile | test-world streaming areas; *region* is also a copy region of the RHI (a range of a buffer or a texture), *tile* a shadow-atlas cascade tile |
+| cell, region, tile | test-world streaming areas; *region* is also a copy region of the RHI (a range of a buffer or a texture), *tile* a shadow-atlas cascade tile, and a file on `ngen-code`'s treemap |
+| column | a call level in `ngen-code`'s flow pane; a text column in a treemap tile |
 | component | a future gameplay component; a UI or software component in prose. The World's data beside its prims is its *tables* |
 | Changes pane | `ngen-code`'s pane of changes against a base (lines and structure); `ngen-editor`'s pane of the opinions in the edits layer, not yet applied to the scene's layers |
 | content | a World content (stage, prototype, level); "content developers" means the people authoring worlds |
 | flow | where a change sits in the engine's flow (the order its steps run in, in a library README); a function's flow in `ngen-code` (its calls, loops and branches in order) |
 | frame | the main thread's `ViewFrame`; a render frame on a frame context; an RPC frame (length-prefixed message); a script's frame number |
 | graph | the frame graph (passes and resources); the project graph (`build.cpp`) and the IR's build graph; the code graph (`ngen-code`) |
-| group | a LOD group (a LOD root placed, its level picked on the GPU); a profile group (zone colour); a cvar group (name prefix); a workgroup of 256 culling slots (group box) |
+| group | a LOD group (a LOD root placed, its level picked on the GPU); a profile group (zone colour); a cvar group (name prefix); a workgroup of 256 culling slots (group box); a loop, branch or block in a function's flow; a target's tiles on `ngen-code`'s treemap |
 | history | occlusion culling's per-instance visibility from last frame; the profiler's seconds of zones (`profile.history.seconds`); a tool's selections, back and forward (`app.history.*`) |
 | hooks | `ViewHooks` (main-thread frame steps); `RenderExtension` hooks (render-thread frame points) |
 | instance | a USD instance (shares a prototype); an instance the renderer draws (one prim's submesh, `RenderMeshInstance`) and its GPU record; a point of a PointInstancer is neither |
 | level | a LOD level; a mip level; a profile level (guide/detail); a depth pyramid level |
 | log | the log (a process's events, `LOG_EVENT`); the build log (`.ngen-buildlog`); the draw log (per-draw records); `AssetClient::log` (what a client asked for and received) |
+| overlay | shapes drawn over ngen-view's viewport; in `ngen-code`, a measure that colours the treemap, and the threads overlay on the canvas |
 | pack | to pack (the process); a pack (a packed scene file: layer, mesh, material pack); a meshlet pack (task shader output) |
 | pass | a frame-graph pass (GPU work); a placement pass (scene thread) |
 | phase | occlusion culling's first and second phase |

@@ -2,11 +2,51 @@
 
 #include "log.h"
 
+#include <algorithm>
 #include <format>
 #include <map>
 #include <optional>
 #include <string>
 #include <utility>
+
+auto keepTreemapPlace(const TreemapLayout& from, const TreemapLayout& to, TreemapState& state) -> void {
+    auto& camera = state.camera;
+    camera.flyFrames = 0;
+    bool wholeMap = state.seesAll(from.worldWidth, from.worldHeight);
+    auto point = pointAt(from, camera.centreX, camera.centreY);
+    if (wholeMap || point.tile == nullptr || !point.row) {
+        state.fitRequested = state.fitRequested || wholeMap;
+        return;
+    }
+    auto line = lineAt(*point.tile, *point.row);
+    if (line.path == nullptr) {
+        return;
+    }
+    // The file may be shorter now, or gone.
+    auto rows = rowOfLine(to, line.path->path, line.line);
+    if (!rows) {
+        rows = rowOfLine(to, line.path->path, 0);
+    }
+    if (!rows) {
+        return;
+    }
+    const auto& tile = to.tiles[rows->tile];
+    auto was = rowRects(from, *point.tile, *point.row, *point.row).front();
+    auto now = rowRects(to, tile, rows->firstRow, rows->firstRow).front();
+    camera.centreX = now.x + (camera.centreX - was.x) / was.width * now.width;
+    camera.centreY = now.y + (camera.centreY - was.y) / was.height * now.height;
+    camera.zoom = std::clamp(camera.zoom * point.tile->textScale / tile.textScale, camera.minZoom, camera.maxZoom);
+}
+
+auto showTreemapVendored(const CodeModel* model, TreemapState& state, bool show) -> void {
+    if (show == state.vendored) {
+        return;
+    }
+    if (model != nullptr) {
+        keepTreemapPlace(treemapOf(*model, state.vendored), treemapOf(*model, show), state);
+    }
+    state.vendored = show;
+}
 
 auto remapCanvas(const CodeModel& before, const CodeModel& after, CanvasState& canvas) -> void {
     std::map<std::pair<NodeKind, std::string>, NodeId> byName;
@@ -43,6 +83,11 @@ auto remapCanvas(const CodeModel& before, const CodeModel& after, CanvasState& c
     mapOrRoot(canvas.panesFollowed);
     mapOrRoot(canvas.threadsProgram);
     mapOrRoot(canvas.flySymbol);
+    mapOrRoot(canvas.treemap.showNode);
+    mapOrRoot(canvas.treemap.followed);
+    canvas.treemap.overlayData = nullptr;
+    canvas.treemap.overlayModel = nullptr;
+    keepTreemapPlace(treemapOf(before, canvas.treemap.vendored), treemapOf(after, canvas.treemap.vendored), canvas.treemap);
     // The columns after one whose function is gone followed its selected step: they go with it. A column's step and closed groups are its
     // flow's rows, kept while the flow has as many steps.
     std::vector<FlowColumn> columns;

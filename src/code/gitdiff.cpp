@@ -1,14 +1,14 @@
 #include "gitdiff.h"
 
 #include "basetree.h"
+#include "sourcetext.h"
 #include "spawner.h"
 
 #include <algorithm>
 #include <charconv>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <iterator>
+#include <optional>
 #include <string_view>
 
 namespace {
@@ -103,23 +103,6 @@ auto withoutPrefix(const std::string& path) -> std::string {
         return path.substr(2);
     }
     return std::string();
-}
-
-auto readText(const std::string& path, std::string& out) -> bool {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        return false;
-    }
-    out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    return true;
-}
-
-auto lineCount(const std::string& text) -> uint32_t {
-    auto lines = (uint32_t) std::ranges::count(text, '\n');
-    if (!text.empty() && text.back() != '\n') {
-        lines++;
-    }
-    return lines;
 }
 
 auto runGit(const std::string& command) -> std::expected<std::string, std::string> {
@@ -259,11 +242,11 @@ auto readLineDiff(const std::string& revision) -> std::expected<std::vector<File
         }
         std::error_code error;
         auto size = std::filesystem::file_size(file.path, error);
-        std::string text;
-        if (error || size > untrackedReadLimit || !readText(file.path, text) || text.find('\0') != std::string::npos) {
+        auto text = error || size > untrackedReadLimit ? std::nullopt : readFileText(file.path);
+        if (!text || text->find('\0') != std::string::npos) {
             file.binary = true;
         } else {
-            file.added = lineCount(text);
+            file.added = countLines(*text);
             file.hunks.push_back(Hunk{.oldStart = 0, .oldCount = 0, .newStart = 1, .newCount = file.added});
         }
         files.push_back(std::move(file));
@@ -276,11 +259,12 @@ auto readLineDiff(const std::string& revision) -> std::expected<std::vector<File
 
 auto readFileDiff(const std::string& revision, const FileDiff& file, bool wholeFile) -> std::expected<std::string, std::string> {
     if (file.untracked) {
-        std::string text;
-        if (!readText(file.path, text)) {
+        auto read = readFileText(file.path);
+        if (!read) {
             return std::unexpected(std::format("cannot read {}", file.path));
         }
-        auto lines = lineCount(text);
+        const auto& text = *read;
+        auto lines = countLines(text);
         std::string out = std::format("@@ -0,0 +1,{} @@\n", lines);
         size_t begin = 0;
         while (begin < text.size()) {
