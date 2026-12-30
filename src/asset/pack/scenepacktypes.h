@@ -9,7 +9,7 @@
 // The scene pack types, separate from their reader and writer (scenepack.h) so that code built as C++20, the USD packer among it, can
 // fill them: OpenUSD's headers don't compile as C++23, and the reader uses std::expected.
 
-inline constexpr uint32_t scenePackFormatVersion = 5;
+inline constexpr uint32_t scenePackFormatVersion = 7;
 inline constexpr size_t scenePackHeaderSize = 32;
 
 enum class ScenePackKind : uint32_t {
@@ -147,25 +147,88 @@ struct MeshPack {
     std::vector<uint32_t> meshletVertices;
     std::vector<uint32_t> meshletTriangles;
     bool doubleSided = false;
+    std::string uvSet;
+    std::vector<std::string> uvSets;
     bool hasDisplayColor = false; // the colour a prim with no material shows (primvars:displayColor)
     std::array<float, 3> displayColor = {1.0f, 1.0f, 1.0f};
     std::array<float, 3> boundsMin = {0.0f, 0.0f, 0.0f};
     std::array<float, 3> boundsMax = {0.0f, 0.0f, 0.0f};
 };
 
-// What the engine takes from a material's surface shader: the base colour, as a texture or a constant, and its cutout: drawn only where
-// the opacity reaches opacityThreshold (0 is opaque; translucency isn't read). A texture whose file is connected to one of the material's
-// own inputs (its interface) names that input: where the material is used, the input's composed value is the file, and the texture asset
-// here is the input's own default (empty when it has none).
+// A value can come from an interface input on the material. The pack keeps its default and the name for composition.
+struct PackMaterialValue {
+    std::string name;
+    PackValue value;
+    std::string interfaceInput;
+};
+
+// Only authored surface inputs have entries. Texture parameters include the UV transform and primvar reader.
+struct PackMaterialInput {
+    PackMaterialValue source;
+    std::string output;
+    std::string channel;
+    std::vector<PackMaterialValue> parameters;
+    std::string diagnostic;
+    std::string interfaceDiagnostic;
+
+    auto message() const -> std::string {
+        std::string text = diagnostic;
+        if (!interfaceDiagnostic.empty()) {
+            if (!text.empty()) {
+                text += " ";
+            }
+            text += interfaceDiagnostic;
+        }
+        if (output == "rgb" && channel == "r") {
+            text = "The scalar input uses the red channel of outputs:rgb." + (text.empty() ? std::string{} : " " + text);
+        }
+        auto file = parameter("file");
+        bool linearExr = file && !file->value.strings.empty() && file->value.strings.front().ends_with(".exr");
+        if (file && !linearExr && (source.name == "normal" || source.name == "roughness" || source.name == "metallic" || source.name == "occlusion")) {
+            auto space = parameter("sourceColorSpace");
+            if (!space || space->value.strings.empty() || space->value.strings.front() != "raw") {
+                if (!text.empty()) {
+                    text += " ";
+                }
+                text += "The data texture uses sRGB. Use raw values for this input.";
+            }
+        }
+        for (auto axis : {"wrapS", "wrapT"}) {
+            auto field = parameter(axis);
+            if (field && !field->value.strings.empty() && field->value.strings.front() == "black") {
+                if (!text.empty()) {
+                    text += " ";
+                }
+                text += std::string(axis) + " uses repeat instead of black.";
+            }
+        }
+        return text;
+    }
+
+    auto parameter(const std::string& name) const -> const PackMaterialValue* {
+        for (const auto& entry : parameters) {
+            if (entry.name == name) {
+                return &entry;
+            }
+        }
+        return nullptr;
+    }
+};
+
 struct MaterialPack {
-    bool hasBaseColor = false;
-    std::array<float, 4> baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
-    std::string baseColorTexture;      // a texture asset id, empty when none
-    std::string baseColorTextureInput; // the material input its file comes from ("color_texture" for inputs:color_texture), or empty
-    float opacity = 1.0f;              // the constant, when there is no opacity texture
-    std::string opacityTexture;        // a texture asset id, empty for none
-    std::string opacityTextureInput;
-    uint32_t opacityChannel = 0; // 0 r, 1 g, 2 b, 3 a
-    bool opacityRaw = false;     // the texture is authored raw (sourceColorSpace): the sampler's sRGB decode is undone
-    float opacityThreshold = 0.0f;
+    std::vector<PackMaterialInput> inputs;
+
+    auto input(const std::string& name) const -> const PackMaterialInput* {
+        for (const auto& entry : inputs) {
+            if (entry.source.name == name) {
+                return &entry;
+            }
+        }
+        return nullptr;
+    }
+
+    auto scalar(const std::string& name, float fallback) const -> float {
+        auto entry = input(name);
+        return entry && entry->source.value.numbers.size() == 1 ? (float) entry->source.value.numbers.front() : fallback;
+    }
 };

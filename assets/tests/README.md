@@ -33,7 +33,10 @@ with what the file expects (the format in `src/testrunner/README.md`); the edito
 
 1. Take every value the doc states that a record holds, from each camera the doc names: the first as the test's `camera`, which the scene opens
    at, the others a step `view.camera.use` and `view.waitReady`, each followed by a check of the record. A value only the pixels show waits for
-   its record; a screenshot step keeps the picture.
+   its record. A screenshot step keeps the picture.
+
+   If a method returns the value, put `expect` on the call itself. Use the same paths and comparisons as for records.
+   See `picking_instances/expect.json` for a pick result and a GPU sample from `capture.request`.
 2. Allow each warning the doc says is logged, by its event type and count (`log.allow`); every other warning or error fails the test.
 3. For a problem the doc names, state the correct value and mark it `"known"` with the problem's title: it reports known, and fixed once it
    passes. Don't state today's wrong value.

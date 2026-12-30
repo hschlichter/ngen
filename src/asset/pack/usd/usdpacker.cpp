@@ -551,7 +551,40 @@ auto shapeMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
     return true;
 }
 
-auto polygonMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
+auto packMaterial(const UsdPrim& prim, const std::string& fileId, MaterialPack& material, LayerPack& layer) -> bool;
+
+auto readerNames(const MaterialPack& material) -> std::vector<std::string> {
+    std::vector<std::string> names;
+    for (const auto& input : material.inputs) {
+        auto var = input.parameter("varname");
+        if (var && !var->value.strings.empty() && !var->value.strings.front().empty()) {
+            const auto& name = var->value.strings.front();
+            if (std::find(names.begin(), names.end(), name) == names.end()) {
+                names.push_back(name);
+            }
+        }
+    }
+    return names;
+}
+
+struct MaterialUvSets {
+    const std::string& assetId;
+    std::map<UsdPrim, std::vector<std::string>> byPrim;
+
+    auto names(const UsdPrim& prim) -> const std::vector<std::string>& {
+        auto [it, added] = byPrim.try_emplace(prim);
+        if (added) {
+            LayerPack scratch;
+            MaterialPack material;
+            if (packMaterial(prim, assetId, material, scratch)) {
+                it->second = readerNames(material);
+            }
+        }
+        return it->second;
+    }
+};
+
+auto polygonMesh(const UsdPrim& prim, MeshPack& mesh, MaterialUvSets& materialUvSets) -> bool {
     UsdGeomMesh geomMesh(prim);
     if (!geomMesh) {
         return false;
@@ -577,9 +610,33 @@ auto polygonMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
     }
     VtArray<GfVec2f> uvs;
     TfToken uvInterpolation;
+    for (const auto& var : primvars.GetPrimvarsWithValues()) {
+        if (var.GetTypeName() == SdfValueTypeNames->TexCoord2fArray) {
+            mesh.uvSets.push_back(var.GetPrimvarName().GetString());
+        }
+    }
+    std::sort(mesh.uvSets.begin(), mesh.uvSets.end());
+    auto subsets = UsdShadeMaterialBindingAPI(prim).GetMaterialBindSubsets();
+    std::vector<std::string> candidates;
+    auto addBoundSets = [&](const UsdPrim& target) {
+        auto material = UsdShadeMaterialBindingAPI(target).ComputeBoundMaterial();
+        if (material) {
+            const auto& names = materialUvSets.names(material.GetPrim());
+            candidates.insert(candidates.end(), names.begin(), names.end());
+        }
+    };
+    if (!materialUvSets.byPrim.empty()) {
+        for (const auto& subset : subsets) {
+            addBoundSets(subset.GetPrim());
+        }
+        addBoundSets(prim);
+    }
+    candidates.insert(candidates.end(), {"st", "st0", "st1", "UVMap"});
+    candidates.insert(candidates.end(), mesh.uvSets.begin(), mesh.uvSets.end());
     bool hasUv = false;
-    for (const auto* name : {"st", "st0", "st1", "UVMap"}) {
+    for (const auto& name : candidates) {
         if (readPrimvarFlattened(primvars, TfToken(name), uvs, uvInterpolation)) {
+            mesh.uvSet = name;
             hasUv = true;
             break;
         }
@@ -688,7 +745,6 @@ auto polygonMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
             mesh.indices.push_back(faceStart[f] + j);
         }
     };
-    auto subsets = UsdShadeMaterialBindingAPI(prim).GetMaterialBindSubsets();
     std::vector<bool> assigned(faceCount.size(), false);
     for (const auto& subset : subsets) {
         VtArray<int> subsetFaces;
@@ -722,9 +778,9 @@ auto polygonMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
     return true;
 }
 
-auto packMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
+auto packMesh(const UsdPrim& prim, MeshPack& mesh, MaterialUvSets& materialUvSets) -> bool {
     PROFILE_ZONE_DETAIL("PackMesh", Assets);
-    if (!shapeMesh(prim, mesh) && !polygonMesh(prim, mesh)) {
+    if (!shapeMesh(prim, mesh) && !polygonMesh(prim, mesh, materialUvSets)) {
         return false;
     }
     weldMesh(mesh);
@@ -745,16 +801,22 @@ auto packMesh(const UsdPrim& prim, MeshPack& mesh) -> bool {
     return true;
 }
 
-// ---- Materials: the surface shader's diffuse colour, a texture or a constant, as USDScene's extractMaterial read it.
+// ---- Material inputs and their texture networks.
 
 // The shader a connection ends at, through node graphs, and the name of the output it reads.
-auto resolveConnectedOutput(UsdShadeConnectableAPI source, TfToken sourceName) -> std::pair<UsdShadeShader, TfToken> {
-    for (int guard = 0; guard < 16 && source.GetPrim(); guard++) {
+auto resolveConnectedOutput(UsdShadeConnectableAPI source, TfToken sourceName, std::string& diagnostic) -> std::pair<UsdShadeShader, TfToken> {
+    std::set<SdfPath> visited;
+    while (source.GetPrim()) {
         if (source.GetPrim().IsA<UsdShadeShader>()) {
             return {UsdShadeShader(source.GetPrim()), sourceName};
         }
         auto output = source.GetOutput(sourceName);
         if (!output) {
+            break;
+        }
+        auto path = output.GetAttr().GetPath();
+        if (!visited.insert(path).second) {
+            diagnostic = std::format("Connection cycle at {}.", path.GetString());
             break;
         }
         UsdShadeConnectableAPI next;
@@ -769,55 +831,109 @@ auto resolveConnectedOutput(UsdShadeConnectableAPI source, TfToken sourceName) -
     return {UsdShadeShader(), TfToken()};
 }
 
-// The texture an input is connected to, through node graphs: its asset id (empty when it doesn't resolve), the output it reads, and its
-// sourceColorSpace. Nullopt when the input isn't connected to a texture.
-struct ConnectedTexture {
-    std::string assetId;
-    std::string input; // the material input its file is connected to, empty when the file is authored on the texture
-    std::string output;
-    std::string colorSpace;
-};
+auto shaderId(const UsdShadeShader& shader) -> std::string {
+    TfToken id;
+    if (shader) {
+        shader.GetIdAttr().Get(&id);
+    }
+    return id.GetString();
+}
 
-auto connectedTexture(const UsdShadeInput& input, const UsdPrim& material, const std::string& fileId, LayerPack& layer) -> std::optional<ConnectedTexture> {
-    UsdShadeConnectableAPI source;
-    TfToken sourceName;
-    UsdShadeAttributeType sourceType;
-    if (!input.GetConnectedSource(&source, &sourceName, &sourceType)) {
-        return std::nullopt;
-    }
-    auto [textureShader, outputName] = resolveConnectedOutput(source, sourceName);
-    if (!textureShader) {
-        return std::nullopt;
-    }
-    auto file = textureShader.GetInput(TfToken("file"));
-    if (!file) {
-        return std::nullopt;
-    }
-    ConnectedTexture texture;
-    SdfAssetPath assetPath;
-    // A file connected to an input of the material (its interface) is set where the material is used: the texture names the input, and
-    // the input's own value here, if any, is the default.
-    UsdShadeConnectableAPI fileSource;
-    TfToken fileSourceName;
-    UsdShadeAttributeType fileSourceType;
-    if (file.GetConnectedSource(&fileSource, &fileSourceName, &fileSourceType) && fileSourceType == UsdShadeAttributeType::Input && fileSource.GetPrim() == material) {
-        texture.input = fileSourceName.GetString();
-        if (auto interfaceInput = fileSource.GetInput(fileSourceName)) {
-            interfaceInput.Get(&assetPath, UsdTimeCode::Default());
+auto materialValue(UsdShadeInput input, const UsdPrim& material, const std::string& fileId, std::string& diagnostic) -> PackMaterialValue {
+    PackMaterialValue result;
+    result.name = input.GetBaseName().GetString();
+    result.value.typeName = input.GetTypeName().GetAsToken().GetString();
+    auto original = input;
+    std::set<SdfPath> visited;
+    for (;;) {
+        UsdShadeConnectableAPI source;
+        TfToken name;
+        UsdShadeAttributeType type;
+        if (!input.GetConnectedSource(&source, &name, &type) || type != UsdShadeAttributeType::Input) {
+            break;
         }
-    } else if (!file.Get(&assetPath, UsdTimeCode::Default())) {
-        return std::nullopt;
+        auto path = input.GetAttr().GetPath();
+        if (!visited.insert(path).second) {
+            diagnostic = std::format("Connection cycle at {}.", path.GetString());
+            result.interfaceInput.clear();
+            input = original;
+            break;
+        }
+        if (source.GetPrim() == material) {
+            result.interfaceInput = name.GetString();
+        }
+        input = source.GetInput(name);
+        if (!input) {
+            return result;
+        }
     }
-    texture.assetId = resolveAssetId(assetPath.GetAssetPath(), fileId);
-    if (texture.assetId.empty() && !assetPath.GetAssetPath().empty()) {
-        warn(layer, material.GetPath().GetString(), std::format("texture @{}@ doesn't resolve to a file below the asset server's directory", assetPath.GetAssetPath()));
+    VtValue value;
+    if (input.GetAttr().Get(&value, UsdTimeCode::Default())) {
+        toPackValue(value, result.value.typeName, fileId, result.value);
     }
-    texture.output = outputName.GetString();
-    TfToken colorSpace;
-    if (auto space = textureShader.GetInput(TfToken("sourceColorSpace")); space && space.Get(&colorSpace, UsdTimeCode::Default())) {
-        texture.colorSpace = colorSpace.GetString();
+    return result;
+}
+
+auto packSurfaceInput(const UsdShadeInput& input, const UsdPrim& material, const std::string& fileId, LayerPack& layer) -> PackMaterialInput {
+    PackMaterialInput result;
+    result.source = materialValue(input, material, fileId, result.diagnostic);
+    UsdShadeConnectableAPI source;
+    TfToken name;
+    UsdShadeAttributeType type;
+    if (!input.GetConnectedSource(&source, &name, &type) || type == UsdShadeAttributeType::Input) {
+        return result;
     }
-    return texture;
+    auto [texture, output] = resolveConnectedOutput(source, name, result.diagnostic);
+    if (!texture || shaderId(texture) != "UsdUVTexture") {
+        if (result.diagnostic.empty()) {
+            result.diagnostic = texture ? std::format("Unsupported shader {} at {}.", shaderId(texture), texture.GetPath().GetString())
+                                        : std::format("Unresolved connection at {}.", input.GetAttr().GetPath().GetString());
+        }
+        return result;
+    }
+    result.output = output.GetString();
+    result.channel = result.output;
+    if (result.output == "rgb" && result.source.value.typeName == "float") {
+        result.channel = "r";
+    }
+    auto parameter = [&](const UsdShadeShader& node, const char* field, const char* prefix) {
+        if (auto attr = node.GetInput(TfToken(field))) {
+            auto value = materialValue(attr, material, fileId, result.diagnostic);
+            value.name = prefix + value.name;
+            result.parameters.push_back(std::move(value));
+        }
+    };
+    for (auto field : {"file", "sourceColorSpace", "scale", "bias", "fallback", "wrapS", "wrapT"}) {
+        parameter(texture, field, "");
+    }
+    if (auto file = result.parameter("file"); file && !file->value.strings.empty() && file->value.strings.front().empty()) {
+        warn(layer, material.GetPath().GetString(), "The texture path does not resolve inside the asset root.");
+    }
+    auto st = texture.GetInput(TfToken("st"));
+    if (!st || !st.GetConnectedSource(&source, &name, &type)) {
+        return result;
+    }
+    auto node = resolveConnectedOutput(source, name, result.diagnostic).first;
+    if (shaderId(node) == "UsdTransform2d") {
+        for (auto field : {"scale", "rotation", "translation"}) {
+            parameter(node, field, "transform:");
+        }
+        auto in = node.GetInput(TfToken("in"));
+        if (!in || !in.GetConnectedSource(&source, &name, &type)) {
+            return result;
+        }
+        node = resolveConnectedOutput(source, name, result.diagnostic).first;
+    }
+    if (shaderId(node) == "UsdPrimvarReader_float2") {
+        parameter(node, "varname", "");
+    } else {
+        if (node) {
+            result.diagnostic = std::format("Unsupported coordinate shader {} at {}.", shaderId(node), node.GetPath().GetString());
+        } else if (result.diagnostic.empty()) {
+            result.diagnostic = std::format("Unresolved connection at {}.", st.GetAttr().GetPath().GetString());
+        }
+    }
+    return result;
 }
 
 auto packMaterial(const UsdPrim& prim, const std::string& fileId, MaterialPack& material, LayerPack& layer) -> bool {
@@ -835,47 +951,20 @@ auto packMaterial(const UsdPrim& prim, const std::string& fileId, MaterialPack& 
     if (!surface || !surface.GetConnectedSource(&source, &sourceName, &sourceType)) {
         return false;
     }
-    UsdShadeShader shader(source.GetPrim());
+    std::string diagnostic;
+    auto shader = resolveConnectedOutput(source, sourceName, diagnostic).first;
     if (!shader) {
+        if (!diagnostic.empty()) {
+            warn(layer, prim.GetPath().GetString(), diagnostic);
+        }
         return false;
     }
-
-    if (auto input = shader.GetInput(TfToken("diffuseColor"))) {
-        if (auto texture = connectedTexture(input, prim, fileId, layer)) {
-            material.baseColorTexture = texture->assetId;
-            material.baseColorTextureInput = texture->input;
-        }
-        GfVec3f color;
-        if (input.Get(&color, UsdTimeCode::Default())) {
-            material.hasBaseColor = true;
-            material.baseColor = {color[0], color[1], color[2], 1.0f};
-        }
+    for (const auto& input : shader.GetInputs()) {
+        material.inputs.push_back(packSurfaceInput(input, prim, fileId, layer));
     }
-
-    // Cutout: the opacity, a constant or a texture's channel, cut against opacityThreshold. A threshold of 0 with an opacity below 1 is
-    // translucency, which the engine doesn't draw: reported, and drawn opaque.
-    float threshold = 0.0f;
-    if (auto input = shader.GetInput(TfToken("opacityThreshold"))) {
-        input.Get(&threshold, UsdTimeCode::Default());
-    }
-    std::optional<ConnectedTexture> opacityTexture;
-    float opacity = 1.0f;
-    if (auto input = shader.GetInput(TfToken("opacity"))) {
-        opacityTexture = connectedTexture(input, prim, fileId, layer);
-        input.Get(&opacity, UsdTimeCode::Default());
-    }
-    if (threshold > 0.0f) {
-        material.opacityThreshold = threshold;
-        material.opacity = opacity;
-        if (opacityTexture) {
-            material.opacityTexture = opacityTexture->assetId;
-            material.opacityTextureInput = opacityTexture->input;
-            const auto& output = opacityTexture->output;
-            material.opacityChannel = output == "g" ? 1 : (output == "b" ? 2 : (output == "a" ? 3 : 0));
-            material.opacityRaw = opacityTexture->colorSpace == "raw";
-        }
-    } else if (opacityTexture || opacity < 1.0f) {
-        warn(layer, prim.GetPath().GetString(), "translucent (opacity below 1 with opacityThreshold 0), which the engine draws opaque");
+    auto opacity = material.input("opacity");
+    if (material.scalar("opacityThreshold", 0.0f) <= 0.0f && ((opacity && opacity->parameter("file")) || material.scalar("opacity", 1.0f) < 1.0f)) {
+        warn(layer, prim.GetPath().GetString(), "The engine draws translucent materials as opaque.");
     }
     return true;
 }
@@ -917,25 +1006,32 @@ auto packUsdFile(const std::string& assetId, const std::string& sourcePath) -> U
         result.error = std::format("cannot compose {} on its own", sourcePath);
         return result;
     }
+    MaterialUvSets materialUvSets{assetId, {}};
     for (const auto& prim : pack.prims) {
+        if (prim.materialAsset.empty()) {
+            continue;
+        }
         auto specPath = SdfPath(prim.path);
         auto stage = stages.stageFor(specPath);
-        auto composedPath = specPath.StripAllVariantSelections();
-        if (!prim.meshAsset.empty()) {
-            MeshPack mesh;
-            auto usdPrim = stage ? stage->GetPrimAtPath(composedPath) : UsdPrim();
-            if (usdPrim && packMesh(usdPrim, mesh)) {
-                result.meshes.emplace_back(prim.path, std::move(mesh));
-            } else {
-                warn(pack, prim.path, "defines no geometry the engine can draw");
-            }
+        auto usdPrim = stage ? stage->GetPrimAtPath(specPath.StripAllVariantSelections()) : UsdPrim();
+        MaterialPack material;
+        if (usdPrim && packMaterial(usdPrim, assetId, material, pack)) {
+            materialUvSets.byPrim[usdPrim] = readerNames(material);
+            result.materials.emplace_back(prim.path, std::move(material));
         }
-        if (!prim.materialAsset.empty()) {
-            MaterialPack material;
-            auto usdPrim = stage ? stage->GetPrimAtPath(composedPath) : UsdPrim();
-            if (usdPrim && packMaterial(usdPrim, assetId, material, pack)) {
-                result.materials.emplace_back(prim.path, std::move(material));
-            }
+    }
+    for (const auto& prim : pack.prims) {
+        if (prim.meshAsset.empty()) {
+            continue;
+        }
+        auto specPath = SdfPath(prim.path);
+        auto stage = stages.stageFor(specPath);
+        auto usdPrim = stage ? stage->GetPrimAtPath(specPath.StripAllVariantSelections()) : UsdPrim();
+        MeshPack mesh;
+        if (usdPrim && packMesh(usdPrim, mesh, materialUvSets)) {
+            result.meshes.emplace_back(prim.path, std::move(mesh));
+        } else {
+            warn(pack, prim.path, "defines no geometry the engine can draw");
         }
     }
     // A prim whose geometry or material didn't pack names no asset.

@@ -33,6 +33,9 @@ auto jobKey(const PackRule& rule) -> uint64_t {
     for (const auto& [key, value] : rule.params) {
         hash = fnv1a64(key + "=" + value, fnv1a64(std::string_view("\0", 1), hash));
     }
+    for (const auto& form : rule.forms) {
+        hash = fnv1a64("#" + form, fnv1a64(std::string_view("\0", 1), hash));
+    }
     return hash;
 }
 
@@ -53,22 +56,37 @@ auto validId(const std::string& id) -> bool {
     return true;
 }
 
-auto readBytes(const std::string& path) -> std::optional<std::vector<std::byte>> {
-    std::ifstream in(path, std::ios::binary | std::ios::ate);
-    if (!in) {
-        return std::nullopt;
-    }
-    auto size = (size_t) in.tellg();
-    in.seekg(0);
-    std::vector<std::byte> bytes(size);
-    in.read(reinterpret_cast<char*>(bytes.data()), (std::streamsize) size);
-    if (!in) {
-        return std::nullopt;
-    }
-    return bytes;
-}
-
 } // namespace
+
+auto AssetServer::Outgoing::read() -> bool {
+    PROFILE_ZONE_DETAIL("ReadPacked", Io);
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in || in.tellg() != static_cast<std::streamoff>(size)) {
+        return false;
+    }
+    in.seekg(0);
+    if (size <= largeBudget / 2) {
+        bytes.resize(size);
+        in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size));
+        return in && hashText(fnv1a64(bytes)) == hash;
+    }
+    // A pack above the client limit uses a temporary file and one chunk of memory.
+    spill.reset(std::tmpfile());
+    if (!spill) {
+        return false;
+    }
+    bytes.resize(packChunk);
+    uint64_t digest = fnv1a64Seed;
+    for (size_t pos = 0; pos < size; pos += packChunk) {
+        auto count = std::min(packChunk, size - pos);
+        in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(count));
+        if (!in || std::fwrite(bytes.data(), 1, count, spill.get()) != count) {
+            return false;
+        }
+        digest = fnv1a64(std::span(bytes.data(), count), digest);
+    }
+    return hashText(digest) == hash && std::fseek(spill.get(), 0, SEEK_SET) == 0;
+}
 
 auto AssetServer::start(const Options& startOptions) -> std::expected<void, std::string> {
     options = startOptions;
@@ -144,10 +162,33 @@ auto AssetServer::start(const Options& startOptions) -> std::expected<void, std:
             connections.insert(connection);
         } else {
             connections.erase(connection);
-            streams.erase(connection);
+            auto disconnected = [connection](const Outgoing& item) {
+                return item.connection == connection;
+            };
+            std::erase_if(pendingSmall, disconnected);
+            std::erase_if(pendingLarge, disconnected);
+            std::erase_if(pendingChunks, [&](const Outgoing& item) {
+                if (!disconnected(item)) {
+                    return false;
+                }
+                largeBytes -= item.reservation();
+                return true;
+            });
+            if (auto it = streams.find(connection); it != streams.end()) {
+                for (const auto& item : it->second.queue) {
+                    releaseTransfer(it->second, item);
+                }
+                streams.erase(it);
+            }
+            {
+                std::lock_guard requestLock(requestMutex);
+                std::erase_if(requests, [connection](const auto& entry) { return entry.second.connection == connection; });
+            }
+            streamWake.notify_one();
         }
     });
     rpc.setDrainHandler([this](RpcServer::ConnectionId connection) { pump(connection); }, packWindow / 2);
+    transferThread = std::thread([this] { transferLoop(); });
     callThread = std::thread([this] { callLoop(); });
     auto port = rpc.start(0);
     if (!port) {
@@ -177,6 +218,14 @@ auto AssetServer::stop() -> void {
     watcher.stop();
     if (logStream) {
         logStream->finish(std::chrono::seconds(1));
+    }
+    {
+        std::lock_guard lock(streamMutex);
+        transfersStopping = true;
+    }
+    streamWake.notify_one();
+    if (transferThread.joinable()) {
+        transferThread.join();
     }
     rpc.stop();
     {
@@ -380,7 +429,7 @@ auto AssetServer::addRecords() -> void {
     records.add("status", "pid, variant, directory, clients connected, pack tasks running and queued, packer runs and their CPU time, the processes it runs now, packers and the asset scanner's ngen-scanner-usd (pid, asset, packer, ms), the USD files the catalog has still to read (catalogUsdLeft), the calls answered on the calls thread and queued for it, and the RPC server's counts (rpc: messages too large to send, connections closed by why)", [this](RpcResponder responder) {
         responder.respond(status());
     });
-    records.add("rules", "the pack rules from pack.cpp: extensions, packer, parameters, version", [this](RpcResponder responder) {
+    records.add("rules", "the pack rules from pack.cpp: extensions, packer, parameters, version, forms", [this](RpcResponder responder) {
         responder.respond(rulesRecord());
     });
     records.add("cache", "the cache in numbers: its directory, records (one per packed file), sub-assets, the packed files' bytes, the records by packer and its generation; asset.cache gives the entries, by id or a page at a time", [this](RpcResponder responder) {
@@ -396,7 +445,7 @@ auto AssetServer::addRecords() -> void {
     records.add("requests", "asset requests in flight, and the most recent finished ones", [this](RpcResponder responder) {
         responder.respond(requestsRecord());
     });
-    records.add("clients", "connected clients, the bytes queued to each and the assets waiting to stream", [this](RpcResponder responder) {
+    records.add("clients", "each client's active, peak and pending pack bytes, shared limits and RPC queue sizes", [this](RpcResponder responder) {
         responder.respond(clientsRecord());
     });
     records.add("assets",
@@ -586,20 +635,25 @@ auto AssetServer::clientsRecord() -> rpc::Json {
     }
     std::lock_guard lock(streamMutex);
     for (auto connection : connections) {
-        size_t peak = 0;
-        size_t waiting = 0;
         auto it = streams.find(connection);
-        if (it != streams.end()) {
-            peak = it->second.peakQueued;
-            waiting = it->second.queue.size();
-        }
+        static const Stream empty;
+        const auto& stream = it == streams.end() ? empty : it->second;
         clients.push_back({
             {"connection", connection},
             {"process", names.contains(connection) ? names[connection].process : std::string()},
             {"pid", names.contains(connection) ? names[connection].pid : 0},
             {"queuedBytes", rpc.queuedBytes(connection)},
-            {"peakQueuedBytes", peak},
-            {"assetsWaiting", waiting},
+            {"peakQueuedBytes", stream.peakQueued},
+            {"assetsWaiting", stream.pendingCount + stream.queue.size()},
+            {"pendingBytes", stream.pendingBytes},
+            {"activeBytes", stream.activeBytes()},
+            {"peakActiveBytes", stream.peakActiveBytes},
+            {"serverActiveBytes", largeBytes + smallBytes},
+            {"serverPeakActiveBytes", peakTransferBytes},
+            {"largeBudgetBytes", largeBudget},
+            {"smallBudgetBytes", smallBudget},
+            {"clientLargeBudgetBytes", largeBudget / 2},
+            {"clientSmallBudgetBytes", smallBudget / 2},
             {"received", receivedCount[connection]},
         });
     }
@@ -748,6 +802,7 @@ auto AssetServer::rulesRecord() const -> rpc::Json {
             {"packer", rule.packer},
             {"params", params},
             {"version", rule.version},
+            {"forms", rule.forms},
         });
     }
     return result;
@@ -853,15 +908,14 @@ auto AssetServer::subscribe(const std::string& id, Subscriber subscriber, int64_
 auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
     PROFILE_ZONE("Pack", Assets);
     Outcome outcome;
-    // "<file>#<fragment>" names a sub-asset of <file>'s job: a mesh or material the file defines.
     auto hash = id.find('#');
-    auto primary = id.substr(0, hash);
-    if (!validId(primary)) {
+    auto source = id.substr(0, hash);
+    if (!validId(source)) {
         outcome.errors.push_back(std::format("{} is not an asset id: a relative path below the server's directory", id));
         logWarning("  {}  refused: not a relative path below the server's directory", id);
         return outcome;
     }
-    auto extension = fs::path(primary).extension().string();
+    auto extension = fs::path(source).extension().string();
     auto ruleIt = ruleByExtension.find(extension);
     if (ruleIt == ruleByExtension.end()) {
         outcome.errors.push_back(std::format("{}: no pack rule for '{}' files", id, extension));
@@ -869,18 +923,24 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
         return outcome;
     }
     const auto& rule = rules[ruleIt->second];
+    if (!rule.forms.empty() && hash != std::string::npos && !std::ranges::contains(rule.forms, id.substr(hash + 1))) {
+        outcome.errors.push_back(std::format("{}: unknown form for rule {}", id, rule.name));
+        logWarning("  {}  failed: unknown form for rule {}", id, rule.name);
+        return outcome;
+    }
+    const auto& primary = rule.forms.empty() ? source : id;
     outcome.packer = rule.packer;
     // The pack task, named after its rule.
     profile::ScopedZone ruleZone(profile::registerSourceLocation(rule.name.c_str(), profile::Group::Assets));
     std::error_code ec;
-    if (!fs::is_regular_file(primary, ec)) {
-        outcome.errors.push_back(std::format("{}: no such file", primary));
+    if (!fs::is_regular_file(source, ec)) {
+        outcome.errors.push_back(std::format("{}: no such file", source));
         logWarning("  {}  failed: no such file", id);
         return outcome;
     }
     auto key = jobKey(rule);
 
-    // One job per file at a time: the outputs of one file, requested together, pack it once.
+    // Each USD layer still has one job for all its outputs.
     std::shared_ptr<std::mutex> fileLock;
     {
         std::lock_guard lock(fileLocksMutex);
@@ -902,7 +962,7 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
         outcome.path = cache.outputPath(id).value_or((cacheDirectory / id).string());
         return true;
     };
-    // A forcing request packs each file once: the first of its ids for the file forces the job, the others find what it wrote.
+    // A request forces each job once.
     bool forced = false;
     bool packedByThisRequest = false;
     if (forceRequest != 0) {
@@ -922,7 +982,7 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
     }
     taskState(id, "packing", rule.packer);
     activityStep(id, "packing", {{"packer", rule.packer}});
-    auto ran = runPacker(primary, rule, key);
+    auto ran = runPacker(primary, source, rule, key);
     outcome.ranPacker = ran.ranPacker;
     outcome.cpuMs = ran.cpuMs;
     outcome.maxRssBytes = ran.maxRssBytes;
@@ -939,7 +999,7 @@ auto AssetServer::pack(const std::string& id, int64_t forceRequest) -> Outcome {
     return outcome;
 }
 
-auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, uint64_t key) -> Outcome {
+auto AssetServer::runPacker(const std::string& primary, const std::string& source, const PackRule& rule, uint64_t key) -> Outcome {
     Outcome outcome;
     auto packer = (options.binDirectory / rule.packer).string();
     auto output = (cacheDirectory / primary).string();
@@ -953,7 +1013,7 @@ auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, ui
         "--asset",
         primary,
         "--source",
-        primary,
+        source,
         "--out",
         output,
         "--depfile",
@@ -963,8 +1023,10 @@ auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, ui
         argv.push_back("--param");
         argv.push_back(name + "=" + value);
     }
-    // A job writes its sub-assets afresh; an earlier run's list would name files that may no longer exist.
-    clearSubAssets(output);
+    // Only rules without forms can own secondary outputs.
+    if (rule.forms.empty()) {
+        clearSubAssets(output);
+    }
     logLine("  {}  packing with {}", primary, rule.packer);
     packerRuns++;
     auto started = std::chrono::steady_clock::now();
@@ -992,13 +1054,16 @@ auto AssetServer::runPacker(const std::string& primary, const PackRule& rule, ui
     for (const auto& line : splitLines(result.output)) {
         logWarning("  {}    {}", primary, line);
     }
-    std::vector<std::string> inputs = {primary};
+    std::vector<std::string> inputs = {source};
     for (const auto& dep : parseDepfile(depfile)) {
         if (std::find(inputs.begin(), inputs.end(), dep) == inputs.end()) {
             inputs.push_back(dep);
         }
     }
-    auto subAssets = readSubAssets(output);
+    std::vector<std::pair<std::string, std::string>> subAssets;
+    if (rule.forms.empty()) {
+        subAssets = readSubAssets(output);
+    }
     PROFILE_ZONE_DETAIL("CacheRecord", Io);
     auto hash = cache.record(primary, key, packer, inputs, output, subAssets);
     if (!hash) {
@@ -1037,7 +1102,8 @@ auto AssetServer::deliver(const std::string& id, const Outcome& outcome) -> void
         inFlight.erase(id);
     }
     auto hash = hashText(outcome.hash);
-    std::shared_ptr<const std::vector<std::byte>> bytes;
+    std::error_code fileError;
+    auto size = outcome.ok ? fs::file_size(outcome.path, fileError) : 0;
     for (const auto& subscriber : subscribers) {
         // Answered, sent, held or failed: a failed repack leaves the client with what it had, and a fix to the source is a change too.
         received(subscriber.connection, id, !outcome.ok);
@@ -1047,28 +1113,16 @@ auto AssetServer::deliver(const std::string& id, const Outcome& outcome) -> void
             continue;
         }
         if (subscriber.held == hash) {
-            std::error_code ec;
-            auto size = fs::file_size(outcome.path, ec);
             tell(subscriber.connection,
-                 rpc::makeNotification("asset.ready", {{"request", subscriber.request}, {"id", id}, {"hash", hash}, {"size", ec ? 0 : size}, {"sent", false}, {"packed", outcome.packed}, {"ms", outcome.ms}}),
+                 rpc::makeNotification("asset.ready", {{"request", subscriber.request}, {"id", id}, {"hash", hash}, {"size", fileError ? 0 : size}, {"sent", false}, {"packed", outcome.packed}, {"ms", outcome.ms}}),
                  std::format("asset.ready for {}", id));
             answered(subscriber.request, Answer::Held, 0);
-            activityStep(id, "held", {{"bytes", ec ? 0 : size}, {"hash", hash}}, subscriber.connection, subscriber.request);
+            activityStep(id, "held", {{"bytes", fileError ? 0 : size}, {"hash", hash}}, subscriber.connection, subscriber.request);
             continue;
         }
-        if (!bytes) {
-            PROFILE_ZONE_DETAIL("ReadPacked", Io);
-            auto read = readBytes(outcome.path);
-            if (!read) {
-                tell(subscriber.connection,
-                     rpc::makeNotification("asset.failed", {{"request", subscriber.request}, {"id", id}, {"errors", {std::format("cannot read {}", outcome.path)}}, {"ms", outcome.ms}}),
-                     std::format("asset.failed for {}", id));
-                logWarning("  {}  failed: cannot read {}", id, outcome.path);
-                activityStep(id, "failed", {{"error", std::format("cannot read {}", outcome.path)}}, subscriber.connection, subscriber.request);
-                answered(subscriber.request, Answer::Failed, 0);
-                continue;
-            }
-            bytes = std::make_shared<const std::vector<std::byte>>(std::move(*read));
+        if (fileError) {
+            retryTransfer(id, subscriber, outcome.ms);
+            continue;
         }
         {
             std::lock_guard lock(streamMutex);
@@ -1077,19 +1131,123 @@ auto AssetServer::deliver(const std::string& id, const Outcome& outcome) -> void
                 requests.erase(subscriber.request);
                 continue;
             }
-            streams[subscriber.connection].queue.push_back(Outgoing{
+            auto& stream = streams[subscriber.connection];
+            stream.pendingBytes += size;
+            stream.pendingCount++;
+            auto& pending = size <= packChunk ? pendingSmall : pendingLarge;
+            pending.push_back(Outgoing{
+                .connection = subscriber.connection,
+                .path = outcome.path,
+                .size = size,
+                .retries = subscriber.retries,
                 .request = subscriber.request,
                 .id = id,
                 .hash = hash,
                 .packed = outcome.packed,
                 .ms = outcome.ms,
-                .bytes = bytes,
-                .offset = 0,
+                .bytes = {},
             });
             // Under the stream's lock, so the step comes before the pump's sent, on whichever thread it runs.
-            activityStep(id, "streaming", {{"bytes", bytes->size()}, {"hash", hash}}, subscriber.connection, subscriber.request);
+            activityStep(id, "streaming", {{"bytes", size}, {"hash", hash}}, subscriber.connection, subscriber.request);
         }
-        pump(subscriber.connection);
+        streamWake.notify_one();
+    }
+}
+
+auto AssetServer::retryTransfer(const std::string& id, Subscriber subscriber, double ms) -> void {
+    if (subscriber.retries < maxTransferRetries) {
+        subscriber.retries++;
+        logLine("  {}  retry {} for request {}", id, subscriber.retries, subscriber.request);
+        subscribe(id, subscriber, 0);
+        return;
+    }
+    received(subscriber.connection, id, true);
+    auto error = std::format("Cannot read a stable version of {}", id);
+    tell(subscriber.connection, rpc::makeNotification("asset.failed", {{"request", subscriber.request}, {"id", id}, {"errors", {error}}, {"ms", ms}}), std::format("asset.failed for {}", id));
+    activityStep(id, "failed", {{"error", error}}, subscriber.connection, subscriber.request);
+    answered(subscriber.request, Answer::Failed, 0);
+}
+
+auto AssetServer::releaseTransfer(Stream& stream, const Outgoing& item) -> void {
+    auto& used = item.size <= packChunk ? smallBytes : largeBytes;
+    auto& client = item.size <= packChunk ? stream.smallBytes : stream.largeBytes;
+    client -= item.reservation();
+    used -= item.reservation();
+}
+
+auto AssetServer::transferLoop() -> void {
+    profile::registerThread("Transfers");
+    std::unique_lock lock(streamMutex);
+    bool preferSmall = true;
+    bool preferChunk = false;
+    while (!transfersStopping) {
+        // The first eligible request in each queue can pass a client at its limit.
+        auto eligible = [&](const Outgoing& item) {
+            const auto& stream = streams.at(item.connection);
+            if (item.size <= packChunk) {
+                return item.size <= smallBudget - smallBytes && item.size <= smallBudget / 2 - stream.smallBytes;
+            }
+            return item.reservation() <= largeBudget - largeBytes && item.reservation() <= largeBudget / 2 - stream.largeBytes;
+        };
+        auto small = std::ranges::find_if(pendingSmall, eligible);
+        auto large = std::ranges::find_if(pendingLarge, eligible);
+        bool canStart = small != pendingSmall.end() || large != pendingLarge.end();
+        if (!canStart && pendingChunks.empty()) {
+            streamWake.wait(lock);
+            continue;
+        }
+        bool refill = !pendingChunks.empty() && (!canStart || preferChunk);
+        preferChunk = !refill;
+        Outgoing item;
+        if (refill) {
+            item = std::move(pendingChunks.front());
+            pendingChunks.pop_front();
+        } else {
+            bool takeSmall = small != pendingSmall.end() && (large == pendingLarge.end() || preferSmall);
+            preferSmall = !takeSmall;
+            auto& pending = takeSmall ? pendingSmall : pendingLarge;
+            auto next = takeSmall ? small : large;
+            item = std::move(*next);
+            pending.erase(next);
+            auto& stream = streams.at(item.connection);
+            stream.pendingBytes -= item.size;
+            auto& client = takeSmall ? stream.smallBytes : stream.largeBytes;
+            client += item.reservation();
+            stream.peakActiveBytes = std::max(stream.peakActiveBytes, stream.activeBytes());
+            auto& used = takeSmall ? smallBytes : largeBytes;
+            used += item.reservation();
+            peakTransferBytes = std::max(peakTransferBytes, largeBytes + smallBytes);
+        }
+        auto connection = item.connection;
+        // The reservation includes the file read. A disconnect can remove the stream during the read.
+        lock.unlock();
+        bool valid = refill || item.read();
+        if (valid && item.spill) {
+            auto count = std::min(packChunk, item.size - item.offset);
+            valid = std::fread(item.bytes.data(), 1, count, item.spill.get()) == count;
+            item.chunkReady = valid;
+        }
+        lock.lock();
+        auto it = streams.find(connection);
+        if (it == streams.end()) {
+            auto& used = item.size <= packChunk ? smallBytes : largeBytes;
+            used -= item.reservation();
+            continue;
+        }
+        auto& stream = it->second;
+        stream.pendingCount--;
+        if (!valid) {
+            releaseTransfer(stream, item);
+            lock.unlock();
+            auto retries = refill ? maxTransferRetries : item.retries;
+            retryTransfer(item.id, {.connection = connection, .request = item.request, .retries = retries, .held = std::nullopt}, item.ms);
+            lock.lock();
+            continue;
+        }
+        stream.queue.push_back(std::move(item));
+        lock.unlock();
+        pump(connection);
+        lock.lock();
     }
 }
 
@@ -1101,34 +1259,44 @@ auto AssetServer::pump(RpcServer::ConnectionId connection) -> void {
         return;
     }
     auto& stream = it->second;
+    streamWake.notify_one();
     // A chunk goes out only when it fits in the window, so no more than packWindow bytes are ever queued (plus a
     // few hundred bytes of JSON).
     while (!stream.queue.empty() && rpc.queuedBytes(connection) + packChunk <= packWindow) {
         auto& outgoing = stream.queue.front();
-        const auto& bytes = *outgoing.bytes;
-        auto count = std::min(packChunk, bytes.size() - outgoing.offset);
+        auto count = std::min(packChunk, outgoing.size - outgoing.offset);
         if (count > 0) {
+            // Read temporary files only on the transfer thread, never in the RPC drain callback.
+            if (outgoing.spill && !outgoing.chunkReady) {
+                pendingChunks.push_back(std::move(outgoing));
+                stream.queue.pop_front();
+                stream.pendingCount++;
+                continue;
+            }
+            auto* chunk = outgoing.bytes.data() + (outgoing.spill ? 0 : outgoing.offset);
             auto data = rpc::makeNotification("asset.data",
                                               {
                                                   {"request", outgoing.request},
                                                   {"id", outgoing.id},
                                                   {"hash", outgoing.hash},
                                                   {"offset", outgoing.offset},
-                                                  {"total", bytes.size()},
+                                                  {"total", outgoing.size},
                                               });
             // Not sent, the connection is gone or going: its close drops the stream.
-            if (!tell(connection, data, std::format("asset.data for {}", outgoing.id), std::span(bytes.data() + outgoing.offset, count))) {
+            if (!tell(connection, data, std::format("asset.data for {}", outgoing.id), std::span(chunk, count))) {
                 return;
             }
+            outgoing.chunkReady = false;
             outgoing.offset += count;
             stream.peakQueued = std::max(stream.peakQueued, rpc.queuedBytes(connection));
         }
-        if (outgoing.offset == bytes.size()) {
+        if (outgoing.offset == outgoing.size) {
             tell(connection,
-                 rpc::makeNotification("asset.ready", {{"request", outgoing.request}, {"id", outgoing.id}, {"hash", outgoing.hash}, {"size", bytes.size()}, {"sent", true}, {"packed", outgoing.packed}, {"ms", outgoing.ms}}),
+                 rpc::makeNotification("asset.ready", {{"request", outgoing.request}, {"id", outgoing.id}, {"hash", outgoing.hash}, {"size", outgoing.size}, {"sent", true}, {"packed", outgoing.packed}, {"ms", outgoing.ms}}),
                  std::format("asset.ready for {}", outgoing.id));
-            answered(outgoing.request, Answer::Sent, bytes.size());
-            activityStep(outgoing.id, "sent", {{"bytes", bytes.size()}, {"hash", outgoing.hash}}, connection, outgoing.request);
+            answered(outgoing.request, Answer::Sent, outgoing.size);
+            activityStep(outgoing.id, "sent", {{"bytes", outgoing.size}, {"hash", outgoing.hash}}, connection, outgoing.request);
+            releaseTransfer(stream, outgoing);
             stream.queue.pop_front();
             continue;
         }

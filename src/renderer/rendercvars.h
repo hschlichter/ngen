@@ -17,6 +17,10 @@ extern cvar::Bool bufferOverlay;
 extern cvar::Bool shadowOverlay;
 extern cvar::Vec3 ambientSky;
 extern cvar::Vec3 ambientGround;
+extern cvar::Float exposure;
+extern cvar::Enum toneMap;
+extern cvar::Bool specular;
+extern cvar::Bool normalMaps;
 extern cvar::Bool skyOn; // render.sky.on: the dome light as sky and ambient
 // debugviewpass.cpp
 extern cvar::Enum debugView; // DebugView, by debugViewNames

@@ -4,12 +4,14 @@
 #include "log.h"
 #include "packedtexture.h"
 #include "profile.h"
+#include "rendercvars.h"
 #include "scenepack.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <format>
@@ -33,7 +35,7 @@ auto toVertex(const PackVertex& vertex) -> Vertex {
 }
 
 // A packed texture as the renderer takes it; null when the bytes aren't one.
-auto textureDesc(std::span<const std::byte> bytes) -> std::shared_ptr<const TextureDesc> {
+auto textureDesc(std::string_view assetId, std::span<const std::byte> bytes) -> std::shared_ptr<const TextureDesc> {
     PROFILE_ZONE_DETAIL("ReadTextureDesc", Assets);
     auto texture = readPackedTexture(bytes);
     if (!texture) {
@@ -43,7 +45,15 @@ auto textureDesc(std::span<const std::byte> bytes) -> std::shared_ptr<const Text
     desc->width = texture->width;
     desc->height = texture->height;
     desc->mipLevels = texture->mipLevels;
-    desc->format = texture->format == PackedTextureFormat::Rgb9e5 ? TextureFormat::Rgb9e5 : TextureFormat::Rgba8Srgb;
+    if (texture->format == PackedTextureFormat::Rgb9e5) {
+        desc->format = TextureFormat::Rgb9e5;
+        desc->form = assetId.ends_with("#specular") ? TextureForm::Specular : TextureForm::Sky;
+    } else if (texture->format == PackedTextureFormat::Rgba8Unorm) {
+        desc->format = TextureFormat::Rgba8Unorm;
+        desc->form = assetId.ends_with("#raw-normal") ? TextureForm::RawNormal : TextureForm::Raw;
+    } else {
+        desc->form = TextureForm::Colour;
+    }
     desc->levels.assign(texture->levels.begin(), texture->levels.end());
     if (texture->irradiance) {
         std::array<glm::vec3, 9> irradiance;
@@ -549,6 +559,9 @@ auto ViewScene::applyOpen(const std::string& sceneId) -> void {
     requestedPacks.clear();
     meshPacks.clear();
     materialPacks.clear();
+    reportedUvFallbacks.clear();
+    reportedTransformConflicts.clear();
+    publishedMaterials.reset();
     texturePacks.clear();
     packHashes.clear();
     failedAssets.clear();
@@ -720,12 +733,22 @@ auto ViewScene::receive(const std::string& assetId) -> void {
         }
     } else if (packKind && *packKind == ScenePackKind::Material) {
         if (auto material = readMaterialPack(asset->bytes)) {
-            materialPacks[assetId] = std::move(*material);
+            if (!unchanged) {
+                for (const auto& input : material->inputs) {
+                    if (!input.diagnostic.empty()) {
+                        LOG_WARNING("Scene", "MaterialInputUnsupported", assetId)
+                            .text(std::format("{} inputs:{}: {}", assetId, input.source.name, input.diagnostic))
+                            .field("input", input.source.name);
+                    }
+                }
+            }
+            materialPacks[assetId] = std::make_shared<MaterialPack>(std::move(*material));
+            publishedMaterials.reset();
             resetPlacements = resetPlacements || (refreshed && !unchanged);
         } else {
             failedAssets.insert(assetId);
         }
-    } else if (auto desc = textureDesc(asset->bytes)) {
+    } else if (auto desc = textureDesc(assetId, asset->bytes)) {
         texturePacks[assetId] = std::move(desc);
         if (!unchanged) {
             textureLibrary.forget(assetId);
@@ -1397,6 +1420,14 @@ auto ViewScene::publish() -> void {
             environment.width = pack->second->width;
             environment.height = pack->second->height;
         }
+        if (dome.light.texture.ends_with(".exr")) {
+            environment.reflectionAsset = dome.light.texture + "#specular";
+            if (auto pack = texturePacks.find(environment.reflectionAsset); pack != texturePacks.end()) {
+                environment.reflectionWidth = pack->second->width;
+                environment.reflectionHeight = pack->second->height;
+                environment.reflectionLevels = pack->second->mipLevels;
+            }
+        }
         snapshot->environment = std::move(environment);
     }
     for (const auto& [assetId, kind] : inFlight) {
@@ -1443,6 +1474,10 @@ auto ViewScene::publish() -> void {
         PROFILE_ZONE_VALUE(ids.size());
     }
     snapshot->assetIds = assetIdList;
+    if (!publishedMaterials) {
+        publishedMaterials = std::make_shared<SceneMaterialPacks>(materialPacks);
+    }
+    snapshot->materials = publishedMaterials;
     if (composer) {
         PROFILE_ZONE_DETAIL("ShareWorldState", Scene);
         const auto& world = composer->world();
@@ -1539,7 +1574,7 @@ auto ViewScene::assetsUnder(const std::string& path) const -> std::vector<std::s
         const auto& candidate = current->placedScene->primPaths[i];
         bool under = path == "/" || candidate == path || (candidate.size() > path.size() && candidate.starts_with(path) && candidate[path.size()] == '/');
         if (under) {
-            out.insert(uses->begin(), uses->end());
+            out.insert(uses->ids.begin(), uses->ids.end());
         }
     }
     return {out.begin(), out.end()};
@@ -1658,32 +1693,191 @@ auto ViewScene::mesh(const std::string& meshAsset) -> MeshHandle {
     return meshLibrary.add(meshAsset, std::move(desc));
 }
 
-// A material: by its asset id; with no material bound, one per display colour, shared (a scene of many unbound prims would otherwise
-// fill the renderer's texture slots with 1x1 textures of the same few colours). A bound material that authors neither a texture nor a
-// colour takes the display colour of the first mesh that asks for it in a pass, as it always has. The entry is kept while its
-// content is the same; content that changed (a repacked material or texture) makes a new entry.
-auto ViewScene::resolveMaterial(const std::string& key) const -> ResolvedMaterial {
-    ResolvedMaterial resolved;
+auto previewSurfaceDefaults() -> const MaterialPack& {
+    static const MaterialPack defaults{.inputs = {
+                                           {.source = {.name = "diffuseColor", .value = {.typeName = "color3f", .numbers = {0.18, 0.18, 0.18}}}},
+                                           {.source = {.name = "emissiveColor", .value = {.typeName = "color3f", .numbers = {0.0, 0.0, 0.0}}}},
+                                           {.source = {.name = "useSpecularWorkflow", .value = {.typeName = "int", .numbers = {0}}}},
+                                           {.source = {.name = "specularColor", .value = {.typeName = "color3f", .numbers = {0.0, 0.0, 0.0}}}},
+                                           {.source = {.name = "metallic", .value = {.typeName = "float", .numbers = {0.0}}}},
+                                           {.source = {.name = "roughness", .value = {.typeName = "float", .numbers = {0.5}}}},
+                                           {.source = {.name = "clearcoat", .value = {.typeName = "float", .numbers = {0.0}}}},
+                                           {.source = {.name = "clearcoatRoughness", .value = {.typeName = "float", .numbers = {0.01}}}},
+                                           {.source = {.name = "opacity", .value = {.typeName = "float", .numbers = {1.0}}}},
+                                           {.source = {.name = "opacityMode", .value = {.typeName = "token", .strings = {"transparent"}}}},
+                                           {.source = {.name = "opacityThreshold", .value = {.typeName = "float", .numbers = {0.0}}}},
+                                           {.source = {.name = "ior", .value = {.typeName = "float", .numbers = {1.5}}}},
+                                           {.source = {.name = "normal", .value = {.typeName = "normal3f", .numbers = {0.0, 0.0, 1.0}}}},
+                                           {.source = {.name = "displacement", .value = {.typeName = "float", .numbers = {0.0}}}},
+                                           {.source = {.name = "occlusion", .value = {.typeName = "float", .numbers = {1.0}}}},
+                                       }};
+    return defaults;
+}
+
+auto usesSurfaceDefault(const MaterialPack& pack, const std::string& name) -> bool {
+    auto input = pack.input(name);
+    return !input || (input->output.empty() && input->source.value.numbers.empty() && input->source.value.strings.empty());
+}
+
+auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input) -> const char* {
+    if (!input.diagnostic.empty()) {
+        return "unsupported";
+    }
+    const auto& name = input.source.name;
+    if (usesSurfaceDefault(pack, name) && previewSurfaceDefaults().input(name)) {
+        return "default";
+    }
+    if (rendercvars::specular.get() && (name == "metallic" || name == "roughness" || name == "occlusion" || (name == "ior" && input.output.empty()) ||
+                                        (name == "normal" && rendercvars::normalMaps.get()))) {
+        return "shaded";
+    }
+    if (name == "diffuseColor" || name == "opacityThreshold" || (name == "opacity" && pack.scalar("opacityThreshold", 0.0f) > 0.0f)) {
+        return "shaded";
+    }
+    return "packed";
+}
+
+namespace {
+
+auto textureParameter(const PackMaterialInput& input, const char* name, glm::vec4 fallback) -> glm::vec4 {
+    if (auto parameter = input.parameter(name)) {
+        const auto& values = parameter->value.numbers;
+        for (size_t i = 0; i < values.size() && i < 4; i++) {
+            fallback[i] = (float) values[i];
+        }
+    }
+    return fallback;
+}
+
+auto textureAddress(const PackMaterialInput& input) -> TextureAddress {
+    auto mode = [&](const char* name) {
+        auto parameter = input.parameter(name);
+        if (parameter && !parameter->value.strings.empty()) {
+            const auto& value = parameter->value.strings.front();
+            if (value == "clamp") {
+                return TextureWrap::Clamp;
+            }
+            if (value == "mirror") {
+                return TextureWrap::Mirror;
+            }
+        }
+        return TextureWrap::Repeat;
+    };
+    return {mode("wrapS"), mode("wrapT")};
+}
+
+auto textureTransform(const PackMaterialInput& input) -> TextureTransform {
+    auto scale = textureParameter(input, "transform:scale", glm::vec4(1.0f));
+    auto translation = textureParameter(input, "transform:translation", glm::vec4(0.0f));
+    auto angle = glm::radians(textureParameter(input, "transform:rotation", glm::vec4(0.0f)).x);
+    auto c = std::cos(angle);
+    auto s = std::sin(angle);
+    // The mesh stores (u, 1-v). Flip V before and after the USD transform.
+    return {
+        .row0 = {c * scale.x, s * scale.y, translation.x - s * scale.y},
+        .row1 = {-s * scale.x, c * scale.y, 1.0f - translation.y - c * scale.y},
+    };
+}
+
+auto applyInterfaceValue(PackMaterialValue& field, const MaterialUse& use) -> bool {
+    if (field.interfaceInput.empty()) {
+        return true;
+    }
+    auto text = use.input(field.interfaceInput);
+    if (!text) {
+        return true;
+    }
+    auto& value = field.value;
+    const auto& type = value.typeName;
+    if (type == "asset" || type == "string" || type == "token") {
+        value.strings = {*text};
+        return true;
+    }
+    size_t count = 1;
+    if (type == "float2" || type == "texCoord2f") {
+        count = 2;
+    } else if (type == "float3" || type == "color3f" || type == "normal3f" || type == "vector3f") {
+        count = 3;
+    } else if (type == "float4" || type == "color4f") {
+        count = 4;
+    }
+    std::vector<double> numbers(count);
+    const char* at = text->data();
+    const char* end = at + text->size();
+    for (size_t i = 0; i < count; i++) {
+        if (i != 0) {
+            if (at == end || *at != ',') {
+                return false;
+            }
+            at++;
+        }
+        auto [next, error] = std::from_chars(at, end, numbers[i]);
+        if (error != std::errc{} || !std::isfinite(numbers[i])) {
+            return false;
+        }
+        at = next;
+    }
+    if (at != end) {
+        return false;
+    }
+    value.numbers = std::move(numbers);
+    return true;
+}
+
+} // namespace
+
+static constexpr std::array surfaceInputs = {"roughness", "metallic", "occlusion", "normal"};
+
+auto ViewScene::resolveMaterial(const std::string& key) -> const ResolvedMaterial& {
+    auto [entry, added] = resolvedMaterials.try_emplace(key);
+    auto& resolved = entry->second;
+    if (!added) {
+        return resolved;
+    }
     auto use = parseMaterialInstanceKey(key);
     resolved.packId = use.asset;
     auto pack = materialPacks.find(use.asset);
     if (pack == materialPacks.end()) {
         return resolved;
     }
-    resolved.pack = &pack->second;
-    auto textureOf = [&use](const std::string& fallback, const std::string& input) {
-        if (!input.empty()) {
-            if (auto value = use.input(input)) {
-                return *value;
+    resolved.pack = pack->second;
+    if (!use.inputs.empty()) {
+        auto instance = std::make_shared<MaterialPack>(*resolved.pack);
+        for (auto& input : instance->inputs) {
+            auto apply = [&](PackMaterialValue& field) {
+                if (!applyInterfaceValue(field, use)) {
+                    if (!input.interfaceDiagnostic.empty()) {
+                        input.interfaceDiagnostic += " ";
+                    }
+                    input.interfaceDiagnostic += std::format("Invalid inputs:{}. The authored default applies.", field.interfaceInput);
+                }
+            };
+            apply(input.source);
+            for (auto& parameter : input.parameters) {
+                apply(parameter);
             }
         }
-        return fallback;
+        resolved.pack = std::move(instance);
+    }
+    auto textureOf = [&](const char* name) -> std::string {
+        auto input = resolved.pack->input(name);
+        auto id = input ? materialTextureId(*input) : std::string{};
+        if (!id.empty() && !std::ranges::contains(resolved.textures, id)) {
+            resolved.textures.push_back(id);
+        }
+        return id;
     };
-    resolved.baseColorTexture = textureOf(pack->second.baseColorTexture, pack->second.baseColorTextureInput);
-    resolved.opacityTexture = textureOf(pack->second.opacityTexture, pack->second.opacityTextureInput);
+    resolved.baseColorTexture = textureOf("diffuseColor");
+    if (resolved.pack->scalar("opacityThreshold", 0.0f) > 0.0f) {
+        resolved.opacityTexture = textureOf("opacity");
+    }
+    for (auto name : surfaceInputs) {
+        textureOf(name);
+    }
     return resolved;
 }
 
+// A bound material uses its shader defaults. An unbound mesh uses its display colour.
 auto ViewScene::material(const std::string& materialAsset, const std::optional<std::array<float, 3>>& displayColor) -> MaterialHandle {
     std::string key = materialAsset;
     if (key.empty()) {
@@ -1694,26 +1888,99 @@ auto ViewScene::material(const std::string& materialAsset, const std::optional<s
         return it->second;
     }
     MaterialDesc desc;
-    if (auto resolved = resolveMaterial(materialAsset); resolved.pack != nullptr) {
+    if (const auto& resolved = resolveMaterial(materialAsset); resolved.pack != nullptr) {
         const auto& material = *resolved.pack;
+        bool hasTransform = false;
+        auto useTransform = [&](const PackMaterialInput& input) {
+            auto transform = textureTransform(input);
+            if (!hasTransform) {
+                desc.uv = transform;
+                hasTransform = true;
+            } else if (transform != desc.uv && reportedTransformConflicts.insert(key).second) {
+                LOG_WARNING("Scene", "MaterialTransformConflict", key)
+                    .text(std::format("{} has different UV transforms. All inputs use the first texture transform.", key));
+            }
+        };
         desc.baseColorTexture = resolved.baseColorTexture.empty() ? TextureHandle{} : texture(resolved.baseColorTexture);
-        if (!desc.baseColorTexture && material.hasBaseColor) {
-            const auto& c = material.baseColor;
+        auto diffuse = material.input("diffuseColor");
+        if (desc.baseColorTexture && diffuse) {
+            desc.baseColorAddress = textureAddress(*diffuse);
+            desc.baseColorScale = textureParameter(*diffuse, "scale", glm::vec4(1.0f));
+            desc.baseColorBias = textureParameter(*diffuse, "bias", glm::vec4(0.0f));
+            useTransform(*diffuse);
+        } else if (diffuse && !resolved.baseColorTexture.empty() && diffuse->parameter("fallback")) {
+            auto fallback = textureParameter(*diffuse, "fallback", glm::vec4(0.0f));
+            auto scale = textureParameter(*diffuse, "scale", glm::vec4(1.0f));
+            auto bias = textureParameter(*diffuse, "bias", glm::vec4(0.0f));
+            desc.baseColorFactor = glm::vec4(glm::vec3(fallback * scale + bias), 1.0f);
+        } else {
+            const auto& c = diffuse && diffuse->source.value.numbers.size() == 3 ? diffuse->source.value.numbers : previewSurfaceDefaults().input("diffuseColor")->source.value.numbers;
             desc.baseColorFactor = glm::vec4(c[0], c[1], c[2], 1.0f);
         }
-        if (material.opacityThreshold > 0.0f) {
-            desc.opacityThreshold = material.opacityThreshold;
-            desc.opacity = material.opacity;
-            desc.opacityChannel = material.opacityChannel;
-            desc.opacityRaw = material.opacityRaw;
-            if (!resolved.opacityTexture.empty() && resolved.opacityTexture == resolved.baseColorTexture && desc.baseColorTexture) {
-                desc.opacityFromBaseColor = true;
-            } else if (!resolved.opacityTexture.empty()) {
-                desc.opacityTexture = texture(resolved.opacityTexture);
+        desc.roughness = material.scalar("roughness", desc.roughness);
+        desc.metallic = material.scalar("metallic", desc.metallic);
+        desc.occlusion = material.scalar("occlusion", desc.occlusion);
+        desc.ior = material.scalar("ior", desc.ior);
+        desc.opacityThreshold = material.scalar("opacityThreshold", 0.0f);
+        if (desc.opacityThreshold > 0.0f) {
+            desc.opacity = material.scalar("opacity", 1.0f);
+            if (auto opacity = material.input("opacity")) {
+                const auto& channel = opacity->channel;
+                desc.opacityChannel = channel == "g" ? 1 : (channel == "b" ? 2 : (channel == "a" ? 3 : 0));
+                desc.opacityAddress = textureAddress(*opacity);
+                desc.opacityScale = textureParameter(*opacity, "scale", glm::vec4(1.0f))[desc.opacityChannel];
+                desc.opacityBias = textureParameter(*opacity, "bias", glm::vec4(0.0f))[desc.opacityChannel];
+                if (!resolved.opacityTexture.empty()) {
+                    desc.opacityTexture = texture(resolved.opacityTexture);
+                    if (desc.opacityTexture) {
+                        useTransform(*opacity);
+                    } else if (opacity->parameter("fallback")) {
+                        auto fallback = textureParameter(*opacity, "fallback", glm::vec4(0.0f));
+                        desc.opacity = fallback[desc.opacityChannel] * desc.opacityScale + desc.opacityBias;
+                    }
+                }
             }
         }
-    }
-    if (!desc.baseColorTexture && desc.baseColorFactor == glm::vec4(1.0f) && displayColor) {
+        std::array constants = {&desc.roughness, &desc.metallic, &desc.occlusion};
+        for (size_t i = 0; i < surfaceInputs.size(); i++) {
+            auto input = material.input(surfaceInputs[i]);
+            if (!input || !input->diagnostic.empty()) {
+                continue;
+            }
+            bool normal = i == desc.scalarMaps.size();
+            if (normal && input->source.value.numbers.size() == 3) {
+                const auto& value = input->source.value.numbers;
+                desc.tangentNormal = glm::vec3(value[0], value[1], value[2]);
+            }
+            auto id = materialTextureId(*input);
+            if (id.empty()) {
+                continue;
+            }
+            auto& map = normal ? desc.normalMap : desc.scalarMaps[i];
+            map.texture = texture(id);
+            map.address = textureAddress(*input);
+            useTransform(*input);
+            auto scale = textureParameter(*input, "scale", glm::vec4(1.0f));
+            auto bias = textureParameter(*input, "bias", glm::vec4(0.0f));
+            auto fallback = textureParameter(*input, "fallback", glm::vec4(0.0f));
+            bool useFallback = !map.texture && input->parameter("fallback");
+            if (normal) {
+                map.scale = glm::vec3(scale);
+                map.bias = glm::vec3(bias);
+                if (useFallback) {
+                    desc.tangentNormal = glm::vec3(fallback * scale + bias);
+                }
+            } else {
+                const auto& channel = input->channel;
+                map.channel = channel == "g" ? 1 : (channel == "b" ? 2 : (channel == "a" ? 3 : 0));
+                map.scale.x = scale[map.channel];
+                map.bias.x = bias[map.channel];
+                if (useFallback) {
+                    *constants[i] = fallback[map.channel] * map.scale.x + map.bias.x;
+                }
+            }
+        }
+    } else if (displayColor) {
         desc.baseColorFactor = glm::vec4((*displayColor)[0], (*displayColor)[1], (*displayColor)[2], 1.0f);
     }
     if (!desc.baseColorTexture) {

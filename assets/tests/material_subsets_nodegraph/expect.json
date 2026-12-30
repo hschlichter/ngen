@@ -13,6 +13,20 @@
                 "textures[width=32].format": {"eq": ["R8G8B8A8_SRGB"]}
             }
         },
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_subsets_nodegraph/scene.usda#/World/Looks/Wrapped"},
+            "expect": {
+                "prims": {"contains": "/World/Strip"},
+                "inputs.diffuseColor.channel": {"eq": "rgb"},
+                "inputs.diffuseColor.parameters.varname.value": {"eq": "detail"},
+                "instances[0].uvFallbacks": {"eq": []},
+                "inputs.roughness.output": {"eq": "r"},
+                "inputs.roughness.channel": {"eq": "r"},
+                "inputs.roughness.textureId": {"eq": "assets/tests/material_subsets_nodegraph/textures/checker.png"},
+                "inputs.roughness.diagnostic": {"eq": "The data texture uses sRGB. Use raw values for this input."}
+            }
+        },
         {"screenshot": "front"}
     ]
 }

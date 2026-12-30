@@ -369,7 +369,7 @@ auto valueText(const PackValue& value) -> std::string {
         return text;
     }
     for (double number : value.numbers) {
-        text += std::format("{}{:g}", text.empty() ? "" : ",", number);
+        text += std::format("{}{}", text.empty() ? "" : ",", number);
     }
     return text;
 }

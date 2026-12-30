@@ -1,8 +1,11 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(set = 0, binding = 0) uniform sampler2D gbufferAlbedo;
 layout(set = 0, binding = 1) uniform sampler2D gbufferNormal;
 layout(set = 0, binding = 2) uniform LightUBO {
+    vec4 display;
+    vec4 renderEye;
     vec4 lightDirection;
     vec4 lightColor;
     vec4 depthParams;
@@ -19,7 +22,7 @@ layout(set = 0, binding = 2) uniform LightUBO {
     vec4 groundAmbient; // ambient on faces turned down
     vec4 cascadeEye;    // xyz = the eye the cascades were fitted from, w = 1 when it isn't the camera rendered from
     vec4 cascadeForward;
-    vec4 skyRadiance;      // xyz = the sky's scale, w = 1 when there is a sky
+    vec4 skyRadiance;      // xyz = the sky's scale, w = 0 without a sky, 1 for diffuse light, 2 for reflections
     mat4 skyToImage;       // upper 3x3: a world direction into the sky image's frame (pole +Z)
     vec4 skyIrradiance[9]; // the sky's irradiance: spherical-harmonic coefficients in the image's frame
 } light;
@@ -28,6 +31,9 @@ layout(set = 0, binding = 4) uniform sampler2D shadowMap;          // atlas, pla
 layout(set = 0, binding = 5) uniform sampler2DShadow shadowMapCmp; // atlas, hardware compare
 layout(set = 0, binding = 6) uniform sampler2D skyImage;           // the sky: an HDR lat-long, pole +Z
 layout(set = 0, binding = 7) uniform sampler2D hzb;                // the depth pyramid in the Hzb view; else the depth, unread
+
+layout(set = 0, binding = 8) uniform sampler2D gbufferMaterial;
+layout(set = 0, binding = 9) uniform sampler2D reflectionImage;
 
 layout(push_constant) uniform Push {
     int viewMode;
@@ -58,6 +64,8 @@ float linearizeDepth(float d) {
 
 const vec3 BACKGROUND_COLOR = vec3(0.12, 0.12, 0.15);
 const float PI = 3.14159265358979;
+#include "brdf.glsl"
+#include "tonemap.glsl"
 
 bool hasSky() {
     return light.skyRadiance.w > 0.5;
@@ -65,11 +73,14 @@ bool hasSky() {
 
 // The sky's radiance in a world direction: the lat-long image's frame has its pole on +Z, row 0 the zenith, column 0 longitude +π,
 // longitude 0 toward −Y and π/2 toward +X (UsdLux's lat-long).
-vec3 skyRadianceToward(vec3 worldDir) {
+vec2 skyUv(vec3 worldDir) {
     vec3 d = normalize(mat3(light.skyToImage) * worldDir);
-    float longitude = atan(d.x, -d.y);
-    vec2 uv = vec2((PI - longitude) / (2.0 * PI), acos(clamp(d.z, -1.0, 1.0)) / PI);
-    return texture(skyImage, uv).rgb * light.skyRadiance.rgb;
+    float longitude = dot(d.xy, d.xy) > 1e-16 ? atan(d.x, -d.y) : 0.0;
+    return vec2((PI - longitude) / (2.0 * PI), acos(clamp(d.z, -1.0, 1.0)) / PI);
+}
+
+vec3 skyRadianceToward(vec3 worldDir) {
+    return textureLod(skyImage, skyUv(worldDir), 0.0).rgb * light.skyRadiance.rgb;
 }
 
 // The light the sky casts on a surface facing a world direction (irradiance), from its spherical harmonics.
@@ -211,7 +222,7 @@ vec3 sampleHzb(vec2 uv) {
     return depthShade(texelFetch(hzb, texel, level).r);
 }
 
-vec3 sampleBuffer(int mode, vec2 uv) {
+vec3 sampleBuffer(int mode, vec2 uv, bool preview) {
     if (mode == 3) {
         return depthShade(texture(gbufferDepth, uv).r);
     }
@@ -224,8 +235,9 @@ vec3 sampleBuffer(int mode, vec2 uv) {
     }
     if (isBackground(uv)) {
         // The lit view shows the sky where nothing is drawn: the view ray through the pixel, from two depths (the far plane is at infinity).
-        if (mode == 0 && hasSky()) {
-            return skyRadianceToward(reconstructWorld(uv, 0.5) - reconstructWorld(uv, 1.0));
+        if ((mode == 0 || mode == 17) && hasSky()) {
+            vec3 sky = skyRadianceToward(reconstructWorld(uv, 0.5) - reconstructWorld(uv, 1.0));
+            return preview ? sky : displayColour(sky, mode);
         }
         return BACKGROUND_COLOR;
     }
@@ -245,6 +257,11 @@ vec3 sampleBuffer(int mode, vec2 uv) {
     vec3 normal = normalSample.rgb * 2.0 - 1.0;
     if (mode == 2) return normalize(normal) * 0.5 + 0.5;
     float depth = texture(gbufferDepth, uv).r;
+    vec4 surface = texture(gbufferMaterial, uv);
+    if (mode >= 12 && mode <= 14) {
+        return vec3(surface[mode - 12]);
+    }
+
     vec3 worldPos = reconstructWorld(uv, depth);
     // The depth that picks the cascade: from the camera the cascades were fitted to, which a debug camera rendered from isn't.
     float viewDepth = light.cascadeEye.w > 0.5 ? dot(worldPos - light.cascadeEye.xyz, light.cascadeForward.xyz) : linearizeDepth(depth);
@@ -283,18 +300,42 @@ vec3 sampleBuffer(int mode, vec2 uv) {
     float upness = dot(N, normalize(light.ambientUp.xyz)) * 0.5 + 0.5;
     vec3 ambient = mix(light.groundAmbient.rgb, light.skyAmbient.rgb, upness);
 
-    vec3 lit = albedo * light.lightColor.rgb * (ambient + diff * shadowFactor);
-    if (hasSky()) {
+    vec3 lit;
+    if (light.ambientUp.w > 0.5 || mode == 15 || mode == 16) {
+        vec3 toEye = light.renderEye.xyz - worldPos;
+        vec3 v = toEye * inversesqrt(max(dot(toEye, toEye), 1e-12));
+        DirectLight direct = directGgx(N, v, lightDir, albedo, surface, light.lightDirection.w);
+        vec3 sun = light.lightColor.rgb * shadowFactor;
+        if (mode == 15) {
+            return direct.diffuse * sun;
+        }
+        if (mode == 16) {
+            return direct.specular * sun;
+        }
+        vec3 incident = (hasSky() ? skyIrradianceToward(N) : light.lightColor.rgb * ambient) / PI;
+        vec3 indirect = albedo * (1.0 - surface.g) * incident;
+        if (light.skyRadiance.w > 1.5) {
+            vec3 f0 = mix(vec3(surface.a), albedo, surface.g);
+            vec3 response = environmentBrdf(f0, surface.r, dot(N, v));
+            float level = surface.r * float(textureQueryLevels(reflectionImage) - 1);
+            vec2 reflectionUv = skyUv(reflect(-v, N));
+            vec3 radiance = textureLod(reflectionImage, reflectionUv, level).rgb * light.skyRadiance.rgb;
+            indirect = mix(indirect, radiance, response);
+        }
+        lit = (direct.diffuse + direct.specular) * sun + surface.b * indirect;
+    } else if (hasSky()) {
         // The sky lights in place of the hemisphere ambient: a Lambert surface reflects albedo · E / π of the irradiance E.
         lit = albedo * (skyIrradianceToward(N) / PI + light.lightColor.rgb * diff * shadowFactor);
+    } else {
+        lit = albedo * light.lightColor.rgb * (ambient + diff * shadowFactor);
     }
     if (mode == 10) {
         return mix(lit, lodLevelTint(int(normalSample.a + 0.5)), LAYER_OPACITY);
     }
-    return lit;
+    return preview ? lit : displayColour(lit, mode);
 }
 
-void main() {
+void drawView() {
     vec2 uv = fragTexCoord;
 
     // Bottom strip: gbuffer overlay (albedo / normals / depth / lit).
@@ -316,7 +357,7 @@ void main() {
 
             int modes[4] = int[4](1, 2, 3, 0); // albedo, normals, depth, lit
             vec2 sampleUV = vec2(localX, localY);
-            outColor = vec4(sampleBuffer(modes[previewIdx], sampleUV), 1.0);
+            outColor = vec4(sampleBuffer(modes[previewIdx], sampleUV, true), 1.0);
             return;
         }
     }
@@ -340,14 +381,21 @@ void main() {
 
             int modes[3] = int[3](5, 4, 6); // shadow map, shadow factor, shadow UV
             vec2 sampleUV = vec2(localX, localY);
-            outColor = vec4(sampleBuffer(modes[previewIdx], sampleUV), 1.0);
+            outColor = vec4(sampleBuffer(modes[previewIdx], sampleUV, true), 1.0);
             return;
         }
     }
 
-    outColor = vec4(sampleBuffer(push.viewMode, uv), 1.0);
+    outColor = vec4(sampleBuffer(push.viewMode, uv, false), 1.0);
     // The pop flash: a LOD group whose level changed without a fade, for half a second.
     if (push.lodFlash == 1 && !isBackground(uv) && (int(texture(gbufferNormal, uv).a + 0.5) & 64) != 0) {
         outColor.rgb = mix(outColor.rgb, vec3(1.0), 0.7);
+    }
+}
+
+void main() {
+    drawView();
+    if (light.display.z > 0.5) {
+        outColor.rgb = encodeDisplaySrgb(outColor.rgb);
     }
 }

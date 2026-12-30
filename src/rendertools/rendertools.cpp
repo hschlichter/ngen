@@ -323,24 +323,42 @@ auto RenderTools::buildRenderDebugSnapshot(const Renderer& renderer) const -> Re
     }
     snap.materialCount = gpuScene.materialCount();
     snap.materialsWithTexture = gpuScene.texturedMaterialCount();
+    auto wrapName = [](TextureWrap mode) {
+        switch (mode) {
+            case TextureWrap::Clamp:
+                return "clamp";
+            case TextureWrap::Mirror:
+                return "mirror";
+            case TextureWrap::Repeat:
+                return "repeat";
+        }
+        return "repeat";
+    };
     snap.textures.reserve(gpuScene.textures().size());
     for (const auto& [index, info] : gpuScene.textures()) {
         snap.textures.push_back({
             .textureIndex = index,
-            .slot = info.slot,
             .materials = gpuScene.materialsUsingTexture(index),
             .width = info.width,
             .height = info.height,
             .mipLevels = info.mipLevels,
             .format = info.format,
+            .form = textureFormNames[static_cast<size_t>(info.form)],
             .bytes = info.bytes,
         });
+        for (const auto& [address, binding] : info.bindings) {
+            snap.textures.back().bindings.push_back({binding.slot, binding.users, wrapName(address.s), wrapName(address.t)});
+        }
     }
     std::ranges::sort(snap.textures, [](const RenderDebugTexture& a, const RenderDebugTexture& b) { return a.textureIndex < b.textureIndex; });
     snap.inspect = textureInspectResult;
     snap.lightCount = state.lightCount;
     snap.hasSun = state.hasSun;
     snap.sunDirection = state.sun.direction;
+    snap.exposure = state.sun.exposure;
+    snap.toneMap = toneMapNames[(size_t) state.sun.toneMap];
+    snap.specular = state.sun.specular;
+    snap.normalMaps = state.sun.normalMaps;
     snap.sunRadiance = state.sun.radiance;
     snap.sunShadowColor = state.sun.shadowColor;
     snap.shadowMapExtent = state.shadowAtlasExtent;
@@ -348,6 +366,12 @@ auto RenderTools::buildRenderDebugSnapshot(const Renderer& renderer) const -> Re
         // The constant term's basis value over π: E00 · 0.282095 / π is the image's mean radiance.
         snap.hasSky = true;
         snap.skyDrawn = state.skyDrawn;
+        snap.skyReflections = state.sun.sky && state.sun.sky->reflections;
+        if (auto it = gpuScene.textures().find(state.environment->reflections.index); it != gpuScene.textures().end()) {
+            snap.reflectionWidth = it->second.width;
+            snap.reflectionHeight = it->second.height;
+            snap.reflectionLevels = it->second.mipLevels;
+        }
         snap.skyMeanRadiance = state.environment->irradiance[0] * (0.282095f / glm::pi<float>()) * state.environment->radiance;
     }
 
@@ -394,7 +418,7 @@ auto RenderTools::recordTextureInspect(const Renderer& renderer, RhiCommandBuffe
     }
     const auto& inspected = renderer.state().gpuScene->textures();
     auto texIt = inspected.find(request.texture);
-    if (texIt == inspected.end() || texIt->second.slot == GpuScene::fallbackSlot) {
+    if (texIt == inspected.end() || !texIt->second.ready) {
         return;
     }
     const auto& cached = texIt->second;
@@ -458,7 +482,7 @@ auto RenderTools::recordTextureDump(const Renderer& renderer, RhiCommandBuffer* 
     const auto& textures = renderer.state().gpuScene->textures();
     for (auto& dump : std::exchange(dumps, {})) {
         auto texIt = textures.find(dump.texture);
-        if (texIt == textures.end() || texIt->second.slot == GpuScene::fallbackSlot || dump.level >= texIt->second.mipLevels) {
+        if (texIt == textures.end() || !texIt->second.ready || dump.level >= texIt->second.mipLevels) {
             LOG_ERROR("Render", "TextureDumpFailed", dump.path).text(std::format("dump-texture: texture {} level {} not found", dump.texture, dump.level));
             continue;
         }

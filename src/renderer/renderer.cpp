@@ -95,11 +95,6 @@ auto Renderer::init(RhiDevice* rhiDevice, AssetClient* shaders, RhiSwapchain* gi
         .compareOp = RhiCompareOp::LessOrEqual,
         .debugName = "sampler.shadow",
     });
-    // Material sampler: trilinear with anisotropy, the textures carry full mip chains and
-    // Sponza floors are seen at grazing angles. Rebuilt when the settings change.
-    materialSampler = device->createSampler(toSamplerDesc(materialSamplerSettings));
-    device->setDebugName(materialSampler, "sampler.material");
-
     std::vector<uint8_t> fallbackPixels(static_cast<size_t>(64) * 64 * 4);
     for (uint32_t y = 0; y < 64; y++) {
         for (uint32_t x = 0; x < 64; x++) {
@@ -635,6 +630,7 @@ auto Renderer::sceneGpuStats() const -> SceneGpuStats {
             .instanceRegions = uploads.instanceRegions,
         },
         .geometryPool = toRenderDebug(pool),
+        .skyReflections = debugSun.sky && debugSun.sky->reflections,
         .skyDrawn = debugSky,
         .frameCommands = frameCommands,
         .heaps = heaps,
@@ -687,21 +683,41 @@ auto Renderer::flushSceneUploads() -> void {
         .field("ms", ms);
 }
 
-auto Renderer::toSamplerDesc(const SamplerSettings& settings) -> RhiSamplerDesc {
-    return {
+auto Renderer::materialSampler(TextureAddress address) -> RhiSampler* {
+    if (auto it = materialSamplers.find(address); it != materialSamplers.end()) {
+        return it->second;
+    }
+    auto mode = [](TextureWrap wrap) {
+        switch (wrap) {
+            case TextureWrap::Clamp:
+                return RhiAddressMode::ClampToEdge;
+            case TextureWrap::Mirror:
+                return RhiAddressMode::MirroredRepeat;
+            case TextureWrap::Repeat:
+                return RhiAddressMode::Repeat;
+        }
+        return RhiAddressMode::Repeat;
+    };
+    const auto& settings = materialSamplerSettings;
+    auto sampler = device->createSampler({
         .mipmapMode = settings.nearestMip ? RhiMipmapMode::Nearest : RhiMipmapMode::Linear,
+        .addressU = mode(address.s),
+        .addressV = mode(address.t),
         .maxAnisotropy = settings.maxAnisotropy,
         .minLod = settings.minLod,
         .mipLodBias = settings.lodBias,
-    };
+        .debugName = "sampler.material",
+    });
+    materialSamplers.emplace(address, sampler);
+    return sampler;
 }
 
 auto Renderer::applySamplerSettings(const SamplerSettings& settings) -> void {
     materialSamplerSettings = settings;
-    // The old sampler may be referenced by descriptor sets a frame in flight still binds.
-    deletionQueue.defer(m_frameIndex, [dev = device, sampler = materialSampler] { dev->destroySampler(sampler); });
-    materialSampler = device->createSampler(toSamplerDesc(settings));
-    device->setDebugName(materialSampler, "sampler.material");
+    for (const auto& [address, sampler] : materialSamplers) {
+        deletionQueue.defer(m_frameIndex, [dev = device, sampler] { dev->destroySampler(sampler); });
+    }
+    materialSamplers.clear();
     rebuildGeometryDescriptorSets();
 }
 
@@ -762,8 +778,8 @@ auto Renderer::rebuildGeometryDescriptorSets() -> void {
                 .binding = 1,
                 .arrayElement = t,
                 .type = CombinedImageSampler,
-                .texture = t < slots.size() ? slots[t] : fallbackTexture,
-                .sampler = materialSampler,
+                .texture = t < slots.size() ? slots[t].texture : fallbackTexture,
+                .sampler = materialSampler(t < slots.size() ? slots[t].address : TextureAddress{}),
             });
         }
         writes.push_back({
@@ -1063,19 +1079,30 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         // exists at all (pathological — USDScene would usually author one) just aim the sun
         // straight up the scene's up axis with unit radiance.
         LightingInputs lighting;
+        lighting.eye = glm::vec3(glm::inverse(snapshot.viewMatrix)[3]);
+        lighting.exposure = snapshot.exposure;
+        lighting.toneMap = snapshot.toneMap;
+        lighting.specular = snapshot.specular;
+        lighting.normalMaps = snapshot.normalMaps;
         lighting.up = snapshot.worldUp;
         lighting.ambient = snapshot.ambient;
         lighting.cascadeCamera = snapshot.cascadeCamera;
-        // The sky once its image is on the GPU: a texture gets its slot when its last level is copied.
+        // The source sky has one level. Its reflection form has seven levels.
         if (snapshot.sky && environment) {
             const auto& textures = gpuScene.textures();
-            if (auto found = textures.find(environment->texture.index); found != textures.end() && found->second.slot != GpuScene::fallbackSlot) {
+            if (auto found = textures.find(environment->texture.index); found != textures.end() && found->second.ready) {
                 lighting.sky = LightingInputs::Sky{
                     .texture = found->second.texture,
                     .radiance = environment->radiance,
                     .toImage = environment->toImage,
                     .irradiance = environment->irradiance,
                 };
+                if (snapshot.specular && environment->reflections) {
+                    auto reflection = textures.find(environment->reflections.index);
+                    if (reflection != textures.end() && reflection->second.ready) {
+                        lighting.sky->reflections = reflection->second.texture;
+                    }
+                }
             }
         }
         debugSky = lighting.sky.has_value();
@@ -1084,6 +1111,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
             lighting.direction = glm::dot(raw, raw) > 1e-6f ? glm::normalize(raw) : snapshot.worldUp;
             lighting.radiance = picked->color * (picked->intensity * std::exp2(picked->exposure));
             lighting.shadowColor = picked->shadowColor;
+            lighting.angularRadiusSin = std::sin(glm::radians(std::clamp(picked->angle, 0.0f, 180.0f) * 0.5f));
         } else {
             lighting.direction = snapshot.worldUp;
         }
@@ -1161,12 +1189,12 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         // the pyramid newly shows, its meshlets tested against it.
         const GeometryPassData* geometryResult = nullptr;
         if (occlusionInGeometry) {
-            const auto& firstPhase = geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, false, hzbHandle, occlusion, GeometryPhase::First, nullptr);
+            const auto& firstPhase = geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, false, hzbHandle, occlusion, snapshot.normalMaps, GeometryPhase::First, nullptr);
             depthPyramid.addBuildPass(frameGraph, "HzbBuild", DepthPyramid::Source::View, firstPhase.depth, hzbHandle);
             instanceCullPass.addLatePasses(frameGraph, drawHandles, instanceHandle, hzbHandle, cullGroups, currentFrame);
-            geometryResult = &geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, false, hzbHandle, occlusion, GeometryPhase::Second, &firstPhase);
+            geometryResult = &geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, false, hzbHandle, occlusion, snapshot.normalMaps, GeometryPhase::Second, &firstPhase);
         } else {
-            geometryResult = &geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, prepass, hzbHandle, occlusion, GeometryPhase::Both, nullptr);
+            geometryResult = &geometryPass.addPass(frameGraph, depthHandle, ext, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, prepass, hzbHandle, occlusion, snapshot.normalMaps, GeometryPhase::Both, nullptr);
         }
         const auto& geomData = *geometryResult;
 
@@ -1180,7 +1208,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         float previewFar = projectionNear * 10.0f;
         const auto& sceneBounds = snapshot.sceneBounds;
         if (sceneBounds.valid()) {
-            auto eye = glm::vec3(glm::inverse(snapshot.viewMatrix)[3]);
+            auto eye = lighting.eye;
             for (int i = 0; i < 8; i++) {
                 glm::vec3 corner = {
                     (i & 1) != 0 ? sceneBounds.max.x : sceneBounds.min.x,
@@ -1424,7 +1452,10 @@ auto Renderer::destroy() -> void {
 
     device->destroySampler(textureSampler);
     device->destroySampler(shadowSampler);
-    device->destroySampler(materialSampler);
+    for (const auto& [address, sampler] : materialSamplers) {
+        device->destroySampler(sampler);
+    }
+    materialSamplers.clear();
     device->destroyTexture(fallbackTexture);
     device->destroyTexture(pendingTexture);
     device->destroyTexture(depthTexture);

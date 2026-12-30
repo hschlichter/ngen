@@ -1,29 +1,31 @@
 # UsdPreviewSurface read in full: texture transforms, scale and bias, every input packed
 
-**Status. Draft.** Decisions 1–3 locked 2026-11-22, each as recommended.
+**Status. Landed.** [ADR 118](adr/0118_resolve_material_inputs_per_instance.md) records the decision.
 
 ## Current state
 
-- **The packer reads three inputs.** `packMaterial` (`src/asset/pack/usd/usdpacker.cpp:871-929`) reads the surface shader's `diffuseColor`
-  (a constant, or the file of a `UsdUVTexture` it connects to), `opacity` and `opacityThreshold`. Everything else is dropped without a report.
-- **What it drops, which scenes author.**
-  - `UsdTransform2d` between the primvar reader and the texture: the texture tiles once per UV unit, whatever the transform says.
-  - `scale` and `bias` on `UsdUVTexture`: a tint or a remap is lost. A normal map's `scale (2,2,2,1)` and `bias (-1,-1,-1,0)` too.
-  - `varname` on `UsdPrimvarReader_float2`: the mesh pack takes the first of `st`, `st0`, `st1`, `UVMap` (`usdpacker.cpp:629`), whatever the
-    material reads.
-  - `wrapS`, `wrapT` and `fallback` on the texture; the sampler is global.
-  - `normal`, `roughness`, `metallic`, `occlusion`, `emissiveColor`, `specularColor`, `useSpecularWorkflow`, `clearcoat`,
-    `clearcoatRoughness`, `ior`, `displacement`.
-- **Where it shows.** Caldera's generated library (`materials/caldera_materials.usda`, 5,357 materials) puts all the variety in two inputs the
-  packer drops. Each named material references a class material and sets `inputs:tint` (5,311 distinct values, connected to the colour
-  texture's `scale`) and `inputs:uvScale` (0.02 to 208, median 1.19, connected to a `UsdTransform2d`). In the engine, all of them collapse to
-  about 60 class looks, most at the wrong texture scale. Sponza and the streaming test world author normal, roughness and metallic maps
-  ([test_streaming_world.md](test_streaming_world.md) 9.7) that are never read.
-- **What exists to build on.** A material's own inputs compose per use: the World keys a material instance by its pack and its inputs' values
-  (`materialInstanceKey`, `src/world/README.md`), and a texture `file` connected to an input already resolves per instance
-  (`baseColorTextureInput`). `MaterialPack` is in `src/asset/pack/scenepacktypes.h:149`, the format at version 5 (`:12`). `GpuMaterial` is
-  16 bytes (`src/renderer/gpuscene.h:118`). Shading is Lambert diffuse with one directional light and the sky's irradiance
-  (`shaders/lighting.frag`). The G-buffer holds albedo and a vertex normal (`src/renderer/README.md`, "Passes").
+**First delivery.** Scene pack format 6 and USD rule 12 store authored inputs. The pack uses a list of typed `PackMaterialValue` entries
+instead of the fixed fields in the original sketch. This preserves the difference between absent inputs, explicit zeros, and interface defaults.
+
+**Instance resolution.** The `materials` record lists resolved values by instance key. The Assets window shows authored and resolved inputs.
+Use `view.material.get` or the `material` console command with an asset id or an instance key.
+
+**Sponza.** A headless run of `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda` showed 28 material packs and 29 rendered textures.
+The roughness and metallic inputs each had 24 RGB connections that selected red. The log showed GPU buffer growth warnings but no validation errors.
+
+**Local bindings and diagnostics.** USD rule 15 checks the UV names of local subset and mesh materials before the default names.
+The subset test checks that `detail` wins over constant `st`. The input error test checks a cycle, an unknown node and a missing UV set.
+
+**Texture sampling.** The 80-byte GPU material stores colour scale and bias, two UV rows, and separate opacity scale and bias.
+The shaders use the same transform for colour, cutout, depth, shadows and debug views. The UV test checks the albedo and picks with both prepass settings.
+
+**Wrap modes.** The `material_wrap` test uses one GPU image, four materials and three sampler slots.
+It checks colour and opacity with different wrap modes, the fallback for `black` and the result after a live sampler change.
+
+**Defaults and capacity.** The `defaults` object shows shader values separately from authored `inputs`.
+The slot test fills 1022 material slots, checks the next image for overflow, then releases a slot and checks the recovered pixel.
+
+The view still uses Lambert lighting. [PBR shading](plan_pbr_shading.md) covers the lighting changes.
 
 ## Scope
 
@@ -40,8 +42,8 @@ Out:
   [plan_pbr_shading.md](plan_pbr_shading.md)
   (Decision 1, Deferred).
 - Raw (linear) textures, in [plan_pbr_shading.md](plan_pbr_shading.md), and BC compression ([roadmap](roadmap.md), "Assets and packing").
-- MaterialX networks and other render contexts (`outputs:mtlx:surface`). The universal `outputs:surface` stays what is read. MaterialX is a
-  decision in [plan_terrain.md](plan_terrain.md).
+- MaterialX networks and other render contexts (`outputs:mtlx:surface`). Read only the universal `outputs:surface`.
+
 - Translucency (opacity below 1 without a threshold). Reported, as today.
 
 ## Decisions
@@ -55,8 +57,8 @@ Out:
 - **B. One plan for both.** One landing, but large, and its verification mixes "the right data arrives" with "the shading is right".
 - **C. Only the transform and scale/bias now.** Smallest, but the format changes again for PBR.
 
-**Locked: A** (2026-11-22), with [plan_pbr_shading.md](plan_pbr_shading.md) right after it. Three scenes already author PBR inputs (Caldera's library, Sponza, the test world), and the terrain's
-look needs normal and roughness maps ([plan_terrain.md](plan_terrain.md)).
+**Locked: A** (2026-11-22). Check the packed Sponza inputs before [PBR shading](plan_pbr_shading.md) changes the image.
+
 
 ### 2. How an input is packed
 
@@ -69,7 +71,8 @@ look needs normal and roughness maps ([plan_terrain.md](plan_terrain.md)).
 
 ### 3. Where the per-instance values are applied
 
-The texture transform, scale and bias vary per material instance (Caldera's tints and scales do).
+The `material_instances` test will vary tint and UV scale independently of the texture file.
+
 
 - **A. In `GpuMaterial`** (chosen). The entry grows from 16 to 80 bytes: the colour texture's scale and bias and its 2×3 UV transform beside
   today's fields. `gbuffer.frag` and `cutout.glsl` apply them. One entry per material instance, as now.
@@ -95,7 +98,7 @@ The texture transform, scale and bias vary per material instance (Caldera's tint
        std::string assetId;
        std::string fileInput;
        uint8_t channel = 0;      // 0 r, 1 g, 2 b, 3 a, 4 rgb
-       bool raw = false;         // sourceColorSpace raw
+       std::string sourceColorSpace = "auto"; // auto, raw, or sRGB
        std::array<float, 4> scale = {1.0f, 1.0f, 1.0f, 1.0f};
        std::array<float, 4> bias = {0.0f, 0.0f, 0.0f, 0.0f};
        std::array<float, 4> fallback = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -132,20 +135,35 @@ The texture transform, scale and bias vary per material instance (Caldera's tint
    };
    ```
 
-   `scenepack.cpp` writes and reads it; `ngen-packdump` prints it whole.
+   `scenepack.cpp` writes and reads the new format. `ngen-packdump` prints it. Change the USD rule version in `pack.cpp` from 11 to 12.
+
+   Preserve an authored zero separately from an absent value. Resolve missing values from shader defaults. Keep the connection name for each
+   supported interface input, including `ior`, `opacityThreshold`, and `useSpecularWorkflow`.
 
 2. **The packer** (`usdpacker.cpp`). `packMaterial` reads each input through one function that follows a connection to a texture, then the
    texture's `st` to a transform, then to a primvar reader, through node graphs. A value connected to a material input names that input. A node
    that isn't one of the specification's (another `info:id`), a second transform in the chain, or a primvar the mesh doesn't author gets a
-   warning per material. The material README section in `src/asset/README.md` is rewritten.
+   diagnostic per material. Stop on a connection cycle and include the path in the diagnostic. Store diagnostics in the pack for cached loads.
+
+   Sponza connects `outputs:rgb` to 24 scalar roughness and 24 scalar metallic inputs (`NewSponza_Main_USD_Zup_003.usda:9152–9157`).
+   The `material_subsets_nodegraph` fixture connects `outputs:r` to roughness.
+
+   Do not treat the RGB output code as a scalar channel index.
 
 3. **The primvar a material reads.** The mesh pack keeps every `texCoord2f` primvar's name, and packs the one the bound materials name, else the
    first of today's list. A mesh whose subsets' materials name different primvars keeps the first and warns. (Several UV sets per vertex are
    Deferred.)
 
-4. **Material instances** (`ViewScene::resolveMaterial`, `src/view/viewscene.cpp:1533`). An instance's input values override the connected
-   transform, scale and bias, as they override a connected file today. Wrap modes become a sampler choice per texture: repeat, clamp or
-   mirror (`useMetadata` and `black` read as repeat, with a warning for `black`).
+4. **Material instances** (`ViewScene::resolveMaterial`, `src/view/viewscene.cpp:1665`). Resolve each connection from the composed instance,
+   then use the authored fallback. `worldcomposer.cpp` stores numbers as comma-separated text through `valueText`.
+
+   Check arity, finite values, and precision through `materialInstanceKey` and `parseMaterialInstanceKey` in `src/world/world.cpp`.
+   Do not merge instances that differ only in tint, roughness, or UV scale.
+
+   Apply `UsdTransform2d` in USD coordinates. The mesh pack already stores `(u, 1-v)` (`usdpacker.cpp:670`). Convert the matrix to this basis
+   once, including translation and rotation.
+
+   Resolve repeat, clamp, and mirror independently for S and T. Use repeat for `useMetadata` and report the repeat fallback for `black`.
 
 5. **Renderer** (`src/renderer/gpuscene.h`, `shaders/gbuffer.frag`, `shaders/cutout.glsl`). `GpuMaterial` becomes:
 
@@ -167,32 +185,78 @@ The texture transform, scale and bias vary per material instance (Caldera's tint
    static_assert(sizeof(GpuMaterial) == 80);
    ```
 
-   The opacity texture shares the colour texture's transform when both come from the same chain, which is the common case. A different one is
-   reported and uses the colour texture's (Deferred). Wrap modes select one of three samplers in a small array.
+   The 80-byte sketch lacks independent opacity scale and bias. Add both before fixing the stride. Use the opacity transform if it is the only
+   texture. Report distinct transforms before applying the shared colour transform.
 
-6. **Documentation.** `src/asset/README.md` (material packs), `src/renderer/README.md` ("Scene data on the GPU", the material table),
-   `GLOSSARY.md` (*texture reference*, *packed, not shaded*).
+   Preserve the combined sampler array from [ADR 28](adr/0028_bindless_sampler_array.md). A slot must distinguish the image and both wrap modes.
+   Different samplers can share the image. Count slots against the 1,024 limit, including the fallback and pending slots.
+
+   Share one GLSL material declaration across `meshlet.glsl`, `gbuffercutout.frag`, `cutout.frag`, and `debugview.frag`.
+   Match `GpuMaterial`, `materialRecord`, and `src/renderer/gpuschema.cpp` by offset and stride.
+
+   Use the same UV and mask calculation for geometry, depth, shadow, and debug draws. Keep opaque shaders free of discard as in
+   [ADR 56](adr/0056_cutout_buckets.md).
+
+6. **Documentation.** Describe material packs in `src/asset/README.md`, instance resolution in `src/view/README.md`, and handles in
+   `src/scene/README.md`. Update the material table in `src/renderer/README.md`. Define *texture reference* and *packed, not shaded* in `GLOSSARY.md`.
 
 ## Visibility
 
+- **Record** `materials`: one entry per live material instance, with its key, bound prim paths, pack id, and diagnostics. For each input show
+  the source, authored value, resolved value, texture id, channel, colour space, and state (`default`, `shaded`, `packed`, or `unsupported`).
+  Publish the data from the same scene snapshot that supplies the draws.
 - **Method** `view.material.get {asset}`: a material pack's inputs, and for an instance key also the values its inputs set. Each input says
   whether the renderer shades it.
 - **Console command** `material <asset>`, the same.
-- **Window.** The Assets window shows a selected material's inputs, with the unshaded ones marked "packed, not shaded". The Hierarchy window's
+- **Window.** The Assets window shows a selected material's inputs, with the unshaded ones marked "packed, not shaded". The World window's
   inspector ([plan_hierarchy_window.md](plan_hierarchy_window.md)) links a prim's bound material to it.
-- **Log.** The packer's warnings per material, in the server's log.
+- **Log.** Show each unsupported network once per material when the view consumes the pack. Check the same messages on a cache hit.
 - `ngen-packdump` prints every input of a material pack.
 
 ## Verification
 
-1. **Pack.** `ngen-packdump` of `materials/caldera_materials.usda#/Materials/classes/asphalt` shows the colour, normal, roughness and occlusion
-   textures with their scale, bias and transform, and the transform's scale names `uvScale`.
-2. **Instances.** `view.material.get` for two Caldera materials of one class gives different tints and UV scales.
-3. **Caldera.** A screenshot of `map_source/prefabs/br/wz_vg/mp_wz_island/commercial/hotel_01.usd` matches Storm's (`usdrecord`, same camera)
-   in texture scale and tint, judged side by side, not by bytes. The packer logs no warnings for the generated library.
-4. **No regressions.** Sponza's `render` record still shows its 29 textures. The three_cubes and Sponza screenshots stay byte-identical, since
-   neither authors a transform or a scale (checked when step 2 lands; a difference is explained or fixed).
-5. **Reports.** A test material with an unknown `info:id` and one with a primvar the mesh lacks each log one warning naming the material.
+Add each `expect.json` change with the code it checks. Run the tests alone, in the full suite with `--validation`, and through the editor's `tests.run`.
+Prove each new comparison can fail with a wrong expected value, then restore the correct value.
+
+- Add `material_uv_transform` with an asymmetric texture, translation, rotation, and nonuniform scale. Check the transformed sample colours at fixed pixels
+  through [RPC result checks](plan_test_call_results.md). Include repeat, mirror, and clamp samples outside the unit square.
+- Extend `material_subsets_nodegraph` with a channel connection through a node graph. Check the resolved channel and bound prim in `materials`.
+- Add `material_input_errors` with a connection cycle, an unknown node, and a missing UV set. Check the fallback values and diagnostic paths.
+
+- In `material_pbr_unsupported/expect.json`, check the normal file, roughness channel R, metallic 1, and emission `(1, 0.5, 0.1)` by bound prim.
+  The PBR inputs must report `packed`, not `shaded`. Neither data map needs a GPU slot yet.
+  The roughness fixture uses RGB to test the Sponza conversion. The node graph fixture tests an explicit R connection.
+- In `material_instances`, give two instances different tint and UV scale and repeat the first instance. Check two resolved keys for the three uses.
+- In `material_cutout`, check a known solid pixel and a hole through `view.pick` and `status.selected`, with and without the depth prepass.
+  Reset the selection and the cvar. Keep the existing draw bucket checks.
+- Run a second time without a repack. The records and diagnostic counts must match.
+
+- Check `view.material.get` for two uses of the same image in `material_instances`. The tints and UV scales must differ.
+- An unknown `info:id` and a missing primvar must each produce one warning that names the material.
+
+Use Sponza for integration checks. Keep the small tests independent of the local download.
+
+1. **Pack.** Inspect `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda#/root/mtl/arch_stone_wall_01_usd` with `ngen-packdump`.
+   Check the base colour, roughness, metalness, and normal files against lines 9196–9268 of the source.
+
+2. **Resolve.** Check IOR 1.1 and the three raw data maps through `view.material.get`. Check the normal map scale `(2, 2, 2, 1)` and bias
+   `(-1, -1, -1, 0)`. The maps must report `packed` until the shading plan uses them.
+
+3. **No regressions.** Before PBR shading, the Sponza `render` record must still show 29 textures. Compare screenshots from the same camera
+   before and after the pack change. The colour and cutout images must remain byte-identical.
+
+### RGB into a scalar
+
+**Locked.** Read R when a scalar input uses `outputs:rgb`. Report the conversion in the material pack and the view.
+Strict rejection loses maps on 24 Sponza materials. ImageMagick reported grayscale for all 47 distinct images across 48 connections.
+
+### UV sets across layers
+
+**Locked.** Keep one UV stream per mesh. If a material requests a different set, use the packed set and report both names.
+This keeps the texture visible without extra vertex data, but the texture can appear in the wrong position.
+
+Scene pack format 7 and USD rule 13 store the UV names. The `material_instances` test binds a material that requests `st` to a mesh from another layer.
+Only `/World/BlueAgainTile` uses `detail` instead. The test checks the affected prim and exactly one warning.
 
 ## Deferred / follow-ups
 

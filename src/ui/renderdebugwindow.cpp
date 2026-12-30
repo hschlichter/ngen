@@ -7,6 +7,8 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -64,6 +66,9 @@ auto drawTextureInspector(const RenderDebugSnapshot& s, const PrimPathOf& primPa
     std::vector<uint32_t> materials;
     for (const auto& t : s.textures) {
         if (t.textureIndex == req.texture) {
+            for (const auto& binding : t.bindings) {
+                ImGui::Text("Slot %u: S %s, T %s (%u uses)", binding.slot, binding.wrapS, binding.wrapT, binding.users);
+            }
             materials = t.materials;
         }
     }
@@ -106,6 +111,7 @@ auto drawSceneTab(const RenderDebugSnapshot& s, const PrimPathOf& primPath, Rend
         ImGui::Text("%u lights; no directional light, sun defaults to world up", s.lightCount);
     }
     if (s.hasSky) {
+        ImGui::Text("Sky reflections: %s (%u x %u, %u levels)", s.skyReflections ? "on" : "off", s.reflectionWidth, s.reflectionHeight, s.reflectionLevels);
         ImGui::Text("Sky: the dome light's image, %s; mean radiance (%.3f %.3f %.3f) (the environment record has its light up and down)", s.skyDrawn ? "drawn and lighting" : "not drawn (loading, or render.sky.on off)", s.skyMeanRadiance.x, s.skyMeanRadiance.y, s.skyMeanRadiance.z);
     } else {
         ImGui::Text("Sky: none (no dome light); the clear colour and the hemisphere ambient (render.ambient.*)");
@@ -176,12 +182,13 @@ auto drawSceneTab(const RenderDebugSnapshot& s, const PrimPathOf& primPath, Rend
     }
 
     ImGui::TextUnformatted("Textures");
-    if (ImGui::BeginTable("##textures", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp, ImVec2(0, 180.0f))) {
+    if (ImGui::BeginTable("##textures", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp, ImVec2(0, 180.0f))) {
         ImGui::TableSetupColumn("Texture", ImGuiTableColumnFlags_WidthFixed, 70.0f);
         ImGui::TableSetupColumn("Size");
         ImGui::TableSetupColumn("Format");
         ImGui::TableSetupColumn("Mips");
         ImGui::TableSetupColumn("Bytes");
+        ImGui::TableSetupColumn("Form");
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
         for (const auto& t : s.textures) {
@@ -204,6 +211,8 @@ auto drawSceneTab(const RenderDebugSnapshot& s, const PrimPathOf& primPath, Rend
             ImGui::Text("%u", t.mipLevels);
             ImGui::TableSetColumnIndex(4);
             ImGui::TextUnformatted(formatBytes(t.bytes, buf, sizeof(buf)));
+            ImGui::TableSetColumnIndex(5);
+            ImGui::TextUnformatted(t.form.c_str());
         }
         ImGui::EndTable();
     }
@@ -351,9 +360,8 @@ auto drawFrameTab(const RenderDebugSnapshot& s) -> void {
 
 auto drawViewTab(RenderDebugViewFlags& view) -> void {
     if (uistyle::beginProperties("##view")) {
-        static const char* modes[] = {"Lit", "Albedo", "Normals", "Depth", "Shadow factor", "Shadow map", "Shadow UV", "World position", "Mip level", "Cascades", "LOD level", "Depth pyramid"};
         uistyle::property("View mode", "What the viewport shows: the lit image, or one of the debug views.");
-        ImGui::Combo("##viewmode", &view.viewMode, modes, (int) (sizeof(modes) / sizeof(modes[0])));
+        ImGui::Combo("##viewmode", &view.viewMode, viewModeLabels.data(), (int) viewModeLabels.size());
         uistyle::endProperties();
     }
 
@@ -406,6 +414,36 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
         uistyle::endProperties();
     }
 
+    ImGui::Checkbox("GGX sunlight and normalized diffuse", &view.specular);
+    ImGui::BeginDisabled(!view.specular);
+    ImGui::Checkbox("Normal maps", &view.normalMaps);
+    ImGui::EndDisabled();
+    ImGui::SeparatorText("Tone mapping");
+    ImGui::TextDisabled("Lighting pass before FXAA. Diagnostic views bypass tone mapping.");
+    if (uistyle::beginProperties("##display")) {
+        uistyle::property("Operator");
+        ImGui::Combo("##tonemap", &view.toneMap, toneMapLabels.data(), (int) toneMapLabels.size());
+        uistyle::property("Exposure (stops)");
+        uistyle::sliderFloat("##exposure", &view.exposure, -16.0f, 16.0f, "%.2f");
+        uistyle::endProperties();
+    }
+    std::array<float, 129> curve;
+    for (size_t i = 0; i < curve.size(); i++) {
+        float grey = 0.18f * std::exp2(view.exposure + (float) i / 8.0f - 8.0f);
+        if (view.toneMap == (int) ToneMap::Neutral) {
+            grey = grey < 0.08f ? 6.25f * grey * grey : grey - 0.04f;
+            if (grey >= 0.76f) {
+                grey = 1.0f - 0.24f * 0.24f / (grey - 0.52f);
+            }
+        }
+        curve[i] = std::min(grey, 1.0f);
+    }
+    ImGui::PlotLines("##response", curve.data(), (int) curve.size(), 0, "Grey response: -8 to +8 stops", 0.0f, 1.0f, ImVec2(-1.0f, 80.0f));
+    ImGui::TextDisabled("Exposure view: blue below middle grey, green at middle grey, red above it.");
+    if (ImGui::SmallButton("Reset tone mapping")) {
+        view.exposure = 0.0f;
+        view.toneMap = (int) ToneMap::Neutral;
+    }
     ImGui::SeparatorText("Ambient (hemisphere)");
     ImGui::TextDisabled("Faces out of the sun: sky colour facing up, ground colour facing down, as fractions of the sun's radiance.");
     if (uistyle::beginProperties("##ambient")) {

@@ -1,0 +1,59 @@
+#usda 1.0
+(
+    defaultPrim = "Library"
+)
+
+def Scope "Library"
+{
+    def Mesh "Card"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-0.9, -1, 0), (0.9, -1, 0), (0.9, 1, 0), (-0.9, 1, 0)]
+        texCoord2f[] primvars:st = [(-0.75, 1.75)] (
+            interpolation = "constant"
+        )
+        uniform token subdivisionScheme = "none"
+    }
+
+    def Material "Paint"
+    {
+        token inputs:horizontal = "repeat"
+        token inputs:vertical = "repeat"
+        token outputs:surface.connect = </Library/Paint/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor.connect = </Library/Paint/Colour.outputs:rgb>
+            float inputs:opacity.connect = </Library/Paint/Mask.outputs:r>
+            float inputs:opacityThreshold = 0.5
+            token outputs:surface
+        }
+
+        def Shader "Colour"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @./textures/quadrants.png@
+            token inputs:wrapS.connect = </Library/Paint.inputs:horizontal>
+            token inputs:wrapT.connect = </Library/Paint.inputs:vertical>
+            float2 inputs:st.connect = </Library/Paint/Reader.outputs:result>
+            color3f outputs:rgb
+        }
+
+        def Shader "Mask"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @./textures/quadrants.png@
+            float2 inputs:st.connect = </Library/Paint/Reader.outputs:result>
+            float outputs:r
+        }
+
+        def Shader "Reader"
+        {
+            uniform token info:id = "UsdPrimvarReader_float2"
+            string inputs:varname = "st"
+            float2 outputs:result
+        }
+    }
+}

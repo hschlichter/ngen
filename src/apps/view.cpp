@@ -555,6 +555,7 @@ auto main(int argc, char* argv[]) -> int {
     // The tools and the UI join the frame through their hooks; the UI's windows draw and edit the tools' state and the camera modes'.
     ToolsState tools;
     ViewUI viewUI;
+    viewUI.setAssetSnapshot([&scene]() -> const SceneSnapshot& { return scene.snapshot(); });
     viewUI.setAssetPrimCount([&scene](const std::string& assetId) { return scene.primCountUsing(assetId); });
     viewUI.bindTools(tools, frame.cameraModes);
     // Hosted, the view's UI is the engine's debugging over the editor's picture: no menu or status bar, the hosted style, and the editor's

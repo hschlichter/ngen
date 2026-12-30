@@ -205,6 +205,7 @@ private:
     std::unordered_map<std::string, Asset> activity;
     uint64_t activityGeneration = 0;
     nlohmann::json cachePageRecord;
+    std::string cacheEntryId;
     nlohmann::json cacheEntry;                          // the selected asset's file's entry, null when the cache has none
     std::unordered_map<std::string, size_t> cacheIndex; // a packed file's id: its entry in cachePageRecord["entries"]
     uint64_t stepsReceived = 0;

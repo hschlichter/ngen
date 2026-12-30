@@ -14,10 +14,12 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdio>
 #include <deque>
 #include <expected>
 #include <filesystem>
@@ -112,17 +114,31 @@ private:
     struct Subscriber {
         RpcServer::ConnectionId connection = 0;
         int64_t request = 0;
+        unsigned retries = 0;
         std::optional<std::string> held; // the hash the client already has
     };
 
+    static constexpr size_t largeBudget = 256 * packChunk;
+    static constexpr size_t smallBudget = packWindow;
+    static constexpr unsigned maxTransferRetries = 3;
+
     struct Outgoing {
+        RpcServer::ConnectionId connection = 0;
+        std::string path;
+        size_t size = 0;
+        unsigned retries = 0;
         int64_t request = 0;
         std::string id;
         std::string hash;
         bool packed = false;
         double ms = 0.0;
-        std::shared_ptr<const std::vector<std::byte>> bytes;
+        std::vector<std::byte> bytes;
+        std::unique_ptr<std::FILE, decltype(&std::fclose)> spill{nullptr, &std::fclose};
         size_t offset = 0;
+        bool chunkReady = false;
+
+        auto reservation() const -> size_t { return std::min(size, largeBudget / 2); }
+        auto read() -> bool;
     };
 
     // What the log reports when a request is done.
@@ -140,6 +156,12 @@ private:
     struct Stream {
         std::deque<Outgoing> queue;
         size_t peakQueued = 0;
+        size_t pendingBytes = 0;
+        size_t pendingCount = 0;
+        size_t smallBytes = 0;
+        size_t largeBytes = 0;
+        auto activeBytes() const -> size_t { return smallBytes + largeBytes; }
+        size_t peakActiveBytes = 0;
     };
 
     // One step of an asset on its way through the server: queued, waiting (on the same id packing for another request), checking (a
@@ -205,16 +227,19 @@ private:
 
     // `forceRequest` is the request that forces a repack of the asset, 0 for none.
     auto subscribe(const std::string& id, Subscriber subscriber, int64_t forceRequest) -> void;
-    // Packs an asset if it is out of date: "<file>" or "<file>#<fragment>", a sub-asset of <file>'s job.
+    // Pack the requested form or the file that owns the sub-asset.
     // Packs the asset when its cache is stale, or once per forcing request (`forceRequest`, 0 for none): the outputs of one file, forced
     // together, pack it once.
     auto pack(const std::string& id, int64_t forceRequest) -> Outcome;
     // Runs a file's packer and records its outputs, the file's own and its sub-assets.
-    auto runPacker(const std::string& primary, const PackRule& rule, uint64_t key) -> Outcome;
+    auto runPacker(const std::string& primary, const std::string& source, const PackRule& rule, uint64_t key) -> Outcome;
     // Runs a program the server starts (a packer, ngen-scanner-usd), listed in the status record's packers while it runs. `started` is
     // also called with its pid.
     auto runListed(const std::vector<std::string>& argv, const std::string& asset, const std::string& program, const std::function<void(int pid)>& started = {}) -> ProcessResult;
     auto deliver(const std::string& id, const Outcome& outcome) -> void;
+    auto retryTransfer(const std::string& id, Subscriber subscriber, double ms) -> void;
+    auto transferLoop() -> void;
+    auto releaseTransfer(Stream& stream, const Outgoing& item) -> void;
     auto pump(RpcServer::ConnectionId connection) -> void;
     // One of a request's assets was answered: sent with its bytes, held (the client had it), or failed.
     enum class Answer {
@@ -257,10 +282,10 @@ private:
     std::mutex inFlightMutex;
     std::unordered_map<std::string, std::vector<Subscriber>> inFlight;
 
-    // One lock per file, held while its job checks the cache and runs: requests for several outputs of one file pack it once.
+    // One lock per primary ID for the cache check and the packer run.
     std::mutex fileLocksMutex;
     std::unordered_map<std::string, std::shared_ptr<std::mutex>> fileLocks;
-    std::unordered_map<std::string, int64_t> forcedBy; // by file: the last request that forced its job; guarded by fileLocksMutex
+    std::unordered_map<std::string, int64_t> forcedBy; // by primary ID: the last request that forced its job; guarded by fileLocksMutex
 
     // The data introspect.list and introspect.get serve.
     RpcRecords records;
@@ -318,6 +343,15 @@ private:
     std::unique_ptr<RpcTopics> topics;
 
     std::mutex streamMutex;
+    std::condition_variable streamWake;
+    std::thread transferThread;
+    bool transfersStopping = false;
+    std::deque<Outgoing> pendingSmall;
+    std::deque<Outgoing> pendingLarge;
+    std::deque<Outgoing> pendingChunks;
+    size_t largeBytes = 0;
+    size_t smallBytes = 0;
+    size_t peakTransferBytes = 0;
     // The test aid's delays: options.delays at start, changed by asset.delay.set while running.
     std::mutex delayMutex;
     std::vector<Options::Delay> delays;

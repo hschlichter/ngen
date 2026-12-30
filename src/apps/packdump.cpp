@@ -7,6 +7,9 @@
 // prints whole. Exit codes: 0 every pack printed, 1 one couldn't be read or fetched, 3 usage.
 
 #include "assetclient.h"
+#include "materialjson.h"
+#include "mipchain.h"
+#include "packedtexture.h"
 #include "profile.h"
 #include "scenepack.h"
 
@@ -139,6 +142,8 @@ auto meshJson(const MeshPack& pack, bool vertices) -> Json {
     out["vertices"] = pack.vertices.size();
     out["indices"] = pack.indices.size();
     out["doubleSided"] = pack.doubleSided;
+    out["uvSet"] = pack.uvSet;
+    out["uvSets"] = pack.uvSets;
     if (pack.hasDisplayColor) {
         out["displayColor"] = pack.displayColor;
     }
@@ -190,31 +195,30 @@ auto meshJson(const MeshPack& pack, bool vertices) -> Json {
     return out;
 }
 
-auto materialJson(const MaterialPack& pack) -> Json {
-    Json out;
-    out["kind"] = "material";
-    if (pack.hasBaseColor) {
-        out["baseColor"] = pack.baseColor;
-    }
-    out["baseColorTexture"] = pack.baseColorTexture;
-    if (!pack.baseColorTextureInput.empty()) {
-        out["baseColorTextureInput"] = pack.baseColorTextureInput;
-    }
-    if (pack.opacityThreshold > 0.0f) {
-        if (!pack.opacityTextureInput.empty()) {
-            out["opacityTextureInput"] = pack.opacityTextureInput;
-        }
-        out["opacity"] = pack.opacity;
-        out["opacityTexture"] = pack.opacityTexture;
-        out["opacityChannel"] = pack.opacityChannel;
-        out["opacityRaw"] = pack.opacityRaw;
-        out["opacityThreshold"] = pack.opacityThreshold;
-    }
-    return out;
-}
-
 // One pack's JSON, or an error.
 auto packJson(std::span<const std::byte> bytes, bool vertices) -> std::expected<Json, std::string> {
+    if (auto texture = readPackedTexture(bytes)) {
+        const char* format = "Rgba8Srgb";
+        if (texture->format == PackedTextureFormat::Rgba8Unorm) {
+            format = "Rgba8Unorm";
+        } else if (texture->format == PackedTextureFormat::Rgb9e5) {
+            format = "Rgb9e5";
+        }
+        Json out = {
+            {"kind", "texture"},
+            {"format", format},
+            {"width", texture->width},
+            {"height", texture->height},
+            {"mipLevels", texture->mipLevels},
+            {"bytes", texture->levels.size()},
+        };
+        if (texture->format != PackedTextureFormat::Rgb9e5 && texture->mipLevels == mipLevelCount(texture->width, texture->height)) {
+            for (auto channel : texture->levels.last(4)) {
+                out["lastMip"].push_back(std::to_integer<uint8_t>(channel));
+            }
+        }
+        return out;
+    }
     auto kind = scenePackKind(bytes);
     if (!kind) {
         return std::unexpected(kind.error());
@@ -237,7 +241,7 @@ auto packJson(std::span<const std::byte> bytes, bool vertices) -> std::expected<
     if (!pack) {
         return std::unexpected(pack.error());
     }
-    return materialJson(*pack);
+    return materialPackJson<Json>(*pack);
 }
 
 auto readFile(const std::string& path) -> std::optional<std::vector<std::byte>> {

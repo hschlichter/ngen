@@ -6,7 +6,9 @@
     problem: only CutoutDouble casts a shadow, as the shadow pass draws a single-sided face only when it faces away from the sun. A correct run: the
     render record's scene.cutoutMaterials is 1 and cutoutInstances 2 (the two cut-out cards share Leaf), scene.materials 3, the leaf 64x64 with 7
     mips; the culling record's drawLists hold camera.single 2 (the ground and Opaque), camera.single.cutout 1 and camera.double.cutout 1; from
-    /Cameras/Back its camera.meshlets.coneCulled is 2; no warning or error is logged."""
+    /Cameras/Back its camera.meshlets.coneCulled is 2; no warning or error is logged.
+
+    The front view must select the middle leaf at its centre and nothing through its transparent corner, with either depth prepass setting."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"
@@ -120,7 +122,7 @@ def Xform "World"
             {
                 uniform token info:id = "UsdPreviewSurface"
                 color3f inputs:diffuseColor.connect = </World/Looks/Leaf/Texture.outputs:rgb>
-                float inputs:opacity.connect = </World/Looks/Leaf/Texture.outputs:a>
+                float inputs:opacity.connect = </World/Looks/Leaf/Mask.outputs:a>
                 float inputs:opacityThreshold = 0.5
                 token outputs:surface
             }
@@ -131,6 +133,14 @@ def Xform "World"
                 asset inputs:file = @./textures/leaf.png@
                 float2 inputs:st.connect = </World/Looks/Leaf/StReader.outputs:result>
                 color3f outputs:rgb
+            }
+
+            def Shader "Mask"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./textures/leaf.png@
+                token inputs:sourceColorSpace = "raw"
+                float2 inputs:st.connect = </World/Looks/Leaf/StReader.outputs:result>
                 float outputs:a
             }
 

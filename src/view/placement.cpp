@@ -244,12 +244,25 @@ auto PlacedScene::primsByAsset() const -> const std::unordered_map<std::string, 
             if (!assetsByPrim[i]) {
                 continue;
             }
-            for (const auto& asset : *assetsByPrim[i]) {
+            for (const auto& [key, binding] : assetsByPrim[i]->instances) {
+                auto& instance = instanceIndex[key];
+                instance.pack = binding.pack;
+                instance.prims.push_back(primPaths[i]);
+                if (!binding.fallbacks.empty()) {
+                    instance.uvFallbacks.emplace(primPaths[i], binding.fallbacks);
+                }
+            }
+            for (const auto& asset : assetsByPrim[i]->ids) {
                 assetIndex[asset].push_back((uint32_t) i + 1);
             }
         }
     });
     return assetIndex;
+}
+
+auto PlacedScene::materialInstances() const -> const std::map<std::string, MaterialInstance>& {
+    primsByAsset();
+    return instanceIndex;
 }
 
 // A use with a gizmo's session opinion under it is walked afresh, not taken from the kept walks.
@@ -763,12 +776,12 @@ auto ViewScene::wantMaterial(const std::string& key, Placement& node) -> void {
     if (key.empty()) {
         return;
     }
-    auto resolved = resolveMaterial(key);
+    const auto& resolved = resolveMaterial(key);
     if (resolved.pack == nullptr) {
         wantAsset(node, resolved.packId, AssetKind::Material);
         return;
     }
-    for (const auto& texture : {resolved.baseColorTexture, resolved.opacityTexture}) {
+    for (const auto& texture : resolved.textures) {
         if (!texture.empty() && !texturePacks.contains(texture)) {
             wantAsset(node, texture, AssetKind::Texture);
         }
@@ -791,16 +804,40 @@ auto ViewScene::resolveBinding(const std::string& meshAsset, const std::string& 
     if (meshPack.hasDisplayColor) {
         displayColor = meshPack.displayColor;
     }
-    auto uses = std::make_shared<std::vector<std::string>>(std::vector<std::string>{meshAsset, meshAsset.substr(0, meshAsset.find('#'))});
+    auto uses = std::make_shared<PrimAssets>();
+    uses->ids = {meshAsset, meshAsset.substr(0, meshAsset.find('#'))};
     auto useMaterial = [&](const std::string& materialAsset) {
         if (materialAsset.empty()) {
             return;
         }
-        auto resolved = resolveMaterial(materialAsset);
-        uses->push_back(resolved.packId);
-        for (const auto& texture : {resolved.baseColorTexture, resolved.opacityTexture}) {
+        const auto& resolved = resolveMaterial(materialAsset);
+        uses->ids.push_back(resolved.packId);
+        if (resolved.pack && !uses->instances.contains(materialAsset)) {
+            auto& binding = uses->instances[materialAsset];
+            binding.pack = resolved.pack;
+            for (const auto& input : binding.pack->inputs) {
+                auto var = input.parameter("varname");
+                if (!var || var->value.strings.empty()) {
+                    continue;
+                }
+                const auto& requested = var->value.strings.front();
+                if (requested.empty() || requested == meshPack.uvSet || std::ranges::contains(binding.fallbacks, requested, &UvFallback::requested)) {
+                    continue;
+                }
+                binding.fallbacks.push_back({requested, meshPack.uvSet});
+                auto warning = std::format("{}\n{}\n{}\n{}", meshAsset, materialAsset, requested, meshPack.uvSet);
+                if (reportedUvFallbacks.insert(warning).second) {
+                    LOG_WARNING("Scene", "MaterialUvFallback", meshAsset)
+                        .text(std::format("{} requests UV set {}. {} uses {}.", resolved.packId, requested, meshAsset, meshPack.uvSet.empty() ? "default coordinates" : meshPack.uvSet))
+                        .field("material", materialAsset)
+                        .field("requested", requested)
+                        .field("packed", meshPack.uvSet);
+                }
+            }
+        }
+        for (const auto& texture : resolved.textures) {
             if (!texture.empty()) {
-                uses->push_back(texture);
+                uses->ids.push_back(texture);
             }
         }
     };
@@ -827,9 +864,9 @@ auto ViewScene::resolveBinding(const std::string& meshAsset, const std::string& 
         bool cuts = materialData != nullptr && materialData->cutout();
         out->cutout.push_back(cuts);
     }
-    std::ranges::sort(*uses);
-    auto [last, end] = std::ranges::unique(*uses);
-    uses->erase(last, end);
+    std::ranges::sort(uses->ids);
+    auto [last, end] = std::ranges::unique(uses->ids);
+    uses->ids.erase(last, end);
     out->uses = std::move(uses);
     if (!key.empty()) {
         resolvedBindings[key] = out;
@@ -1422,6 +1459,9 @@ auto ViewScene::buildPlacement(const std::shared_ptr<Placement>& old, const Plac
                         if (!light.texture.empty() && !texturePacks.contains(light.texture)) {
                             wantAsset(*node, light.texture, AssetKind::Texture);
                         }
+                        if (light.texture.ends_with(".exr") && !texturePacks.contains(light.texture + "#specular")) {
+                            wantAsset(*node, light.texture + "#specular", AssetKind::Texture);
+                        }
                     }
                 }
                 const auto& worldPrim = *item.prim;
@@ -1684,6 +1724,7 @@ auto ViewScene::place() -> void {
     auto start = std::chrono::steady_clock::now();
     materialByAsset.clear();
     resolvedBindings.clear();
+    resolvedMaterials.clear();
     passWanted.clear();
     passBuilt = 0;
     passEdited = false;
@@ -1791,6 +1832,9 @@ auto ViewScene::place() -> void {
     }
     if (drawn.environment) {
         texturesNow.insert(drawn.environment->texture.index);
+        if (drawn.environment->reflections) {
+            texturesNow.insert(drawn.environment->reflections.index);
+        }
     }
     for (uint32_t index = 0; index < materialUses.size(); index++) {
         if (materialUses[index] == 0) {
@@ -1798,7 +1842,7 @@ auto ViewScene::place() -> void {
         }
         materialsNow.insert(index);
         if (const auto* material = materialLibrary.get(MaterialHandle{index})) {
-            for (auto texture : {material->baseColorTexture, material->opacityTexture}) {
+            for (auto [texture, address] : material->bindings()) {
                 if (texture) {
                     texturesNow.insert(texture.index);
                 }
@@ -1992,6 +2036,7 @@ auto ViewScene::collectEnvironment() -> std::optional<RenderEnvironment> {
         // Y onto +Z: (x, y, z) to (x, -z, y), which keeps the frame right-handed.
         glm::mat3 pole = poleY ? glm::mat3(glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, -1.0f, 0.0f)) : glm::mat3(1.0f);
         environment = RenderEnvironment{
+            .reflections = texture(light.texture + "#specular"),
             .texture = handle,
             .radiance = light.color * (light.intensity * std::exp2(light.exposure)),
             .toImage = pole * glm::transpose(rotation),

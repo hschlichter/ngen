@@ -1,0 +1,134 @@
+#usda 1.0
+(
+    doc = """The three cards share a normal map and one image for occlusion, roughness and metallic.
+    The left card uses regular UVs. The right card mirrors U.
+
+    The centre card has constant UVs and must keep the vertex normal.
+    The four-component scale input gets three components from the material. The map must stay active with a diagnostic.
+    Its occlusion channel must affect ambient light but not sunlight."""
+    defaultPrim = "World"
+    upAxis = "Y"
+    metersPerUnit = 1
+)
+
+def Xform "World"
+{
+    def DistantLight "Sun"
+    {
+        float inputs:intensity = 0.5
+    }
+
+    def Material "Paint"
+    {
+        float3 inputs:mapScale = (1, 1, 0.5)
+        token outputs:surface.connect = </World/Paint/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.5, 0.5, 0.5)
+            float inputs:occlusion.connect = </World/Paint/Orm.outputs:r>
+            float inputs:roughness.connect = </World/Paint/Orm.outputs:g>
+            float inputs:metallic.connect = </World/Paint/Orm.outputs:b>
+            normal3f inputs:normal.connect = </World/Paint/Normal.outputs:rgb>
+            token outputs:surface
+        }
+
+        def Shader "Orm"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @./textures/orm.png@
+            token inputs:sourceColorSpace = "raw"
+            float4 inputs:scale.connect = </World/Paint.inputs:mapScale>
+            float4 inputs:bias = (0, 0.3, 0.125, 0)
+            float2 inputs:st.connect = </World/Paint/Reader.outputs:result>
+            float outputs:r
+            float outputs:g
+            float outputs:b
+        }
+
+        def Shader "Normal"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @./textures/tilt.png@
+            token inputs:sourceColorSpace = "raw"
+            float4 inputs:scale = (2, 2, 2, 1)
+            float4 inputs:bias = (-1, -1, -1, 0)
+            float2 inputs:st.connect = </World/Paint/Reader.outputs:result>
+            color3f outputs:rgb
+        }
+
+        def Shader "Reader"
+        {
+            uniform token info:id = "UsdPrimvarReader_float2"
+            string inputs:varname = "st"
+            float2 outputs:result
+        }
+    }
+
+    def Mesh "Regular" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Paint>
+        double3 xformOp:translate = (-2.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Degenerate" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(0, 0), (0, 0), (0, 0), (0, 0)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Paint>
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Mirrored" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:st = [(1, 0), (0, 0), (0, 1), (1, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Paint>
+        double3 xformOp:translate = (2.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 0, 10)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

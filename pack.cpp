@@ -18,13 +18,14 @@ auto packRules(const std::string& config) -> std::vector<PackRule> {
         },
         .version = 3,
     });
-    // Images become engine-ready textures: RGBA8 sRGB with the full mip chain, decoded and mip-mapped once, here.
+    // The texture packer writes only the requested mip chain.
     rules.push_back(PackRule{
         .name = "texture",
         .extensions = {".png", ".jpg", ".jpeg"},
         .packer = "ngen-packer-texture",
         .params = {},
-        .version = 2,
+        .version = 4,
+        .forms = {"raw", "raw-normal"},
     });
     // OpenEXR images (a dome light's lat-long sky) become HDR textures, Rgb9e5, packed with the irradiance they cast.
     rules.push_back(PackRule{
@@ -32,7 +33,8 @@ auto packRules(const std::string& config) -> std::vector<PackRule> {
         .extensions = {".exr"},
         .packer = "ngen-packer-exr",
         .params = {},
-        .version = 1,
+        .version = 2,
+        .forms = {"specular"},
     });
     // USD files become scene packs, one job per file: the opinions the file authors as a layer pack, and each mesh and material
     // it defines as its own asset, "<file>#<prim path>".
@@ -41,7 +43,7 @@ auto packRules(const std::string& config) -> std::vector<PackRule> {
         .extensions = {".usda", ".usdc", ".usd"},
         .packer = "ngen-packer-usd",
         .params = {},
-        .version = 11,
+        .version = 17,
     });
     // Assets the engine still reads in their source format, until a packer for their engine-ready format exists: the packed
     // asset is the source's bytes.

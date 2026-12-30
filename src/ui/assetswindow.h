@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+struct SceneSnapshot;
+
 // Persistent UI state of the Assets window.
 struct AssetsWindowState {
     char filter[128] = "";
@@ -30,6 +32,7 @@ struct AssetsWindowState {
     bool hasPrimSelected = false; // the view has a prim selected; set by the application each frame
     // How many prims use an asset; set by the application.
     std::function<size_t(const std::string&)> primCount;
+    std::function<const SceneSnapshot&()> snapshot;
 };
 
 // What the view asked the asset server for: every asset id, its state, whether it was packed or came from the cache, its size, and its

@@ -1,0 +1,57 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 1280, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.5,0,0.125,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 1280, "y": 520, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0,0.75,0.125,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 940, "y": 720, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0,0,0.375,0], "tolerance": 0.005}}
+            }
+        },
+        {"screenshot": "front"},
+        {"call": "view.camera.use", "params": {"camera": "/Cameras/Mask"}},
+        {"call": "cvar.set", "params": {"name": "render.prepass", "value": false}},
+        {"call": "view.waitReady"},
+        {"call": "view.pick", "params": {"x": 1280, "y": 520}, "expect": {"prim": {"eq": "/World/Mask"}}},
+        {"record": "status", "expect": {"selected": {"eq": "/World/Mask"}}},
+        {"call": "view.pick", "params": {"x": 1280, "y": 720}, "expect": {"prim": {"eq": ""}}},
+        {"record": "status", "expect": {"selected": {"eq": ""}}},
+        {"call": "cvar.set", "params": {"name": "render.prepass", "value": true}},
+        {"call": "view.waitReady"},
+        {"call": "view.pick", "params": {"x": 1280, "y": 520}, "expect": {"prim": {"eq": "/World/Mask"}}},
+        {"record": "status", "expect": {"selected": {"eq": "/World/Mask"}}},
+        {"call": "view.pick", "params": {"x": 1280, "y": 720}, "expect": {"prim": {"eq": ""}}},
+        {"record": "status", "expect": {"selected": {"eq": ""}}},
+        {"call": "cvar.reset", "params": {"name": "render.prepass"}},
+        {"screenshot": "mask"}
+    ]
+}

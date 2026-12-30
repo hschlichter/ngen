@@ -481,7 +481,7 @@ auto EditorPanes::draw(appshell::Shell& shell, EditorSession& session, const Edi
         if (uistyle::beginPanel("##processes")) {
             auto view = controls.snapshot();
             bool viewIdle = view.status.is_object() && view.status.contains("pacing") && view.status["pacing"].value("state", std::string()) == "idle";
-            drawProcesses(processes, shell.idle(), viewIdle);
+            drawProcesses(processes, assets, shell.idle(), viewIdle);
         }
         uistyle::endPanel();
     });

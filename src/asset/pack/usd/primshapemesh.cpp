@@ -103,8 +103,8 @@ MeshDesc tessellateSphere(double radius, ShapeColor color, int latitudeSegments,
             uint32_t b = static_cast<uint32_t>((i + 1) * stride + j);
             uint32_t c = static_cast<uint32_t>((i + 1) * stride + j + 1);
             uint32_t d = static_cast<uint32_t>(i * stride + j + 1);
-            pushTri(out, a, b, c);
-            pushTri(out, a, c, d);
+            pushTri(out, a, c, b);
+            pushTri(out, a, d, c);
         }
     }
     return out;

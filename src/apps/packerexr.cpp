@@ -1,7 +1,4 @@
-// ngen-packer-exr: packs an OpenEXR image (a dome light's lat-long sky) as an engine-ready HDR texture (src/asset/pack/packedtexture.h).
-//
-// Decodes the source with tinyexr to linear float RGB and writes one Rgb9e5 level with its irradiance: 9 spherical-harmonic coefficients per
-// channel of the light it casts as a lat-long dome, so the view neither decodes nor integrates it. The depfile lists only the source.
+// The EXR packer writes the original sky with diffuse irradiance or the reflection levels for a requested specular form.
 
 #include "packedtexture.h"
 #include "packer.h"
@@ -29,6 +26,7 @@
 #include <expected>
 #include <format>
 #include <fstream>
+#include <glm/glm.hpp>
 #include <numbers>
 #include <print>
 #include <span>
@@ -81,8 +79,106 @@ auto latLongIrradiance(std::span<const float> rgb, uint32_t width, uint32_t heig
     return out;
 }
 
-// An OpenEXR image's packed texture: one Rgb9e5 level, and its irradiance as a lat-long dome.
-auto packExr(const std::vector<std::byte>& source, const std::string& name) -> std::expected<std::vector<std::byte>, std::string> {
+constexpr float pi = std::numbers::pi_v<float>;
+
+// Use the same image frame as the sky shader. Longitude wraps and latitude stops at the poles.
+auto skySample(std::span<const float> rgb, int width, int height, float u, float v) -> glm::vec3 {
+    float x = u * width - 0.5f;
+    float y = v * height - 0.5f;
+    int x0 = (int) std::floor(x);
+    int y0 = (int) std::floor(y);
+    auto texel = [&](int column, int row) {
+        size_t offset = ((size_t) std::clamp(row, 0, height - 1) * width + (column + width) % width) * 3;
+        return glm::vec3(rgb[offset], rgb[offset + 1], rgb[offset + 2]);
+    };
+    auto top = glm::mix(texel(x0, y0), texel(x0 + 1, y0), x - x0);
+    auto bottom = glm::mix(texel(x0, y0 + 1), texel(x0 + 1, y0 + 1), x - x0);
+    return glm::mix(top, bottom, y - y0);
+}
+
+// For V equal to N, reflect V about each GGX half vector. Store the local light direction and its cosine weight.
+auto reflectionSamples(float roughness) -> std::vector<glm::vec3> {
+    constexpr uint32_t count = 256;
+    float alpha = roughness * roughness;
+    std::vector<glm::vec3> samples;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t reversed = 0;
+        for (uint32_t bit = 0; bit < 8; bit++) {
+            reversed = (reversed << 1) | ((i >> bit) & 1u);
+        }
+        float phi = 2.0f * pi * (float) i / count;
+        float xi = ((float) reversed + 0.5f) / count;
+        float cosSquared = (1.0f - xi) / (1.0f + (alpha * alpha - 1.0f) * xi);
+        float z = 2.0f * cosSquared - 1.0f;
+        if (z > 0.0f) {
+            float radius = std::sqrt(std::max(0.0f, 1.0f - z * z));
+            samples.emplace_back(radius * std::cos(phi), radius * std::sin(phi), z);
+        }
+    }
+    return samples;
+}
+
+auto specularSky(std::span<const float> rgb, int width, int height) -> std::vector<std::byte> {
+    constexpr int baseWidth = 512;
+    constexpr int baseHeight = 256;
+    // The last level keeps eight longitude samples and four latitude samples so a rough surface still reflects a direction.
+    constexpr int levels = 7;
+    std::vector<std::byte> bytes(packedTextureLevelsSize(baseWidth, baseHeight, levels));
+    std::vector<float> base(baseWidth * baseHeight * 3);
+    int columns = std::max(1, (width + baseWidth - 1) / baseWidth);
+    int rows = std::max(1, (height + baseHeight - 1) / baseHeight);
+    size_t offset = 0;
+    for (int y = 0; y < baseHeight; y++) {
+        for (int x = 0; x < baseWidth; x++) {
+            glm::vec3 sum(0.0f);
+            for (int j = 0; j < rows; j++) {
+                for (int i = 0; i < columns; i++) {
+                    float u = (x + (i + 0.5f) / columns) / baseWidth;
+                    float v = (y + (j + 0.5f) / rows) / baseHeight;
+                    sum += skySample(rgb, width, height, u, v);
+                }
+            }
+            auto value = sum / (float) (rows * columns);
+            size_t index = (size_t) (y * baseWidth + x) * 3;
+            for (int c = 0; c < 3; c++) {
+                base[index + c] = value[c];
+            }
+            auto packed = encodeRgb9e5(value.x, value.y, value.z);
+            std::memcpy(bytes.data() + offset, &packed, 4);
+            offset += 4;
+        }
+    }
+    for (int level = 1; level < levels; level++) {
+        auto samples = reflectionSamples((float) level / (levels - 1));
+        int w = baseWidth >> level;
+        int h = baseHeight >> level;
+        for (int y = 0; y < h; y++) {
+            float theta = pi * (y + 0.5f) / h;
+            for (int x = 0; x < w; x++) {
+                float phi = pi - 2.0f * pi * (x + 0.5f) / w;
+                glm::vec3 n(std::sin(theta) * std::sin(phi), -std::sin(theta) * std::cos(phi), std::cos(theta));
+                glm::vec3 tangent(std::cos(phi), std::sin(phi), 0.0f);
+                glm::vec3 bitangent = glm::cross(n, tangent);
+                glm::vec3 sum(0.0f);
+                float weight = 0.0f;
+                for (auto sample : samples) {
+                    auto l = sample.x * tangent + sample.y * bitangent + sample.z * n;
+                    float u = (pi - std::atan2(l.x, -l.y)) / (2.0f * pi);
+                    float v = std::acos(std::clamp(l.z, -1.0f, 1.0f)) / pi;
+                    sum += sample.z * skySample(base, baseWidth, baseHeight, u, v);
+                    weight += sample.z;
+                }
+                auto value = sum / weight;
+                auto packed = encodeRgb9e5(value.x, value.y, value.z);
+                std::memcpy(bytes.data() + offset, &packed, 4);
+                offset += 4;
+            }
+        }
+    }
+    return writePackedTexture(PackedTextureFormat::Rgb9e5, baseWidth, baseHeight, levels, bytes);
+}
+
+auto packExr(const std::vector<std::byte>& source, const std::string& name, bool specular) -> std::expected<std::vector<std::byte>, std::string> {
     float* rgba = nullptr;
     int width = 0;
     int height = 0;
@@ -94,15 +190,20 @@ auto packExr(const std::vector<std::byte>& source, const std::string& name) -> s
     }
     auto texels = (size_t) width * (size_t) height;
     std::vector<float> rgb(texels * 3);
-    std::vector<std::byte> level(texels * 4);
     for (size_t i = 0; i < texels; i++) {
         for (size_t c = 0; c < 3; c++) {
             rgb[(i * 3) + c] = std::isfinite(rgba[(i * 4) + c]) ? std::max(0.0f, rgba[(i * 4) + c]) : 0.0f;
         }
+    }
+    std::free(rgba);
+    if (specular) {
+        return specularSky(rgb, width, height);
+    }
+    std::vector<std::byte> level(texels * 4);
+    for (size_t i = 0; i < texels; i++) {
         auto texel = encodeRgb9e5(rgb[i * 3], rgb[(i * 3) + 1], rgb[(i * 3) + 2]);
         std::memcpy(&level[i * 4], &texel, 4);
     }
-    std::free(rgba);
     auto irradiance = latLongIrradiance(rgb, (uint32_t) width, (uint32_t) height);
     return writePackedTexture(PackedTextureFormat::Rgb9e5, (uint32_t) width, (uint32_t) height, 1, level, irradiance);
 }
@@ -124,16 +225,14 @@ auto main(int argc, char** argv) -> int {
         std::println(stderr, "ngen-packer-exr: {}", source.error());
         return 1;
     }
-    auto packed = packExr(*source, args->source);
+    auto packed = packExr(*source, args->source, args->asset.ends_with("#specular"));
     if (!packed) {
         std::println(stderr, "ngen-packer-exr: {}", packed.error());
         return 1;
     }
 
-    std::ofstream out(args->out, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(packed->data()), (std::streamsize) packed->size());
-    if (!out) {
-        std::println(stderr, "ngen-packer-exr: cannot write {}", args->out);
+    if (auto result = writePackerFile(args->out, *packed); !result) {
+        std::println(stderr, "ngen-packer-exr: {}", result.error());
         return 1;
     }
     std::ofstream depfile(args->depfile, std::ios::trunc);

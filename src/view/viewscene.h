@@ -199,17 +199,39 @@ struct SceneThreadStats {
     double sinceOpenMs = 0.0;
 };
 
+struct UvFallback {
+    std::string requested;
+    std::string packed;
+};
+
+struct BoundMaterial {
+    std::shared_ptr<const MaterialPack> pack;
+    std::vector<UvFallback> fallbacks;
+};
+
+struct PrimAssets {
+    std::vector<std::string> ids;
+    std::map<std::string, BoundMaterial> instances;
+};
+
+struct MaterialInstance {
+    std::shared_ptr<const MaterialPack> pack;
+    std::vector<std::string> prims;
+    std::map<std::string, std::vector<UvFallback>> uvFallbacks;
+};
+
 // What the placement tree draws, for the renderer's copy and the main thread's queries, shared by every snapshot published until the tree
 // changes again. Immutable once published, but for the asset index the queries build on first use.
 struct PlacedScene {
     RenderWorld drawn;
-    std::shared_ptr<const Placement> placements;                               // the tree; queries walk it
-    ChunkedList<std::string> primPaths;                                        // by prim index - 1; an index not in use keeps its last path
-    ChunkedList<std::shared_ptr<const std::vector<std::string>>> assetsByPrim; // by prim index - 1: the assets a drawn prim's instances use
-    ChunkedList<std::string> lodGroupPaths;                                    // by LOD group slot (RenderWorld::lodGroups): the root's full path; empty when free
-    ChunkedList<std::shared_ptr<const LodGroupSource>> lodGroupSources;        // by LOD group slot: its root's levels and heuristics; null when free
+    std::shared_ptr<const Placement> placements;                        // the tree; queries walk it
+    ChunkedList<std::string> primPaths;                                 // by prim index - 1; an index not in use keeps its last path
+    ChunkedList<std::shared_ptr<const PrimAssets>> assetsByPrim;        // by prim index - 1: the assets a drawn prim's instances use
+    ChunkedList<std::string> lodGroupPaths;                             // by LOD group slot (RenderWorld::lodGroups): the root's full path; empty when free
+    ChunkedList<std::shared_ptr<const LodGroupSource>> lodGroupSources; // by LOD group slot: its root's levels and heuristics; null when free
     // Asset id to the prims whose instances use it, built from assetsByPrim on the first query.
     auto primsByAsset() const -> const std::unordered_map<std::string, std::vector<uint32_t>>&;
+    auto materialInstances() const -> const std::map<std::string, MaterialInstance>&;
     // The drawn placements' cameras, LOD roots, payload placements, point instancers and prims with variant sets, in tree order, gathered
     // from the tree on the first query.
     auto records() const -> const PlacementRecords&;
@@ -221,6 +243,7 @@ private:
     mutable std::vector<std::vector<uint32_t>> primSlots;
     mutable std::once_flag assetIndexBuilt;
     mutable std::unordered_map<std::string, std::vector<uint32_t>> assetIndex;
+    mutable std::map<std::string, MaterialInstance> instanceIndex;
     mutable std::once_flag recordsGathered;
     mutable PlacementRecords gathered;
 };
@@ -229,6 +252,10 @@ private:
 // The scene's sky as placed (the first dome light), for the `environment` record and the Scene's readers: what the dome authors, its image,
 // and once the image is held, what the renderer lights with.
 struct SceneEnvironment {
+    std::string reflectionAsset;
+    uint32_t reflectionWidth = 0;
+    uint32_t reflectionHeight = 0;
+    uint32_t reflectionLevels = 0;
     std::string prim;
     std::string texture; // asset id
     std::string textureFormat;
@@ -243,7 +270,14 @@ struct SceneEnvironment {
     uint32_t domesIgnored = 0;               // dome lights after it, or that can't be a sky (DomeLightIgnored)
 };
 
+using SceneMaterialPacks = std::map<std::string, std::shared_ptr<const MaterialPack>>;
+
+auto previewSurfaceDefaults() -> const MaterialPack&;
+auto usesSurfaceDefault(const MaterialPack& pack, const std::string& name) -> bool;
+auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input) -> const char*;
+
 struct SceneSnapshot {
+    std::shared_ptr<const SceneMaterialPacks> materials = std::make_shared<SceneMaterialPacks>();
     std::string id;
     uint64_t revision = 0;
     std::shared_ptr<const PlacedScene> placedScene = std::make_shared<PlacedScene>();
@@ -506,12 +540,14 @@ private:
     // A bound material (its key, World's materialInstanceKey): its pack, when held, and its textures with its inputs' values applied (a texture
     // whose file comes from an input takes the input's value where the material is used).
     struct ResolvedMaterial {
-        const MaterialPack* pack = nullptr;
+        std::shared_ptr<const MaterialPack> pack;
         std::string packId;
         std::string baseColorTexture;
         std::string opacityTexture;
+        std::vector<std::string> textures;
     };
-    auto resolveMaterial(const std::string& key) const -> ResolvedMaterial;
+    std::unordered_map<std::string, ResolvedMaterial> resolvedMaterials;
+    auto resolveMaterial(const std::string& key) -> const ResolvedMaterial&;
     auto material(const std::string& materialAsset, const std::optional<std::array<float, 3>>& displayColor) -> MaterialHandle;
     // The library entry for a texture asset, or for a constant colour's generated 1x1; added on first use.
     auto texture(const std::string& textureAsset) -> TextureHandle;
@@ -606,7 +642,10 @@ private:
     // Packed assets as they arrived, by asset id; a failed one is absent and listed in `failedAssets`. Hashes, to keep a library entry
     // whose asset arrives again unchanged.
     std::unordered_map<std::string, MeshPack> meshPacks;
-    std::unordered_map<std::string, MaterialPack> materialPacks;
+    SceneMaterialPacks materialPacks;
+    std::set<std::string> reportedUvFallbacks;
+    std::set<std::string> reportedTransformConflicts;
+    std::shared_ptr<const SceneMaterialPacks> publishedMaterials;
     std::unordered_map<std::string, std::shared_ptr<const TextureDesc>> texturePacks;
     std::unordered_map<std::string, std::string> packHashes;
     std::set<std::string> failedAssets;
@@ -624,7 +663,7 @@ private:
     LowestFreeList freeSlots;
     LowestFreeList freePrims;
     ChunkedList<std::string> primPaths;
-    ChunkedList<std::shared_ptr<const std::vector<std::string>>> assetsByPrim;
+    ChunkedList<std::shared_ptr<const PrimAssets>> assetsByPrim;
     // Kept as placements change, so no pass walks every slot or placement: the distant lights by prim index; the slots drawing each mesh
     // and material handle; the placements using each walk, and the placements naming each mesh asset (through their walks), whose packs are
     // held; the placements of each content (a placed content composed again makes the pass look at every placement); and the placements.
@@ -770,7 +809,7 @@ private:
     struct ResolvedBinding {
         std::vector<MaterialHandle> materials;
         std::vector<bool> cutout;
-        std::shared_ptr<const std::vector<std::string>> uses;
+        std::shared_ptr<const PrimAssets> uses;
     };
     std::unordered_map<std::string, std::shared_ptr<const ResolvedBinding>> resolvedBindings;
     auto resolveBinding(const std::string& meshAsset, const std::string& boundMaterial, bool strongBinding, const Prim* subsetsOf, const WorldContent& content) -> std::shared_ptr<const ResolvedBinding>;

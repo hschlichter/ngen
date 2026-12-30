@@ -383,6 +383,8 @@ auto writeMeshPack(const MeshPack& pack) -> std::vector<std::byte> {
 
     auto info = writer.section();
     info.u32(pack.doubleSided ? 1 : 0);
+    info.str(pack.uvSet);
+    info.strings(pack.uvSets);
     info.u32(pack.hasDisplayColor ? 1 : 0);
     for (float c : pack.displayColor) {
         info.f32(c);
@@ -437,18 +439,22 @@ auto writeMeshPack(const MeshPack& pack) -> std::vector<std::byte> {
 auto writeMaterialPack(const MaterialPack& pack) -> std::vector<std::byte> {
     PackWriter writer;
     auto info = writer.section();
-    info.u32(pack.hasBaseColor ? 1 : 0);
-    for (float c : pack.baseColor) {
-        info.f32(c);
+    auto writeInput = [&](const PackMaterialValue& input) {
+        info.str(input.name);
+        writeValue(info, input.value);
+        info.str(input.interfaceInput);
+    };
+    info.u64(pack.inputs.size());
+    for (const auto& input : pack.inputs) {
+        writeInput(input.source);
+        info.str(input.output);
+        info.str(input.channel);
+        info.str(input.diagnostic);
+        info.u64(input.parameters.size());
+        for (const auto& parameter : input.parameters) {
+            writeInput(parameter);
+        }
     }
-    info.str(pack.baseColorTexture);
-    info.str(pack.baseColorTextureInput);
-    info.f32(pack.opacity);
-    info.str(pack.opacityTexture);
-    info.str(pack.opacityTextureInput);
-    info.u32(pack.opacityChannel);
-    info.u32(pack.opacityRaw ? 1 : 0);
-    info.f32(pack.opacityThreshold);
     writer.add(Section::MaterialInfo, info);
     return writer.finish(ScenePackKind::Material);
 }
@@ -546,6 +552,8 @@ auto readMeshPack(std::span<const std::byte> bytes) -> std::expected<MeshPack, s
 
     SectionReader info(reader->section(Section::MeshInfo), reader->strings);
     pack.doubleSided = info.u32() != 0;
+    pack.uvSet = info.str();
+    pack.uvSets = info.strings();
     pack.hasDisplayColor = info.u32() != 0;
     for (auto& c : pack.displayColor) {
         c = info.f32();
@@ -646,18 +654,21 @@ auto readMaterialPack(std::span<const std::byte> bytes) -> std::expected<Materia
     }
     MaterialPack pack;
     SectionReader info(reader->section(Section::MaterialInfo), reader->strings);
-    pack.hasBaseColor = info.u32() != 0;
-    for (auto& c : pack.baseColor) {
-        c = info.f32();
+    auto readInput = [&]() {
+        return PackMaterialValue{.name = info.str(), .value = readValue(info), .interfaceInput = info.str()};
+    };
+    auto count = info.count64(48);
+    for (uint64_t i = 0; i < count && info.ok(); i++) {
+        auto& input = pack.inputs.emplace_back();
+        input.source = readInput();
+        input.output = info.str();
+        input.channel = info.str();
+        input.diagnostic = info.str();
+        auto parameters = info.count64(28);
+        for (uint64_t j = 0; j < parameters && info.ok(); j++) {
+            input.parameters.push_back(readInput());
+        }
     }
-    pack.baseColorTexture = info.str();
-    pack.baseColorTextureInput = info.str();
-    pack.opacity = info.f32();
-    pack.opacityTexture = info.str();
-    pack.opacityTextureInput = info.str();
-    pack.opacityChannel = info.u32();
-    pack.opacityRaw = info.u32() != 0;
-    pack.opacityThreshold = info.f32();
     if (!info.ok()) {
         return std::unexpected("the material pack's section is cut short or names a string that isn't there");
     }
@@ -698,15 +709,49 @@ auto namedAssets(const LayerPack& pack) -> std::vector<NamedAsset> {
             }
             for (const auto& id : attribute.value.strings) {
                 named.add(id, NamedAssetKind::Texture);
+                if (attribute.name == "inputs:texture:file" && id.ends_with(".exr")) {
+                    named.add(id + "#specular", NamedAssetKind::Texture);
+                }
             }
         }
     }
     return std::move(named.out);
 }
 
+auto materialTextureId(const PackMaterialInput& input) -> std::string {
+    auto file = input.parameter("file");
+    if (!file || file->value.strings.empty() || file->value.strings.front().empty()) {
+        return {};
+    }
+    const auto& id = file->value.strings.front();
+    if (id.ends_with(".exr")) {
+        return id;
+    }
+    auto space = input.parameter("sourceColorSpace");
+    if (!space || space->value.strings.empty() || space->value.strings.front() != "raw") {
+        return id;
+    }
+    if (input.source.name == "normal" && input.channel == "rgb") {
+        auto scale = input.parameter("scale");
+        auto bias = input.parameter("bias");
+        if (scale && bias && scale->value.numbers.size() >= 3 && bias->value.numbers.size() >= 3) {
+            for (size_t i = 0; i < 3; i++) {
+                if (scale->value.numbers[i] != 2.0 || bias->value.numbers[i] != -1.0) {
+                    return id + "#raw";
+                }
+            }
+            return id + "#raw-normal";
+        }
+    }
+    return id + "#raw";
+}
+
 auto namedAssets(const MaterialPack& pack) -> std::vector<NamedAsset> {
     NamedList named;
-    named.add(pack.baseColorTexture, NamedAssetKind::Texture);
-    named.add(pack.opacityTexture, NamedAssetKind::Texture);
+    for (const auto& input : pack.inputs) {
+        if (auto id = materialTextureId(input); !id.empty()) {
+            named.add(id, NamedAssetKind::Texture);
+        }
+    }
     return std::move(named.out);
 }

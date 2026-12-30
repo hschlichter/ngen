@@ -100,7 +100,7 @@ auto GpuScene::init(RhiDevice* rhiDevice, uint32_t frameContexts, DeletionQueue*
     deletionQueue = queue;
     fallbackTexture = fallback;
     pendingTexture = pending;
-    slots = {fallback, pending};
+    slots = {{.texture = fallback}, {.texture = pending}};
     uploadRing.assign(frameContexts, {});
     instanceStaging.assign(frameContexts, {});
     // The mesh shaders pull vertices and meshlets from storage buffers.
@@ -142,6 +142,8 @@ auto GpuScene::destroy() -> void {
     gpuTextures.clear();
     textureData.clear();
     slots.clear();
+    freeTextureSlots.clear();
+    waitingTextures.clear();
     queue.clear();
 
     device->destroyBuffer(instances);
@@ -526,12 +528,19 @@ auto GpuScene::addTexture(TextureHandle handle, std::shared_ptr<const TextureDes
     currentFrame = frame;
     // The GPU texture is made when its first level is recorded, so making textures (slow for large ones) follows the upload budget.
     auto mipLevels = std::max(1u, texture->mipLevels);
+    auto format = RhiFormat::R8G8B8A8_SRGB;
+    if (texture->format == TextureFormat::Rgb9e5) {
+        format = RhiFormat::E5B9G9R9_UFLOAT;
+    } else if (texture->format == TextureFormat::Rgba8Unorm) {
+        format = RhiFormat::R8G8B8A8_UNORM;
+    }
     gpuTextures[handle.index] = {
         .width = texture->width,
         .height = texture->height,
         .mipLevels = mipLevels,
         .bytes = texture->levels.size(),
-        .format = texture->format == TextureFormat::Rgb9e5 ? RhiFormat::E5B9G9R9_UFLOAT : RhiFormat::R8G8B8A8_SRGB,
+        .format = format,
+        .form = texture->form,
     };
     textureData[handle.index] = std::move(texture);
     levelsLeft[handle.index] = mipLevels;
@@ -549,10 +558,9 @@ auto GpuScene::removeTexture(TextureHandle handle, uint64_t frame) -> void {
         return upload.kind == Upload::Kind::TextureLevel && upload.handle == handle.index;
     });
     std::erase(texturesCopied, handle.index);
-    if (it->second.slot > pendingSlot) {
-        slots[it->second.slot] = fallbackTexture;
-        freeTextureSlots.insert(it->second.slot);
-        descriptorsDirty = true;
+    waitingTextures.erase(handle.index);
+    for (const auto& [address, binding] : it->second.bindings) {
+        releaseSlot(binding.slot);
     }
     // Frames in flight may still sample it; one never recorded was never made.
     if (it->second.texture != nullptr) {
@@ -562,6 +570,72 @@ auto GpuScene::removeTexture(TextureHandle handle, uint64_t frame) -> void {
     textureData.erase(handle.index);
     levelsLeft.erase(handle.index);
     materialsUsing.erase(handle.index);
+}
+
+auto GpuScene::releaseSlot(uint32_t slot) -> void {
+    if (slot > pendingSlot) {
+        slots[slot] = {.texture = fallbackTexture};
+        freeTextureSlots.insert(slot);
+        descriptorsDirty = true;
+    }
+}
+
+auto GpuScene::assignSlots(uint32_t index) -> void {
+    auto& info = gpuTextures.at(index);
+    for (auto& [address, binding] : info.bindings) {
+        if (binding.slot != fallbackSlot) {
+            continue;
+        }
+        if (!freeTextureSlots.empty()) {
+            binding.slot = *freeTextureSlots.begin();
+            freeTextureSlots.erase(freeTextureSlots.begin());
+        } else if (slots.size() < maxTextures) {
+            binding.slot = (uint32_t) slots.size();
+            slots.emplace_back();
+        } else {
+            if (waitingTextures.insert(index).second) {
+                LOG_WARNING("Render", "TextureSlotsFull", "materials").text(std::format("Texture {} needs another slot. All {} slots are in use.", index, maxTextures));
+            }
+            return;
+        }
+        slots[binding.slot] = {.texture = info.texture, .address = address};
+        descriptorsDirty = true;
+    }
+    waitingTextures.erase(index);
+}
+
+auto GpuScene::changeBindings(uint32_t index, const MaterialDesc& material, bool add) -> void {
+    auto change = [&](TextureHandle texture, TextureAddress address) {
+        if (!texture) {
+            return;
+        }
+        auto it = gpuTextures.find(texture.index);
+        if (it == gpuTextures.end()) {
+            return;
+        }
+        auto& info = it->second;
+        if (add) {
+            materialsUsing[texture.index].insert(index);
+            auto& binding = info.bindings[address];
+            binding.users++;
+            if (binding.users == 1 && info.ready) {
+                assignSlots(texture.index);
+            }
+        } else {
+            materialsUsing[texture.index].erase(index);
+            auto binding = info.bindings.find(address);
+            if (binding != info.bindings.end() && --binding->second.users == 0) {
+                releaseSlot(binding->second.slot);
+                info.bindings.erase(binding);
+            }
+        }
+    };
+    auto bindings = material.bindings();
+    for (auto it = bindings.begin(); it != bindings.end(); ++it) {
+        if (std::find(bindings.begin(), it, *it) == it) {
+            change(it->texture, it->address);
+        }
+    }
 }
 
 auto GpuScene::setMaterial(MaterialHandle handle, const MaterialDesc& material) -> void {
@@ -578,12 +652,11 @@ auto GpuScene::setMaterial(MaterialHandle handle, const MaterialDesc& material) 
         }
         ensureTable(materialTable, materialTableGrowth, (uint64_t) entryCount * sizeof(GpuMaterial));
     }
-    materialEntries[handle.index] = material;
-    for (auto texture : {material.baseColorTexture, material.opacityTexture}) {
-        if (texture) {
-            materialsUsing[texture.index].insert(handle.index);
-        }
+    if (!added) {
+        changeBindings(handle.index, materialEntries.at(handle.index), false);
     }
+    materialEntries[handle.index] = material;
+    changeBindings(handle.index, material, true);
     queueMaterialEntry(handle.index);
 }
 
@@ -595,11 +668,7 @@ auto GpuScene::removeMaterial(MaterialHandle handle) -> void {
     freeEntries.insert(it->second);
     entryOf.erase(it);
     if (auto material = materialEntries.find(handle.index); material != materialEntries.end()) {
-        for (auto texture : {material->second.baseColorTexture, material->second.opacityTexture}) {
-            if (auto using_ = materialsUsing.find(texture.index); using_ != materialsUsing.end()) {
-                using_->second.erase(handle.index);
-            }
-        }
+        changeBindings(handle.index, material->second, false);
         materialEntries.erase(material);
     }
     std::erase_if(queue, [&](const Upload& upload) {
@@ -622,9 +691,12 @@ auto GpuScene::materialsUsingTexture(uint32_t textureIndex) const -> std::vector
 auto GpuScene::texturedMaterialCount() const -> uint32_t {
     uint32_t count = 0;
     for (const auto& [index, material] : materialEntries) {
-        auto texture = gpuTextures.find(material.baseColorTexture.index);
-        if (texture != gpuTextures.end() && (texture->second.width > 1 || texture->second.height > 1)) {
-            count++;
+        for (auto [handle, address] : material.bindings()) {
+            auto texture = gpuTextures.find(handle.index);
+            if (texture != gpuTextures.end() && (texture->second.width > 1 || texture->second.height > 1)) {
+                count++;
+                break;
+            }
         }
     }
     return count;
@@ -656,29 +728,57 @@ auto GpuScene::materialRecord(MaterialHandle handle) const -> GpuMaterial {
         return {};
     }
     const auto& material = it->second;
-    auto slotOf = [this](TextureHandle texture) -> std::optional<uint32_t> {
+    auto slotOf = [this](TextureHandle texture, TextureAddress address) -> std::optional<uint32_t> {
         auto found = gpuTextures.find(texture.index);
         if (!texture || found == gpuTextures.end()) {
             return std::nullopt;
         }
-        if (found->second.slot == fallbackSlot) {
+        if (!found->second.ready) {
             return pendingSlot;
         }
-        return found->second.slot;
+        auto binding = found->second.bindings.find(address);
+        if (binding == found->second.bindings.end() || binding->second.slot == fallbackSlot) {
+            return std::nullopt;
+        }
+        return binding->second.slot;
     };
     GpuMaterial record;
-    record.baseColorTexture = slotOf(material.baseColorTexture).value_or(fallbackSlot);
+    record.baseColorTexture = slotOf(material.baseColorTexture, material.baseColorAddress).value_or(fallbackSlot);
+    record.baseColorScale = material.baseColorScale;
+    record.baseColorBias = material.baseColorBias;
+    record.uvRow0 = material.uv.row0;
+    record.uvRow1 = material.uv.row1;
+    record.opacityScale = material.opacityScale;
+    record.opacityBias = material.opacityBias;
+    float ior = std::max(material.ior, 1.0f);
+    float reflectance = (ior - 1.0f) / (ior + 1.0f);
+    record.surface = {material.roughness, material.metallic, material.occlusion, reflectance * reflectance};
+    auto mapSlot = [&](const MaterialMap& map) {
+        auto slot = slotOf(map.texture, map.address);
+        return slot && *slot != pendingSlot ? *slot : 0u;
+    };
+    for (size_t i = 0; i < material.scalarMaps.size(); i++) {
+        const auto& map = material.scalarMaps[i];
+        record.scalarTextures[i] = mapSlot(map);
+        record.channels |= map.channel << (2 * i);
+        record.scalarScale[i] = map.scale.x;
+        record.scalarBias[i] = map.bias.x;
+    }
+    record.normalTexture = mapSlot(material.normalMap);
+    if (record.normalTexture != 0) {
+        record.hasNormal = 1;
+        record.normalScale = glm::vec4(material.normalMap.scale, 1.0f);
+        record.normalBias = glm::vec4(material.normalMap.bias, 0.0f);
+    } else if (material.tangentNormal != glm::vec3(0.0f, 0.0f, 1.0f)) {
+        record.hasNormal = 1;
+        record.normalBias = glm::vec4(material.tangentNormal, 0.0f);
+    }
     if (!material.cutout()) {
         return record;
     }
-    record.opacityInfo = (material.opacityChannel & 3u) | (material.opacityRaw ? 4u : 0u);
-    if (material.opacityFromBaseColor) {
-        record.opacityTexture = record.baseColorTexture;
-        record.opacityThreshold = record.baseColorTexture == pendingSlot ? 0.0f : material.opacityThreshold;
-        return record;
-    }
+    record.opacityInfo = material.opacityChannel & 3u;
     if (material.opacityTexture) {
-        auto slot = slotOf(material.opacityTexture);
+        auto slot = slotOf(material.opacityTexture, material.opacityAddress);
         if (slot && *slot != pendingSlot) {
             record.opacityTexture = *slot;
             record.opacityThreshold = material.opacityThreshold;
@@ -707,26 +807,21 @@ auto GpuScene::beginFrame(uint64_t frame) -> bool {
     if (std::exchange(poolRoomFreed, false)) {
         placeWaitingMeshes();
     }
+    if (!freeTextureSlots.empty()) {
+        auto waiting = waitingTextures;
+        for (auto index : waiting) {
+            if (freeTextureSlots.empty()) {
+                break;
+            }
+            assignSlots(index);
+            for (auto material : materialsUsing[index]) {
+                queueMaterialEntry(material);
+            }
+        }
+    }
     for (auto index : texturesCopied) {
-        auto it = gpuTextures.find(index);
-        if (it == gpuTextures.end()) {
-            continue;
-        }
-        uint32_t slot = 0;
-        if (!freeTextureSlots.empty()) {
-            slot = *freeTextureSlots.begin();
-            freeTextureSlots.erase(freeTextureSlots.begin());
-        } else if (slots.size() < maxTextures) {
-            slot = (uint32_t) slots.size();
-            slots.push_back(fallbackTexture);
-        } else {
-            slotOverflow++;
-            LOG_WARNING("Render", "TextureSlotsFull", "materials").text(std::format("texture {}: no slot left of {}; its materials use the fallback", index, maxTextures));
-            continue;
-        }
-        slots[slot] = it->second.texture;
-        it->second.slot = slot;
-        descriptorsDirty = true;
+        gpuTextures.at(index).ready = true;
+        assignSlots(index);
         if (auto using_ = materialsUsing.find(index); using_ != materialsUsing.end()) {
             for (auto material : using_->second) {
                 queueMaterialEntry(material);

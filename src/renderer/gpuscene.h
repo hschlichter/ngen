@@ -110,18 +110,48 @@ struct GpuMeshlet {
 };
 static_assert(sizeof(GpuMeshlet) == 32);
 
-// One entry of the GPU material table (std430, stride 16). baseColorTexture is a slot in
+// One entry of the GPU material table (std430, stride 176). baseColorTexture is a slot in
 // the geometry descriptor set's texture array; slot 0 is the fallback texture. A cutout
 // material (opacityThreshold > 0) is drawn where its opacity reaches the threshold
-// (shaders/cutout.glsl): the opacity texture's channel (opacityInfo bits 0-1; bit 2 when the
-// texture is raw), or with opacity texture 0 cut away entirely.
+// (shaders/cutout.glsl). The opacity channel selects one component of the sample.
 struct GpuMaterial {
     uint32_t baseColorTexture = 0;
     uint32_t opacityTexture = 0;
     uint32_t opacityInfo = 0;
     float opacityThreshold = 0.0f;
+    glm::vec4 baseColorScale = glm::vec4(1.0f);
+    glm::vec4 baseColorBias = glm::vec4(0.0f);
+    glm::vec3 uvRow0 = {1.0f, 0.0f, 0.0f};
+    float opacityScale = 1.0f;
+    glm::vec3 uvRow1 = {0.0f, 1.0f, 0.0f};
+    float opacityBias = 0.0f;
+    glm::vec4 surface = {0.5f, 0.0f, 1.0f, 0.04f};
+    glm::uvec3 scalarTextures = glm::uvec3(0);
+    uint32_t channels = 0;
+    glm::vec3 scalarScale = glm::vec3(1.0f);
+    uint32_t normalTexture = 0;
+    glm::vec3 scalarBias = glm::vec3(0.0f);
+    uint32_t hasNormal = 0;
+    glm::vec4 normalScale = glm::vec4(1.0f);
+    glm::vec4 normalBias = glm::vec4(0.0f);
 };
-static_assert(sizeof(GpuMaterial) == 16);
+static_assert(sizeof(GpuMaterial) == 176);
+static_assert(offsetof(GpuMaterial, scalarTextures) == 96);
+static_assert(offsetof(GpuMaterial, normalTexture) == 124);
+static_assert(offsetof(GpuMaterial, normalScale) == 144);
+static_assert(offsetof(GpuMaterial, surface) == 80);
+static_assert(offsetof(GpuMaterial, opacityScale) == 60);
+static_assert(offsetof(GpuMaterial, opacityBias) == 76);
+
+struct TextureSlot {
+    RhiTexture* texture = nullptr;
+    TextureAddress address;
+};
+
+struct TextureBinding {
+    uint32_t users = 0;
+    uint32_t slot = 0;
+};
 
 // A texture on the GPU, keyed by TextureHandle::index.
 struct GpuTextureInfo {
@@ -131,7 +161,9 @@ struct GpuTextureInfo {
     uint32_t mipLevels = 1;
     uint64_t bytes = 0; // all levels
     RhiFormat format = RhiFormat::Undefined;
-    uint32_t slot = 0; // in the texture array once every level has been copied; 0 until then
+    TextureForm form = TextureForm::Generated;
+    bool ready = false;
+    std::map<TextureAddress, TextureBinding> bindings;
 };
 
 // Where one mesh lives in the geometry pool: its vertices, its meshlets, and their vertex indices and triangles. Meshlet vertex indices
@@ -170,7 +202,7 @@ private:
 //   - the geometry pool: vertices, positions, meshlets, meshlet vertex indices and triangles; ranges per mesh, allocated and freed as
 //     meshes come and go, grown by copy;
 //   - the mesh table, indexed by MeshHandle::index, for the culling passes;
-//   - textures, one per TextureHandle, with a slot in the texture array once uploaded;
+//   - one image per TextureHandle, with one slot per active wrap pair after upload,
 //   - the material table, an entry per MaterialHandle;
 //   - the instance buffer, a record per instance slot.
 // Changes queue uploads; recordUploads copies them in the frame's command buffer, within a byte budget, with barriers against the
@@ -258,7 +290,7 @@ public:
     auto poolVertexUsed() const -> uint64_t { return vertexRanges.used(); }
 
     auto textures() const -> const std::unordered_map<uint32_t, GpuTextureInfo>& { return gpuTextures; }
-    auto textureSlots() const -> std::span<RhiTexture* const> { return slots; }
+    auto textureSlots() const -> std::span<const TextureSlot> { return slots; }
     auto materialBuffer() const -> RhiBuffer* { return materialTable.buffer; }
     auto materialTableBytes() const -> uint64_t { return materialTable.bytes(); }
     auto materialCount() const -> uint32_t { return (uint32_t) materialEntries.size(); }
@@ -349,6 +381,9 @@ private:
     auto poolLimitBytes() const -> uint64_t;
     auto materialRecord(MaterialHandle handle) const -> GpuMaterial;
     auto queueMaterialEntry(uint32_t materialIndex) -> void;
+    auto changeBindings(uint32_t index, const MaterialDesc& material, bool add) -> void;
+    auto releaseSlot(uint32_t slot) -> void;
+    auto assignSlots(uint32_t index) -> void;
     // Records queued uploads, at most `budget` bytes (and at least one upload); staging goes to `retire`.
     // A batch's staging: the upload ring's slot, or a buffer of its own (`own`), which record unmaps and retires after.
     struct Staging {
@@ -415,9 +450,9 @@ private:
     std::unordered_map<uint32_t, std::shared_ptr<const TextureDesc>> textureData; // kept while its levels are queued
     std::unordered_map<uint32_t, uint32_t> levelsLeft;                            // by texture: levels not copied yet
     std::vector<uint32_t> texturesCopied;                                         // last level recorded; slots assigned at beginFrame
-    std::vector<RhiTexture*> slots;
+    std::vector<TextureSlot> slots;
     std::set<uint32_t> freeTextureSlots;
-    uint32_t slotOverflow = 0;
+    std::set<uint32_t> waitingTextures;
 
     // Material table
     GrowableBuffer materialTable;

@@ -7,7 +7,16 @@
                 "scene.cutoutMaterials": {"eq": 1},
                 "scene.cutoutInstances": {"eq": 2},
                 "scene.materials": {"eq": 3},
-                "textures[width=64].mips": {"eq": [7]}
+                "textures[width=64].mips": {"eq": [7, 7]},
+                "textures[format=R8G8B8A8_UNORM].width": {"eq": [64]}
+            }
+        },
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_cutout/scene.usda#/World/Looks/Leaf"},
+            "expect": {
+                "inputs.diffuseColor.textureId": {"eq": "assets/tests/material_cutout/textures/leaf.png"},
+                "inputs.opacity.textureId": {"eq": "assets/tests/material_cutout/textures/leaf.png#raw"}
             }
         },
         {
@@ -18,6 +27,19 @@
                 "drawLists[drawList=camera.double.cutout].draws": {"eq": [1]}
             }
         },
+        {"call": "cvar.set", "params": {"name": "render.prepass", "value": false}},
+        {"call": "view.waitReady"},
+        {"call": "view.pick", "params": {"x": 1280, "y": 620}, "expect": {"prim": {"eq": "/World/Cutout"}}},
+        {"record": "status", "expect": {"selected": {"eq": "/World/Cutout"}}},
+        {"call": "view.pick", "params": {"x": 1070, "y": 440}, "expect": {"prim": {"eq": ""}}},
+        {"record": "status", "expect": {"selected": {"eq": ""}}},
+        {"call": "cvar.set", "params": {"name": "render.prepass", "value": true}},
+        {"call": "view.waitReady"},
+        {"call": "view.pick", "params": {"x": 1280, "y": 620}, "expect": {"prim": {"eq": "/World/Cutout"}}},
+        {"record": "status", "expect": {"selected": {"eq": "/World/Cutout"}}},
+        {"call": "view.pick", "params": {"x": 1070, "y": 440}, "expect": {"prim": {"eq": ""}}},
+        {"record": "status", "expect": {"selected": {"eq": ""}}},
+        {"call": "cvar.reset", "params": {"name": "render.prepass"}},
         {"screenshot": "front"},
         {"call": "view.camera.use", "params": {"camera": "/Cameras/Back"}},
         {"call": "view.waitReady"},

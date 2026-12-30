@@ -14,13 +14,52 @@
                 "lightDown": {"approx": {"value": [0.128, 0.073, 0.033], "tolerance": 0.005}}
             }
         },
+        {"call": "cvar.set", "params": {"name": "render.prepass", "value": false}},
+        {"call": "view.waitReady"},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 100, "y": 100, "width": 1, "height": 1}
+            },
+            "expect": {"error": {"eq": ""}, "texels[0].value[2]": {"gt": 0.1}}
+        },
+        {"record": "render", "expect": {"passes[name=DepthPrepass]": {"count": {"eq": 0}}}},
         {
             "record": "render",
             "expect": {
+                "textures[form=sky]": {"count": {"eq": 1}},
+                "textures[form=specular]": {"count": {"eq": 1}},
                 "scene.hasSky": {"eq": true},
+                "skyReflections": {"eq": true},
                 "scene.skyDrawn": {"eq": true}
             }
         },
+        {"call": "cvar.set", "params": {"name": "render.prepass", "value": true}},
+        {"call": "view.waitReady"},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "sceneColor",
+                "region": {"x": 100, "y": 100, "width": 1, "height": 1}
+            },
+            "expect": {"error": {"eq": ""}, "texels[0].value[2]": {"gt": 0.1}}
+        },
+        {"record": "render", "expect": {"passes[name=DepthPrepass]": {"count": {"eq": 1}}}},
+        {
+            "record": "render",
+            "expect": {
+                "textures[form=sky]": {"count": {"eq": 1}},
+                "textures[form=specular]": {"count": {"eq": 1}},
+                "scene.hasSky": {"eq": true},
+                "skyReflections": {"eq": true},
+                "scene.skyDrawn": {"eq": true}
+            }
+        },
+        {"call": "cvar.reset", "params": {"name": "render.prepass"}},
+        {"call": "view.waitReady"},
         {"screenshot": "pole_y"},
         {"call": "view.variant.set", "params": {"path": "/World/Sky", "set": "pole", "variant": "z"}},
         {

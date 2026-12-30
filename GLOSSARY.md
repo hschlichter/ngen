@@ -159,11 +159,13 @@ Every program's `main` is in `src/apps/` (the build system's and the RHI example
 - **Depfile** — the Make-format list of every file a packer read; with the job key, what the up-to-date check compares.
 - **Discovery** — `.ngen-discovery/<kind>-<pid>.json` files an endpoint writes in its working directory, so processes in the same directory find
   each other. See [RPC](#runtime-access-rpc-records-log-profile-cvars).
-- **Fragment** — the part of a sub-asset's id after the `#`: for a USD file's meshes and materials, the prim path.
+- **Form** (asset) — an independent asset from the same source file. Each form has its own pack job and cache record.
+- **Fragment** — the part of an asset ID after `#`. It names a form such as `raw` or a sub-asset such as a USD mesh.
 - **Job** — one run of a packer for one source file; one job per file at a time, shared by every request for any of its ids.
 - **Job key** — a rule's name, version, parameters and packer name; part of the up-to-date check.
 - **Layer pack** — one USD file's own opinions, as written (no composition), in the scene pack format. The asset whose id is the file.
-- **Material pack** — a `def Material`'s `UsdPreviewSurface` network flattened: base colour (constant or texture), cutout opacity.
+- **Material pack** — the authored inputs of a `UsdPreviewSurface`, including constants, texture parameters, and interface connections.
+- **Packed, not shaded** — an input that the pack stores but the renderer does not use. The `materials` record calls this state `packed`.
 - **Mesh pack** — a prim's geometry: welded vertices, 32-bit indices, submeshes per `GeomSubset`, meshlets, bounds.
 - **Pack** (verb) — turn a source file into its engine-ready form; the process inside the asset system. **Pack** (noun) — a packed file,
   usually a scene pack (layer, mesh or material pack). Other engines call the process *cooking*, and mean by a pack an archive of many assets
@@ -405,7 +407,12 @@ sense of a map; that is a scene.
 - **Frame context** — the per-frame resources (command buffer, fence, UBO, staging, culling and readback buffers), one per swapchain image;
   everything the CPU shows about the GPU arrives one cycle of frame contexts late.
 - **Frame graph** — a frame's passes and resources: orders passes, culls unused ones, pools transient textures and records every barrier.
-- **G-buffer** — albedo, normals, instance id and depth, written by the geometry pass.
+- **F0** — the fraction of light that a surface reflects at normal incidence. For a dielectric in air, F0 is ((IOR − 1) / (IOR + 1))².
+- **G-buffer** — the geometry pass writes albedo, normals, material values, instance id and depth.
+- **Exposure** — a scale factor for light. Each positive stop doubles the linear radiance before tone mapping.
+- **Tone mapping** — conversion of a range of scene radiance to display values. Khronos PBR Neutral compresses highlights towards white.
+- **Prefiltered sky** — a dome image with a different GGX roughness at each mip level. The lighting pass samples it along the reflection direction.
+- **GGX** — a distribution of microscopic surface normals. The renderer uses it to calculate the width and intensity of specular highlights.
 - **Geometry pool** — one vertex buffer, one position buffer and the meshlet buffers for every mesh; ranges per mesh, grows by doubling.
 - **GPU-driven** — the only path: persistent GPU tables, visibility and draw lists made on the GPU, one indirect call per draw list.
 - **GPU scene** (`GpuScene`) — the scene's GPU tables: geometry pool, mesh table, material table, texture array, instance buffer, LOD groups.
@@ -435,7 +442,11 @@ sense of a map; that is a scene.
   extensions' data. One slot with back-pressure.
 - **`RenderWorld`** — the renderer's scene input: instance slots, LOD groups, lights, environment.
 - **Reversed-Z** — camera depth `near / distance`, 1 at the near plane and 0 at infinity; no far plane.
-- **Texture slot** — a texture's index in the bindless 1024-texture array; slot 0 is the fallback, slot 1 white.
+- **Texture form** — the purpose of a texture and its mip filter. A raw scalar map and a raw normal map use different filters but the same GPU format.
+- **Texture reference** — a material input that names an image, its channel, UV source, transform, wrap modes, scale and bias.
+- **Tangent frame** — A tangent frame maps a normal from texture coordinates to world space. The surface normal and the U and V directions define the frame.
+- **Texture slot** — an index for an image and its S and T wrap modes in the array of 1024 combined image samplers.
+  Slot 0 holds the fallback. Slot 1 holds white for pending uploads.
 - **Upload budget** — bytes of queued scene uploads a frame takes (`render.upload.budgetMiB`, 64 MiB).
 - **View** (culling) — 0 the camera, 1–4 the shadow cascades, 5 the camera's second occlusion phase.
 - **View mode** — what the lighting pass shows (`view` console command, `--view`): lit, albedo, normals, depth, shadow views, worldpos,

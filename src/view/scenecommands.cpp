@@ -6,6 +6,7 @@
 #include "assetid.h"
 #include "camera.h"
 #include "log.h"
+#include "materialjson.h"
 #include "renderthread.h"
 #include "renderworld.h"
 #include "viewpicking.h"
@@ -257,6 +258,7 @@ auto environmentRecord(const ViewContext& view) -> Json {
     auto vec = [](const glm::vec3& v) {
         return Json::array({v.x, v.y, v.z});
     };
+    auto gpu = view.renderThread.latestSceneGpuStats();
     Json out = {
         {"dome", environment->prim},
         {"texture", environment->texture},
@@ -266,9 +268,13 @@ auto environmentRecord(const ViewContext& view) -> Json {
         {"intensity", environment->intensity},
         {"exposure", environment->exposure},
         {"imageHeld", environment->imageHeld},
+        {"reflectionAsset", environment->reflectionAsset},
+        {"reflectionSize", Json::array({environment->reflectionWidth, environment->reflectionHeight})},
+        {"reflectionLevels", environment->reflectionLevels},
+        {"reflections", gpu.skyReflections},
         {"size", Json::array({environment->width, environment->height})},
         {"domesIgnored", environment->domesIgnored},
-        {"drawn", view.renderThread.latestSceneGpuStats().skyDrawn},
+        {"drawn", gpu.skyDrawn},
     };
     if (environment->placed) {
         const auto& placed = *environment->placed;
@@ -385,6 +391,55 @@ auto variantsRecord(const ViewContext& view) -> Json {
         sets[set] = counts;
     }
     return {{"count", prims.size()}, {"sets", sets}, {"prims", prims}};
+}
+
+auto describeMaterial(const std::string& id, const MaterialPack& pack) -> Json {
+    static const auto defaults = materialPackJson<Json>(previewSurfaceDefaults()).at("inputs");
+    auto out = materialPackJson<Json>(pack);
+    auto& missing = out["defaults"] = Json::object();
+    for (const auto& [name, value] : defaults.items()) {
+        if (usesSurfaceDefault(pack, name)) {
+            missing[name] = value;
+            missing[name]["state"] = "default";
+        }
+    }
+    out["asset"] = id;
+    for (const auto& input : pack.inputs) {
+        out["inputs"][input.source.name]["state"] = materialInputState(pack, input);
+    }
+    return out;
+}
+
+auto describeInstance(const std::string& key, const MaterialInstance& instance, const SceneMaterialPacks& packs) -> Json {
+    auto asset = key.substr(0, key.find('?'));
+    auto out = describeMaterial(asset, *instance.pack);
+    if (auto pack = packs.find(asset); pack != packs.end() && pack->second != instance.pack) {
+        auto authored = materialPackJson<Json>(*pack->second);
+        auto addSource = [](Json& field, const Json& original) {
+            if (field.contains("interface") && original.contains("value")) {
+                field["authoredValue"] = original["value"];
+            }
+        };
+        for (auto& [name, field] : out["inputs"].items()) {
+            auto& original = authored["inputs"][name];
+            addSource(field, original);
+            if (field.contains("parameters")) {
+                for (auto& [parameter, value] : field["parameters"].items()) {
+                    addSource(value, original["parameters"][parameter]);
+                }
+            }
+        }
+    }
+    out["key"] = key;
+    out["prims"] = instance.prims;
+    auto fallbacks = Json::array();
+    for (const auto& [prim, sets] : instance.uvFallbacks) {
+        for (const auto& set : sets) {
+            fallbacks.push_back({{"prim", prim}, {"requested", set.requested}, {"packed", set.packed}});
+        }
+    }
+    out["uvFallbacks"] = std::move(fallbacks);
+    return out;
 }
 
 auto assetsRecord(const ViewContext& view) -> Json {
@@ -681,6 +736,55 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     console.add("repack", "view.repack", parseRepack);
     console.add("goto-asset", "view.gotoAsset", parseGoToAsset);
     console.add("assets-of", "view.assetsOf", parsePrim);
+    registry.add(
+        {
+            .name = "view.material.get",
+            .summary = "Inspect a material pack or a resolved instance.",
+            .params = {requiredField("asset", RpcType::String, "Material asset id or instance key")},
+            .result = "{asset, kind, prims, inputs, defaults, key?, instances?, uvFallbacks?}",
+        },
+        [&view](const Json& params, RpcResponder responder) {
+            auto id = params["asset"].get<std::string>();
+            const auto& snapshot = view.scene.snapshot();
+            const auto& instances = snapshot.placedScene->materialInstances();
+            if (id.contains('?')) {
+                if (auto it = instances.find(id); it != instances.end()) {
+                    responder.respond(describeInstance(id, it->second, *snapshot.materials));
+                } else {
+                    responder.fail(rpc::appError, std::format("No material instance for {}", id));
+                }
+                return;
+            }
+            const auto& packs = *snapshot.materials;
+            auto found = packs.find(id);
+            if (found == packs.end()) {
+                responder.fail(rpc::appError, std::format("No material pack for {}", id));
+                return;
+            }
+            auto out = describeMaterial(id, *found->second);
+            out["prims"] = Json::array();
+            for (auto index : view.scene.primsUsing(id)) {
+                out["prims"].push_back(view.scene.primPath(index));
+            }
+            out["instances"] = Json::array();
+            for (const auto& [key, instance] : instances) {
+                if (key == id || key.starts_with(id + "?")) {
+                    out["instances"].push_back(describeInstance(key, instance, packs));
+                }
+            }
+            responder.respond(std::move(out));
+        });
+    console.add("material", "view.material.get", [](const std::string& args) -> std::expected<Json, std::string> {
+        return Json{{"asset", args}};
+    });
+    records.add("materials", "Resolved material instances and the prims that use them", [&view](RpcResponder responder) {
+        auto materials = Json::array();
+        const auto& snapshot = view.scene.snapshot();
+        for (const auto& [key, instance] : snapshot.placedScene->materialInstances()) {
+            materials.push_back(describeInstance(key, instance, *snapshot.materials));
+        }
+        responder.respond({{"count", materials.size()}, {"materials", std::move(materials)}});
+    });
     console.add("wait-ready", "view.waitReady", ConsoleCommands::none);
     console.add("scene-open", "view.scene.open", parseSceneOpen);
     console.add("scene-close", "view.scene.close", ConsoleCommands::none);
@@ -704,7 +808,7 @@ auto registerSceneCommands(RpcRegistry& registry, ConsoleCommands& console, RpcR
     records.add("scene", "the open scene: its id (empty for the empty scene), its layer stack, up axis and units, prims (instances expanded), prototypes, instances, lights and LOD levels set", [&view](RpcResponder responder) {
         responder.respond(sceneRecord(view));
     });
-    records.add("environment", "the scene's sky: its dome light, the image, whether it is drawn, and the light it casts (irradiance, up and down)", [&view](RpcResponder responder) {
+    records.add("environment", "The environment record shows the dome, diffuse light and reflection texture.", [&view](RpcResponder responder) {
         responder.respond(environmentRecord(view));
     });
     records.add("scenethread", "the scene thread: requests, composes and placement passes, assets in flight and held, and readiness (the script's hold, the load's longest frame)", [&view](RpcResponder responder) {

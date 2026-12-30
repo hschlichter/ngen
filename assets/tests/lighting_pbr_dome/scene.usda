@@ -1,0 +1,191 @@
+#usda 1.0
+(
+    doc = """The four cards show a diffuse reference, a smooth metal, a rough metal and a metal with half occlusion.
+    The sun is off. A white dome tests reflection strength and roughness.
+
+    A second dome has red and green patches. A quarter turn changes the smooth reflection from red to green.
+    Without a dome the cards must be black."""
+    defaultPrim = "World"
+    upAxis = "Y"
+    metersPerUnit = 1
+)
+
+def Xform "World"
+{
+    def DistantLight "Sun"
+    {
+        float inputs:intensity = 0
+    }
+
+    def Xform "Sky" (
+        variants = {
+            string sky = "white"
+        }
+        prepend variantSets = "sky"
+    )
+    {
+        variantSet "sky" = {
+            "white" {
+                def DomeLight "Dome"
+                {
+                    asset inputs:texture:file = @./textures/white.exr@
+                    token inputs:texture:format = "latlong"
+                    float xformOp:rotateY = 0
+                    uniform token[] xformOpOrder = ["xformOp:rotateY"]
+                }
+            }
+            "patch" {
+                def DomeLight "Dome"
+                {
+                    asset inputs:texture:file = @./textures/patch.exr@
+                    token inputs:texture:format = "latlong"
+                    float xformOp:rotateY = 0
+                    uniform token[] xformOpOrder = ["xformOp:rotateY"]
+                }
+            }
+            "rotated" {
+                def DomeLight "Dome"
+                {
+                    asset inputs:texture:file = @./textures/patch.exr@
+                    token inputs:texture:format = "latlong"
+                    float xformOp:rotateY = 90
+                    uniform token[] xformOpOrder = ["xformOp:rotateY"]
+                }
+            }
+            "off" {
+            }
+        }
+    }
+
+    def Mesh "Diffuse" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Diffuse>
+        double3 xformOp:translate = (-2.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Smooth" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Smooth>
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Rough" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Rough>
+        double3 xformOp:translate = (2.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Occluded" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Occluded>
+        double3 xformOp:translate = (5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Scope "Looks"
+    {
+        def Material "Diffuse"
+        {
+            token outputs:surface.connect = </World/Looks/Diffuse/Surface.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (1, 1, 1)
+                float inputs:metallic = 0
+                float inputs:roughness = 0.5
+                float inputs:occlusion = 1
+                token outputs:surface
+            }
+        }
+
+        def Material "Smooth"
+        {
+            token outputs:surface.connect = </World/Looks/Smooth/Surface.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.75, 0.5, 0.25)
+                float inputs:metallic = 1
+                float inputs:roughness = 0
+                float inputs:occlusion = 1
+                token outputs:surface
+            }
+        }
+
+        def Material "Rough"
+        {
+            token outputs:surface.connect = </World/Looks/Rough/Surface.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.75, 0.5, 0.25)
+                float inputs:metallic = 1
+                float inputs:roughness = 1
+                float inputs:occlusion = 1
+                token outputs:surface
+            }
+        }
+
+        def Material "Occluded"
+        {
+            token outputs:surface.connect = </World/Looks/Occluded/Surface.outputs:surface>
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.75, 0.5, 0.25)
+                float inputs:metallic = 1
+                float inputs:roughness = 0
+                float inputs:occlusion = 0.5
+                token outputs:surface
+            }
+        }
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 0, 10)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

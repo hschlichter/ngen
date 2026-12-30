@@ -17,7 +17,7 @@
 //   8       4     u32 format (PackedTextureFormat)
 //   12      4     u32 width
 //   16      4     u32 height
-//   20      4     u32 mipLevels (an image: the full chain, floor(log2(max(width, height))) + 1; an HDR lat-long: 1)
+//   20      4     u32 mipLevels (an image: the full chain, floor(log2(max(width, height))) + 1; an HDR sky: 1, its reflection form: 7)
 //   24      4     u32 irradianceFloats (0, or 27: the irradiance block)
 //   28      4·n   f32 irradiance block
 //   ...           the levels
@@ -28,7 +28,8 @@ inline constexpr uint32_t packedIrradianceFloats = 27;
 
 enum class PackedTextureFormat : uint32_t {
     Rgba8Srgb = 1, // an image: colour encoded as sRGB, alpha linear
-    Rgb9e5 = 2,    // HDR linear radiance, Vulkan's E5B9G9R9_UFLOAT_PACK32: R in bits 0-8, G 9-17, B 18-26, the shared exponent 27-31
+    Rgba8Unorm = 3,
+    Rgb9e5 = 2, // HDR linear radiance, Vulkan's E5B9G9R9_UFLOAT_PACK32: R in bits 0-8, G 9-17, B 18-26, the shared exponent 27-31
 };
 
 // An HDR lat-long texture (a dome light's) is packed with its irradiance: the light arriving at a surface facing each direction from the whole

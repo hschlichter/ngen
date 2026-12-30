@@ -293,8 +293,8 @@ auto EditorAssets::askCache(const CacheWanted& wanted, std::chrono::steady_clock
         }
     }
     if (!wanted.entry.empty() && !entryInFlight) {
-        auto primary = wanted.entry.substr(0, wanted.entry.find('#'));
-        bool same = entryAsked == primary;
+        const auto& requested = wanted.entry;
+        bool same = entryAsked == requested;
         bool due = !same || !entryHeld || now - lastEntry >= cacheInterval;
         bool holding = false;
         {
@@ -302,11 +302,11 @@ auto EditorAssets::askCache(const CacheWanted& wanted, std::chrono::steady_clock
             holding = same && holdingOff("cache entry", now);
         }
         if (due && !holding) {
-            nlohmann::json params = {{"ids", {primary}}};
+            nlohmann::json params = {{"ids", {requested}}};
             if (same && entryHeld) {
                 params["since"] = entryGeneration;
             }
-            entryInFlight = call("asset.cache", params, [this, primary](const Answer& answer) {
+            entryInFlight = call("asset.cache", params, [this, requested](const Answer& answer) {
                 entryInFlight = false;
                 std::lock_guard lock(mutex);
                 if (!answer) {
@@ -320,16 +320,16 @@ auto EditorAssets::askCache(const CacheWanted& wanted, std::chrono::steady_clock
                 if (answer->value("unchanged", false)) {
                     return;
                 }
-                // The entry of the file asked for; none when the cache has no record of it.
+                cacheEntryId = requested;
                 const auto& entries = (*answer)["entries"];
                 if (entries.is_array() && !entries.empty()) {
                     cacheEntry = entries[0];
                 } else {
-                    cacheEntry = {{"id", primary}, {"missing", true}};
+                    cacheEntry = {{"id", requested}, {"missing", true}};
                 }
             });
             if (entryInFlight) {
-                entryAsked = primary;
+                entryAsked = requested;
                 lastEntry = now;
             }
         }
@@ -520,14 +520,13 @@ auto EditorAssets::repack(const std::vector<std::string>& ids) -> std::optional<
 }
 
 auto EditorAssets::cached(const std::string& id) const -> const nlohmann::json* {
-    auto primary = id.substr(0, id.find('#'));
-    if (cacheEntry.is_object() && cacheEntry.value("id", std::string()) == primary) {
+    if (cacheEntry.is_object() && cacheEntryId == id) {
         if (cacheEntry.value("missing", false)) {
             return nullptr;
         }
         return &cacheEntry;
     }
-    auto found = cacheIndex.find(primary);
+    auto found = cacheIndex.find(id);
     if (found == cacheIndex.end()) {
         return nullptr;
     }

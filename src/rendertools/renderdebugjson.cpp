@@ -31,6 +31,10 @@ auto writeRenderDebugJson(FILE* f, const RenderDebugSnapshot& s, const std::func
     std::fprintf(f, "{\n  \"frame\": %llu,\n", (unsigned long long) s.frameIndex);
     std::fprintf(f, "  \"device\": {\"name\": \"%s\", \"driver\": \"%s\", \"validation\": %s, \"timestamps\": %s, \"calibratedTimestamps\": %s, \"maxPushConstantSize\": %u, \"minUniformBufferOffsetAlignment\": %llu},\n", escape(l.deviceName).c_str(), escape(l.driverName).c_str(), s.validation ? "true" : "false", l.timestamps ? "true" : "false", l.calibratedTimestamps ? "true" : "false", l.maxPushConstantSize, (unsigned long long) l.minUniformBufferOffsetAlignment);
     std::fprintf(f, "  \"swapchain\": {\"width\": %u, \"height\": %u, \"format\": \"%s\", \"images\": %u, \"slot\": %u, \"recreateFailures\": %llu, \"vsync\": %s},\n", s.swapchainExtent.width, s.swapchainExtent.height, toString(s.swapchainFormat), s.swapchainImages, s.currentFrameContext, (unsigned long long) s.swapchainRecreateFailures, s.swapchainVsync ? "true" : "false");
+    std::fprintf(f, "  \"exposure\": %.9g, \"exposureSource\": \"cvar\", \"tonemap\": \"%s\",\n", s.exposure, s.toneMap.c_str());
+    std::fprintf(f, "  \"specular\": %s,\n", s.specular ? "true" : "false");
+    std::fprintf(f, "  \"normalMaps\": %s,\n", s.normalMaps ? "true" : "false");
+    std::fprintf(f, "  \"skyReflections\": %s,\n", s.skyReflections ? "true" : "false");
     std::fprintf(f, "  \"inspect\": {\"valid\": %s, \"texture\": %u, \"level\": %u, \"mips\": %u, \"width\": %u, \"height\": %u},\n  \"scene\": {\"instances\": %u, \"culled\": %u, \"materials\": %u, \"materialsWithTexture\": %u, \"cutoutMaterials\": %u, \"cutoutInstances\": %u, \"lights\": %u, \"hasSun\": %s, \"sunDirection\": [%.4f, %.4f, %.4f], \"sunRadiance\": [%.4f, %.4f, %.4f], \"shadowMap\": [%u, %u], \"hasSky\": %s, \"skyDrawn\": %s, \"skyMeanRadiance\": [%.4f, %.4f, %.4f]},\n", s.inspect.valid ? "true" : "false", s.inspect.texture, s.inspect.level, s.inspect.mipLevels, s.inspect.levelWidth, s.inspect.levelHeight, s.instanceCount, s.culledInstances, s.materialCount, s.materialsWithTexture, s.cutoutMaterials, s.cutoutInstances, s.lightCount, s.hasSun ? "true" : "false", s.sunDirection.x, s.sunDirection.y, s.sunDirection.z, s.sunRadiance.x, s.sunRadiance.y, s.sunRadiance.z, s.shadowMapExtent.width, s.shadowMapExtent.height, s.hasSky ? "true" : "false", s.skyDrawn ? "true" : "false", s.skyMeanRadiance.x, s.skyMeanRadiance.y, s.skyMeanRadiance.z);
 
     std::fprintf(f, "  \"meshes\": [\n");
@@ -41,7 +45,13 @@ auto writeRenderDebugJson(FILE* f, const RenderDebugSnapshot& s, const std::func
     std::fprintf(f, "  ],\n  \"textures\": [\n");
     for (size_t i = 0; i < s.textures.size(); i++) {
         const auto& t = s.textures[i];
-        std::fprintf(f, "    {\"texture\": %u, \"slot\": %u, \"materials\": %zu, \"width\": %u, \"height\": %u, \"mips\": %u, \"format\": \"%s\", \"bytes\": %llu}%s\n", t.textureIndex, t.slot, t.materials.size(), t.width, t.height, t.mipLevels, toString(t.format), (unsigned long long) t.bytes, i + 1 < s.textures.size() ? "," : "");
+        auto firstSlot = t.bindings.empty() ? 0u : t.bindings.front().slot;
+        std::fprintf(f, "    {\"texture\": %u, \"slot\": %u, \"materials\": %zu, \"width\": %u, \"height\": %u, \"mips\": %u, \"format\": \"%s\", \"form\": \"%s\", \"bytes\": %llu, \"bindings\": [", t.textureIndex, firstSlot, t.materials.size(), t.width, t.height, t.mipLevels, toString(t.format), t.form.c_str(), (unsigned long long) t.bytes);
+        for (size_t j = 0; j < t.bindings.size(); j++) {
+            const auto& binding = t.bindings[j];
+            std::fprintf(f, "%s{\"slot\": %u, \"users\": %u, \"wrapS\": \"%s\", \"wrapT\": \"%s\"}", j == 0 ? "" : ", ", binding.slot, binding.users, binding.wrapS, binding.wrapT);
+        }
+        std::fprintf(f, "]}%s\n", i + 1 < s.textures.size() ? "," : "");
     }
     std::fprintf(f, "  ],\n  \"passes\": [\n");
     for (size_t i = 0; i < s.passes.size(); i++) {

@@ -11,6 +11,9 @@ Amended by [ADR 54](0054_async_scene_and_incremental_gpu_scene.md): texture slot
 
 Amended by [ADR 56](0056_cutout_buckets.md): `GpuMaterial` also carries an opacity slot, channel and threshold.
 
+[ADR 118](0118_resolve_material_inputs_per_instance.md) amends slot selection. Each image and wrap pair has a slot.
+The fragment shader reads the slot from the material table.
+
 ## Context
 
 Descriptor sets were allocated per instance per frame slot to bind each material's texture. Multi-draw indirect (ADR 26) draws many instances in one

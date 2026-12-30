@@ -32,17 +32,6 @@ layout(std430, set = 0, binding = 2) readonly buffer Instances {
     Instance data[];
 } instances;
 
-// GpuMaterial: the texture slot the fragment shader samples, and the cutout opacity (cutout.glsl).
-struct Material {
-    uint baseColorTexture;
-    uint opacityTexture;
-    uint opacityInfo;
-    float opacityThreshold;
-};
-layout(std430, set = 0, binding = 3) readonly buffer Materials {
-    Material data[];
-} materials;
-
 // The vertex pool: Vertex (position, normal, colour, texture coordinate), 11 floats each.
 layout(std430, set = 0, binding = 4) readonly buffer Vertices {
     float data[];
@@ -162,6 +151,7 @@ const uint flagBoundsValid = 1u << 2;
 const uint flagCutout = 1u << 3;
 
 // Push-constant flags, the second word of every mesh pass's push constants (after the draw list).
+const uint meshletFlagNormalMaps = 1u << 6;
 const uint meshletFlagCount = 1u << 0; // this pass adds to the meshlet counts
 const uint meshletFlagSplit = 1u << 1;     // two mesh workgroups per meshlet, each half its triangles (the debug views)
 const uint meshletFlagOcclusion = 1u << 2; // test meshlets against the depth pyramid

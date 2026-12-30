@@ -7,15 +7,33 @@
 
 def Scope "Library"
 {
+    def Mesh "TileMesh"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1.0, -1.0, 0), (1.0, -1.0, 0), (1.0, 1.0, 0), (-1.0, 1.0, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        texCoord2f[] primvars:detail = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+    }
+
     def Material "Tile"
     {
         asset inputs:diffuseTexture = @./textures/red.png@
+        float2 inputs:uvScale = (1, 1)
+        float inputs:roughness = 0.5
+        float4 inputs:tint = (1, 1, 1, 1)
         token outputs:surface.connect = </Library/Tile/Surface.outputs:surface>
 
         def Shader "Surface"
         {
             uniform token info:id = "UsdPreviewSurface"
             color3f inputs:diffuseColor.connect = </Library/Tile/Texture.outputs:rgb>
+            float inputs:roughness.connect = </Library/Tile.inputs:roughness>
             token outputs:surface
         }
 
@@ -23,8 +41,18 @@ def Scope "Library"
         {
             uniform token info:id = "UsdUVTexture"
             asset inputs:file.connect = </Library/Tile.inputs:diffuseTexture>
-            float2 inputs:st.connect = </Library/Tile/StReader.outputs:result>
+            float4 inputs:scale.connect = </Library/Tile.inputs:tint>
+            float2 inputs:st.connect = </Library/Tile/Transform.outputs:result>
             color3f outputs:rgb
+        }
+
+        def Shader "Transform"
+        {
+            uniform token info:id = "UsdTransform2d"
+            float2 inputs:in.connect = </Library/Tile/StReader.outputs:result>
+            float2 inputs:scale.connect = </Library/Tile.inputs:uvScale>
+            float inputs:rotation = 0
+            float2 outputs:result
         }
 
         def Shader "StReader"

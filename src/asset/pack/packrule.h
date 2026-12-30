@@ -17,6 +17,8 @@ struct PackRule {
     std::vector<std::pair<std::string, std::string>> params;
     // Bumped when the packer's output format changes, so every asset of the rule is packed again.
     uint32_t version = 0;
+    // Each form has its own job and output. All forms read the same source file.
+    std::vector<std::string> forms = {};
 };
 
 // The project's pack rules for one configuration ("debug", "release", …). Defined in the root pack.cpp.

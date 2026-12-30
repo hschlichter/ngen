@@ -31,7 +31,7 @@ auto GeometryPass::init(RhiDevice* device, PipelineRegistry& pipelineRegistry, R
         .mesh = ShaderRef{.id = "shaders/gbuffer.mesh", .stage = RhiShaderStage::Mesh},
         .descriptorSetLayouts = {descSetLayout},
         .pushConstant = {.stage = RhiShaderStage::Task | RhiShaderStage::Mesh, .offset = 0, .size = sizeof(MeshletPush)},
-        .colorFormats = {R8G8B8A8_UNORM, normalTargetFormat, R32_UINT},
+        .colorFormats = {R8G8B8A8_UNORM, normalTargetFormat, R32_UINT, R8G8B8A8_UNORM},
         .depthFormat = depthFormat,
     };
     // Eight variants: opaque or cutout (gbuffercutout.frag discards where the material's
@@ -61,7 +61,7 @@ auto GeometryPass::descriptorBindings() -> std::array<RhiDescriptorBinding, 16> 
     return {{
         {.binding = 0, .type = UniformBuffer, .stage = shaders},
         {.binding = 1, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment, .count = GpuScene::maxTextures},
-        // The cutout fragment shaders read the instance's material and its opacity.
+        // The mesh shader passes the material index to the fragment shader.
         {.binding = 2, .type = StorageBuffer, .stage = shaders},
         {.binding = 3, .type = StorageBuffer, .stage = shaders},
         // The geometry pool (meshlet.glsl): vertices, positions, meshlets, their vertex indices and triangles, the mesh table.
@@ -102,6 +102,7 @@ auto GeometryPass::addPass(
     bool depthPrepassed,
     FgTextureHandle hzb,
     bool occlusion,
+    bool normalMaps,
     GeometryPhase phase,
     const GeometryPassData* first) -> const GeometryPassData& {
     FgTextureDesc albedoDesc = {
@@ -141,11 +142,13 @@ auto GeometryPass::addPass(
                 data.albedo = builder.write(first->albedo, FgAccessFlags::ColorAttachment);
                 data.normal = builder.write(first->normal, FgAccessFlags::ColorAttachment);
                 data.instance = builder.write(first->instance, FgAccessFlags::ColorAttachment);
+                data.material = builder.write(first->material, FgAccessFlags::ColorAttachment);
                 data.depth = builder.write(first->depth, FgAccessFlags::DepthAttachment);
             } else {
                 data.albedo = builder.write(builder.createTexture("gbuffer.albedo", albedoDesc), FgAccessFlags::ColorAttachment);
                 data.normal = builder.write(builder.createTexture("gbuffer.normal", normalDesc), FgAccessFlags::ColorAttachment);
                 data.instance = builder.write(builder.createTexture("gbuffer.instance", instanceDesc), FgAccessFlags::ColorAttachment);
+                data.material = builder.write(builder.createTexture("gbuffer.material", albedoDesc), FgAccessFlags::ColorAttachment);
                 data.depth = builder.write(depthHandle, FgAccessFlags::DepthAttachment);
             }
             builder.read(instanceBuffer, FgAccessFlags::StorageRead);
@@ -160,10 +163,10 @@ auto GeometryPass::addPass(
             }
             builder.setSideEffects(true);
         },
-        [bucketPipelines, depthPrepassed, extent, instances = &instances, &lists, drawHandles, &scene, descriptorSet, occlusion, phase, second](FrameGraphContext& ctx, const GeometryPassData& data) {
+        [bucketPipelines, depthPrepassed, extent, instances = &instances, &lists, drawHandles, &scene, descriptorSet, occlusion, normalMaps, phase, second](FrameGraphContext& ctx, const GeometryPassData& data) {
             auto* cmd = ctx.cmd();
 
-            std::array<RhiRenderingAttachmentInfo, 3> colorAtts = {{
+            std::array<RhiRenderingAttachmentInfo, 4> colorAtts = {{
                 {
                     .texture = ctx.texture(data.albedo),
                     .state = RhiTextureState::ColorAttachment,
@@ -182,6 +185,12 @@ auto GeometryPass::addPass(
                     .state = RhiTextureState::ColorAttachment,
                     .clear = !second,
                     .clearColor = {0.0f, 0.0f, 0.0f, 0.0f},
+                },
+                {
+                    .texture = ctx.texture(data.material),
+                    .state = RhiTextureState::ColorAttachment,
+                    .clear = !second,
+                    .clearColor = {0.5f, 0.0f, 1.0f, 0.04f},
                 },
             }};
             // After the prepass the depth buffer already holds the frame; keep it.
@@ -224,7 +233,7 @@ auto GeometryPass::addPass(
                     // One set for every draw: materials are indexed through the instance record, vertices pulled from the pool.
                     cmd->bindDescriptorSet(pip, 0, descriptorSet);
                     // The camera's meshlet counts come from this pass.
-                    MeshletPush push = {.drawList = drawList, .flags = meshletFlagCount | (testPyramid ? meshletFlagOcclusion : 0u)};
+                    MeshletPush push = {.drawList = drawList, .flags = meshletFlagCount | (testPyramid ? meshletFlagOcclusion : 0u) | (normalMaps ? meshletFlagNormalMaps : 0u)};
                     cmd->pushConstants(pip, RhiShaderStage::Task | RhiShaderStage::Mesh, 0, sizeof(push), &push);
                     PROFILE_GPU_ZONE(cmd, DrawLists::drawName(drawList), Geometry);
                     DrawLists::draw(cmd, drawListWork, drawList);

@@ -195,27 +195,34 @@ auto TestRun::takeStep() -> void {
     };
     switch (current.kind) {
         case TestStep::Kind::Call:
-            send(current.method, current.params, [this, failStep, what = where + " " + current.method](const TestLink::Answer& answer) {
+        case TestStep::Kind::Check: {
+            bool record = current.kind == TestStep::Kind::Check;
+            auto what = record ? std::format("{} record {}", where, current.record) : where + " " + current.method;
+            auto answered = [this, failStep, index = step, what, record](const TestLink::Answer& answer) {
                 if (!answer) {
                     failStep(what, answer.error());
                     return;
                 }
+                const auto& request = test.steps[index];
+                checkValues(request, *answer, record ? request.record : what);
                 step++;
-            });
+            };
+            if (record) {
+                send("introspect.get", {{"name", current.record}}, std::move(answered));
+            } else {
+                send(current.method, current.params, std::move(answered));
+            }
             break;
-        case TestStep::Kind::Check:
-            send("introspect.get", {{"name", current.record}}, [this, failStep, index = step, what = std::format("{} record {}", where, current.record)](const TestLink::Answer& answer) {
-                if (!answer) {
-                    failStep(what, answer.error());
-                    return;
-                }
-                checkRecord(test.steps[index], *answer);
-                step++;
-            });
-            break;
+        }
         case TestStep::Kind::Screenshot: {
             if (screenshotDir.empty()) {
                 step++;
+                return;
+            }
+            std::error_code ec;
+            std::filesystem::create_directories(screenshotDir, ec);
+            if (ec) {
+                failStep(where + " screenshot", std::format("cannot create {}: {}", screenshotDir, ec.message()));
                 return;
             }
             auto path = (std::filesystem::path(screenshotDir) / (current.screenshot + ".png")).string();
@@ -232,11 +239,11 @@ auto TestRun::takeStep() -> void {
     }
 }
 
-auto TestRun::checkRecord(const TestStep& current, const Json& record) -> void {
+auto TestRun::checkValues(const TestStep& current, const Json& values, const std::string& source) -> void {
     for (const auto& check : current.checks) {
-        auto actual = resolvePath(record, check.path);
+        auto actual = resolvePath(values, check.path);
         auto failures = compareValue(actual, check.comparison);
-        CheckResult result{.where = std::format("{} {}", current.record, check.path), .state = CheckResult::State::Passed, .expected = check.comparison.dump(), .actual = actual ? *actual : Json{{"missing", actual.error()}}, .known = current.known};
+        CheckResult result{.where = std::format("{} {}", source, check.path), .state = CheckResult::State::Passed, .expected = check.comparison.dump(), .actual = actual ? *actual : Json{{"missing", actual.error()}}, .known = current.known};
         if (failures.empty()) {
             result.state = current.known.empty() ? CheckResult::State::Passed : CheckResult::State::Fixed;
         } else {

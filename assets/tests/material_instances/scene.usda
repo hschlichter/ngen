@@ -1,10 +1,10 @@
 #usda 1.0
 (
-    doc = """Material instances. library.usda's Tile reads its texture's file from its own input, diffuseTexture (red.png by default). Four materials
-    reference Tile: Default sets nothing, Blue and BlueAgain set blue.png, Green green.png; each binds a tile. One pack used with different input
-    values is one material instance per set of values, so BlueAgain is Blue's. From /Cameras/Front: red, blue, green, blue gradients. A correct run:
-    the render record's scene.materials is 4 (the ground, red, blue, green) and materialsWithTexture 3, three 32x32 textures with 6 mips; its draws
-    give /World/BlueTile and /World/BlueAgainTile the same material; no warning or error is logged."""
+    doc = """Five tiles use one library material. Default uses red. Green uses green.
+    Blue and BlueAgain share one instance. Tinted uses the same blue image with a different tint, UV scale and roughness.
+    BlueAgainTile uses the packed UV set detail instead of st. Expect one MaterialUvFallback warning.
+    The tinted tile repeats the gradient twice. Both copies keep half the green and one quarter of the blue in linear colour.
+    Expect four tile materials plus the ground, but only three 32 by 32 textures."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"
@@ -80,6 +80,16 @@ def Xform "World"
     }
 
     def Mesh "BlueAgainTile" (
+        prepend references = @./library.usda@</Library/TileMesh>
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        rel material:binding = </World/Looks/BlueAgain>
+        double3 xformOp:translate = (4.5, 1.1, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "TintedTile" (
         prepend apiSchemas = ["MaterialBindingAPI"]
     )
     {
@@ -93,8 +103,8 @@ def Xform "World"
             interpolation = "vertex"
         )
         uniform token subdivisionScheme = "none"
-        rel material:binding = </World/Looks/BlueAgain>
-        double3 xformOp:translate = (4.5, 1.1, 0)
+        rel material:binding = </World/Looks/Tinted>
+        double3 xformOp:translate = (0, 3.4, 0)
         uniform token[] xformOpOrder = ["xformOp:translate"]
     }
 
@@ -118,6 +128,16 @@ def Xform "World"
         )
         {
             asset inputs:diffuseTexture = @./textures/green.png@
+        }
+
+        def Material "Tinted" (
+            prepend references = @./library.usda@</Library/Tile>
+        )
+        {
+            asset inputs:diffuseTexture = @./textures/blue.png@
+            float4 inputs:tint = (1, 0.5, 0.25, 1)
+            float2 inputs:uvScale = (2, 0.5)
+            float inputs:roughness = 0.5000001
         }
 
         def Material "BlueAgain" (

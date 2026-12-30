@@ -1,7 +1,6 @@
 # testrunner
 
-The engine's tests. A test is an `expect.json` beside a test scene (`assets/tests/<name>/`): the steps to take in a view and the record values a correct
-run shows. The `testrunner` library reads a test, runs it against a view through a `TestLink` and compares. The view has no test code: a test calls
+The engine's tests. A test is an `expect.json` beside a test scene (`assets/tests/<name>/`): the steps to take and the expected record values and RPC replies. The `testrunner` library reads a test, runs it against a view through a `TestLink` and compares. The view has no test code: a test calls
 the methods and reads the records any agent can, so what it checks is what an agent sees.
 
 ![ngen-test and the editor's Tests pane, two hosts of the testrunner library: ngen-test lists the tests from the asset catalog and runs them over an RpcTestLink in one headless view it starts, starting a new one after a test that times out or ends it, and writes test-results.json and .ngen-test/<run>/; the editor lists them the same way and runs them over an EditorTestLink, its calls and the view's log over an RpcTestLink of its own and the open through the editor's session and ViewProcess::open; it refuses a scene whose edits layer holds opinions or whose layers aren't saved, starts the view again with no scene after a timeout, keeps results.json and the screenshots beside the run before's, and has the tests methods, record and topic; both views render at 2560 by 1440 and get their packs from the asset server](../../screenshots/testrunner_hosts.svg)
@@ -60,8 +59,9 @@ details, and each screenshot beside the run before's. An agent uses `tests.run` 
 | `steps` | calls, checks and screenshots, in order |
 | `log.allow` | the warnings and errors the test's log may hold, by event type, with an optional `count` comparison |
 
-- **A call step** sends any view method with its params and waits for the answer; the runner knows no feature. A failed call ends the steps; the
-  log is still checked.
+- **A call step** sends a view method with its params. An optional `expect` checks paths in the reply before the next step.
+  A value mismatch lets later steps run. An RPC error stops the steps but the runner still checks the log.
+
 - **A check step** reads a record (`introspect.get`) and compares each path's value; every comparison must hold.
 - **A screenshot step** writes `<name>.png` through `view.screenshot`. Screenshots are kept and shown, not judged.
 - **The log**: every warning and error between the test's start and end must be allowed, or the test fails once per type, naming the count and the
@@ -73,6 +73,18 @@ details, and each screenshot beside the run before's. An agent uses `tests.run` 
 - **What stays between tests**: the view keeps its selection and settings across opens, so a test resets what it changes. Records that count
   since the view started (`assets`) hold earlier tests' entries: check them with `contains`. GPU capacities stay grown, so `GrowthBehind` is logged
   by the first test that needs more.
+
+### Call results
+
+```json
+{"call": "view.pick", "params": {"x": 1280, "y": 720}, "expect": {"prim": {"eq": "/World/Near/Marker"}}}
+```
+
+A call uses the same comparisons and `known` rules as a record. The result names the step, method, and path, for example
+`steps[2] view.pick prim`. A later record can show a different value because the editor can select the editable parent of an instance proxy.
+
+For GPU samples, use `capture.request` with `pass: "+"` and a region of at most 64 pixels. Check `error` and `texels[0].value` in the reply.
+The runner creates the screenshot directory before the first screenshot in either host.
 
 ### Paths
 

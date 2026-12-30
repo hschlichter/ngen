@@ -197,7 +197,10 @@ it once the layer is repacked.
 ![The Assets pane: the asset server's line (pid, port, idle, 6 packer runs) and a chip per client; the Activity tab with the in progress, failed, changed, packed and from cache chips and a filter; the editor_sandbox edits layer selected among the assets sent from the cache; its details under the splitter: sent by ngen-packer-usd, 1 KB packed from the edits layer's file, Repack and Copy id, and its steps newest first (sent, streaming, packed in 239 ms, packing, checking)](../../screenshots/editor_pane_assets.png)
 
 The **Assets** pane shows the asset server's work (`EditorAssets`). Its line has the server's status and its clients. *Activity* lists every asset
-asked for, newest step first, with chips to filter by state; *Cache* pages through the packed files. A selected asset's details show its packer,
+asked for, newest step first, with chips to filter by state; *Cache* pages through the packed files.
+The editor requests the full ID through `asset.cache`. The Assets pane shows each texture form separately.
+For a USD sub-asset, the server returns the entry for its layer.
+A selected asset's details show its packer,
 inputs and last steps, with *Repack* (`src/asset/README.md`, "Each asset's steps").
 
 #### The asset server
@@ -234,6 +237,9 @@ Follow, a selected line's fields below a splitter, and a command line for the ed
 commands aren't reachable from it.
 
 ### Processes
+
+The Processes pane shows the asset server's active and peak pack bytes, pending file sizes, shared limits and per-client limits.
+The `clients` record supplies these values. They cover the step between packing and the RPC queue, not total process memory.
 
 ![The Processes pane: the machine's line (CPU 1.3 of 24 cores, memory, GPU 3%, VRAM, GTT), then ngen-editor, ngen-view with its scene and an idle chip, and ngen-asset-server with its variant, each with its pid, running, uptime, CPU and GPU with a minute's graph, memory and GPU memory](../../screenshots/editor_pane_processes.png)
 

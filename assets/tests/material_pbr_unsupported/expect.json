@@ -1,13 +1,54 @@
 {
     "camera": "/Cameras/Front",
     "steps": [
+        {"call": "cvar.set", "params": {"name": "render.specular", "value": true}},
+        {"call": "view.waitReady"},
         {
             "record": "render",
             "expect": {
                 "scene.materials": {"eq": 5},
-                "scene.materialsWithTexture": {"eq": 0}
+                "scene.materialsWithTexture": {"eq": 2},
+                "textures[format=R8G8B8A8_UNORM]": {"count": {"eq": 2}}
             }
         },
-        {"screenshot": "front"}
+        {
+            "record": "materials",
+            "expect": {
+                "count": {"eq": 4},
+                "materials[asset=assets/tests/material_pbr_unsupported/scene.usda#/World/Looks/Plain][0].inputs.normal": {"absent": true},
+                "materials[asset=assets/tests/material_pbr_unsupported/scene.usda#/World/Looks/Normal][0].prims": {"eq": ["/World/Normal"]},
+                "materials[asset=assets/tests/material_pbr_unsupported/scene.usda#/World/Looks/Emissive][0].inputs.emissiveColor.value": {"approx": {"value": [1, 0.5, 0.1], "tolerance": 0.0001}}
+            }
+        },
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_pbr_unsupported/scene.usda#/World/Looks/Normal"},
+            "expect": {
+                "inputs.diffuseColor.state": {"eq": "shaded"},
+                "inputs.normal.textureId": {"eq": "assets/tests/material_pbr_unsupported/textures/normal.png#raw-normal"},
+                "inputs.normal.state": {"eq": "shaded"},
+                "inputs.normal.channel": {"eq": "rgb"},
+                "inputs.normal.parameters.file.value": {"eq": "assets/tests/material_pbr_unsupported/textures/normal.png"},
+                "inputs.normal.parameters.sourceColorSpace.value": {"eq": "raw"},
+                "inputs.normal.parameters.scale.value": {"eq": [2, 2, 2, 1]},
+                "inputs.normal.parameters.bias.value": {"eq": [-1, -1, -1, 0]},
+                "inputs.normal.parameters.varname.value": {"eq": "st"}
+            }
+        },
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_pbr_unsupported/scene.usda#/World/Looks/RoughMetal"},
+            "expect": {
+                "inputs.metallic.value": {"eq": 1},
+                "inputs.roughness.textureId": {"eq": "assets/tests/material_pbr_unsupported/textures/roughness.png#raw"},
+                "inputs.roughness.state": {"eq": "shaded"},
+                "inputs.roughness.parameters.file.value": {"eq": "assets/tests/material_pbr_unsupported/textures/roughness.png"},
+                "inputs.roughness.output": {"eq": "rgb"},
+                "inputs.roughness.channel": {"eq": "r"},
+                "inputs.roughness.diagnostic": {"contains": "red channel"}
+            }
+        },
+        {"screenshot": "front"},
+        {"call": "cvar.reset", "params": {"name": "render.specular"}}
     ]
 }

@@ -87,10 +87,22 @@ its children: the instances and point instancers in it, and a placement per load
   `<prototype>#<id>`.
 - **Materials**: a material instance per pack and set of input values (`resolveMaterial`): a mesh's bound material or each `GeomSubset`'s, unless an
   ancestor's binding is `strongerThanDescendants`. A mesh with no material gets one per display colour.
+
+  The scene thread resolves material inputs once per instance key in each placement pass. It applies the composed values to surface inputs and texture parameters.
+  If a numeric value has an incorrect size or nonfinite components, the view keeps the authored default and reports a diagnostic.
+
+  The view converts the USD scale, rotation and translation to two affine rows for the mesh coordinates `(u, 1-v)`.
+  It uses the opacity transform when only opacity has a texture. If two transforms differ, it logs `MaterialTransformConflict` and uses the colour transform.
+
+  The view resolves `wrapS` and `wrapT` per input. Missing modes and `useMetadata` mean repeat.
+  The view also uses repeat for `black` and reports the substitution in the material diagnostic.
+
 - **Transforms** in float, scaled to metres by `metersPerUnit`; the camera's up is the scene's up axis. A prim's transform and bounds for the queries
   are found in the published tree (`findTransform`, `PlacementBounds`).
 - **Lights**: with no distant light, a default one is added. The first drawn dome light with an HDR lat-long image becomes the sky
-  (`RenderWorld::environment`); others are logged once (`DomeLightIgnored`). The `environment` record shows it; `render.sky.on` turns it off.
+  (`RenderWorld::environment`); others are logged once (`DomeLightIgnored`).
+  The view requests the dome image and its `#specular` form. The `environment` record shows `reflectionAsset`, `reflectionSize`, `reflectionLevels` and `reflections`.
+  Use `cvar render.specular on` and `cvar render.sky.on on` to see reflections. The RPC method `cvar.set` controls both settings.
 - **Names**: instances and lights carry a prim index; `primPath` gives its path, for the debuggers and dumps.
 
 The `instancers`, `variants` and `payloads` records list the point instancers, the prims with variant sets and the prims with payloads reached while
@@ -240,6 +252,40 @@ read-only otherwise: the editor authors them in USD. The `sessionopinions` recor
 Scene → Assets (`window assets`, Ctrl+A) lists every asset the view requested (`AssetClient::log()`): state, packed or cached, size, and times
 (Total, Server, and the Rest: queue and streaming).
 
+- **Material inputs** in the Assets window shows authored inputs and resolved instances. Each instance lists the paths of the prims that use it.
+  The scene snapshot keeps the resolved values with the binding. The `materials` record lists one entry per instance key in key order.
+
+  Use `view.material.get {asset}` or `material <asset>` with a pack id for authored inputs and all live instances.
+  Use an instance key instead for its resolved inputs and prim paths.
+  Interface fields show the original `authoredValue` beside the resolved `value` when the pack contains a default.
+
+  The `defaults` object lists the Preview Surface defaults that apply when an input has no authored value or connection.
+  The Assets window shows these values under **Shader defaults**. An explicit zero remains in `inputs`.
+
+  A bound Preview Surface without diffuse colour uses linear grey 0.18. An unbound mesh uses its display colour.
+  An explicit white material stays white even if the mesh has a display colour.
+
+  If the requested UV set differs from the packed set, the view uses the packed coordinates.
+  The scene logs `MaterialUvFallback` once per mesh, material key and pair of UV names.
+  The Assets window and `uvFallbacks` in the instance record show each affected prim and both names.
+
+  An empty `packed` name means the mesh has no named UV stream. The renderer uses the vertex coordinates in the pack.
+
+  The view logs `MaterialInputUnsupported` for each input with a network error when it receives a new or changed material pack.
+  A cache hit gives the same diagnostic. The RGB to red conversion is informational and does not trigger a warning.
+
+  The `materials` record, `view.material.get` and Assets show the selected form as `textureId`.
+  The view requests raw colour and mask textures by this ID. The GPU samples their stored values without an sRGB conversion.
+
+  With `render.specular` on, constant IOR, roughness, metallic and occlusion affect lighting.
+  The `render.normalmaps` switch controls the normal input in this mode. The `materials` record, `view.material.get` and Assets show the active inputs as shaded.
+
+  The view requests each distinct texture ID once per material. The first active texture supplies the UV transform.
+  A missing map uses its authored fallback after scale and bias. This also applies to diffuse colour and the selected opacity channel.
+  The Assets window and the log identify the failed asset.
+
+  An invalid interface value adds a diagnostic but keeps the authored default and the texture.
+  A `packed` input is available for inspection but does not affect lighting. An `unsupported` connection includes a diagnostic.
 - **Go to** (double click, `goto-asset`, `view.gotoAsset`) frames the prims using the asset, nearest first (`ViewScene::primsUsing`).
 - **Selected prim's assets** (`assets-of`, `view.assetsOf`) selects every asset the selection uses (`ViewScene::assetsUnder`).
 - **Repack** (`repack`, `view.repack`) has the server repack the selection or the scene, and the view fetches and rebuilds.
@@ -326,7 +372,7 @@ readback or a ready scene waits and is given frames later.
 | File | Methods | Console commands | Records |
 |---|---|---|---|
 | `cameracommands.cpp` | `view.camera.set/get/orbit/list/use/fly/fly.stop/frame` | `camera`, `camera-frame`, `camera-use`, `camera-orbit`, `camera-follow`, `fly`, `fly-stop` | `cameras` |
-| `scenecommands.cpp` | `view.scene.open/close`, `view.select/transform/translate/pick/purposes/waitReady/repack/gotoAsset/assetsOf/quit` | `scene-open`, `scene-close`, `select`, `translate`, `pick`, `purposes`, `repack`, `goto-asset`, `assets-of`, `wait-ready`, `quit` | `status`, `scene`, `scenethread`, `gpuscene`, `instancers`, `variants`, `payloads`, `assets` |
+| `scenecommands.cpp` | `view.material.get`, `view.scene.open/close`, `view.select/transform/translate/pick/purposes/waitReady/repack/gotoAsset/assetsOf/quit` | `material`, `scene-open`, `scene-close`, `select`, `translate`, `pick`, `purposes`, `repack`, `goto-asset`, `assets-of`, `wait-ready`, `quit` | `status`, `scene`, `scenethread`, `gpuscene`, `instancers`, `variants`, `payloads`, `assets`, `materials` |
 | `hierarchycommands.cpp` | `view.prims.get/children`, `view.variant.set/reset`, `view.payload.load/unload/reset/policy` | `prim`, `prims`, `variant`, `variant-reset`, `load`, `unload`, `load-reset`, `load-policy` | `sessionopinions` |
 | `lodcommands.cpp` | `view.lod.set/reset/heuristic/tuning`, `view.lodgroups`, `view.streaming.reset` | `lod`, `lod-*`, `streaming-reset` | `lod`, `streaming`, `lodgroups` |
 | `cvarcommands.cpp` | `cvar.get/set/reset` | `cvar`, `cvar-reset` and the short forms | `config` |

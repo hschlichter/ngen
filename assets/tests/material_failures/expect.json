@@ -15,16 +15,56 @@
             "expect": {
                 "assets[state=failed].id": {"contains": [
                     "assets/tests/material_failures/textures/missing.png",
+                    "assets/tests/material_failures/textures/missingnormal.png#raw-normal",
                     "assets/tests/material_failures/textures/corrupt.png"
                 ]}
             }
         },
+        {"call": "cvar.set", "params": {"name": "render.specular", "value": true}},
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.normal",
+                "region": {"x": 990, "y": 610, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.8,0.5,0.9,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.normal",
+                "region": {"x": 410, "y": 610, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.5,0.5,1,0], "tolerance": 0.005}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {
+                "pass": "+",
+                "resource": "gbuffer.albedo",
+                "region": {"x": 990, "y": 610, "width": 1, "height": 1}
+            },
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.6,0.25,0.5,0], "tolerance": 0.005}}
+            }
+        },
+        {"call": "view.pick", "params": {"x": 1570, "y": 610}, "expect": {"prim": {"eq": ""}}},
+        {"call": "cvar.reset", "params": {"name": "render.specular"}},
         {"screenshot": "front"}
     ],
     "log": {
         "allow": [
             {"type": "CompositionMessage", "count": {"eq": 1}},
-            {"type": "SceneAssetFailed", "count": {"eq": 2}}
+            {"type": "SceneAssetFailed", "count": {"eq": 3}}
         ]
     }
 }

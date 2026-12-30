@@ -34,7 +34,7 @@ the sections below.
 5. **Physics, minimal.** Jolt vendored; the packer reads UsdPhysics colliders and rigid bodies; bodies simulate in the game loop and drive their
    draws' transforms. New plan, on step 4's components.
 6. **Animation and skinning, minimal.** UsdSkel skeletons and skinned meshes, time-sampled playback, GPU skinning. New plan.
-7. **Rendering, minimal gaps.** HDR and tone mapping, point and spot lights. (The dome light landed: see Landed.)
+7. **Rendering, minimal gaps.** Point and spot lights.
 8. **A first game**, the integration test: a small game (walk Sponza, push physics boxes) built only through the engine's APIs and tools,
    ideally by an AI session over RPC and `ngen-cli` with a human steering in the editor. What it exposes is what the iterations after it work on.
 
@@ -106,7 +106,6 @@ Load [Activision's Caldera](https://github.com/Activision/caldera) (Warzone's ma
 - **Variant sets in scene packs** — packed as alternative opinions, switched in the view ([plan_scene_pack.md](plan_scene_pack.md), Deferred).
   Trigger: a test scene with a variant set, or a project that uses them.
 - **BC7 / BC5 textures** — needs approval for Vulkan's `textureCompressionBC`, a vendored encoder, RHI formats. 4× smaller cache and stream.
-- **Linear (non-colour) textures** — the request must carry intent (e.g. `#linear` id or a per-pattern rule). Trigger: first normal/roughness map.
 - **Mip-level streaming** — now part of **Streaming** (Engine features). Packing side: levels addressable on their own, so the server can send
   the lowest first.
 - **An edit while its file's job packs** can be recorded as packed from the new content
@@ -126,8 +125,7 @@ Load [Activision's Caldera](https://github.com/Activision/caldera) (Warzone's ma
 ## Rendering
 
 - **Multiple lights** — [plan_usd_lights.md](plan_usd_lights.md) not implemented: point/sphere lights, then spot, area; clustered or tiled
-  light culling. The dome's diffuse light landed ([plan_sky.md](plan_sky.md)); its specular reflections wait for a specular term in shading.
-- **HDR lighting + tone mapping** (in the AA pass).
+  light culling. The dome supplies diffuse light and specular reflections.
 - **Shadows**: spot/point light shadows; cascade blending / softer techniques. Trigger: a seam PCF doesn't hide.
 - **Culling**: meshlets, mesh shaders and two-phase occlusion landed (vertical slice step 2, under Landed). Follow-ups, each with its trigger
   in its plan: per-meshlet history so the first phase's meshlets are tested too, occlusion for the shadow cascades, a single-pass pyramid
@@ -207,6 +205,9 @@ Known gaps, all trigger-gated ([src/rhi/README.md](../src/rhi/README.md)):
 
 ## Landed
 
+- **HDR lighting and tone mapping.** The lighting pass applies manual exposure and Khronos PBR Neutral before FXAA.
+  GGX uses direct sunlight and prefiltered dome reflections. Non-colour textures use `#raw` or `#raw-normal` ([PBR shading](plan_pbr_shading.md)).
+
 Moved here from the sections above when they landed, newest first; the plan holds what was built.
 
 - **The editor responsive on the stream world** — [plan_editor_responsiveness.md](plan_editor_responsiveness.md),
@@ -276,7 +277,7 @@ Moved here from the sections above when they landed, newest first; the plan hold
   hemisphere ambient. `ngen-packer-exr` reads OpenEXR (tinyexr) into an E5B9G9R9 texture packed with 9 spherical-harmonic coefficients of its
   irradiance; the World keeps a dome's image, format and pole axis; placement makes `RenderWorld::environment`; the lighting pass draws the
   lat-long where nothing is and evaluates the irradiance at the normal. The `environment` record, `render.sky.on`, the sky in the Render
-  Debug window, the inspector and `dump-texture`. Follow-ups: tone mapping (the sun's surroundings clip), specular from the dome.
+  Debug window, the inspector and `dump-texture`.
 
 - **Streaming v2** — [plan_streaming_v2.md](plan_streaming_v2.md), on the streaming test world ([test_streaming_world.md](test_streaming_world.md)).
   Streaming simplified for a world authored to stream: a tree of placements of complete contents replaces whole-world extract and diff, so a

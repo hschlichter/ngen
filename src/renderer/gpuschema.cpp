@@ -53,7 +53,29 @@ auto makeMaterialSchema() -> GpuSchema {
     return {
         .name = "GpuMaterial",
         .stride = sizeof(GpuMaterial),
-        .fields = {{"baseColorTexture", offsetof(GpuMaterial, baseColorTexture), GpuFieldType::U32}},
+        .fields = {
+            {"baseColorTexture", offsetof(GpuMaterial, baseColorTexture), GpuFieldType::U32},
+            {"opacityTexture", offsetof(GpuMaterial, opacityTexture), GpuFieldType::U32},
+            {"opacityInfo", offsetof(GpuMaterial, opacityInfo), GpuFieldType::Bits},
+            {"opacityThreshold", offsetof(GpuMaterial, opacityThreshold), GpuFieldType::F32},
+            {"baseColorScale", offsetof(GpuMaterial, baseColorScale), GpuFieldType::Vec4},
+            {"baseColorBias", offsetof(GpuMaterial, baseColorBias), GpuFieldType::Vec4},
+            {"uvRow0", offsetof(GpuMaterial, uvRow0), GpuFieldType::Vec3},
+            {"opacityScale", offsetof(GpuMaterial, opacityScale), GpuFieldType::F32},
+            {"uvRow1", offsetof(GpuMaterial, uvRow1), GpuFieldType::Vec3},
+            {"opacityBias", offsetof(GpuMaterial, opacityBias), GpuFieldType::F32},
+            {"surface", offsetof(GpuMaterial, surface), GpuFieldType::Vec4},
+            {"roughnessTexture", offsetof(GpuMaterial, scalarTextures), GpuFieldType::U32},
+            {"metallicTexture", offsetof(GpuMaterial, scalarTextures) + 4, GpuFieldType::U32},
+            {"occlusionTexture", offsetof(GpuMaterial, scalarTextures) + 8, GpuFieldType::U32},
+            {"channels", offsetof(GpuMaterial, channels), GpuFieldType::Bits},
+            {"scalarScale", offsetof(GpuMaterial, scalarScale), GpuFieldType::Vec3},
+            {"scalarBias", offsetof(GpuMaterial, scalarBias), GpuFieldType::Vec3},
+            {"normalTexture", offsetof(GpuMaterial, normalTexture), GpuFieldType::U32},
+            {"hasNormal", offsetof(GpuMaterial, hasNormal), GpuFieldType::U32},
+            {"normalScale", offsetof(GpuMaterial, normalScale), GpuFieldType::Vec4},
+            {"normalBias", offsetof(GpuMaterial, normalBias), GpuFieldType::Vec4},
+        },
     };
 }
 

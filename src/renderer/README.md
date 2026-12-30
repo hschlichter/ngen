@@ -200,12 +200,23 @@ Tables:
 - **Textures and slots.**
   - **One GPU texture per `TextureHandle`**: a texture asset, or a generated 1×1 of a constant colour, shared by the materials naming it.
   - **Created late.** It is created when its first level is copied, so creating large textures follows the upload budget.
-  - **A slot once complete.** It takes a slot in the texture array once every level is copied, at the start of the next frame (`beginFrame`). Slot 0
-    is the fallback texture and slot 1 a white 1×1, which a material samples while its texture uploads. Freed slots are reused, up to
-    `GpuScene::maxTextures` (1024).
+  - **Slots after upload.** At the next frame, `GpuScene` assigns a slot to each pair of S and T wrap modes that the image needs.
+    A colour input and an opacity input can share an image but use different slots. The last user releases the slot.
+
+    Slot 0 holds the fallback. Slot 1 holds white for pending uploads. The array has 1024 slots, including these two.
+
+    If the array is full, the renderer logs `TextureSlotsFull` and retries after a slot becomes free.
+    Until then, colour uses the fallback and the mask draws opaque. A sky image needs no material slot.
 - **Material table.** A `GpuMaterial` entry per `MaterialHandle`; freed entries are reused.
   - **Contents**: the base colour texture slot and, for a cutout material, the opacity: its texture slot (the base colour's when the opacity is that
-    texture's channel), the channel and raw flag (`opacityInfo`), and the threshold.
+    texture's channel), the channel (`opacityInfo`), and the threshold.
+  - **Sampling.** Each entry uses 176 bytes. The mesh shader passes the material index to the fragment shader.
+    The fragment shader transforms the UV before sampling and uses that coordinate for the mip query.
+
+    The colour scale and bias apply to the sampled RGB. Two three-component rows hold the affine UV transform.
+    The fourth float of each row holds the opacity scale or bias. The mask calculation applies them after channel selection and raw conversion.
+
+    The GPU Scene window shows these values in Materials. The capture schema for `gpuscene.materials` uses the same offsets as `material.glsl`.
   - **Rewritten when a texture it names takes its slot.** Until then it samples the white texture, and a cutout whose opacity texture is still
     uploading draws opaque.
 - **Instance buffer.** One `GpuInstanceRecord` (128 bytes, std430) per instance slot.
@@ -513,8 +524,7 @@ so early depth testing holds for everything else. The debug views discard in `de
 
 - **The opacity** is one channel of a texture, or a constant. A constant at or above the threshold is opaque; below it, the surface is cut away
   entirely (opacity texture slot 0).
-- **Raw masks.** Textures are uploaded sRGB, so a mask authored `raw` is decoded as colour when sampled; the shader re-encodes the sampled value
-  (linear to sRGB, not for alpha) before the comparison, which gives back the stored value to 8-bit precision.
+- **Raw masks.** The renderer samples raw masks as UNORM. The cutout shader uses the selected channel directly.
 - **Shadows** are cut as the camera's view is: a prim with any cutout submesh casts per submesh.
 - **Picking** reads `gbuffer.instance`, so it goes through what is cut away.
 
@@ -532,7 +542,7 @@ so early depth testing holds for everything else. The debug views discard in `de
 | `DepthPyramid` | `HzbBuild`: the depth pyramid from occlusion's first phase, a dispatch per level; `HzbBuildFinal` again from the prepass's whole depth when the prepass runs the phases ("Occlusion culling"). Only with occlusion. |
 | `ShadowPass` | Depth-only into the cascade atlas: per cascade, the tile's viewport and scissor, the cascade matrix in the push constants, one `drawMeshTasksIndirect` per bucket (the cascade's draw list), meshlets frustum-culled in the task shader and counted. Position pool only, except the cutout buckets. |
 | `DepthPrepass` | Optional depth-only pass over the camera draw lists (`render.prepass`) so the geometry pass can use an Equal depth test and shade each pixel once. With occlusion it draws the first phase and `DepthPrepassLate` the second. While the culling camera isn't the rendered one, `DepthPrepassCull` and `DepthPrepassCullLate` draw both phases from the culling camera into `depth.cull`, for occlusion only. `depth.mesh` mirrors `gbuffer.mesh`'s position expression with `invariant gl_Position`. |
-| `GeometryPass` | G-buffer: albedo (RGBA8, alpha carries the sampled mip level for the mip view), normals (RGBA16F), the instance id (`gbuffer.instance`, R32_UINT: instance index + 1, 0 where nothing is drawn), depth. Eight pipelines: opaque or cutout, cull back or none, Greater-with-write or Equal-without after the prepass. With occlusion and no prepass (the default), `GeometryPass` draws the first phase and `GeometryPassLate` the second onto the same targets, its meshlets tested against the pyramid. |
+| `GeometryPass` | G-buffer: albedo (RGBA8, alpha carries the sampled mip level for the mip view), normals (RGBA16F), material (RGBA8), the instance id (`gbuffer.instance`, R32_UINT: instance index + 1, 0 where nothing is drawn), depth. Eight pipelines: opaque or cutout, cull back or none, Greater-with-write or Equal-without after the prepass. With occlusion and no prepass (the default), `GeometryPass` draws the first phase and `GeometryPassLate` the second onto the same targets, its meshlets tested against the pyramid. |
 | `DebugViewPass`, `DebugViewResolve` | Only while a debug view is on (`DebugView`): the camera draw lists drawn again through `meshlet.task`, `debugview.mesh` and `debugview.frag` into an RGBA32F value target (`debugview.value`), then coloured by `debugview.comp` into `debugview.color`, which the blit takes instead of the AA result. The streaming view writes each draw's streaming root slot and colours it by that root's state (`StreamingRootState`), from `RenderSnapshot::streamingStates`, which the CPU writes into a mapped buffer per frame context (`debugview.streaming.slot<n>`, 64 Ki roots), at half strength over the lit image (`sceneColor`, before AA; read only in that view, so the others still let the lighting pass be culled). The `meshlet` view colours each meshlet; `meshletcull` colours each by the test that culls it, into a depth buffer of its own (`debugview.depth`), then the x-ray of what depth hides. |
 | `CullReadback` (`DrawLists`) | Copies the culling totals, and when asked the visibility bits and draw records, into the slot's readback buffers ("Culling and draw lists", Readback). |
 | `LightingPass` | Fullscreen deferred shading into a float scene-colour target: one directional light (the first shadow-enabled directional light, else the first directional), cascade selection by view depth, hardware-compare PCF, shadow tint, and the ambient: with a sky (`RenderWorld::environment`, `render.sky.on`), the sky's irradiance at the normal (its 9 spherical-harmonic coefficients) × its scale ÷ π, and the sky's lat-long image where nothing is drawn in the lit view; without one, a hemisphere ambient (an engine sky colour on faces turned up and ground colour on faces turned down, as fractions of the light's radiance) and the clear colour. Then the debug views (`ViewMode`, the `hzb` view reading the depth pyramid) and overlays. |
@@ -541,6 +551,50 @@ so early depth testing holds for everything else. The debug views discard in `de
 | `DebugLinePass` (`DebugRenderer`) | Debug lines from `DebugDrawData` (AABBs, frustum outlines, light gizmos), depth-tested against the scene depth. `DebugDraw` (`debugdraw.*`) is the renderer's debug-line input: lines, boxes, circles and spheres the main thread adds and the frame's `RenderSnapshot` carries. |
 | *the extensions' overlays* | On the backbuffer after the debug lines, in the order the extensions were added: `GizmoPass` (`src/tools`, the gizmos' lines), `EditorUIPass` (`src/ui`, ImGui). |
 | `PresentPass` | Moves the backbuffer to `PresentSrc`; no GPU work. |
+
+**Direct sunlight.** The geometry pass writes roughness, metallic, occlusion and dielectric F0 to `gbuffer.material` (RGBA8 UNORM).
+The material table stores these four values in `surface` at byte 80. The lighting pass reads the target at binding 8.
+
+GGX sunlight and normal maps are on by default. For the original Lambert output, set `render.specular` to `off`, `render.tonemap` to `none` and `render.exposure` to zero.
+The renderer uses the render camera for the view vector and the authored sun radiance without a scale factor.
+
+The direct diffuse term is the base colour times (1 − Fresnel) times (1 − metallic), divided by π.
+The specular term uses GGX, correlated Smith visibility and Schlick Fresnel.
+The minimum GGX alpha is the larger of 0.001 and the sine of half the sun angle.
+
+For GGX without a dome, the hemisphere ambient also uses the factor 1/π. This keeps the ambient settings relative to direct diffuse sunlight.
+The Lambert comparison keeps its original scale.
+
+The opaque and cutout geometry shaders reverse the vertex normal on back faces before they apply a normal map.
+At grazing angles, GGX clamps the eye cosine to 0.0001. A normal that faces the sun can still receive direct light.
+
+The View menu and Render Debug show `roughness`, `metallic`, `occlusion`, `diffuse` and `specular`.
+The last two views isolate direct light even when the lit view uses the original Lambert calculation.
+The GPU Scene window shows the four material values before quantization.
+
+The `render` record shows the switch as `specular`. Use `cvar.set` or the console command `view specular` to select the specular view.
+
+**Display.** The lighting pass multiplies lit surfaces and sky radiance by `2^render.exposure` before FXAA.
+Manual exposure defaults to zero stops. Camera movement and `view.camera.use` do not change it.
+
+The default operator is [Khronos PBR Neutral](https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral).
+It compresses highlights above a peak of 0.76 after the black offset and reduces saturation as the peak increases.
+Use `cvar render.tonemap none` for exposure alone.
+
+The sRGB attachment encodes the output. FXAA reads linear samples and the final blit encodes its result for the sRGB backbuffer.
+On a UNORM display the lighting shader encodes the colour instead. The buffer previews and diagnostic views bypass exposure and tone mapping.
+
+Use `view exposure` to see luminance after exposure but before tone mapping.
+Green means 18 percent grey. Blue and red mark four or more stops below and above that reference.
+
+**Material maps.** The geometry pass samples roughness, metallic and occlusion from the selected channels before the cutout test.
+Each channel has its own scale and bias. A pending map uses the material constant or the vertex normal.
+
+With GGX on, `render.normalmaps` selects tangent space normals. The geometry pass derives the tangent frame from world position and UV derivatives.
+It reverses the V flip for the frame, preserves mirrored UVs and keeps the vertex normal for degenerate UVs.
+
+Occlusion scales only indirect light. The shadow cascades already attenuate sunlight.
+Use `cvar render.normalmaps off` or the Normal maps checkbox in Render Debug to compare the normals.
 
 **Picking** reads the id target: a pick asks the capture service for the one texel of `gbuffer.instance` under a pixel, right after the
 pass that writes it last that frame (`CaptureWatch::afterLastWrite`: `GeometryPassLate` with occlusion in the geometry pass, else
@@ -558,9 +612,10 @@ Overlays and the UI draw on the backbuffer after the AA blit, so they are never 
 | Debug view resolve, one per frame context | `DebugViewResolve` | 0 the value target, 1 the colour image, 2 the streaming view's root states, 3 the lit image (the streaming view; the value target again in the others) |
 | Lighting, AA, debug lines | their passes | per-frame-context UBOs and the G-buffer, shadow and scene-colour textures |
 
-The texture array is fixed-size and fully written (unused slots hold the fallback). `gbuffer.mesh` looks up the slot through the instance's
-material and passes it flat to `gbuffer.frag`; a draw spans many instances, so the fragment shaders index it with `nonuniformEXT` (Vulkan's
-`shaderSampledImageArrayNonUniformIndexing`, required).
+The renderer writes every array element. Empty slots hold the fallback. The mesh shader passes the material index to the fragment shader.
+
+The fragment shader reads the texture slots from that material. A draw spans many instances, so the shader uses `nonuniformEXT`
+with Vulkan's `shaderSampledImageArrayNonUniformIndexing`.
 
 ## Resource lifetime and uploads
 
@@ -569,9 +624,11 @@ material and passes it flat to `gbuffer.frag`; a draw spans many instances, so t
 - **`GpuUploader`.** One command buffer, a staging buffer per upload, one submit and a blocking fence wait in `end()`. Start-up only: the fallback
   textures, and the scene's first upload (`flushSceneUploads`). The scene's uploads after that go through `GpuScene`'s per-frame queue.
 - **`ResourcePool`.** Transient textures for the frame graph, reused across frames by size, format and usage; flushed on swapchain recreation.
-- **Textures.** Material textures are RGBA8 sRGB with full mip chains; a dome's sky is `E5B9G9R9_UFLOAT` with one level ("The sky"). Textures from files arrive packed by the asset server with every level
-  (`src/asset/README.md`), and are uploaded as they are; the generated 1×1 textures of constant colours have one level. The material sampler is
-  trilinear with anisotropy and editable live (`SamplerSettings`, `sampler` console command); changing it rebuilds the geometry descriptor sets.
+- **Textures.** Material textures are RGBA8 sRGB or UNORM with full mip chains; a dome uses `E5B9G9R9_UFLOAT` for the sky and its reflection levels ("The sky"). Textures from files arrive packed by the asset server with every level
+  (`src/asset/README.md`), and are uploaded as they are; the generated 1×1 textures of constant colours have one level.
+
+  The renderer creates a sampler for each S and T pair on first use. All pairs share the live filter settings
+  (`SamplerSettings`, `sampler` console command). A change replaces the samplers and descriptor sets. The renderer defers destruction until the last frame that uses them ends.
 
 ## Shadows
 
@@ -602,14 +659,22 @@ falling to 0 at infinity, so nothing is clipped at a distance and the 32-bit flo
 
 ## The sky
 
-A scene's dome light reaches the renderer as `RenderWorld::environment` (`SceneChanges::environment`): its image's texture handle, its scale,
-the rotation from world directions into the image's frame (pole +Z, UsdLux's lat-long) and the image's irradiance as 9 spherical-harmonic
-coefficients, computed when the image was packed. The image is an `E5B9G9R9_UFLOAT` texture (32 MiB for a 4096×2048 sky) uploaded and
-slotted as any texture; the lighting pass binds it on its own (binding 6, linear, wrapping around the longitude, clamped at the poles) once it
-has a slot. The lit view draws it where the depth is empty, along the view ray through the pixel; the ambient becomes its irradiance at the
-normal over π, a Lambert surface's share, in place of the hemisphere ambient. Without a dome, or with `render.sky.on` off, nothing changes:
-the clear colour and `render.ambient.*`. The `render` record and the Render Debug window say whether the frame drew it, with its mean radiance;
-the view's `environment` record has the rest.
+The dome has two RGB9E5 textures. The lighting pass uses binding 6 for the background and binding 9 for GGX reflections.
+Neither texture uses a material slot. Both use the same rotation, pole axis and radiance scale.
+
+The nine spherical harmonics of the original image supply diffuse irradiance.
+The lighting pass divides irradiance by π and multiplies by base colour and the nonmetallic fraction.
+Without a dome, or with `render.sky.on` off, the pass uses the clear colour and hemisphere ambient.
+
+With `render.specular` on, the shader reflects the view ray about the mapped normal. Roughness selects a fractional level in the reflection texture.
+The sampler interpolates between levels, wraps longitude and clamps latitude.
+
+The analytic environment BRDF in `shaders/brdf.glsl` uses Brian Karis’s approximation from *Physically Based Shading on Mobile* (2014).
+It weights the reflected radiance and leaves the remaining fraction for diffuse light.
+Material occlusion multiplies both terms but does not attenuate the sun.
+
+Until the reflection image reaches the GPU, the pass uses diffuse light alone and binds a fallback texture.
+Render Debug shows the reflection state, size and level count. The `render` record reports `skyReflections`.
 
 ![The sky image's lat-long frame, what ngen-packer-exr and collectEnvironment make of it, and its two uses in lighting.frag: the background and the irradiance on lit surfaces](../../screenshots/renderer_sky.svg)
 

@@ -23,14 +23,22 @@ struct RenderDebugMesh {
     uint32_t instances = 0;    // GPU instances referencing this mesh (submeshes count separately)
 };
 
+struct RenderDebugBinding {
+    uint32_t slot = 0;
+    uint32_t users = 0;
+    const char* wrapS = "repeat";
+    const char* wrapT = "repeat";
+};
+
 struct RenderDebugTexture {
-    uint32_t textureIndex = 0;       // TextureHandle::index
-    uint32_t slot = 0;               // in the texture array; 0 while it uploads
+    uint32_t textureIndex = 0; // TextureHandle::index
+    std::vector<RenderDebugBinding> bindings;
     std::vector<uint32_t> materials; // the materials naming it, by MaterialHandle::index
     uint32_t width = 0;
     uint32_t height = 0;
     uint32_t mipLevels = 1;
     RhiFormat format = RhiFormat::Undefined;
+    std::string form;
     uint64_t bytes = 0;
 };
 
@@ -92,12 +100,20 @@ struct RenderDebugSnapshot {
     uint32_t lightCount = 0;
     bool hasSun = false;
     glm::vec3 sunDirection = glm::vec3(0.0f);
+    float exposure = 0.0f;
+    std::string toneMap;
+    bool specular = false;
+    bool normalMaps = false;
     glm::vec3 sunRadiance = glm::vec3(0.0f);
     glm::vec3 sunShadowColor = glm::vec3(0.0f);
     RhiExtent2D shadowMapExtent = {};
     // The scene's sky (its dome light): whether the frame drew it, and its mean radiance over the sphere (the irradiance's constant term).
     bool hasSky = false;
     bool skyDrawn = false;
+    bool skyReflections = false;
+    uint32_t reflectionWidth = 0;
+    uint32_t reflectionHeight = 0;
+    uint32_t reflectionLevels = 0;
     glm::vec3 skyMeanRadiance = glm::vec3(0.0f);
 
     // Pipelines: every one the passes registered, with its shaders and state

@@ -6,6 +6,20 @@ tool, so a program without the UI keeps every record and dump it serves.
 
 ![The Frame Graph window: every pass and resource of a frame, the lighting pass selected with what it reads and a preview of its output](../../screenshots/engine_eldermark_framegraph_01.png)
 
+The `render` record lists one entry per GPU image in `textures`. Its `bindings` array shows each slot, S and T wrap modes, and material count.
+The `render.normalMaps` field shows whether the geometry pass applies normal maps.
+The GPU Scene window and the material capture schema show the four map slots.
+The `users` field counts each material once per binding, even when three inputs read different channels of one image.
+The Render Debug texture inspector shows the same data.
+
+The `slot` field gives the first binding or zero if none exists. The `materials` field counts each material once, even if it uses the image twice.
+
+The `render` record shows `exposure` in stops, `exposureSource` (`cvar`) and `tonemap` (`neutral` or `none`).
+Render Debug shows the grey response for the current settings. Use `cvar.set` or the console commands `cvar render.exposure 1` and `cvar render.tonemap neutral`.
+
+The Form column in Render Debug and `render.textures[].form` distinguish `colour`, `raw`, `raw-normal`, `sky`, `specular` and `generated`.
+The GPU format alone cannot distinguish the two raw forms.
+
 ## What is here
 
 | What | Files | Serves |

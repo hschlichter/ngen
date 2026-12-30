@@ -1,0 +1,25 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "call": "view.material.get",
+            "params": {"asset": "assets/tests/material_input_errors/scene.usda#/World/Paint"},
+            "expect": {
+                "inputs.diffuseColor.state": {"eq": "unsupported"},
+                "inputs.diffuseColor.value": {"eq": [0, 1, 0]},
+                "inputs.diffuseColor.diagnostic": {"eq": "Connection cycle at /World/Paint/Loop.outputs:a."},
+                "inputs.roughness.state": {"eq": "unsupported"},
+                "inputs.roughness.value": {"eq": 0.25},
+                "inputs.roughness.diagnostic": {"eq": "Unsupported shader TestNoise at /World/Paint/Unknown."},
+                "instances[0].uvFallbacks": {"eq": [{"prim": "/World/Box", "requested": "detail", "packed": ""}]}
+            }
+        },
+        {"screenshot": "front"}
+    ],
+    "log": {
+        "allow": [
+            {"type": "MaterialInputUnsupported", "count": {"eq": 2}},
+            {"type": "MaterialUvFallback", "count": {"eq": 1}}
+        ]
+    }
+}
