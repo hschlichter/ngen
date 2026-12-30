@@ -1,0 +1,218 @@
+#usda 1.0
+(
+    doc = """How UsdLux's inputs become a light's strength: the light arriving at a surface that faces the source, for a point at one metre. With
+    L = color * intensity * 2^exposure, a DistantLight of half angle a gives L * pi * sin(a)^2, L * pi * (2 - sin(a)^2) past 90 degrees, and L at an
+    angle of 0; a point of radius r metres gives L * pi * r^2. With inputs:normalize = 1 they give L and L / 4, whatever the size.
+
+    A record scene: look at the lights record, by path; what the lights do to the card is lighting_point's and lighting_multiple_suns'. The suns cast
+    no shadows, so none owns the cascades. A correct run lists every light below with the strength its comment gives. Four don't light, say why and
+    are logged once each (LightUnsupported): Finite and Shaped aren't drawn, Flat and NoArea can't light as authored. The two lamps are instances of one prototype, each at its own place, and the lamps under Centimetres and Metres match.
+    Hiding Right (its variant set shown) or unloading Unloadable takes that light away and no other."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Scope "Suns"
+    {
+        # UsdLux's fallbacks: intensity 50000 at 0.53 degrees, 3.3602
+        def DistantLight "Omitted"
+        {
+            bool inputs:shadow:enable = 0
+        }
+
+        # The same, authored
+        def DistantLight "Explicit"
+        {
+            float inputs:angle = 0.53
+            float inputs:intensity = 50000
+            bool inputs:normalize = 0
+            bool inputs:shadow:enable = 0
+        }
+
+        # 2 * 2^1 = 4
+        def DistantLight "Normalized"
+        {
+            float inputs:exposure = 1
+            float inputs:intensity = 2
+            bool inputs:normalize = 1
+            bool inputs:shadow:enable = 0
+        }
+
+        # 2, no size to scale by
+        def DistantLight "NoAngle"
+        {
+            float inputs:angle = 0
+            float inputs:intensity = 2
+            bool inputs:shadow:enable = 0
+        }
+
+        # Half angle 135 degrees: pi * (2 - 0.5) = 4.7124
+        def DistantLight "Wide"
+        {
+            float inputs:angle = 270
+            float inputs:intensity = 1
+            bool inputs:shadow:enable = 0
+        }
+
+        # An authored zero stays zero
+        def DistantLight "Zero"
+        {
+            float inputs:intensity = 0
+            bool inputs:shadow:enable = 0
+        }
+
+        # A scale of zero leaves no direction
+        def DistantLight "Flat"
+        {
+            float inputs:intensity = 1
+            bool inputs:shadow:enable = 0
+            float3 xformOp:scale = (0, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+        }
+    }
+
+    def Scope "Points"
+    {
+        # The fallback radius of 0.5: pi / 4 = 0.7854
+        def SphereLight "Omitted"
+        {
+            bool treatAsPoint = 1
+        }
+
+        # Twice the radius, four times the strength: pi
+        def SphereLight "Twice"
+        {
+            float inputs:radius = 1
+            bool treatAsPoint = 1
+        }
+
+        # 4 / 4 = 1, and a colour temperature the engine doesn't read
+        def SphereLight "Normalized"
+        {
+            float inputs:colorTemperature = 3000
+            float inputs:diffuse = 1
+            bool inputs:enableColorTemperature = 1
+            float inputs:intensity = 4
+            bool inputs:normalize = 1
+            float inputs:radius = 0.1
+            bool treatAsPoint = 1
+        }
+
+        # The largest axis: a radius of 1, pi
+        def SphereLight "Uneven"
+        {
+            bool treatAsPoint = 1
+            float3 xformOp:scale = (1, 2, 1)
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+        }
+
+        # No area and no normalization: no strength
+        def SphereLight "NoArea"
+        {
+            float inputs:radius = 0
+            bool treatAsPoint = 1
+        }
+
+        # A size, not a point
+        def SphereLight "Finite"
+        {
+            bool treatAsPoint = 0
+        }
+
+        # A cone, not a point
+        def SphereLight "Shaped" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            float inputs:shaping:cone:angle = 30
+            bool treatAsPoint = 1
+        }
+    }
+
+    # The same lamp in metres and in centimetres: 0.2 m from the ground, radius 0.1 m, 0.0314
+    def Xform "Metres"
+    {
+        def SphereLight "Lamp"
+        {
+            float inputs:radius = 0.1
+            bool treatAsPoint = 1
+            double3 xformOp:translate = (0, 0.2, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Xform "Centimetres"
+    {
+        double3 xformOp:scale = (0.01, 0.01, 0.01)
+        uniform token[] xformOpOrder = ["xformOp:scale"]
+
+        def SphereLight "Lamp"
+        {
+            float inputs:radius = 10
+            bool treatAsPoint = 1
+            double3 xformOp:translate = (0, 20, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    # 8 / 4 = 2, while its payload is loaded
+    def Xform "Unloadable" (
+        prepend payload = @./lamp.usda@
+    )
+    {
+    }
+
+    def Xform "Left" (
+        instanceable = true
+        prepend references = </Lamp>
+    )
+    {
+        double3 xformOp:translate = (-3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "Right" (
+        instanceable = true
+        prepend references = </Lamp>
+        variants = {
+            string shown = "yes"
+        }
+        prepend variantSets = "shown"
+    )
+    {
+        double3 xformOp:translate = (3, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        variantSet "shown" = {
+            "no" {
+                token visibility = "invisible"
+            }
+            "yes" {
+            }
+        }
+    }
+}
+
+class Xform "Lamp"
+{
+    def SphereLight "Bulb"
+    {
+        float inputs:intensity = 4
+        bool inputs:normalize = 1
+        bool treatAsPoint = 1
+        double3 xformOp:translate = (0, 1, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 0, 10)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

@@ -12,6 +12,7 @@
 #include "framegraphdebug.h"
 #include "gpuscenewindow.h"
 #include "introspectionflags.h"
+#include "lightswindow.h"
 #include "lodwindow.h"
 #include "memorywindow.h"
 #include "overlays.h"
@@ -80,7 +81,7 @@ public:
     auto setCullResult(const CullResult& cull) -> void { cullResult = &cull; }
 
     // The windows view.window opens and closes, by name.
-    static constexpr std::array windowNames = {"memory", "capture", "framedebugger", "gpuscene", "counters", "shaders", "culling", "assets", "lod", "streaming", "camera", "renderdebug", "framegraph", "performance", "cvars", "world"};
+    static constexpr std::array windowNames = {"memory", "capture", "framedebugger", "gpuscene", "counters", "shaders", "culling", "assets", "lod", "streaming", "camera", "lights", "renderdebug", "framegraph", "performance", "cvars", "world"};
     // Every window the menu bar opens, in its order: its name (windowNames'), its title, and the menu it is in. view.ui.windows lists them,
     // so a hosted view's editor can open them from its 3D View pane.
     struct WindowInfo {
@@ -88,9 +89,10 @@ public:
         const char* title;
         const char* menu;
     };
-    static constexpr std::array<WindowInfo, 15> menuWindows = {{
+    static constexpr std::array<WindowInfo, 16> menuWindows = {{
         {"world", "World", "Scene"},
         {"camera", "Camera", "Scene"},
+        {"lights", "Lights", "Scene"},
         {"lod", "LOD", "Scene"},
         {"streaming", "Streaming", "Scene"},
         {"assets", "Assets", "Scene"},
@@ -163,6 +165,8 @@ public:
     auto worldWindow() -> std::pair<bool&, WorldWindowState&> { return {showWorldWindow, worldState}; }
     auto openAssetsWindow() -> void { showAssetsWindow = true; }
     auto openLodWindow() -> void { showLodWindow = true; }
+    // The Lights window and the lighting marker over the view: drawn by the caller, which holds the scene (UiHooks::drawUi).
+    auto lightsWindow() -> std::pair<bool&, LightsWindowState&> { return {showLightsWindow, lightsState}; }
     // A texture inspector selection changed in the Render Debug window; main forwards it to the render thread.
     auto takeTextureInspectRequest() -> std::optional<TextureInspectRequest>;
     // "Dump level" in the inspector: the material and level, once.
@@ -199,6 +203,8 @@ private:
     bool showAssetsWindow = false;
     bool showWorldWindow = false;
     WorldWindowState worldState;
+    bool showLightsWindow = false;
+    LightsWindowState lightsState;
     bool showLodWindow = false;
     LodWindowState lodWindowState;
     bool showStreamingWindow = false;

@@ -2174,4 +2174,17 @@ auto EditorPanes::drawViewToolbar(ViewControls& controls) -> void {
         cvarToggle(controls, view, "render.prepass", "Depth prepass");
         ImGui::EndPopup();
     }
+
+    // What lights this view, the scene's lights or the preview's: the view's own setting, no edit, so the stage and its undo don't see it.
+    ImGui::SameLine();
+    bool preview = view.cvars.value("render.lightingMode", nlohmann::json()) == "preview";
+    ImGui::BeginDisabled(!view.cvarInfo.contains("render.lightingMode"));
+    if (uiwidgets::iconButton("lighting",
+                              uiwidgets::Icon::Light,
+                              preview ? "Preview lighting: a fixed sun and fill in place of the scene's lights, in this view only. The scene is unchanged. Click to use the scene's lights"
+                                      : "The scene's lights. Click for preview lighting: a fixed sun and fill in their place, in this view only",
+                              preview)) {
+        controls.setCvars({{"render.lightingMode", preview ? "scene" : "preview"}});
+    }
+    ImGui::EndDisabled();
 }

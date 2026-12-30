@@ -796,11 +796,22 @@ auto drawLight(WorldWindowState& state, const PrimInfo& prim) -> void {
     if (light.shape == LightShape::Distant) {
         textProperty(state, "Angle", std::format("{:.3f} degrees", light.angle));
     }
+    if (light.shape == LightShape::Sphere) {
+        textProperty(state, "Radius", std::format("{:.3f}", light.radius));
+        textProperty(state, "Treat as point", light.treatAsPoint ? "on" : "off");
+        textProperty(state, "Shaped", light.shaped ? "yes (ShapingAPI)" : "no");
+    }
+    if (light.shape != LightShape::Dome) {
+        textProperty(state, "Normalize", light.normalize ? "on" : "off");
+    }
     textProperty(state, "Shadow", light.shadowEnable ? "on" : "off");
     if (light.shape == LightShape::Dome) {
         textProperty(state, "Texture", light.texture.empty() ? std::string("none") : light.texture);
         textProperty(state, "Format", light.textureFormat);
         textProperty(state, "Pole axis", light.poleAxis);
+    }
+    for (const auto& input : light.ignoredInputs) {
+        textProperty(state, "Not read", input);
     }
     uistyle::endProperties();
 }

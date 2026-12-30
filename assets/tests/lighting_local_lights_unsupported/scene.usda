@@ -2,9 +2,10 @@
 (
     doc = """Local lights, a gap scene. Five lights in a row before a backdrop, each its own colour: a SphereLight, a SphereLight with ShapingAPI (a
     spot, pointing down), a RectLight, a DiskLight and a CylinderLight, intensity 20; a dim sun (intensity 0.3) keeps the scene readable. OpenUSD's
-    renderers light the backdrop and floor with five coloured pools; the engine shades one directional light only. Today's result, from
-    /Cameras/Front: a dim grey backdrop and floor, no coloured light; the scene and render records' lights is 1 (the sun), so the local lights aren't
-    carried to the renderer at all; no warning is logged, and the layer pack holds none. As support lands, the doc moves to what each light shows."""
+    renderers light the backdrop and floor with five coloured pools; the engine draws distant lights, points (treatAsPoint) and a dome. Today's
+    result, from /Cameras/Front: a dim grey backdrop and floor, no coloured light. The scene and render records' lights is 1 (the sun); the lights
+    record lists the other five as unsupported, each with its reason, and each is logged once (LightUnsupported). None of them lights as a point. As
+    support lands, the doc moves to what each light shows."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"
@@ -85,6 +86,7 @@ def Xform "World"
     def DistantLight "Sun"
     {
         float inputs:intensity = 0.3
+        bool inputs:normalize = 1
         float3 xformOp:rotateXYZ = (-60, 20, 0)
         uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
     }

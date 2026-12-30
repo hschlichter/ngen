@@ -97,10 +97,10 @@
   <text x="374" y="624" class="s">depths 1 and 0.5 (no far plane)</text>
   <rect x="646" y="494" width="310" height="142" rx="7" fill="#ffffff" stroke="#16a34a" stroke-opacity="0.6"/>
   <text x="660" y="516" class="h">Lit surface</text>
-  <text x="660" y="536" class="s">in place of the hemisphere ambient</text>
-  <text x="660" y="562" class="m">albedo &#183; (E(n) / &#960; + sun)</text>
+  <text x="660" y="536" class="s">with the direct lights summed</text>
+  <text x="660" y="562" class="m">albedo &#183; (E(n) / &#960; + direct)</text>
   <text x="660" y="584" class="t">E(n) = &#931; c&#7522; Y&#7522;(n) &#183; radiance, i = 0 to 8</text>
-  <text x="660" y="604" class="t">sun = light colour &#183; max(N&#183;L, 0) &#183; shadow</text>
+  <text x="660" y="604" class="t">direct = &#931; strength &#183; max(N&#183;L, 0) &#183; shadow</text>
   <text x="660" y="624" class="s">skyIrradianceToward, n = toImage &#183; normal</text>
   <line x1="344" y1="565" x2="358" y2="565" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
 </svg>

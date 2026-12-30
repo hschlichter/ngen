@@ -1,0 +1,240 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {"call": "cvar.set", "params": {"values": {"render.tonemap": "none", "render.exposure": 0}}},
+        {"call": "view.waitReady"},
+        {
+            "record": "lights",
+            "expect": {
+                "direct": {"eq": 2},
+                "shadowOwner": {"eq": "/World/Suns/Green"},
+                "rendered.current": {"eq": true},
+                "rendered.direct": {"eq": 2},
+                "rendered.shadowIndex": {"eq": 0},
+                "rendered.cascades": {"eq": 3},
+                "lights[path=/World/Suns/Green][0].index": {"eq": 0},
+                "lights[path=/World/Suns/Red][0].index": {"eq": 1},
+                "lights[path=/World/Suns/Green][0].shadowOwner": {"eq": true},
+                "lights[path=/World/Suns/Red][0].shadowOwner": {"eq": false}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {"scene.lights": {"eq": 2}, "scene.shadowLight": {"eq": 0}, "scene.hasSun": {"eq": true}, "passes[name=ShadowPass]": {"count": {"eq": 1}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "-", "resource": "directLights"},
+            "expect": {
+                "error": {"eq": ""},
+                "rows": {"count": {"eq": 2}},
+                "rows[0].directionOrPosition": {"eq": "(0.6124, 0.5, 0.6124, 0)"},
+                "rows[1].strengthAndSize": {"eq": "(1, 0, 0.25, 0.004625)"}
+            }
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "diffuse"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 511, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4232, 0.4232, 0.3032, 1], "tolerance": 0.008}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "specular"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 511, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.0598, 0.0598, 0.0315, 1], "tolerance": 0.008}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "lit"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 199, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4392, 0.4392, 0.4392, 1], "tolerance": 0.004}}}
+        },
+        {"screenshot": "both"},
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "diffuse"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1106, "y": 862, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4232, 0.0, 0.2134, 1], "tolerance": 0.008}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1454, "y": 862, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4232, 0.4232, 0.3032, 1], "tolerance": 0.008}}}
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/Suns", "set": "shadows", "variant": "second"}},
+        {
+            "record": "lights",
+            "expect": {
+                "direct": {"eq": 2},
+                "shadowOwner": {"eq": "/World/Suns/Red"},
+                "rendered.current": {"eq": true},
+                "rendered.direct": {"eq": 2},
+                "rendered.shadowIndex": {"eq": 1},
+                "rendered.cascades": {"eq": 3},
+                "lights[path=/World/Suns/Green][0].index": {"eq": 0},
+                "lights[path=/World/Suns/Red][0].index": {"eq": 1},
+                "lights[path=/World/Suns/Green][0].shadowOwner": {"eq": false},
+                "lights[path=/World/Suns/Red][0].shadowOwner": {"eq": true}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {"scene.lights": {"eq": 2}, "scene.shadowLight": {"eq": 1}, "scene.hasSun": {"eq": true}, "passes[name=ShadowPass]": {"count": {"eq": 1}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1106, "y": 862, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4232, 0.4232, 0.3032, 1], "tolerance": 0.008}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1454, "y": 862, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.0, 0.4232, 0.2134, 1], "tolerance": 0.008}}}
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/Suns", "set": "shadows", "variant": "none"}},
+        {
+            "record": "lights",
+            "expect": {
+                "direct": {"eq": 2},
+                "shadowOwner": {"eq": ""},
+                "rendered.current": {"eq": true},
+                "rendered.direct": {"eq": 2},
+                "rendered.shadowIndex": {"eq": null},
+                "rendered.cascades": {"eq": 0},
+                "lights[path=/World/Suns/Green][0].index": {"eq": 0},
+                "lights[path=/World/Suns/Red][0].index": {"eq": 1},
+                "lights[path=/World/Suns/Green][0].shadowOwner": {"eq": false},
+                "lights[path=/World/Suns/Red][0].shadowOwner": {"eq": false}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "scene.lights": {"eq": 2},
+                "scene.shadowLight": {"eq": -1},
+                "scene.hasSun": {"eq": true},
+                "passes[name=ShadowPass]": {"count": {"eq": 0}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1106, "y": 862, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4232, 0.4232, 0.3032, 1], "tolerance": 0.008}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1454, "y": 862, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4232, 0.4232, 0.3032, 1], "tolerance": 0.008}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "shadowfactor"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1106, "y": 862, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [1, 1, 1, 1], "tolerance": 0.004}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "shadowuv"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1106, "y": 862, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.004}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "cascades"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1106, "y": 862, "width": 1, "height": 1}},
+            "expect": {
+                "error": {"eq": ""},
+                "texels[0].value": {"approx": {"value": [0.6262096812245096, 0.6262096812245096, 0.6262096812245096, 1], "tolerance": 0.008}}
+            }
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/Suns", "set": "shadows", "variant": "both"}},
+        {"call": "view.variant.set", "params": {"path": "/World/Suns", "set": "lit", "variant": "red"}},
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "diffuse"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 511, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4232, 0.0, 0.2134, 1], "tolerance": 0.008}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "specular"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 511, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.0598, 0.0, 0.0158, 1], "tolerance": 0.008}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "lit"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 199, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4392, 0.4392, 0.4392, 1], "tolerance": 0.004}}}
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/Suns", "set": "lit", "variant": "green"}},
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "diffuse"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 511, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.0, 0.4232, 0.2134, 1], "tolerance": 0.008}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "specular"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 511, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.0, 0.0598, 0.0158, 1], "tolerance": 0.008}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "lit"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 199, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4392, 0.4392, 0.4392, 1], "tolerance": 0.004}}}
+        },
+        {"call": "view.variant.reset"},
+        {"call": "view.waitReady"},
+        {
+            "record": "lights",
+            "expect": {
+                "direct": {"eq": 2},
+                "shadowOwner": {"eq": "/World/Suns/Green"},
+                "rendered.current": {"eq": true},
+                "rendered.direct": {"eq": 2},
+                "rendered.shadowIndex": {"eq": 0},
+                "rendered.cascades": {"eq": 3},
+                "lights[path=/World/Suns/Green][0].index": {"eq": 0},
+                "lights[path=/World/Suns/Red][0].index": {"eq": 1},
+                "lights[path=/World/Suns/Green][0].shadowOwner": {"eq": true},
+                "lights[path=/World/Suns/Red][0].shadowOwner": {"eq": false}
+            }
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/Suns", "set": "lit", "variant": "red"}},
+        {"call": "view.waitReady"},
+        {"record": "lights", "expect": {"direct": {"eq": 2}, "shadowOwner": {"eq": "/World/Suns/Red"}, "rendered.shadowIndex": {"eq": 1}, "rendered.cascades": {"eq": 3}}},
+        {"call": "view.variant.reset"},
+        {"call": "view.waitReady"},
+        {"call": "view.scene.open", "params": {"scene": "assets/tests/lighting_multiple_suns/scene.usda", "camera": "/Cameras/Front"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "lights",
+            "expect": {
+                "direct": {"eq": 2},
+                "shadowOwner": {"eq": "/World/Suns/Green"},
+                "rendered.current": {"eq": true},
+                "rendered.direct": {"eq": 2},
+                "rendered.shadowIndex": {"eq": 0},
+                "rendered.cascades": {"eq": 3},
+                "lights[path=/World/Suns/Green][0].index": {"eq": 0},
+                "lights[path=/World/Suns/Red][0].index": {"eq": 1},
+                "lights[path=/World/Suns/Green][0].shadowOwner": {"eq": true},
+                "lights[path=/World/Suns/Red][0].shadowOwner": {"eq": false}
+            }
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "lit", "render.specular": false}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 511, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.8266, 0.8266, 0.6689, 1], "tolerance": 0.008}}}
+        },
+        {"call": "cvar.reset", "params": {"name": "render.specular"}},
+        {"call": "cvar.reset", "params": {"name": "render.view.mode"}},
+        {"call": "cvar.reset", "params": {"name": "render.tonemap"}},
+        {"call": "cvar.reset", "params": {"name": "render.exposure"}}
+    ]
+}

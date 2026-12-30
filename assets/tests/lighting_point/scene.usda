@@ -1,0 +1,304 @@
+#usda 1.0
+(
+    doc = """A point light: a SphereLight with treatAsPoint = 1, a metre or so before a white card, with no sun and no dome. The variant set lamp on
+    /World/Lamp has it at one metre (one, the default) and at two (two); with twice the radius, normalized (onewide) and not (small, smallwide);
+    closer to the card than its radius (inside, insidefar); on the card's surface (surface); and as twenty lamps of a twentieth of the
+    strength (many).
+
+    A correct run, at the card's middle in the diffuse view: two shows a quarter of one's light, onewide the same as one, and smallwide four times
+    small's. inside and insidefar match, since the falloff stops at the radius; surface is finite, black there. many matches one, from twenty lights.
+    A point never owns the shadow cascades."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Xform "Lamp" (
+        variants = {
+            string lamp = "one"
+        }
+        prepend variantSets = "lamp"
+    )
+    {
+        def SphereLight "Bulb"
+        {
+            bool treatAsPoint = 1
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        variantSet "lamp" = {
+            "inside" {
+                over "Bulb"
+                {
+                    float inputs:intensity = 0.8
+                    bool inputs:normalize = 1
+                    float inputs:radius = 0.5
+                    double3 xformOp:translate = (0, 0, 0.1)
+                }
+            }
+            "insidefar" {
+                over "Bulb"
+                {
+                    float inputs:intensity = 0.8
+                    bool inputs:normalize = 1
+                    float inputs:radius = 0.5
+                    double3 xformOp:translate = (0, 0, 0.3)
+                }
+            }
+            "many" {
+                over "Bulb" (
+                    active = false
+                )
+                {
+                }
+
+                def Xform "L01" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L02" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L03" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L04" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L05" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L06" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L07" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L08" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L09" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L10" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L11" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L12" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L13" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L14" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L15" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L16" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L17" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L18" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L19" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+
+                def Xform "L20" (
+                    instanceable = true
+                    prepend references = </Twentieth>
+                )
+                {
+                }
+            }
+            "one" {
+                over "Bulb"
+                {
+                    float inputs:intensity = 4
+                    bool inputs:normalize = 1
+                    float inputs:radius = 0.25
+                    double3 xformOp:translate = (0, 0, 1)
+                }
+            }
+            "onewide" {
+                over "Bulb"
+                {
+                    float inputs:intensity = 4
+                    bool inputs:normalize = 1
+                    float inputs:radius = 0.5
+                    double3 xformOp:translate = (0, 0, 1)
+                }
+            }
+            "small" {
+                over "Bulb"
+                {
+                    float inputs:intensity = 4
+                    bool inputs:normalize = 0
+                    float inputs:radius = 0.2
+                    double3 xformOp:translate = (0, 0, 1)
+                }
+            }
+            "smallwide" {
+                over "Bulb"
+                {
+                    float inputs:intensity = 4
+                    bool inputs:normalize = 0
+                    float inputs:radius = 0.4
+                    double3 xformOp:translate = (0, 0, 1)
+                }
+            }
+            "surface" {
+                over "Bulb"
+                {
+                    float inputs:intensity = 0.25
+                    bool inputs:normalize = 1
+                    float inputs:radius = 0.25
+                    double3 xformOp:translate = (0, 0, 0)
+                }
+            }
+            "two" {
+                over "Bulb"
+                {
+                    float inputs:intensity = 4
+                    bool inputs:normalize = 1
+                    float inputs:radius = 0.25
+                    double3 xformOp:translate = (0, 0, 2)
+                }
+            }
+        }
+    }
+
+    def Material "White"
+    {
+        token outputs:surface.connect = </World/White/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (1, 1, 1)
+            float inputs:roughness = 1
+            float inputs:metallic = 0
+            token outputs:surface
+        }
+    }
+
+    def Mesh "Card" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-3, -3, 0), (3, -3, 0), (3, 3, 0), (-3, 3, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/White>
+    }
+}
+
+# One of the twenty: 4 / 20
+class Xform "Twentieth"
+{
+    def SphereLight "Bulb"
+    {
+        float inputs:intensity = 0.2
+        bool inputs:normalize = 1
+        float inputs:radius = 0.25
+        bool treatAsPoint = 1
+        double3 xformOp:translate = (0, 0, 1)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 0, 10)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

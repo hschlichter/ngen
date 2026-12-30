@@ -6,8 +6,7 @@ layout(set = 0, binding = 1) uniform sampler2D gbufferNormal;
 layout(set = 0, binding = 2) uniform LightUBO {
     vec4 display;
     vec4 renderEye;
-    vec4 lightDirection;
-    vec4 lightColor;
+    ivec4 directLights; // x = count, y = the one the shadow cascades are fitted to, -1 for none
     vec4 depthParams;
     vec4 shadowTint;
     mat4 invViewProj;
@@ -16,10 +15,10 @@ layout(set = 0, binding = 2) uniform LightUBO {
     vec4 cascadeSplits;
     vec4 cascadeTexelDepth;
     vec4 cascadeTexelWorld;
-    vec4 cascadeParams; // x = count, y = pcf, z = atlas size
+    vec4 cascadeParams; // x = count (0: no light casts shadows), y = pcf, z = atlas size
     vec4 ambientUp;     // xyz = the scene's up axis
-    vec4 skyAmbient;    // ambient on faces turned up, as a fraction of the light's radiance
-    vec4 groundAmbient; // ambient on faces turned down
+    vec4 skyAmbient;    // the preview's fill on faces turned up; zero in scene mode
+    vec4 groundAmbient; // the preview's fill on faces turned down
     vec4 cascadeEye;    // xyz = the eye the cascades were fitted from, w = 1 when it isn't the camera rendered from
     vec4 cascadeForward;
     vec4 skyRadiance;      // xyz = the sky's scale, w = 0 without a sky, 1 for diffuse light, 2 for reflections
@@ -34,6 +33,15 @@ layout(set = 0, binding = 7) uniform sampler2D hzb;                // the depth 
 
 layout(set = 0, binding = 8) uniform sampler2D gbufferMaterial;
 layout(set = 0, binding = 9) uniform sampler2D reflectionImage;
+
+// GpuDirectLight (src/renderer/directlights.h).
+struct SceneLight {
+    vec4 directionOrPosition; // w = 0: the unit direction towards a sun; w = 1: a point's world position
+    vec4 strengthAndSize;     // rgb = the light at a surface facing it (a point's at one metre); w = a sun's angular radius' sine, a point's least distance
+};
+layout(std430, set = 0, binding = 10) readonly buffer DirectLights {
+    SceneLight directLights[];
+};
 
 layout(push_constant) uniform Push {
     int viewMode;
@@ -132,9 +140,12 @@ int cascadeFor(float viewDepth) {
 // coarser texels. Hardware compare with linear filtering gives bilinear PCF at one
 // fetch; the 3x3 loop widens it. pcf off reads the depth and compares once.
 float sampleShadow(vec3 worldPos, vec3 normal, float viewDepth) {
+    if (light.cascadeParams.x < 0.5) {
+        return 1.0; // no light casts shadows: the atlas holds nothing
+    }
     int c = cascadeFor(viewDepth);
     vec3 N = normalize(normal);
-    vec3 L = normalize(light.lightDirection.xyz);
+    vec3 L = directLights[light.directLights.y].directionOrPosition.xyz;
     float nDotL = dot(N, L);
     if (nDotL <= 0.0) {
         return 0.0; // facing away from the light: shadowed, and the map compare would only show acne
@@ -271,7 +282,10 @@ vec3 sampleBuffer(int mode, vec2 uv, bool preview) {
     if (mode == 4) return vec3(shadow);
     if (mode == 6) {
         // Visualize where this fragment lands in its cascade's UV space.
-        // Red = shadowUV.x, Green = shadowUV.y, Blue = 1 if inside frustum else 0.
+        // Red = shadowUV.x, Green = shadowUV.y, Blue = 1 if inside frustum else 0. Black without a cascade.
+        if (light.cascadeParams.x < 0.5) {
+            return vec3(0.0);
+        }
         vec4 lightClip = light.cascadeViewProj[cascadeFor(viewDepth)] * vec4(worldPos, 1.0);
         vec3 lightNdc = lightClip.xyz / lightClip.w;
         vec2 sUV = lightNdc.xy * 0.5 + 0.5;
@@ -279,9 +293,12 @@ vec3 sampleBuffer(int mode, vec2 uv, bool preview) {
         return vec3(sUV, inside);
     }
     if (mode == 9) {
-        // Cascade index: red, green, blue, yellow from near to far, dimmed by the lighting.
+        // Cascade index: red, green, blue, yellow from near to far, dimmed by the lighting. Grey without a cascade.
+        if (light.cascadeParams.x < 0.5) {
+            return vec3(0.35);
+        }
         const vec3 cascadeColors[4] = vec3[](vec3(1.0, 0.25, 0.25), vec3(0.25, 1.0, 0.25), vec3(0.25, 0.4, 1.0), vec3(1.0, 1.0, 0.25));
-        float diffuse = max(dot(normalize(normal), normalize(light.lightDirection.xyz)), 0.0);
+        float diffuse = max(dot(normalize(normal), directLights[light.directLights.y].directionOrPosition.xyz), 0.0);
         return cascadeColors[cascadeFor(viewDepth)] * (0.35 + 0.65 * diffuse * shadow);
     }
     if (mode == 7) {
@@ -293,26 +310,55 @@ vec3 sampleBuffer(int mode, vec2 uv, bool preview) {
     }
 
     vec3 N = normalize(normal);
-    vec3 lightDir = normalize(light.lightDirection.xyz);
-    float diff = max(dot(N, lightDir), 0.0);
-    // Hemisphere ambient: the sky's colour on faces turned up, the ground's on faces turned down, blended between, so faces out of the
-    // light keep their shape.
+    vec3 toEye = light.renderEye.xyz - worldPos;
+    vec3 v = toEye * inversesqrt(max(dot(toEye, toEye), 1e-12));
+    bool ggx = light.ambientUp.w > 0.5 || mode == 15 || mode == 16;
+
+    // The direct lights, summed; only the one the cascades are fitted to is shadowed.
+    vec3 directDiffuse = vec3(0.0);
+    vec3 directSpecular = vec3(0.0);
+    for (int i = 0; i < light.directLights.x; i++) {
+        SceneLight source = directLights[i];
+        vec3 toward = source.directionOrPosition.xyz;
+        vec3 arriving = source.strengthAndSize.rgb;
+        float radiusSin = source.strengthAndSize.w;
+        if (source.directionOrPosition.w > 0.5) {
+            toward -= worldPos;
+            float distance2 = dot(toward, toward);
+            if (distance2 < 1e-12) {
+                continue; // at the point itself, light comes from no direction
+            }
+            float least = source.strengthAndSize.w;
+            arriving /= max(distance2, least * least);
+            toward *= inversesqrt(distance2);
+            radiusSin = 0.0;
+        }
+        if (i == light.directLights.y) {
+            arriving *= shadowFactor;
+        }
+        if (ggx) {
+            DirectLight term = directGgx(N, v, toward, albedo, surface, radiusSin);
+            directDiffuse += term.diffuse * arriving;
+            directSpecular += term.specular * arriving;
+        } else {
+            directDiffuse += albedo * arriving * max(dot(N, toward), 0.0);
+        }
+    }
+    if (mode == 15) {
+        return directDiffuse;
+    }
+    if (mode == 16) {
+        return directSpecular;
+    }
+
+    // The preview's fill: the sky's colour on faces turned up, the ground's on faces turned down, blended between, so faces out of the light
+    // keep their shape. Zero in scene mode: a face no light of the scene reaches is black.
     float upness = dot(N, normalize(light.ambientUp.xyz)) * 0.5 + 0.5;
     vec3 ambient = mix(light.groundAmbient.rgb, light.skyAmbient.rgb, upness);
 
     vec3 lit;
-    if (light.ambientUp.w > 0.5 || mode == 15 || mode == 16) {
-        vec3 toEye = light.renderEye.xyz - worldPos;
-        vec3 v = toEye * inversesqrt(max(dot(toEye, toEye), 1e-12));
-        DirectLight direct = directGgx(N, v, lightDir, albedo, surface, light.lightDirection.w);
-        vec3 sun = light.lightColor.rgb * shadowFactor;
-        if (mode == 15) {
-            return direct.diffuse * sun;
-        }
-        if (mode == 16) {
-            return direct.specular * sun;
-        }
-        vec3 incident = (hasSky() ? skyIrradianceToward(N) : light.lightColor.rgb * ambient) / PI;
+    if (ggx) {
+        vec3 incident = (hasSky() ? skyIrradianceToward(N) : ambient) / PI;
         vec3 indirect = albedo * (1.0 - surface.g) * incident;
         if (light.skyRadiance.w > 1.5) {
             vec3 f0 = mix(vec3(surface.a), albedo, surface.g);
@@ -322,12 +368,13 @@ vec3 sampleBuffer(int mode, vec2 uv, bool preview) {
             vec3 radiance = textureLod(reflectionImage, reflectionUv, level).rgb * light.skyRadiance.rgb;
             indirect = mix(indirect, radiance, response);
         }
-        lit = (direct.diffuse + direct.specular) * sun + surface.b * indirect;
+        // Occlusion is of the surroundings: it dims the indirect light only.
+        lit = directDiffuse + directSpecular + surface.b * indirect;
     } else if (hasSky()) {
-        // The sky lights in place of the hemisphere ambient: a Lambert surface reflects albedo · E / π of the irradiance E.
-        lit = albedo * (skyIrradianceToward(N) / PI + light.lightColor.rgb * diff * shadowFactor);
+        // A Lambert surface reflects albedo · E / π of the irradiance E.
+        lit = albedo * skyIrradianceToward(N) / PI + directDiffuse;
     } else {
-        lit = albedo * light.lightColor.rgb * (ambient + diff * shadowFactor);
+        lit = albedo * ambient + directDiffuse;
     }
     if (mode == 10) {
         return mix(lit, lodLevelTint(int(normalSample.a + 0.5)), LAYER_OPACITY);

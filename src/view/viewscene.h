@@ -7,6 +7,7 @@
 #include "placement.h"
 #include "primquery.h"
 #include "renderworld.h"
+#include "scenelights.h"
 #include "scenepacktypes.h"
 #include "world.h"
 #include "worldcomposer.h"
@@ -224,6 +225,9 @@ struct MaterialInstance {
 // changes again. Immutable once published, but for the asset index the queries build on first use.
 struct PlacedScene {
     RenderWorld drawn;
+    // Every light prim placed, by path: what each authors and what the renderer took of it.
+    std::shared_ptr<const std::vector<SceneLight>> lights = std::make_shared<const std::vector<SceneLight>>();
+    uint64_t lightsRevision = 0;                                        // moves on when `lights` changes, not with every pass as SceneSnapshot::revision does
     std::shared_ptr<const Placement> placements;                        // the tree; queries walk it
     ChunkedList<std::string> primPaths;                                 // by prim index - 1; an index not in use keeps its last path
     ChunkedList<std::shared_ptr<const PrimAssets>> assetsByPrim;        // by prim index - 1: the assets a drawn prim's instances use
@@ -249,7 +253,7 @@ private:
 };
 
 // The scene as the scene thread last published it, for the main thread's queries. Immutable once published.
-// The scene's sky as placed (the first dome light), for the `environment` record and the Scene's readers: what the dome authors, its image,
+// The scene's sky as placed (the dome light chosen, or the first when none can be one), for the `environment` record and the Scene's readers: what the dome authors, its image,
 // and once the image is held, what the renderer lights with.
 struct SceneEnvironment {
     std::string reflectionAsset;
@@ -267,7 +271,7 @@ struct SceneEnvironment {
     uint32_t width = 0;
     uint32_t height = 0;
     std::optional<RenderEnvironment> placed; // RenderWorld::environment
-    uint32_t domesIgnored = 0;               // dome lights after it, or that can't be a sky (DomeLightIgnored)
+    uint32_t domesIgnored = 0;               // the other dome lights, and those that can't be a sky (DomeLightIgnored)
 };
 
 using SceneMaterialPacks = std::map<std::string, std::shared_ptr<const MaterialPack>>;
@@ -664,17 +668,17 @@ private:
     LowestFreeList freePrims;
     ChunkedList<std::string> primPaths;
     ChunkedList<std::shared_ptr<const PrimAssets>> assetsByPrim;
-    // Kept as placements change, so no pass walks every slot or placement: the distant lights by prim index; the slots drawing each mesh
+    // Kept as placements change, so no pass walks every slot or placement: the lights by prim index; the slots drawing each mesh
     // and material handle; the placements using each walk, and the placements naming each mesh asset (through their walks), whose packs are
     // held; the placements of each content (a placed content composed again makes the pass look at every placement); and the placements.
-    std::map<uint32_t, RenderLight> lightsByPrim;
-    // The dome lights placed, by prim index: the first, in prim order, is the scene's environment.
-    struct PlacedDome {
+    struct PlacedLight {
         Light light;
         glm::mat4 worldTransform = glm::mat4(1.0f); // world metres
     };
-    std::map<uint32_t, PlacedDome> domesByPrim;
-    std::set<uint32_t> domesWarned; // the domes DomeLightIgnored was logged for, so a pass doesn't log it again
+    std::map<uint32_t, PlacedLight> lightsByPrim;
+    std::shared_ptr<const std::vector<SceneLight>> sceneLights = std::make_shared<const std::vector<SceneLight>>(); // of the last pass
+    uint64_t lightsRevision = 0;
+    std::set<std::pair<std::string, std::string>> lightsReported; // the lights ignored, by path and reason, logged already
     bool lightsChanged = false;
     std::vector<uint32_t> meshUses; // by handle index: slots drawing it and undrawn placements holding it
     std::vector<uint32_t> materialUses;
@@ -704,7 +708,6 @@ private:
     // The roots whose desired level or hand-set state changed since the last pass: a pass looks into the placements holding them.
     std::set<std::string> rootsToCheck;
     bool passNewRoots = false;                                                        // a pass drew roots not drawn before: the heuristic evaluates them
-    uint32_t defaultLightPrim = 0;                                                    // the default light's prim index while the scene has no distant light, else 0
     std::shared_ptr<const PlacedScene> placedScene = std::make_shared<PlacedScene>(); // the last pass's, as published
     // Counted when the World is composed, not at every publish: a content's prims (as World::visit reaches them) kept by its version.
     size_t worldPrims = 0;
@@ -817,10 +820,10 @@ private:
     auto wantAsset(Placement& node, const std::string& assetId, AssetKind kind) -> void;
     // The assets a material binding wants and lacks: its pack, or its textures once the pack is held.
     auto wantMaterial(const std::string& key, Placement& node) -> void;
-    // The distant lights, or the default light when there is none, after a pass that changed them.
-    auto collectLights() -> void;
-    // The scene's environment, from its first dome light whose lat-long texture is held; none without one.
-    auto collectEnvironment() -> std::optional<RenderEnvironment>;
+    // The lights after a pass that changed them: what became of each, the domes' given, and the direct ones for the renderer.
+    auto collectLights(std::map<uint32_t, SceneLight> domes) -> void;
+    // The scene's environment, from its first dome light that can be one, once its lat-long texture is held; and what became of every dome.
+    auto collectEnvironment(std::map<uint32_t, SceneLight>& domes) -> std::optional<RenderEnvironment>;
     // Whether a pass looks into a placement at this path that isn't pending: a gizmo moved, or a root changed its desired level, under it.
     auto touched(const std::string& path) const -> bool;
     bool fullPass = false;                           // a placed content was composed again: the pass looks into every placement

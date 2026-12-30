@@ -1,0 +1,111 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "lights",
+            "expect": {
+                "direct": {"eq": 15},
+                "shadowOwner": {"eq": ""},
+                "rendered.current": {"eq": true},
+                "rendered.direct": {"eq": 15},
+                "rendered.cascades": {"eq": 0},
+                "lights": {"count": {"eq": 19}},
+                "lights[path=/World/Suns/Omitted][0].strength[0]": {"approx": {"value": 3.3602, "tolerance": 0.00033602}},
+                "lights[path=/World/Suns/Omitted][0].state": {"eq": "active"},
+                "lights[path=/World/Suns/Explicit][0].strength[0]": {"approx": {"value": 3.3602, "tolerance": 0.00033602}},
+                "lights[path=/World/Suns/Explicit][0].state": {"eq": "active"},
+                "lights[path=/World/Suns/Normalized][0].strength[0]": {"approx": {"value": 4, "tolerance": 0.0004}},
+                "lights[path=/World/Suns/Normalized][0].state": {"eq": "active"},
+                "lights[path=/World/Suns/NoAngle][0].strength[0]": {"approx": {"value": 2, "tolerance": 0.0002}},
+                "lights[path=/World/Suns/NoAngle][0].state": {"eq": "active"},
+                "lights[path=/World/Suns/Wide][0].strength[0]": {"approx": {"value": 4.7124, "tolerance": 0.00047124}},
+                "lights[path=/World/Suns/Wide][0].state": {"eq": "active"},
+                "lights[path=/World/Suns/Zero][0].strength[0]": {"approx": {"value": 0, "tolerance": 0.0001}},
+                "lights[path=/World/Suns/Zero][0].state": {"eq": "active"},
+                "lights[path=/World/Points/Omitted][0].strength[0]": {"approx": {"value": 0.7854, "tolerance": 0.0001}},
+                "lights[path=/World/Points/Omitted][0].state": {"eq": "active"},
+                "lights[path=/World/Points/Twice][0].strength[0]": {"approx": {"value": 3.1416, "tolerance": 0.00031416}},
+                "lights[path=/World/Points/Twice][0].state": {"eq": "active"},
+                "lights[path=/World/Points/Normalized][0].strength[0]": {"approx": {"value": 1, "tolerance": 0.0001}},
+                "lights[path=/World/Points/Normalized][0].state": {"eq": "active"},
+                "lights[path=/World/Points/Uneven][0].strength[0]": {"approx": {"value": 3.1416, "tolerance": 0.00031416}},
+                "lights[path=/World/Points/Uneven][0].state": {"eq": "active"},
+                "lights[path=/World/Metres/Lamp][0].strength[0]": {"approx": {"value": 0.0314, "tolerance": 0.0001}},
+                "lights[path=/World/Metres/Lamp][0].state": {"eq": "active"},
+                "lights[path=/World/Centimetres/Lamp][0].strength[0]": {"approx": {"value": 0.0314, "tolerance": 0.0001}},
+                "lights[path=/World/Centimetres/Lamp][0].state": {"eq": "active"},
+                "lights[path=/World/Left/Bulb][0].strength[0]": {"approx": {"value": 1, "tolerance": 0.0001}},
+                "lights[path=/World/Left/Bulb][0].state": {"eq": "active"},
+                "lights[path=/World/Right/Bulb][0].strength[0]": {"approx": {"value": 1, "tolerance": 0.0001}},
+                "lights[path=/World/Right/Bulb][0].state": {"eq": "active"},
+                "lights[path=/World/Unloadable/Bulb][0].strength[0]": {"approx": {"value": 2, "tolerance": 0.0002}},
+                "lights[path=/World/Unloadable/Bulb][0].state": {"eq": "active"},
+                "lights[path=/World/Suns/Flat][0].state": {"eq": "excluded"},
+                "lights[path=/World/Suns/Flat][0].reason": {"contains": "no direction"},
+                "lights[path=/World/Suns/Flat][0].strength": {"absent": true},
+                "lights[path=/World/Suns/Flat][0].index": {"eq": null},
+                "lights[path=/World/Points/NoArea][0].state": {"eq": "excluded"},
+                "lights[path=/World/Points/NoArea][0].reason": {"contains": "no area"},
+                "lights[path=/World/Points/NoArea][0].strength": {"absent": true},
+                "lights[path=/World/Points/NoArea][0].index": {"eq": null},
+                "lights[path=/World/Points/Finite][0].state": {"eq": "unsupported"},
+                "lights[path=/World/Points/Finite][0].reason": {"contains": "treatAsPoint"},
+                "lights[path=/World/Points/Finite][0].strength": {"absent": true},
+                "lights[path=/World/Points/Finite][0].index": {"eq": null},
+                "lights[path=/World/Points/Shaped][0].state": {"eq": "unsupported"},
+                "lights[path=/World/Points/Shaped][0].reason": {"contains": "ShapingAPI"},
+                "lights[path=/World/Points/Shaped][0].strength": {"absent": true},
+                "lights[path=/World/Points/Shaped][0].index": {"eq": null},
+                "lights[path=/World/Suns/Omitted][0].intensity": {"eq": 50000},
+                "lights[path=/World/Suns/Zero][0].intensity": {"eq": 0},
+                "lights[path=/World/Points/Omitted][0].intensity": {"eq": 1},
+                "lights[path=/World/Points/Omitted][0].radius": {"eq": 0.5},
+                "lights[path=/World/Points/Normalized][0].ignoredInputs": {"eq": ["inputs:colorTemperature", "inputs:enableColorTemperature"]},
+                "lights[path=/World/Points/Uneven][0].note": {"contains": "largest axis"},
+                "lights[path=/World/Points/Uneven][0].radiusMeters": {"approx": {"value": 1, "tolerance": 0.0001}},
+                "lights[path=/World/Metres/Lamp][0].position": {"approx": {"value": [0, 0.2, 0], "tolerance": 1e-05}},
+                "lights[path=/World/Metres/Lamp][0].radiusMeters": {"approx": {"value": 0.1, "tolerance": 1e-05}},
+                "lights[path=/World/Centimetres/Lamp][0].position": {"approx": {"value": [0, 0.2, 0], "tolerance": 1e-05}},
+                "lights[path=/World/Centimetres/Lamp][0].radiusMeters": {"approx": {"value": 0.1, "tolerance": 1e-05}},
+                "lights[path=/World/Left/Bulb][0].position": {"approx": {"value": [-3, 1, 0], "tolerance": 1e-05}},
+                "lights[path=/World/Right/Bulb][0].position": {"approx": {"value": [3, 1, 0], "tolerance": 1e-05}}
+            }
+        },
+        {"record": "scene", "expect": {"lights": {"eq": 15}}},
+        {
+            "call": "view.prims.get",
+            "params": {"path": "/World/Points/Shaped", "count": 0},
+            "expect": {
+                "prim.lightInputs.shape": {"eq": "SphereLight"},
+                "prim.lightInputs.treatAsPoint": {"eq": true},
+                "prim.lightInputs.shaped": {"eq": true},
+                "prim.lightInputs.ignoredInputs": {"eq": ["inputs:shaping:cone:angle"]}
+            }
+        },
+        {
+            "call": "view.prims.get",
+            "params": {"path": "/World/Suns/Omitted", "count": 0},
+            "expect": {"prim.lightInputs.intensity": {"eq": 50000}, "prim.lightInputs.normalize": {"eq": false}, "prim.lightInputs.treatAsPoint": {"eq": false}}
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/Right", "set": "shown", "variant": "no"}},
+        {
+            "record": "lights",
+            "expect": {"direct": {"eq": 14}, "lights[path=/World/Right/Bulb]": {"count": {"eq": 0}}, "lights[path=/World/Left/Bulb]": {"count": {"eq": 1}}}
+        },
+        {
+            "call": "view.prims.get",
+            "params": {"path": "/World/Right/Bulb", "count": 0},
+            "expect": {"prim.lightInputs.intensity": {"eq": 4}, "prim.visible": {"eq": false}}
+        },
+        {"call": "view.variant.reset"},
+        {"record": "lights", "expect": {"direct": {"eq": 15}, "lights[path=/World/Right/Bulb]": {"count": {"eq": 1}}}},
+        {"call": "view.payload.unload", "params": {"path": "/World/Unloadable"}},
+        {
+            "record": "lights",
+            "expect": {"direct": {"eq": 14}, "lights": {"count": {"eq": 18}}, "lights[path=/World/Unloadable/Bulb]": {"count": {"eq": 0}}}
+        },
+        {"call": "view.payload.reset"},
+        {"record": "lights", "expect": {"direct": {"eq": 15}, "lights[path=/World/Unloadable/Bulb]": {"count": {"eq": 1}}}}
+    ],
+    "log": {"allow": [{"type": "LightUnsupported", "count": {"eq": 4}}]}
+}

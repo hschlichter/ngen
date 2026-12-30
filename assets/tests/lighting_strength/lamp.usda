@@ -1,0 +1,17 @@
+#usda 1.0
+(
+    doc = """A point light on its own, the payload of lighting_strength's Unloadable."""
+    defaultPrim = "Lamp"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Lamp"
+{
+    def SphereLight "Bulb"
+    {
+        float inputs:intensity = 8
+        bool inputs:normalize = 1
+        bool treatAsPoint = 1
+    }
+}

@@ -388,6 +388,32 @@ auto color(const PackValue* value, glm::vec3 fallback) -> glm::vec3 {
     return {(float) value->numbers[0], (float) value->numbers[1], (float) value->numbers[2]};
 }
 
+// Whether a light's authored input (its name without "inputs:") is one the engine doesn't read and that would change the light: a multiplier
+// of 1 or a colour temperature that is switched off changes nothing.
+template <typename Attribute>
+auto ignoresLightInput(LightShape shape, const std::string& input, const Attribute& attribute) -> bool {
+    static const std::set<std::string> read = {"color", "intensity", "exposure", "normalize", "shadow:enable", "shadow:color"};
+    if (read.contains(input)) {
+        return false;
+    }
+    if (input == "angle") {
+        return shape != LightShape::Distant;
+    }
+    if (input == "radius") {
+        return shape != LightShape::Sphere;
+    }
+    if (input == "texture:file" || input == "texture:format") {
+        return shape != LightShape::Dome;
+    }
+    if (input == "diffuse" || input == "specular") {
+        return number(attribute("inputs:" + input), 1.0) != 1.0;
+    }
+    if (input == "enableColorTemperature" || input == "colorTemperature") {
+        return number(attribute("inputs:enableColorTemperature"), 0.0) != 0.0;
+    }
+    return true;
+}
+
 // Where a composed prim's binding or heuristic points, to resolve once the content is composed.
 struct PendingTarget {
     WorldContent* content = nullptr;
@@ -1203,7 +1229,10 @@ struct WorldComposer::Impl {
         Prim prim;
         prim.name = name;
         prim.parent = parent;
+        // Strongest opinion first: the first one to add or delete a schema decides, and an explicit list ends it. One that does both adds.
         std::vector<std::string> apiSchemas;
+        std::vector<std::string> deletedApiSchemas;
+        bool apiSchemasDecided = false;
         int32_t active = -1;
         int32_t instanceable = -1;
         for (const auto& opinion : specs) {
@@ -1230,10 +1259,18 @@ struct WorldComposer::Impl {
             if (instanceable < 0) {
                 instanceable = spec.instanceable;
             }
-            for (const auto& schema : spec.apiSchemas) {
-                if (std::ranges::find(apiSchemas, schema) == apiSchemas.end()) {
-                    apiSchemas.push_back(schema);
+            if (!apiSchemasDecided) {
+                for (const auto& schema : spec.apiSchemas) {
+                    if (!std::ranges::contains(apiSchemas, schema) && !std::ranges::contains(deletedApiSchemas, schema)) {
+                        apiSchemas.push_back(schema);
+                    }
                 }
+                for (const auto& schema : spec.deletedApiSchemas) {
+                    if (!std::ranges::contains(apiSchemas, schema)) {
+                        deletedApiSchemas.push_back(schema);
+                    }
+                }
+                apiSchemasDecided = spec.explicitApiSchemas;
             }
             if (prim.pointCount < 0 && spec.pointCount >= 0) {
                 prim.pointCount = spec.pointCount;
@@ -1265,8 +1302,12 @@ struct WorldComposer::Impl {
             }
         }
         prim.active = active != 0;
+        std::vector<std::string> authoredInputs;
         if (prim.typeName != "Material") {
             // inputs:* on anything else (a light's) aren't a material's interface.
+            for (const auto& [name, value] : prim.materialInputs) {
+                authoredInputs.push_back(name);
+            }
             prim.materialInputs.clear();
         }
         if (!pointBasedTypes.contains(prim.typeName)) {
@@ -1314,9 +1355,21 @@ struct WorldComposer::Impl {
             Light l;
             l.shape = light->second;
             l.color = color(attribute("inputs:color"), l.color);
-            l.intensity = (float) number(attribute("inputs:intensity"), l.intensity);
+            // DistantLight's own fallback, in place of LightAPI's 1: about the sun's strength at the fallback angle once its size counts.
+            l.intensity = (float) number(attribute("inputs:intensity"), l.shape == LightShape::Distant ? 50000.0 : 1.0);
             l.exposure = (float) number(attribute("inputs:exposure"), l.exposure);
+            l.normalize = number(attribute("inputs:normalize"), 0.0) != 0.0;
             l.angle = (float) number(attribute("inputs:angle"), l.angle);
+            l.radius = (float) number(attribute("inputs:radius"), l.radius);
+            l.treatAsPoint = l.shape == LightShape::Sphere && number(attribute("treatAsPoint"), 0.0) != 0.0;
+            l.shaped = std::ranges::find(apiSchemas, "ShapingAPI") != apiSchemas.end();
+            for (const auto& input : authoredInputs) {
+                l.shaped = l.shaped || input.starts_with("shaping:");
+                if (ignoresLightInput(l.shape, input, attribute)) {
+                    l.ignoredInputs.push_back("inputs:" + input);
+                }
+            }
+            std::ranges::sort(l.ignoredInputs);
             l.shadowEnable = number(attribute("inputs:shadow:enable"), 1.0) != 0.0;
             l.shadowColor = color(attribute("inputs:shadow:color"), l.shadowColor);
             if (l.shape == LightShape::Dome) {

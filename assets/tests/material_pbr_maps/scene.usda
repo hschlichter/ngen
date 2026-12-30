@@ -5,7 +5,8 @@
 
     The centre card has constant UVs and must keep the vertex normal.
     The four-component scale input gets three components from the material. The map must stay active with a diagnostic.
-    Its occlusion channel must affect ambient light but not sunlight."""
+    Its occlusion channel must affect a dome's light but not sunlight: the variant set sky on /World/Sky adds a white dome (white; off, the default,
+    has none)."""
     defaultPrim = "World"
     upAxis = "Y"
     metersPerUnit = 1
@@ -16,6 +17,27 @@ def Xform "World"
     def DistantLight "Sun"
     {
         float inputs:intensity = 0.5
+        bool inputs:normalize = 1
+    }
+
+    def Xform "Sky" (
+        variants = {
+            string sky = "off"
+        }
+        prepend variantSets = "sky"
+    )
+    {
+        variantSet "sky" = {
+            "off" {
+            }
+            "white" {
+                def DomeLight "Dome"
+                {
+                    asset inputs:texture:file = @./textures/white.exr@
+                    token inputs:texture:format = "latlong"
+                }
+            }
+        }
     }
 
     def Material "Paint"

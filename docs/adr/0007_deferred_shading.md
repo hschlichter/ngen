@@ -6,6 +6,8 @@ Date: 2026-04-12
 
 Accepted
 
+Amended by [ADR 125](0125_sum_direct_lights_from_a_storage_buffer.md): the lighting pass sums any number of direct lights instead of one.
+
 ## Context
 
 The renderer had a single forward pass, with one hard-coded light computed inline in the fragment shader. More lights, debug views of intermediate

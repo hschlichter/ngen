@@ -166,6 +166,9 @@ auto Renderer::init(RhiDevice* rhiDevice, AssetClient* shaders, RhiSwapchain* gi
     gpuScene.init(device, imgCount, &deletionQueue, fallbackTexture, pendingTexture);
     drawLists.init(device, imgCount, &deletionQueue);
     lodGroups.init(device, imgCount, &deletionQueue);
+    if (!directLights.init(device, imgCount, &deletionQueue)) {
+        return std::unexpected(1);
+    }
     boundInstanceGeneration = gpuScene.instanceGeneration();
 
     // Frame sync
@@ -515,9 +518,6 @@ auto Renderer::applySceneChanges(const SceneChanges& changes) -> void {
         drawLists.updateGroupBounds(gpuInstances, changedSlots);
     }
     profile::endZone();
-    if (changes.lightsChanged) {
-        lights = changes.lights;
-    }
     if (changes.environmentChanged) {
         environment = changes.environment;
     }
@@ -610,6 +610,7 @@ auto Renderer::sceneGpuStats() const -> SceneGpuStats {
             add(status);
         }
         add(lodGroups.growthStatus());
+        add(directLights.growthStatus());
     }
     return {
         .frame = m_frameIndex,
@@ -630,8 +631,16 @@ auto Renderer::sceneGpuStats() const -> SceneGpuStats {
             .instanceRegions = uploads.instanceRegions,
         },
         .geometryPool = toRenderDebug(pool),
-        .skyReflections = debugSun.sky && debugSun.sky->reflections,
+        .skyReflections = debugLighting.sky && debugLighting.sky->reflections,
         .skyDrawn = debugSky,
+        .lighting = {
+            .mode = debugLights.mode,
+            .lightsRevision = debugLights.lightsRevision,
+            .direct = debugLighting.lightCount,
+            .shadowIndex = debugLights.shadowIndex,
+            .cascades = debugCascades,
+            .hemisphere = debugLights.useHemisphere,
+        },
         .frameCommands = frameCommands,
         .heaps = heaps,
         .growth = std::move(growth),
@@ -1057,27 +1066,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
 
         static const uint32_t shadowSetupZoneId = profile::registerSourceLocation("ShadowSetup", profile::Group::Shadow);
         profile::beginZone(shadowSetupZoneId);
-        // Pick a shadow-casting directional light: first directional with shadowEnable,
-        // else first directional. USDScene authors a session-layer UsdLuxDistantLight when
-        // the scene has none, so this search almost always succeeds.
-        const RenderLight* shadowLight = nullptr;
-        const RenderLight* fallbackDirectional = nullptr;
-        for (const auto& l : lights) {
-            if (l.type != LightType::Directional) {
-                continue;
-            }
-            if (fallbackDirectional == nullptr) {
-                fallbackDirectional = &l;
-            }
-            if (l.shadowEnable && shadowLight == nullptr) {
-                shadowLight = &l;
-            }
-        }
-        const RenderLight* picked = shadowLight != nullptr ? shadowLight : fallbackDirectional;
-
-        // Resolve into the small value struct LightingPass consumes. If no directional light
-        // exists at all (pathological — USDScene would usually author one) just aim the sun
-        // straight up the scene's up axis with unit radiance.
+        // The frame's lights, resolved on the main thread, into the small value struct LightingPass consumes.
         LightingInputs lighting;
         lighting.eye = glm::vec3(glm::inverse(snapshot.viewMatrix)[3]);
         lighting.exposure = snapshot.exposure;
@@ -1085,10 +1074,10 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         lighting.specular = snapshot.specular;
         lighting.normalMaps = snapshot.normalMaps;
         lighting.up = snapshot.worldUp;
-        lighting.ambient = snapshot.ambient;
+        lighting.shadows = snapshot.lights.shadowIndex.has_value() && snapshot.cascadeCount > 0;
         lighting.cascadeCamera = snapshot.cascadeCamera;
-        // The source sky has one level. Its reflection form has seven levels.
-        if (snapshot.sky && environment) {
+        // The source sky has one level. Its reflection form has seven levels. In preview the scene's dome stays held and lights nothing.
+        if (snapshot.lights.useEnvironment && environment) {
             const auto& textures = gpuScene.textures();
             if (auto found = textures.find(environment->texture.index); found != textures.end() && found->second.ready) {
                 lighting.sky = LightingInputs::Sky{
@@ -1106,33 +1095,35 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
             }
         }
         debugSky = lighting.sky.has_value();
-        if (picked != nullptr) {
-            auto raw = glm::vec3(picked->worldTransform[2]);
-            lighting.direction = glm::dot(raw, raw) > 1e-6f ? glm::normalize(raw) : snapshot.worldUp;
-            lighting.radiance = picked->color * (picked->intensity * std::exp2(picked->exposure));
-            lighting.shadowColor = picked->shadowColor;
-            lighting.angularRadiusSin = std::sin(glm::radians(std::clamp(picked->angle, 0.0f, 180.0f) * 0.5f));
-        } else {
-            lighting.direction = snapshot.worldUp;
+        if (const auto* sun = snapshot.lights.sun()) {
+            // The fill's settings are fractions of the preview sun's strength.
+            if (snapshot.lights.useHemisphere) {
+                auto strength = lightStrength(*sun);
+                lighting.ambient = {.sky = snapshot.ambient.sky * strength, .ground = snapshot.ambient.ground * strength};
+            }
         }
-        debugHasSun = picked != nullptr;
-        debugSun = lighting;
+        auto directLightsHandle = directLights.import(frameGraph, currentFrame, snapshot.lights.direct, frame);
+        lighting.lightCount = directLights.count();
+        debugLights = snapshot.lights;
+        if (lighting.shadows && *snapshot.lights.shadowIndex >= lighting.lightCount) {
+            // The buffer couldn't grow to hold the owner: the shader has no light to shadow, so nothing draws into the atlas.
+            lighting.shadows = false;
+            debugLights.shadowIndex.reset();
+        }
+        if (const auto* owner = snapshot.lights.shadowOwner(); owner != nullptr && lighting.shadows) {
+            lighting.shadowLight = (int32_t) *snapshot.lights.shadowIndex;
+            lighting.shadowColor = owner->shadowColor;
+        }
+        debugLighting = lighting;
 
-        // Cascades come fitted and culled from the main thread. A snapshot without them (no
-        // cull ran yet) gets a single cascade fitted here from the scene bounds.
-        std::array<ShadowCascade, maxShadowCascades> fallbackCascades;
-        std::span<const ShadowCascade> cascades(snapshot.cascades.data(), snapshot.cascadeCount);
-        if (snapshot.cascadeCount == 0) {
-            ShadowCascadeSettings single = snapshot.shadowSettings;
-            single.count = 1;
-            auto count = fitShadowCascades(single, snapshot.viewMatrix, snapshot.projMatrix, projectionNear, lighting.direction, snapshot.worldUp, snapshot.sceneBounds, fallbackCascades);
-            cascades = std::span<const ShadowCascade>(fallbackCascades.data(), count);
-        }
+        // Cascades come fitted and culled from the main thread; none without a light that casts shadows.
+        std::span<const ShadowCascade> cascades(snapshot.cascades.data(), lighting.shadows ? snapshot.cascadeCount : 0);
+        debugCascades = (uint32_t) cascades.size();
         auto atlasExtent = shadowAtlasExtent(snapshot.shadowSettings);
         if (cascades.size() <= 1) {
             atlasExtent = {std::max(64u, snapshot.shadowSettings.tileSize), std::max(64u, snapshot.shadowSettings.tileSize)};
         }
-        debugShadowExtent = atlasExtent;
+        debugShadowExtent = lighting.shadows ? atlasExtent : RhiExtent2D{};
 
         auto invViewProj = glm::inverse(snapshot.projMatrix * snapshot.viewMatrix);
 
@@ -1163,7 +1154,8 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
             applySamplerSettings(snapshot.sampler);
         }
         auto* geometrySet = imageIdx < geometryDescriptorSets.size() ? geometryDescriptorSets[imageIdx] : nullptr;
-        const auto& shadowData = shadowPass.addPass(frameGraph, atlasExtent, depthFormat, cascades, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, hzbHandle);
+        const auto& shadowData = lighting.shadows ? shadowPass.addPass(frameGraph, atlasExtent, depthFormat, cascades, gpuInstances, instanceHandle, drawLists, drawHandles, gpuScene, geometrySet, hzbHandle)
+                                                  : shadowPass.addEmptyPass(frameGraph, depthFormat);
 
         debugCulledInstances = drawLists.cameraCulled();
         // Occlusion's depth: the rendered camera's, or the culling camera's own while that isn't the rendered one.
@@ -1223,6 +1215,7 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
             geomData,
             depthHandle,
             shadowData.shadowMap,
+            directLightsHandle,
             ext,
             imageIdx,
             textureSampler,
@@ -1401,9 +1394,9 @@ auto Renderer::state() const -> RendererState {
         .gpuScene = &gpuScene,
         .instances = &gpuInstances,
         .culledInstances = debugCulledInstances,
-        .lightCount = (uint32_t) lights.size(),
-        .hasSun = debugHasSun,
-        .sun = debugSun,
+        .lights = debugLights,
+        .lighting = debugLighting,
+        .cascades = debugCascades,
         .skyDrawn = debugSky,
         .environment = environment ? &*environment : nullptr,
         .shadowAtlasExtent = debugShadowExtent,
@@ -1434,6 +1427,7 @@ auto Renderer::destroy() -> void {
     gpuScene.destroy();
     drawLists.destroy();
     lodGroups.destroy();
+    directLights.destroy();
 
     pipelineRegistry.destroy();
     instanceCullPass.destroy(device);

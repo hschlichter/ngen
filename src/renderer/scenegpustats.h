@@ -1,6 +1,9 @@
 #pragma once
 
+#include "framelights.h"
+
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -73,6 +76,16 @@ struct RenderGrowthStats {
     double lastWaitMs = 0.0;
 };
 
+// The lighting of the frame rendered last: what resolveLights gave it, and whether the dome was there to draw.
+struct RenderLightingStats {
+    LightingMode mode = LightingMode::Scene;
+    uint64_t lightsRevision = 0; // of the light list its indices are in; they name nothing in another
+    uint32_t direct = 0;
+    std::optional<uint32_t> shadowIndex;
+    uint32_t cascades = 0;
+    bool hemisphere = false;
+};
+
 // The GPU scene's flow, published by the render thread after every frame, whatever window is open: the scene changes it took from the main
 // thread, the upload queue, and the geometry pool.
 struct SceneGpuStats {
@@ -88,6 +101,7 @@ struct SceneGpuStats {
     RenderDebugGeometryPool geometryPool;
     bool skyReflections = false;
     bool skyDrawn = false; // the frame drew the scene's dome light as its sky (its image on the GPU, render.sky.on)
+    RenderLightingStats lighting;
     RenderFrameCommands frameCommands;
     std::vector<RenderHeapUse> heaps;
     std::vector<RenderGrowthStats> growth;

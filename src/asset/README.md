@@ -175,7 +175,7 @@ editing one file of a scene repacks that file only.
 - **The layer pack**, the file's own asset: the opinions the file authors, read as written (Sdf, no composition). Its up axis, meters per unit,
   default prim and sublayers, and per prim spec: path, specifier, type, API schemas, `active`, `instanceable`, kind; the attributes the engine reads
   (`isEngineAttribute`, `pack/usd/engineattributes.h`, which ngen-editor shares): `xformOp:*`, `xformOpOrder`, `visibility`, `purpose`, `extent`,
-  `extentsHint`, `lod:*`, `streaming:*`, `thresholds`, `blendThresholds`, `projectionMethod`, `center`, `inputs:*`, and a PointInstancer's
+  `extentsHint`, `lod:*`, `streaming:*`, `thresholds`, `blendThresholds`, `projectionMethod`, `center`, `inputs:*`, `treatAsPoint`, and a PointInstancer's
   `positions`, `orientations`/`orientationsf`, `scales`, `protoIndices`, `ids`, `invisibleIds`; the relationships (`material:binding*`,
   `lod:heuristics`, `boundingVolume`, `prototypes`); references and payloads; the `points` count; and the meshes and materials it defines. Variant
   selections are kept, and a spec inside a variant is a prim spec at its variant path (`/asset{shape=a}Geom`). Asset paths become asset ids.

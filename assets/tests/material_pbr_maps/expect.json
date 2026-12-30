@@ -4,7 +4,7 @@
         {"call": "cvar.set", "params": {"values": {"render.tonemap": "none", "render.exposure": 0}}},
         {
             "call": "cvar.set",
-            "params": {"values": {"render.specular": true, "render.normalmaps": true, "render.ambient.sky": [0, 0, 0], "render.ambient.ground": [0, 0, 0]}}
+            "params": {"values": {"render.specular": true, "render.normalmaps": true}}
         },
         {"call": "view.waitReady"},
         {
@@ -87,7 +87,7 @@
                 "texels[0].value": {"approx": {"value": [0.26,0.26,0.26,1], "tolerance": 0.009}}
             }
         },
-        {"call": "cvar.set", "params": {"values": {"render.ambient.sky": [1, 1, 1], "render.ambient.ground": [1, 1, 1]}}},
+        {"call": "view.variant.set", "params": {"path": "/World/Sky", "set": "sky", "variant": "white"}},
         {
             "call": "capture.request",
             "params": {
@@ -97,7 +97,7 @@
             },
             "expect": {
                 "error": {"eq": ""},
-                "texels[0].value": {"approx": {"value": [0.284,0.284,0.284,1], "tolerance": 0.009}}
+                "texels[0].value": {"approx": {"value": [0.419,0.419,0.419,1], "tolerance": 0.009}}
             }
         },
         {"call": "cvar.set", "params": {"name": "render.normalmaps", "value": false}},
@@ -114,7 +114,7 @@
             }
         },
         {"record": "render", "expect": {"normalMaps": {"eq": false}}},
-        {"call": "cvar.reset", "params": {"name": "render.ambient"}},
+        {"call": "view.variant.reset"},
         {"call": "cvar.reset", "params": {"name": "render.normalmaps"}},
         {"call": "cvar.reset", "params": {"name": "render.tonemap"}},
         {"call": "cvar.reset", "params": {"name": "render.exposure"}},

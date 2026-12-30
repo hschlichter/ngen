@@ -1,0 +1,35 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "environment",
+            "expect": {"dome": {"eq": "/World/A/Sky/Dome"}, "drawn": {"eq": true}, "domesIgnored": {"eq": 1}}
+        },
+        {
+            "record": "lights",
+            "expect": {
+                "environment.state": {"eq": "drawn"},
+                "lights[path=/World/A/Sky/Dome][0].inFrame": {"eq": true},
+                "lights[path=/World/B/Sky/Dome][0].inFrame": {"eq": false},
+                "lights[path=/World/B/Sky/Dome][0].state": {"eq": "excluded"}
+            }
+        },
+        {"call": "view.payload.unload", "params": {"path": "/World/A"}},
+        {"call": "view.payload.unload", "params": {"path": "/World/B"}},
+        {"record": "lights", "expect": {"environment.state": {"eq": "none"}, "lights": {"count": {"eq": 0}}}},
+        {"call": "view.payload.load", "params": {"path": "/World/B"}},
+        {
+            "record": "environment",
+            "expect": {"dome": {"eq": "/World/B/Sky/Dome"}, "drawn": {"eq": true}, "domesIgnored": {"eq": 0}}
+        },
+        {"call": "view.payload.load", "params": {"path": "/World/A"}},
+        {
+            "record": "environment",
+            "expect": {"dome": {"eq": "/World/A/Sky/Dome"}, "drawn": {"eq": true}, "domesIgnored": {"eq": 1}}
+        },
+        {"screenshot": "a_after_b"},
+        {"call": "view.payload.reset", "params": {"path": "/World/A"}},
+        {"call": "view.payload.reset", "params": {"path": "/World/B"}}
+    ],
+    "log": {"allow": [{"type": "DomeLightIgnored"}]}
+}

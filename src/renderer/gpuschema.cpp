@@ -1,5 +1,6 @@
 #include "gpuschema.h"
 
+#include "directlights.h"
 #include "drawlists.h"
 #include "gpuscene.h"
 #include "renderertypes.h"
@@ -75,6 +76,18 @@ auto makeMaterialSchema() -> GpuSchema {
             {"hasNormal", offsetof(GpuMaterial, hasNormal), GpuFieldType::U32},
             {"normalScale", offsetof(GpuMaterial, normalScale), GpuFieldType::Vec4},
             {"normalBias", offsetof(GpuMaterial, normalBias), GpuFieldType::Vec4},
+        },
+    };
+}
+
+auto makeDirectLightSchema() -> GpuSchema {
+    using L = GpuDirectLight;
+    return {
+        .name = "GpuDirectLight",
+        .stride = sizeof(L),
+        .fields = {
+            {"directionOrPosition", offsetof(L, directionOrPosition), GpuFieldType::Vec4},
+            {"strengthAndSize", offsetof(L, strengthAndSize), GpuFieldType::Vec4},
         },
     };
 }
@@ -234,6 +247,7 @@ auto schemaForResource(std::string_view resource) -> const GpuSchema& {
     static const GpuSchema instance = makeInstanceSchema();
     static const GpuSchema mesh = makeMeshSchema();
     static const GpuSchema material = makeMaterialSchema();
+    static const GpuSchema directLight = makeDirectLightSchema();
     static const GpuSchema command = makeCommandSchema();
     static const GpuSchema meshlet = makeMeshletSchema();
     static const GpuSchema drawListWork = makeDrawListWorkSchema();
@@ -251,6 +265,9 @@ auto schemaForResource(std::string_view resource) -> const GpuSchema& {
     static const GpuSchema u32 = makeU32Schema();
     if (resource == "instances" || resource == "instanceStaging") {
         return instance;
+    }
+    if (resource == "directLights") {
+        return directLight;
     }
     if (resource == "gpuscene.meshtable") {
         return mesh;

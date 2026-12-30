@@ -97,7 +97,11 @@ struct RenderDebugSnapshot {
     std::vector<RenderDebugMesh> meshes;
     std::vector<RenderDebugTexture> textures;
     RenderDebugTextureInspect inspect;
-    uint32_t lightCount = 0;
+    uint32_t lightCount = 0; // direct lights the frame was lit by
+    std::string lightingMode;
+    int32_t shadowLight = -1; // the light the cascades are fitted to; -1 for none
+    uint32_t cascadeCount = 0;
+    // The shadow owner, else the first distant light: all zero without one.
     bool hasSun = false;
     glm::vec3 sunDirection = glm::vec3(0.0f);
     float exposure = 0.0f;

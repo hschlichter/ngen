@@ -1,0 +1,54 @@
+#usda 1.0
+(
+    doc = """An API schema added in one layer and taken off in a stronger one. weak.usda has four points with ShapingAPI, which makes a light a spot,
+    and spots aren't drawn. This layer deletes the API from Removed and gives Explicit an empty list, so both are points again; middle.usda
+    deletes it from Restored and this layer adds it back. A correct run, from /Cameras/Front: two pools of light on the floor, under Removed (second
+    from the left) and Explicit (right). The lights record has direct 2; Kept and Restored are unsupported, each logged once (LightUnsupported)."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+    subLayers = [
+        @./middle.usda@,
+        @./weak.usda@
+    ]
+)
+
+over "World"
+{
+    def Cube "Ground"
+    {
+        double size = 1
+        color3f[] primvars:displayColor = [(0.5, 0.5, 0.5)]
+        double3 xformOp:translate = (0, -0.05, 0)
+        float3 xformOp:scale = (10, 0.1, 4)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    over "Removed" (
+        delete apiSchemas = ["ShapingAPI"]
+    )
+    {
+    }
+
+    over "Restored" (
+        prepend apiSchemas = ["ShapingAPI"]
+    )
+    {
+    }
+
+    over "Explicit" (
+        apiSchemas = []
+    )
+    {
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 4, 8)
+        float3 xformOp:rotateXYZ = (-25, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

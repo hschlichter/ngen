@@ -7,6 +7,7 @@
 #include "deletionqueue.h"
 #include "depthprepass.h"
 #include "depthpyramid.h"
+#include "directlights.h"
 #include "framegraph.h"
 #include "framegraphdebug.h"
 #include "geometrypass.h"
@@ -60,9 +61,9 @@ struct RendererState {
     const GpuScene* gpuScene = nullptr;
     const ChunkedList<GpuInstance>* instances = nullptr; // by instance slot
     uint32_t culledInstances = 0;                        // by the camera, from the latest readback the last frame used
-    uint32_t lightCount = 0;
-    bool hasSun = false; // the lighting's pick in the last frame
-    LightingInputs sun;
+    FrameLights lights;                                  // the last frame's lighting: the lights, and what the lighting pass got of them
+    LightingInputs lighting;
+    uint32_t cascades = 0;                          // shadow cascades drawn; none without a light that casts shadows
     bool skyDrawn = false;                          // the last frame drew the scene's dome light as its sky
     const RenderEnvironment* environment = nullptr; // the scene's dome light; null without one
     RhiExtent2D shadowAtlasExtent = {};
@@ -170,7 +171,6 @@ private:
     // The GPU tables' growths, each frame (BufferGrowth).
     auto growTables() -> void;
     auto rebuildGeometryDescriptorSets() -> void;
-    std::vector<RenderLight> lights;
     std::optional<RenderEnvironment> environment; // the scene's dome light (RenderWorld::environment)
     bool debugSky = false;                        // the last frame drew the sky
     RhiDescriptorPool* geometryDescriptorPool = nullptr;
@@ -196,6 +196,7 @@ private:
     DepthPrepass depthPrepass;
     GeometryPass geometryPass;
     DebugViewPass debugViewPass;
+    DirectLights directLights; // the frame's direct lights, read by the lighting pass
     LightingPass lightingPass;
     AAPass aaPass;
     DebugRenderer debugRenderer;
@@ -250,8 +251,9 @@ private:
     auto renderFrame(RenderSnapshot& snapshot) -> void;
     std::vector<std::vector<FgDrawRecord>> slotDrawLogs; // per frame context, joined with GPU zones after the fence
     std::vector<FgDrawRecord> lastDrawLog;
-    // Last frame's lighting pick, kept for the debug snapshot.
-    bool debugHasSun = false;
-    LightingInputs debugSun;
+    // Last frame's lighting, kept for the debug snapshot.
+    FrameLights debugLights;
+    LightingInputs debugLighting;
+    uint32_t debugCascades = 0;
     RhiExtent2D debugShadowExtent = {};
 };

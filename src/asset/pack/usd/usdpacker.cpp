@@ -297,9 +297,14 @@ auto packSpec(const SdfPrimSpecHandle& spec, const std::string& fileId, LayerPac
     if (spec->HasInfo(TfToken("apiSchemas"))) {
         auto schemas = spec->GetInfo(TfToken("apiSchemas"));
         if (schemas.IsHolding<SdfTokenListOp>()) {
-            for (const auto& token : schemas.UncheckedGet<SdfTokenListOp>().GetAppliedItems()) {
+            const auto& edit = schemas.UncheckedGet<SdfTokenListOp>();
+            for (const auto& token : edit.GetAppliedItems()) {
                 prim.apiSchemas.push_back(token.GetString());
             }
+            for (const auto& token : edit.GetDeletedItems()) {
+                prim.deletedApiSchemas.push_back(token.GetString());
+            }
+            prim.explicitApiSchemas = edit.IsExplicit();
         }
     }
     if (spec->HasActive()) {

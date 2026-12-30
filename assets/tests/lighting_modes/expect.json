@@ -1,0 +1,299 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {"call": "cvar.set", "params": {"values": {"render.tonemap": "none", "render.exposure": 0}}},
+        {"call": "view.waitReady"},
+        {
+            "record": "lights",
+            "expect": {
+                "mode": {"eq": "scene"},
+                "direct": {"eq": 0},
+                "environment.state": {"eq": "none"},
+                "shadowOwner": {"eq": ""},
+                "rendered.current": {"eq": true},
+                "rendered.direct": {"eq": 0},
+                "rendered.shadowIndex": {"eq": null},
+                "rendered.cascades": {"eq": 0},
+                "rendered.previewFill": {"eq": false},
+                "lights": {"count": {"eq": 0}}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "scene.lightingMode": {"eq": "scene"},
+                "scene.lights": {"eq": 0},
+                "scene.hasSun": {"eq": false},
+                "scene.sunDirection": {"eq": [0, 0, 0]},
+                "scene.sunRadiance": {"eq": [0, 0, 0]},
+                "scene.shadowLight": {"eq": -1},
+                "scene.skyDrawn": {"eq": false},
+                "scene.shadowMap": {"eq": [0, 0]},
+                "passes[name=ShadowPass]": {"count": {"eq": 0}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.004}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1715, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.004}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "albedo"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [1, 1, 1, 1], "tolerance": 0.004}}}
+        },
+        {"call": "cvar.reset", "params": {"name": "render.view.mode"}},
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "shadowfactor"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [1, 1, 1, 1], "tolerance": 0.004}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.view.mode": "shadowuv"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.004}}}
+        },
+        {"call": "cvar.reset", "params": {"name": "render.view.mode"}},
+        {"call": "cvar.set", "params": {"values": {"render.lightingMode": "preview"}}},
+        {
+            "record": "lights",
+            "expect": {
+                "mode": {"eq": "preview"},
+                "direct": {"eq": 0},
+                "rendered.current": {"eq": true},
+                "rendered.direct": {"eq": 1},
+                "rendered.shadowIndex": {"eq": 0},
+                "rendered.cascades": {"eq": 3},
+                "rendered.previewFill": {"eq": true},
+                "shadowOwner": {"eq": ""},
+                "lights": {"count": {"eq": 1}},
+                "lights[0].source": {"eq": "preview"},
+                "lights[0].path": {"absent": true},
+                "lights[0].state": {"eq": "active"},
+                "lights[0].direction": {"approx": {"value": [0.4082, 0.8165, 0.4082], "tolerance": 0.001}}
+            }
+        },
+        {"record": "scene", "expect": {"lights": {"eq": 0}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4549, 0.4431, 0.4314, 1], "tolerance": 0.006}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1715, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.006}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 200, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.3804, 0.3804, 0.4235, 1], "tolerance": 0.006}}}
+        },
+        {"screenshot": "preview"},
+        {"call": "cvar.set", "params": {"values": {"render.lightingMode": "scene"}}},
+        {"call": "view.waitReady"},
+        {
+            "record": "lights",
+            "expect": {
+                "mode": {"eq": "scene"},
+                "direct": {"eq": 0},
+                "environment.state": {"eq": "none"},
+                "shadowOwner": {"eq": ""},
+                "rendered.current": {"eq": true},
+                "rendered.direct": {"eq": 0},
+                "rendered.shadowIndex": {"eq": null},
+                "rendered.cascades": {"eq": 0},
+                "rendered.previewFill": {"eq": false},
+                "lights": {"count": {"eq": 0}}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "scene.lightingMode": {"eq": "scene"},
+                "scene.lights": {"eq": 0},
+                "scene.hasSun": {"eq": false},
+                "scene.sunDirection": {"eq": [0, 0, 0]},
+                "scene.sunRadiance": {"eq": [0, 0, 0]},
+                "scene.shadowLight": {"eq": -1},
+                "scene.skyDrawn": {"eq": false},
+                "scene.shadowMap": {"eq": [0, 0]},
+                "passes[name=ShadowPass]": {"count": {"eq": 0}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.004}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1715, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.004}}}
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/Lights", "set": "lights", "variant": "sun"}},
+        {
+            "record": "lights",
+            "expect": {
+                "direct": {"eq": 1},
+                "shadowOwner": {"eq": "/World/Lights/Sun"},
+                "rendered.current": {"eq": true},
+                "lights[0].path": {"eq": "/World/Lights/Sun"},
+                "lights[0].state": {"eq": "active"},
+                "lights[0].index": {"eq": 0},
+                "lights[0].shadowOwner": {"eq": true},
+                "lights[0].strength": {"approx": {"value": [1, 0.25, 0.125], "tolerance": 0.0001}},
+                "lights[0].direction": {"approx": {"value": [0, 0, 1], "tolerance": 0.0001}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.5915, 0.3079, 0.2168, 1], "tolerance": 0.012}}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.lightingMode": "preview"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4549, 0.4431, 0.4314, 1], "tolerance": 0.006}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1715, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.006}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 200, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.3804, 0.3804, 0.4235, 1], "tolerance": 0.006}}}
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/Lights", "set": "lights", "variant": "bright"}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4549, 0.4431, 0.4314, 1], "tolerance": 0.006}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1715, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.006}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 200, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.3804, 0.3804, 0.4235, 1], "tolerance": 0.006}}}
+        },
+        {
+            "record": "lights",
+            "expect": {
+                "shadowOwner": {"eq": ""},
+                "lights[path=/World/Lights/Sun].state": {"eq": ["inactive"]},
+                "lights[path=/World/Lights/Sun].index": {"eq": [null]},
+                "lights[path=/World/Lights/Sun].exposure": {"eq": [1]}
+            }
+        },
+        {"call": "cvar.set", "params": {"values": {"render.lightingMode": "scene"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.808, 0.4294, 0.3079, 1], "tolerance": 0.012}}}
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/Lights", "set": "lights", "variant": "all"}},
+        {"record": "lights", "expect": {"environment.state": {"eq": "drawn"}, "environment.path": {"eq": "/World/Lights/Dome"}}},
+        {"screenshot": "all"},
+        {"call": "cvar.set", "params": {"values": {"render.lightingMode": "preview"}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.4549, 0.4431, 0.4314, 1], "tolerance": 0.006}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1715, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.006}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1280, "y": 200, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.3804, 0.3804, 0.4235, 1], "tolerance": 0.006}}}
+        },
+        {"record": "environment", "expect": {"dome": {"eq": "/World/Lights/Dome"}, "imageHeld": {"eq": true}, "drawn": {"eq": false}}},
+        {"record": "lights", "expect": {"environment.state": {"eq": "inactive"}, "lights[path=/World/Lights/Dome].state": {"eq": ["inactive"]}}},
+        {
+            "record": "render",
+            "expect": {"scene.lightingMode": {"eq": "preview"}, "scene.hasSky": {"eq": true}, "scene.skyDrawn": {"eq": false}, "skyReflections": {"eq": false}}
+        },
+        {"call": "cvar.set", "params": {"values": {"render.lightingMode": "scene"}}},
+        {"call": "view.variant.set", "params": {"path": "/World/Lights", "set": "lights", "variant": "dome"}},
+        {
+            "record": "lights",
+            "expect": {"direct": {"eq": 0}, "environment.state": {"eq": "drawn"}, "rendered.direct": {"eq": 0}, "rendered.shadowIndex": {"eq": null}}
+        },
+        {"record": "render", "expect": {"scene.hasSun": {"eq": false}, "scene.skyDrawn": {"eq": true}}},
+        {"call": "cvar.set", "params": {"values": {"render.sky.on": false}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.004}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1715, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.004}}}
+        },
+        {"record": "lights", "expect": {"environment.state": {"eq": "off"}, "lights[0].state": {"eq": "inactive"}}},
+        {"call": "cvar.reset", "params": {"name": "render.sky.on"}},
+        {"call": "view.variant.reset"},
+        {"call": "cvar.reset", "params": {"name": "render.lightingMode"}},
+        {"call": "view.waitReady"},
+        {
+            "record": "lights",
+            "expect": {
+                "mode": {"eq": "scene"},
+                "direct": {"eq": 0},
+                "environment.state": {"eq": "none"},
+                "shadowOwner": {"eq": ""},
+                "rendered.current": {"eq": true},
+                "rendered.direct": {"eq": 0},
+                "rendered.shadowIndex": {"eq": null},
+                "rendered.cascades": {"eq": 0},
+                "rendered.previewFill": {"eq": false},
+                "lights": {"count": {"eq": 0}}
+            }
+        },
+        {
+            "record": "render",
+            "expect": {
+                "scene.lightingMode": {"eq": "scene"},
+                "scene.lights": {"eq": 0},
+                "scene.hasSun": {"eq": false},
+                "scene.sunDirection": {"eq": [0, 0, 0]},
+                "scene.sunRadiance": {"eq": [0, 0, 0]},
+                "scene.shadowLight": {"eq": -1},
+                "scene.skyDrawn": {"eq": false},
+                "scene.shadowMap": {"eq": [0, 0]},
+                "passes[name=ShadowPass]": {"count": {"eq": 0}}
+            }
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 845, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.004}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "sceneColor", "region": {"x": 1715, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0, 0, 0, 1], "tolerance": 0.004}}}
+        },
+        {"call": "cvar.reset", "params": {"name": "render.tonemap"}},
+        {"call": "cvar.reset", "params": {"name": "render.exposure"}}
+    ]
+}

@@ -1,5 +1,6 @@
 #include "lightingpass.h"
 
+#include "framelights.h"
 #include "geometrypass.h"
 #include "projection.h"
 #include "rendercvars.h"
@@ -20,7 +21,7 @@ auto LightingPass::init(RhiDevice* dev, PipelineRegistry& pipelines, uint32_t im
     registry = &pipelines;
     sceneColorFormat = colorFormat;
 
-    std::array<RhiDescriptorBinding, 10> bindings = {{
+    std::array<RhiDescriptorBinding, 11> bindings = {{
         {.binding = 0, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
         {.binding = 1, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
         {.binding = 2, .type = UniformBuffer, .stage = RhiShaderStage::Fragment},
@@ -31,6 +32,7 @@ auto LightingPass::init(RhiDevice* dev, PipelineRegistry& pipelines, uint32_t im
         {.binding = 7, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment}, // the depth pyramid (Hzb view), else the depth
         {.binding = 8, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
         {.binding = 9, .type = CombinedImageSampler, .stage = RhiShaderStage::Fragment},
+        {.binding = 10, .type = StorageBuffer, .stage = RhiShaderStage::Fragment}, // the direct lights
     }};
     skySampler = device->createSampler({
         .mipmapMode = RhiMipmapMode::Linear,
@@ -95,6 +97,7 @@ auto LightingPass::addPass(
     const GeometryPassData& geomData,
     FgTextureHandle depthHandle,
     FgTextureHandle shadowHandle,
+    FgBufferHandle directLightsHandle,
     RhiExtent2D extent,
     uint32_t imageIndex,
     RhiSampler* sampler,
@@ -135,6 +138,7 @@ auto LightingPass::addPass(
             data.material = builder.read(geomData.material, FgAccessFlags::ShaderRead);
             data.depth = builder.read(depthHandle, FgAccessFlags::ShaderRead);
             data.shadowMap = builder.read(shadowHandle, FgAccessFlags::ShaderRead);
+            data.directLights = builder.read(directLightsHandle, FgAccessFlags::ShaderRead);
             // The pyramid is read only while its view is on, so every other frame's graph is unchanged; binding 7 then holds the depth.
             if (viewMode == ViewMode::Hzb && hzbHandle.valid()) {
                 data.hzb = builder.read(hzbHandle, FgAccessFlags::ShaderRead);
@@ -150,8 +154,7 @@ auto LightingPass::addPass(
             LightingUBO lightUbo = {
                 .display = glm::vec4(std::exp2(lightInputs.exposure), lightInputs.toneMap == ToneMap::Neutral ? 1.0f : 0.0f, encode ? 1.0f : 0.0f, 0.0f),
                 .renderEye = glm::vec4(lightInputs.eye, 1.0f),
-                .lightDirection = glm::vec4(lightInputs.direction, lightInputs.angularRadiusSin),
-                .lightColor = glm::vec4(lightInputs.radiance, 0.0f),
+                .directLights = glm::ivec4((int32_t) lightInputs.lightCount, lightInputs.shadowLight, 0, 0),
                 .depthParams = glm::vec4(projectionNear, previewFar, 0.0f, 0.0f),
                 .shadowTint = glm::vec4(lightInputs.shadowColor, 0.0f),
                 .invViewProj = invViewProj,
@@ -181,7 +184,7 @@ auto LightingPass::addPass(
             }
             memcpy(uniformBuffersMapped[imageIndex], &lightUbo, sizeof(lightUbo));
 
-            std::array<RhiDescriptorWrite, 10> writes = {{
+            std::array<RhiDescriptorWrite, 11> writes = {{
                 {
                     .binding = 0,
                     .type = RhiDescriptorType::CombinedImageSampler,
@@ -241,6 +244,11 @@ auto LightingPass::addPass(
                     .type = RhiDescriptorType::CombinedImageSampler,
                     .texture = lightInputs.sky && lightInputs.sky->reflections ? lightInputs.sky->reflections : noSky,
                     .sampler = skySampler,
+                },
+                {
+                    .binding = 10,
+                    .type = RhiDescriptorType::StorageBuffer,
+                    .buffer = ctx.buffer(data.directLights),
                 },
             }};
             device->updateDescriptorSet(descriptorSets[imageIndex], writes);
@@ -311,8 +319,8 @@ cvar::Enum viewMode{"render.view.mode",
 cvar::Int hzbLevel{"render.view.hzblevel", 0, "The level of the depth pyramid the hzb view mode shows: 0 the finest; past the last, the last.", {.min = 0, .max = 15}};
 cvar::Bool bufferOverlay{"render.overlay.buffer", false, "A strip of the G-buffer targets (albedo, normals, depth, lit) along the bottom of the view."};
 cvar::Bool shadowOverlay{"render.overlay.shadow", false, "A strip of the shadow cascades' maps along the bottom of the view."};
-cvar::Vec3 ambientSky{"render.ambient.sky", toArray(AmbientSettings{}.sky), "The hemisphere ambient on faces turned up, as a fraction of the sun's radiance."};
-cvar::Vec3 ambientGround{"render.ambient.ground", toArray(AmbientSettings{}.ground), "The hemisphere ambient on faces turned down, as a fraction of the sun's radiance."};
+cvar::Vec3 ambientSky{"render.ambient.sky", toArray(AmbientSettings{}.sky), "The preview lighting's fill on faces turned up, as a fraction of the preview sun. Lights nothing in scene mode."};
+cvar::Vec3 ambientGround{"render.ambient.ground", toArray(AmbientSettings{}.ground), "The preview lighting's fill on faces turned down, as a fraction of the preview sun. Lights nothing in scene mode."};
 cvar::Bool normalMaps{"render.normalmaps", true, "Use tangent space normal maps with GGX lighting."};
 cvar::Float exposure{"render.exposure", 0.0, "Manual exposure in stops. One stop doubles the light before tone mapping.", {.min = -16.0, .max = 16.0}};
 cvar::Enum toneMap{"render.tonemap",
@@ -320,8 +328,13 @@ cvar::Enum toneMap{"render.tonemap",
                    std::vector<std::string>(toneMapLabels.begin(), toneMapLabels.end()),
                    0,
                    "Select the tone mapping operator for the lit view and sky."};
-cvar::Bool specular{"render.specular", true, "Use GGX and normalized diffuse for sunlight. Off keeps the original Lambert scale."};
-cvar::Bool skyOn{"render.sky.on", true, "The scene's dome light drawn as the sky and lighting the scene in place of the configured ambient; off, the clear colour and render.ambient.*."};
+cvar::Bool specular{"render.specular", true, "Use GGX and normalized diffuse for direct lights. Off keeps the original Lambert scale."};
+cvar::Bool skyOn{"render.sky.on", true, "The scene's dome light drawn as the sky and lighting the scene; off, the clear colour and no light from it. Preview lighting never uses it."};
+cvar::Enum lightingMode{"render.lightingMode",
+                        std::vector<std::string>(lightingModeNames.begin(), lightingModeNames.end()),
+                        std::vector<std::string>(lightingModeLabels.begin(), lightingModeLabels.end()),
+                        0,
+                        "What lights the view: the scene's own lights, or a fixed preview sun and fill (render.ambient.*) in place of all of them. The scene doesn't change."};
 
 auto ambient() -> AmbientSettings {
     return {.sky = toVec3(ambientSky.get()), .ground = toVec3(ambientGround.get())};

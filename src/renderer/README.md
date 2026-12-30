@@ -134,7 +134,7 @@ image, because present consumes it per image.
    again each frame: the first failure of a run is logged (`SwapchainRecreateFailed`), the run is counted (`RendererState::swapchainRecreateFailures`,
    the Render Debug window and the `render` record's `swapchain.recreateFailures`), and its end is logged (`SwapchainRecovered`). The frame graph doesn't know which
    swapchain it draws to: a hosted view's offscreen image is the standalone view's.
-3. Write the slot's view UBO. Pick the shadow light and the cascades (from the snapshot, or one fitted here if the snapshot has none).
+3. Write the slot's view UBO. Take the lights and the cascades fitted to their shadow owner from the snapshot.
 4. Build the frame graph: import backbuffer and depth, add the instance upload, the culling passes, the draw passes, the readback, lighting, AA,
    overlays, UI and present.
 5. Compile, then execute into the slot's command buffer. Screenshot and texture-dump copies are recorded after the graph.
@@ -166,7 +166,7 @@ image, because present consumes it per image.
 ## Scene data on the GPU
 
 `GpuScene` owns the scene's GPU tables, and changes them piece by piece. The view hands the renderer `SceneChanges` (`renderworld.h`): meshes,
-textures and materials added and removed, instance slots changed, the lights. `Renderer::applySceneChanges` applies them in a fixed order:
+textures and materials added and removed, instance slots changed. The lights come with each frame's snapshot instead ("Lights"). `Renderer::applySceneChanges` applies them in a fixed order:
 - **Removals first**, so what is added reuses their pool ranges, table entries and texture slots. A whole-scene repack then doesn't grow the pool.
   Two lists joined before the renderer took the first (`SceneChanges::append`) are one list: a mesh, texture or material the later one removes
   leaves the earlier one's additions, as applying it removes first and would then add it and keep it for good.
@@ -540,36 +540,36 @@ so early depth testing holds for everything else. The debug views discard in `de
 | `LodSelectPass` | `LodSelect` and `LodSelectSum`, the LOD-group pick above; left out when there are no groups. `LodGroups` adds `LodGroupUpload` when groups changed and `LodReadback`. |
 | `InstanceCullPass` | `InstanceCull`, `InstanceCullScan`, `InstanceCullLayout`, `InstanceCullScatter` ("Culling and draw lists"): every view's draw lists, draw records and meshlet work items; the cull pass also drops the slots of LOD-group levels not drawn and marks levels not resident. With occlusion, the second phase after the pyramid: `InstanceCullOcclusion`, `InstanceCullLateScan`, `InstanceCullLateLayout`, `InstanceCullLateScatter` (view 5). `CullHistoryClear` zeroes a new history buffer. |
 | `DepthPyramid` | `HzbBuild`: the depth pyramid from occlusion's first phase, a dispatch per level; `HzbBuildFinal` again from the prepass's whole depth when the prepass runs the phases ("Occlusion culling"). Only with occlusion. |
-| `ShadowPass` | Depth-only into the cascade atlas: per cascade, the tile's viewport and scissor, the cascade matrix in the push constants, one `drawMeshTasksIndirect` per bucket (the cascade's draw list), meshlets frustum-culled in the task shader and counted. Position pool only, except the cutout buckets. |
+| `ShadowPass` | Depth-only into the cascade atlas: per cascade, the tile's viewport and scissor, the cascade matrix in the push constants, one `drawMeshTasksIndirect` per bucket (the cascade's draw list), meshlets frustum-culled in the task shader and counted. Position pool only, except the cutout buckets. Without a light that casts shadows it isn't there: `ShadowEmpty` clears a 1×1 map to lit in its place. |
 | `DepthPrepass` | Optional depth-only pass over the camera draw lists (`render.prepass`) so the geometry pass can use an Equal depth test and shade each pixel once. With occlusion it draws the first phase and `DepthPrepassLate` the second. While the culling camera isn't the rendered one, `DepthPrepassCull` and `DepthPrepassCullLate` draw both phases from the culling camera into `depth.cull`, for occlusion only. `depth.mesh` mirrors `gbuffer.mesh`'s position expression with `invariant gl_Position`. |
 | `GeometryPass` | G-buffer: albedo (RGBA8, alpha carries the sampled mip level for the mip view), normals (RGBA16F), material (RGBA8), the instance id (`gbuffer.instance`, R32_UINT: instance index + 1, 0 where nothing is drawn), depth. Eight pipelines: opaque or cutout, cull back or none, Greater-with-write or Equal-without after the prepass. With occlusion and no prepass (the default), `GeometryPass` draws the first phase and `GeometryPassLate` the second onto the same targets, its meshlets tested against the pyramid. |
 | `DebugViewPass`, `DebugViewResolve` | Only while a debug view is on (`DebugView`): the camera draw lists drawn again through `meshlet.task`, `debugview.mesh` and `debugview.frag` into an RGBA32F value target (`debugview.value`), then coloured by `debugview.comp` into `debugview.color`, which the blit takes instead of the AA result. The streaming view writes each draw's streaming root slot and colours it by that root's state (`StreamingRootState`), from `RenderSnapshot::streamingStates`, which the CPU writes into a mapped buffer per frame context (`debugview.streaming.slot<n>`, 64 Ki roots), at half strength over the lit image (`sceneColor`, before AA; read only in that view, so the others still let the lighting pass be culled). The `meshlet` view colours each meshlet; `meshletcull` colours each by the test that culls it, into a depth buffer of its own (`debugview.depth`), then the x-ray of what depth hides. |
 | `CullReadback` (`DrawLists`) | Copies the culling totals, and when asked the visibility bits and draw records, into the slot's readback buffers ("Culling and draw lists", Readback). |
-| `LightingPass` | Fullscreen deferred shading into a float scene-colour target: one directional light (the first shadow-enabled directional light, else the first directional), cascade selection by view depth, hardware-compare PCF, shadow tint, and the ambient: with a sky (`RenderWorld::environment`, `render.sky.on`), the sky's irradiance at the normal (its 9 spherical-harmonic coefficients) × its scale ÷ π, and the sky's lat-long image where nothing is drawn in the lit view; without one, a hemisphere ambient (an engine sky colour on faces turned up and ground colour on faces turned down, as fractions of the light's radiance) and the clear colour. Then the debug views (`ViewMode`, the `hzb` view reading the depth pyramid) and overlays. |
+| `LightingPass` | Fullscreen deferred shading into a float scene-colour target: every direct light of the frame, summed ("Lights"), the shadow owner's shadowed by the cascade the view depth selects (hardware-compare PCF, shadow tint); and the indirect light: with a sky (`RenderWorld::environment`, `render.sky.on`), the sky's irradiance at the normal (its 9 spherical-harmonic coefficients) × its scale ÷ π, and the sky's lat-long image where nothing is drawn in the lit view; without one, none and the clear colour; in preview, a hemisphere fill (a sky colour on faces turned up and a ground colour on faces turned down, as fractions of the preview sun). Then the debug views (`ViewMode`, the `hzb` view reading the depth pyramid) and overlays. |
 | `AAPass` | FXAA as a compute pass, scene colour to a float storage image; falls back to a blit when the format cannot be a storage image. |
 | `BlitToBackbuffer` | Blits the AA result (or the debug view colours) to the sRGB backbuffer. |
 | `DebugLinePass` (`DebugRenderer`) | Debug lines from `DebugDrawData` (AABBs, frustum outlines, light gizmos), depth-tested against the scene depth. `DebugDraw` (`debugdraw.*`) is the renderer's debug-line input: lines, boxes, circles and spheres the main thread adds and the frame's `RenderSnapshot` carries. |
 | *the extensions' overlays* | On the backbuffer after the debug lines, in the order the extensions were added: `GizmoPass` (`src/tools`, the gizmos' lines), `EditorUIPass` (`src/ui`, ImGui). |
 | `PresentPass` | Moves the backbuffer to `PresentSrc`; no GPU work. |
 
-**Direct sunlight.** The geometry pass writes roughness, metallic, occlusion and dielectric F0 to `gbuffer.material` (RGBA8 UNORM).
+**Direct light.** The geometry pass writes roughness, metallic, occlusion and dielectric F0 to `gbuffer.material` (RGBA8 UNORM).
 The material table stores these four values in `surface` at byte 80. The lighting pass reads the target at binding 8.
 
-GGX sunlight and normal maps are on by default. For the original Lambert output, set `render.specular` to `off`, `render.tonemap` to `none` and `render.exposure` to zero.
-The renderer uses the render camera for the view vector and the authored sun radiance without a scale factor.
+GGX and normal maps are on by default. For the original Lambert output, set `render.specular` to `off`, `render.tonemap` to `none` and `render.exposure` to zero.
+The renderer uses the render camera for the view vector. A light's strength comes with it (`lightStrength`); the pass scales a point's by its distance.
 
 The direct diffuse term is the base colour times (1 − Fresnel) times (1 − metallic), divided by π.
 The specular term uses GGX, correlated Smith visibility and Schlick Fresnel.
-The minimum GGX alpha is the larger of 0.001 and the sine of half the sun angle.
+The minimum GGX alpha is the larger of 0.001 and the sine of half the sun angle; a point has no angle.
 
-For GGX without a dome, the hemisphere ambient also uses the factor 1/π. This keeps the ambient settings relative to direct diffuse sunlight.
+For GGX, the preview's hemisphere fill also uses the factor 1/π. This keeps its settings relative to the preview sun's direct diffuse light.
 The Lambert comparison keeps its original scale.
 
 The opaque and cutout geometry shaders reverse the vertex normal on back faces before they apply a normal map.
-At grazing angles, GGX clamps the eye cosine to 0.0001. A normal that faces the sun can still receive direct light.
+At grazing angles, GGX clamps the eye cosine to 0.0001. A normal that faces a light can still receive direct light.
 
 The View menu and Render Debug show `roughness`, `metallic`, `occlusion`, `diffuse` and `specular`.
-The last two views isolate direct light even when the lit view uses the original Lambert calculation.
+The last two views show the sum of the direct lights, without indirect light, even when the lit view uses the original Lambert calculation.
 The GPU Scene window shows the four material values before quantization.
 
 The `render` record shows the switch as `specular`. Use `cvar.set` or the console command `view specular` to select the specular view.
@@ -593,7 +593,7 @@ Each channel has its own scale and bias. A pending map uses the material constan
 With GGX on, `render.normalmaps` selects tangent space normals. The geometry pass derives the tangent frame from world position and UV derivatives.
 It reverses the V flip for the frame, preserves mirrored UVs and keeps the vertex normal for degenerate UVs.
 
-Occlusion scales only indirect light. The shadow cascades already attenuate sunlight.
+Occlusion scales only indirect light. The shadow cascades already attenuate their sun.
 Use `cvar render.normalmaps off` or the Normal maps checkbox in Render Debug to compare the normals.
 
 **Picking** reads the id target: a pick asks the capture service for the one texel of `gbuffer.instance` under a pixel, right after the
@@ -610,7 +610,7 @@ Overlays and the UI draw on the backbuffer after the AA blit, so they are never 
 | Geometry, one per frame context | every mesh pass: `GeometryPass`, `DepthPrepass`, `ShadowPass`, `DebugViewPass` | 0 view UBO, 1 `sampler2D textures[1024]`, 2 instance buffer, 3 material table, 4-9 the geometry pool (vertices, positions, meshlets, meshlet vertices, meshlet triangles, mesh table), 10-12 the slot's meshlet work items, culling parameters and meshlet counts, 13 the depth pyramid, 14 the slot's draw list draws, 15 the LOD-group state (fades and the LOD tag) |
 | Culling, one per frame context | the cull passes | params, the instance buffer's culling records (an offset binding), mesh table, visibility, counters, offsets, commands, counts, LOD-group state and residency, meshlet counts, depth pyramid, history, draw list draws, work items, group boxes |
 | Debug view resolve, one per frame context | `DebugViewResolve` | 0 the value target, 1 the colour image, 2 the streaming view's root states, 3 the lit image (the streaming view; the value target again in the others) |
-| Lighting, AA, debug lines | their passes | per-frame-context UBOs and the G-buffer, shadow and scene-colour textures |
+| Lighting, AA, debug lines | their passes | per-frame-context UBOs and the G-buffer, shadow and scene-colour textures; the lighting pass's binding 10 the direct lights |
 
 The renderer writes every array element. Empty slots hold the fallback. The mesh shader passes the material index to the fragment shader.
 
@@ -629,6 +629,25 @@ with Vulkan's `shaderSampledImageArrayNonUniformIndexing`.
 
   The renderer creates a sampler for each S and T pair on first use. All pairs share the live filter settings
   (`SamplerSettings`, `sampler` console command). A change replaces the samplers and descriptor sets. The renderer defers destruction until the last frame that uses them ends.
+
+## Lights
+
+`FrameLights` (`framelights.*`) is a frame's lighting, resolved once on the main thread (`resolveLights`) and carried by the snapshot: the mode (scene or
+preview), the direct lights, the one the cascades are fitted to, and whether the sky or the preview's fill lights. Nothing on the render thread adds a light
+or picks another. Where the lights come from, their strength and the preview are in `src/view/README.md`, "Lights".
+
+- **On the GPU** (`DirectLights`, `directlights.*`) a light is a `GpuDirectLight`, 32 bytes: a sun's direction or a point's position (`w` 0 or 1), its
+  strength, and a sun's angular radius or a point's least distance. One mapped storage buffer per frame context, written on the CPU after the slot's fence and
+  only when the list changed, imported as `directLights` and read by `LightingPass` at binding 10. The buffers grow together on the render thread
+  (`BufferGrowth`, `Behind::GrowNow`); the old ones retire through the `DeletionQueue`. An empty list binds one zeroed element that the count of 0 leaves unread.
+  If a growth fails, the list's first lights that fit light the frame, and a shadow owner past them casts no shadow.
+- **In `lighting.frag`** a loop over all of them, for every pixel: no limit on their number and no culling. The cost at 2560×1440 on an AMD Radeon 890M is
+  0.25 ms for one sun, 0.45 ms with 16 points more and 1.0 ms with 64.
+- **The shadow owner** is the first distant light with shadows on and any strength, by instance path: the order is the author's names, not when things loaded or how
+  bright they are. The other lights cast no shadow. `inputs:shadow:enable = 0` takes a sun out, as does a strength of zero. Without an owner there are no cascades and no shadow draws,
+  and the shadow views show lit, black (UV) and grey (cascades).
+- **Seen**: `render.scene` (`lightingMode`, `lights`, `shadowLight`, `cascades`, `hasSun` and the primary sun), the `lights` record, `gpuscene`'s growth row
+  `directlights`, and the `directLights` buffer in the Frame Graph and Capture windows as typed rows.
 
 ## Shadows
 
@@ -664,14 +683,14 @@ Neither texture uses a material slot. Both use the same rotation, pole axis and 
 
 The nine spherical harmonics of the original image supply diffuse irradiance.
 The lighting pass divides irradiance by π and multiplies by base colour and the nonmetallic fraction.
-Without a dome, or with `render.sky.on` off, the pass uses the clear colour and hemisphere ambient.
+Without a dome, with `render.sky.on` off, or in preview lighting, the pass uses the clear colour and no light from the sky.
 
 With `render.specular` on, the shader reflects the view ray about the mapped normal. Roughness selects a fractional level in the reflection texture.
 The sampler interpolates between levels, wraps longitude and clamps latitude.
 
 The analytic environment BRDF in `shaders/brdf.glsl` uses Brian Karis’s approximation from *Physically Based Shading on Mobile* (2014).
 It weights the reflected radiance and leaves the remaining fraction for diffuse light.
-Material occlusion multiplies both terms but does not attenuate the sun.
+Material occlusion multiplies both terms but does not attenuate the direct lights.
 
 Until the reflection image reaches the GPU, the pass uses diffuse light alone and binds a fallback texture.
 Render Debug shows the reflection state, size and level count. The `render` record reports `skyReflections`.
@@ -754,7 +773,7 @@ pipeline statistics for the counters (optional; they count no mesh shading work:
 
 ## Known gaps
 
-- Only one directional light is shaded; point and spot lights in the `RenderWorld` are not.
+- Only distant lights and points are shaded: no spots, no lights with a size, no light culling. One light casts shadows.
 - No per-draw GPU timing. A timing zone cannot open inside a multi-draw call; the finest GPU time is per draw list (one indirect call).
 - The draw log and per-pass draw counts are read back, so they lag, and the log exists only while the render debugger is open.
 - No transient buffers in the frame graph (see "Culling and draw lists").

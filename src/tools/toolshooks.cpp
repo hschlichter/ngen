@@ -169,6 +169,7 @@ auto ToolsHooks::debugDraw(ViewFrame& frame) -> void {
     auto metersPerUnit = frame.scene.lodMetersPerUnit();
     drawOverlays(draw,
                  frame.scene.renderWorld(),
+                 frame.lights,
                  frame.cameras.view->position,
                  up,
                  overlayVisible,

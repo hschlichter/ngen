@@ -1,0 +1,137 @@
+#usda 1.0
+(
+    doc = """What lights a view. render.lightingMode scene (the default) uses only the lights the scene authors; preview replaces all of them with a
+    fixed sun and fill. A white card on the left and a smooth metal card on the right face /Cameras/Front. The variant set lights on
+    /World/Lights authors none (the default), a red sun, the same sun one stop brighter (bright), an EXR dome with red and green patches (dome),
+    or the sun and the dome (all).
+
+    A correct run: with none, scene mode has zero direct lights, no sun, no sky and no shadow owner, and the white card is black in the lit view
+    and white in albedo. In preview the cards and the background are the same whatever the variant. Back in scene mode the scene's own lights
+    show, and bright doubles sun's linear light."""
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Xform "Lights" (
+        variants = {
+            string lights = "none"
+        }
+        prepend variantSets = "lights"
+    )
+    {
+        variantSet "lights" = {
+            "none" {
+            }
+            "sun" {
+                def DistantLight "Sun"
+                {
+                    color3f inputs:color = (1, 0.25, 0.125)
+                    float inputs:intensity = 1
+                    bool inputs:normalize = 1
+                }
+            }
+            "bright" {
+                def DistantLight "Sun"
+                {
+                    color3f inputs:color = (1, 0.25, 0.125)
+                    float inputs:intensity = 1
+                    float inputs:exposure = 1
+                    bool inputs:normalize = 1
+                }
+            }
+            "dome" {
+                def DomeLight "Dome"
+                {
+                    asset inputs:texture:file = @./textures/patch.exr@
+                    token inputs:texture:format = "latlong"
+                }
+            }
+            "all" {
+                def DistantLight "Sun"
+                {
+                    color3f inputs:color = (1, 0.25, 0.125)
+                    float inputs:intensity = 1
+                    bool inputs:normalize = 1
+                }
+
+                def DomeLight "Dome"
+                {
+                    asset inputs:texture:file = @./textures/patch.exr@
+                    token inputs:texture:format = "latlong"
+                }
+            }
+        }
+    }
+
+    def Material "White"
+    {
+        token outputs:surface.connect = </World/White/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (1, 1, 1)
+            float inputs:roughness = 1
+            float inputs:metallic = 0
+            token outputs:surface
+        }
+    }
+
+    def Material "Metal"
+    {
+        token outputs:surface.connect = </World/Metal/Surface.outputs:surface>
+
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.9, 0.9, 0.9)
+            float inputs:roughness = 0
+            float inputs:metallic = 1
+            token outputs:surface
+        }
+    }
+
+    def Mesh "Card" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/White>
+        double3 xformOp:translate = (-2.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Mesh "Mirror" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "vertex"
+        )
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Metal>
+        double3 xformOp:translate = (2.5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+
+def Scope "Cameras"
+{
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 0, 10)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

@@ -9,7 +9,7 @@
 // The scene pack types, separate from their reader and writer (scenepack.h) so that code built as C++20, the USD packer among it, can
 // fill them: OpenUSD's headers don't compile as C++23, and the reader uses std::expected.
 
-inline constexpr uint32_t scenePackFormatVersion = 7;
+inline constexpr uint32_t scenePackFormatVersion = 8;
 inline constexpr size_t scenePackHeaderSize = 32;
 
 enum class ScenePackKind : uint32_t {
@@ -72,8 +72,12 @@ struct PackPrim {
     std::string path;
     PrimSpecifier specifier = PrimSpecifier::Over;
     std::string typeName;
-    std::vector<std::string> apiSchemas; // added or explicit, as authored
-    int32_t active = -1;                 // -1 not authored, 0 false, 1 true
+    // The spec's list edit of its applied API schemas: those it adds, those it deletes from weaker opinions, and whether it is explicit, so
+    // weaker opinions count for nothing.
+    std::vector<std::string> apiSchemas;
+    std::vector<std::string> deletedApiSchemas;
+    bool explicitApiSchemas = false;
+    int32_t active = -1; // -1 not authored, 0 false, 1 true
     int32_t instanceable = -1;
     std::string kind;
     std::vector<PackAttribute> attributes;

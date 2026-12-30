@@ -131,7 +131,9 @@ from `./ngen-cli introspect list`).
   selection, `view.streaming.inspect {root}` any root; `--show-ui` puts the windows in screenshots) and `cull on|off|freeze|unfreeze|show|hide` (frustum
   culling toggle, frozen frustum, red/green AABB overlay), `prepass on|off` (depth prepass), `occlusion on|off` (two-phase occlusion culling, on by default;
   runs the prepass, from the culling camera into its own depth while a debug camera renders or the frustum is frozen), `aa on|off` (anti-aliasing; off to
-  compare images pixel for pixel, a LOD fade's dither unblurred) and `ambient sky=r,g,b ground=r,g,b|reset` (hemisphere ambient),
+  compare images pixel for pixel, a LOD fade's dither unblurred) and `ambient sky=r,g,b ground=r,g,b|reset` (the preview lighting's fill),
+  `cvar render.lightingMode preview|scene` (a fixed sun and fill in place of the scene's lights; a scene without lights is black in the lit view
+  without it), `lights` (every light, its state and why it doesn't light),
   `gpuscene budget=<MiB>,limit=<MiB>` (upload budget, geometry pool limit), `sampler aniso=8,bias=0,minlod=0,mip=linear|nearest` (material sampler),
   `shadow cascades=3,tile=1024,lambda=0.5,pcf=on|off,distance=200` (cascaded shadows) — these set cvars; `cvar <name> <value>` sets any
   (`cvar render.shadow.cascades 1`), `cvar-reset [<name or prefix>]` puts values back to their defaults, and the `cvars` record lists every value with its

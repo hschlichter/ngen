@@ -113,9 +113,15 @@ auto primJson(const PrimInfo& prim, bool details, const LoadRules& rules) -> Jso
             {"color", {l.color.x, l.color.y, l.color.z}},
             {"intensity", l.intensity},
             {"exposure", l.exposure},
+            {"normalize", l.normalize},
             {"angle", l.angle},
+            {"radius", l.radius},
+            {"treatAsPoint", l.treatAsPoint},
+            {"shaped", l.shaped},
             {"shadowEnable", l.shadowEnable},
+            {"shadowColor", {l.shadowColor.x, l.shadowColor.y, l.shadowColor.z}},
             {"texture", l.texture},
+            {"ignoredInputs", l.ignoredInputs},
         };
     }
     if (prim.lodRoot) {

@@ -153,8 +153,12 @@ struct RenderLight {
     LightType type = LightType::Directional;
     glm::vec3 color = glm::vec3(1.0f);
     float intensity = 1.0f;
-    float exposure = 0.0f; // stops; final radiance = color * intensity * 2^exposure
-    float angle = 0.53f;   // distant-light solid angle in degrees
+    float exposure = 0.0f; // stops
+    // What the light's shape and normalization make of color × intensity × 2^exposure: their product is the light arriving at a surface that
+    // faces the source (for a point, at one metre). Applied where the light is placed; the values above stay as authored.
+    float strengthScale = 1.0f;
+    float angle = 0.53f; // a distant light's angular diameter, degrees
+    float radius = 0.0f; // a point's, metres: its falloff is clamped there
     bool shadowEnable = true;
     glm::vec3 shadowColor = glm::vec3(0.0f);
     glm::mat4 worldTransform = glm::mat4(1.0f);
@@ -197,8 +201,8 @@ struct RenderLodGroup {
     auto operator==(const RenderLodGroup&) const -> bool = default;
 };
 
-// The scene's sky, from its dome light: drawn where nothing is, and lighting the scene with its irradiance in place of the hemisphere
-// ambient. Without one (or before its texture arrives) the renderer draws the clear colour and the configured ambient.
+// The scene's sky, from its dome light: drawn where nothing is, and lighting the scene with its irradiance and reflections. Without one (or
+// before its texture arrives) the background is the clear colour and nothing lights in its place.
 struct RenderEnvironment {
     TextureHandle reflections;
     TextureHandle texture;                    // an Rgb9e5 lat-long
@@ -213,7 +217,7 @@ struct RenderEnvironment {
 struct RenderWorld {
     ChunkedList<RenderMeshInstance> meshInstances; // by slot
     ChunkedList<RenderLodGroup> lodGroups;         // by group slot
-    std::vector<RenderLight> lights;
+    std::vector<RenderLight> lights;               // by the path of the prim each comes from
     std::optional<RenderEnvironment> environment;
 };
 
@@ -232,8 +236,9 @@ struct SceneChanges {
     // LOD groups whose slot changed, applied with the instances; lodGroupCount is the group list's length afterwards.
     std::vector<std::pair<uint32_t, RenderLodGroup>> lodGroups;
     uint32_t lodGroupCount = 0;
+    // The direct lights changed. The lights themselves go with the frame (RenderSnapshot::lights); the flag makes a change of lights alone
+    // something to draw, which readiness waits for.
     bool lightsChanged = false;
-    std::vector<RenderLight> lights;
     bool environmentChanged = false;
     std::optional<RenderEnvironment> environment;
 
@@ -278,10 +283,7 @@ struct SceneChanges {
         slotCount = later.slotCount;
         join(lodGroups, later.lodGroups);
         lodGroupCount = later.lodGroupCount;
-        if (later.lightsChanged) {
-            lightsChanged = true;
-            lights = std::move(later.lights);
-        }
+        lightsChanged = lightsChanged || later.lightsChanged;
         if (later.environmentChanged) {
             environmentChanged = true;
             environment = std::move(later.environment);

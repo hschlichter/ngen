@@ -12,13 +12,15 @@
 #include <span>
 
 class DebugDraw;
+struct FrameLights;
 struct RenderWorld;
 
 // The viewport's overlays, drawn with DebugDraw: a ground grid, the origin, every instance's bounds, the instances' bounds by their GPU cull
 // result (`visible`: a byte per instance, nonzero for drawn; empty for none), the frozen culling frustum, each shadow cascade's light frustum,
-// the lights' directions floating before `eye`, and the selection's bounds (null for none).
+// the frame's lights (a sun's direction floating before `eye`, a point where it is), and the selection's bounds (null for none).
 auto drawOverlays(DebugDraw& draw,
                   const RenderWorld& world,
+                  const FrameLights& lights,
                   const glm::vec3& eye,
                   const glm::vec3& up,
                   std::span<const uint8_t> visible,

@@ -37,11 +37,6 @@ struct ShadowCascade {
 // Atlas size for the settings: one tile, or a 2x2 of tiles for more than one cascade.
 auto shadowAtlasExtent(const ShadowCascadeSettings& settings) -> RhiExtent2D;
 
-// The renderer's light pick, on the main thread: first directional light with shadows
-// enabled, else the first directional light, else the world up. Returns the direction
-// toward the light.
-auto pickShadowLightDirection(std::span<const RenderLight> lights, glm::vec3 worldUp) -> glm::vec3;
-
 // Union of the instance world bounds; invalid when there are none.
 auto sceneBoundsOf(std::span<const RenderMeshInstance> instances) -> AABB;
 

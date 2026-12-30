@@ -99,13 +99,17 @@ enum class LightShape : uint8_t {
     Dome,
 };
 
-// UsdLux's inputs, with UsdLux's fallbacks.
+// UsdLux's inputs, with UsdLux's fallbacks, as composed: what an input means for the light's strength is the reader's to work out.
 struct Light {
     LightShape shape = LightShape::Distant;
     glm::vec3 color = glm::vec3(1.0f);
-    float intensity = 1.0f;
+    float intensity = 1.0f; // falls back to 50000 for a DistantLight, 1 for the others
     float exposure = 0.0f;
-    float angle = 0.53f;
+    bool normalize = false;    // the light's size changes its look, not its power
+    float angle = 0.53f;       // a DistantLight's angular diameter, degrees
+    float radius = 0.5f;       // a SphereLight's, DiskLight's and CylinderLight's, in the light's space
+    bool treatAsPoint = false; // a SphereLight's
+    bool shaped = false;       // ShapingAPI is applied, or its inputs authored: a cone, a focus or an IES profile
     bool shadowEnable = true;
     glm::vec3 shadowColor = glm::vec3(0.0f);
     // A dome's image: its asset id (empty for none), how it maps directions (`inputs:texture:format`: automatic, latlong, mirroredBall,
@@ -113,6 +117,10 @@ struct Light {
     std::string texture;
     std::string textureFormat = "automatic";
     std::string poleAxis = "scene";
+    // Inputs authored to something other than no effect that the engine doesn't read, by name ("inputs:colorTemperature").
+    std::vector<std::string> ignoredInputs;
+
+    auto operator==(const Light&) const -> bool = default;
 };
 
 // A prim with LODRootAPI: its children are its levels, finest first. `loaded` holds the levels whose payloads are loaded in this content;

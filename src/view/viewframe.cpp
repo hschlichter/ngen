@@ -431,9 +431,12 @@ auto ViewFrame::fitCascades() -> void {
         PROFILE_ZONE_DETAIL("UpdateSceneBounds", Frame);
         sceneWorldBounds = sceneBounds.update(scene.renderWorld().meshInstances);
     }
-    auto lightDir = pickShadowLightDirection(scene.renderWorld().lights, cam.worldUp);
-    PROFILE_ZONE_DETAIL("FitShadowCascades", Frame);
-    cascadeCount = fitShadowCascades(rendercvars::shadowSettings(), cameras.shadows->viewMatrix(), proj, projectionNear, lightDir, cam.worldUp, sceneWorldBounds, cascades);
+    lights = resolveLights(scene.renderWorld(), scene.snapshot().placedScene->lightsRevision, static_cast<LightingMode>(rendercvars::lightingMode.get()), cam.worldUp, rendercvars::skyOn.get(), lights);
+    cascadeCount = 0;
+    if (const auto* owner = lights.shadowOwner()) {
+        PROFILE_ZONE_DETAIL("FitShadowCascades", Frame);
+        cascadeCount = fitShadowCascades(rendercvars::shadowSettings(), cameras.shadows->viewMatrix(), proj, projectionNear, lightDirection(*owner), cam.worldUp, sceneWorldBounds, cascades);
+    }
     frozenCorners.reset();
     if (cullState.frozenActive) {
         // The frozen frustum has no far plane: drawn out to the shadow distance.
@@ -486,13 +489,13 @@ auto ViewFrame::buildSnapshot() -> RenderSnapshot {
         .readLodStates = readLodStates,
         .lodHysteresis = scene.lodTuning().hysteresis,
         .lodFlashFrames = (uint32_t) std::clamp(std::lround(0.5f / std::max(dt, 1e-4f)), 1L, 127L),
+        .lights = lights,
         .shadowSettings = rendercvars::shadowSettings(),
         .ambient = rendercvars::ambient(),
         .exposure = (float) rendercvars::exposure.get(),
         .toneMap = static_cast<ToneMap>(rendercvars::toneMap.get()),
         .specular = rendercvars::specular.get(),
         .normalMaps = rendercvars::specular.get() && rendercvars::normalMaps.get(),
-        .sky = rendercvars::skyOn.get(),
         .cascadeCount = cascadeCount,
         .cascades = cascades,
         .cascadeCamera = &shadowCamera != cameras.view ? std::optional<std::pair<glm::vec3, glm::vec3>>({shadowCamera.position, shadowCamera.forward()}) : std::nullopt,

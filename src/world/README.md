@@ -34,7 +34,7 @@ the caller feeds the composer packs from the asset server.
   The composer writes numeric components as comma-separated decimal values. Each value keeps enough digits to recover the original number.
   Two distinct input values must not produce the same instance key.
 
-- **Tables** beside the prims, per content: lights (UsdLux's inputs, with UsdLux's fallbacks; a dome's image, its `texture:format` and its
+- **Tables** beside the prims, per content: lights (UsdLux's inputs, with UsdLux's fallbacks, "Lights" below; a dome's image, its `texture:format` and its
   pole axis, `Y` for a `DomeLight` and `poleAxis` for a `DomeLight_1`), LOD roots (levels, default index, loaded levels,
   and every heuristic it names, `LodRoot::heuristics`) point instancers (`PointInstancerData`: prototypes,
   and per point its prototype, its transform from `positions`, `orientations` and `scales` as UsdGeomPointInstancer composes them, and whether
@@ -46,6 +46,19 @@ the caller feeds the composer packs from the asset server.
   subtree), purpose (inherited from the nearest ancestor that authors one), the bound material (the nearest binding, unless an ancestor's is
   `strongerThanDescendants`), and whether the prim is in a LOD level its root doesn't draw, and whether it is under a PointInstancer's prototype beneath the
   instancer (drawn per point, not where it is; it is still visited, as it is a prim of the stage).
+
+
+### Lights
+
+`Light` (`world.h`) holds a light's inputs as composed, with the schema's fallbacks: an omitted `inputs:intensity` is 50000 on a `DistantLight` and 1 on
+the others, `inputs:angle` 0.53°, `inputs:radius` 0.5, `inputs:normalize` and `treatAsPoint` off. An authored 0 or false stays that. `shaped` says ShapingAPI
+is applied or its inputs authored; `ignoredInputs` names the inputs authored to something with an effect that the engine doesn't read (a colour temperature
+that is on, `inputs:specular` other than 1). Light filters and light linking aren't read and aren't listed. The World says nothing of what a light does: its strength, and which lights the engine draws, are the
+view's (`src/view/README.md`, "Lights").
+
+**Authoring for a game.** Set `inputs:normalize = 1`. Intensity then sets how bright a light is, and its angle or radius only how large it looks and
+how soft its highlight is. Without it, UsdLux multiplies by the light's size: a sun of intensity 3 at 0.53° arrives as 0.0002, and doubling a lamp's radius makes
+it four times as bright. A lamp is a `SphereLight` with `treatAsPoint = 1`. Turn `inputs:shadow:enable` off on every sun but the one that casts shadows.
 
 ## Composition
 
