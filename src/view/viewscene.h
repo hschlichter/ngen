@@ -224,11 +224,11 @@ struct MaterialInstance {
 // changes again. Immutable once published, but for the asset index the queries build on first use.
 struct PlacedScene {
     RenderWorld drawn;
-    std::shared_ptr<const Placement> placements;                               // the tree; queries walk it
-    ChunkedList<std::string> primPaths;                                        // by prim index - 1; an index not in use keeps its last path
-    ChunkedList<std::shared_ptr<const PrimAssets>> assetsByPrim; // by prim index - 1: the assets a drawn prim's instances use
-    ChunkedList<std::string> lodGroupPaths;                                    // by LOD group slot (RenderWorld::lodGroups): the root's full path; empty when free
-    ChunkedList<std::shared_ptr<const LodGroupSource>> lodGroupSources;        // by LOD group slot: its root's levels and heuristics; null when free
+    std::shared_ptr<const Placement> placements;                        // the tree; queries walk it
+    ChunkedList<std::string> primPaths;                                 // by prim index - 1; an index not in use keeps its last path
+    ChunkedList<std::shared_ptr<const PrimAssets>> assetsByPrim;        // by prim index - 1: the assets a drawn prim's instances use
+    ChunkedList<std::string> lodGroupPaths;                             // by LOD group slot (RenderWorld::lodGroups): the root's full path; empty when free
+    ChunkedList<std::shared_ptr<const LodGroupSource>> lodGroupSources; // by LOD group slot: its root's levels and heuristics; null when free
     // Asset id to the prims whose instances use it, built from assetsByPrim on the first query.
     auto primsByAsset() const -> const std::unordered_map<std::string, std::vector<uint32_t>>&;
     auto materialInstances() const -> const std::map<std::string, MaterialInstance>&;

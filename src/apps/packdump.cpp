@@ -8,8 +8,8 @@
 
 #include "assetclient.h"
 #include "materialjson.h"
-#include "packedtexture.h"
 #include "mipchain.h"
+#include "packedtexture.h"
 #include "profile.h"
 #include "scenepack.h"
 

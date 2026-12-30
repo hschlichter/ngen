@@ -1,7 +1,7 @@
 #include "assetswindow.h"
 #include "scenepack.h"
-#include "viewscene.h"
 #include "uistyle.h"
+#include "viewscene.h"
 
 #include "uiformat.h"
 

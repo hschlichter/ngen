@@ -59,10 +59,10 @@ auto checkMipFilters() -> bool {
         return chain.size() == 1 && chain.front().pixels == expected;
     };
     return check(opposite, MipFilter::Srgb, {188, 188, 188, 128}) &&
-        check(opposite, MipFilter::Raw, {128, 128, 128, 128}) &&
-        check(ties, MipFilter::Raw, {10, 12, 12, 0}) &&
-        check(opposite, MipFilter::Normal, {128, 128, 255, 128}) &&
-        check(tilted, MipFilter::Normal, {218, 128, 218, 60});
+           check(opposite, MipFilter::Raw, {128, 128, 128, 128}) &&
+           check(ties, MipFilter::Raw, {10, 12, 12, 0}) &&
+           check(opposite, MipFilter::Normal, {128, 128, 255, 128}) &&
+           check(tilted, MipFilter::Normal, {218, 128, 218, 60});
 }
 
 } // namespace

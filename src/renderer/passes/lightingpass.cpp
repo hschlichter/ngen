@@ -8,8 +8,8 @@
 #include "rhidevice.h"
 
 #include <algorithm>
-#include <cmath>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <format>
 

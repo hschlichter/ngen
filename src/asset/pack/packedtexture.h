@@ -29,7 +29,7 @@ inline constexpr uint32_t packedIrradianceFloats = 27;
 enum class PackedTextureFormat : uint32_t {
     Rgba8Srgb = 1, // an image: colour encoded as sRGB, alpha linear
     Rgba8Unorm = 3,
-    Rgb9e5 = 2,    // HDR linear radiance, Vulkan's E5B9G9R9_UFLOAT_PACK32: R in bits 0-8, G 9-17, B 18-26, the shared exponent 27-31
+    Rgb9e5 = 2, // HDR linear radiance, Vulkan's E5B9G9R9_UFLOAT_PACK32: R in bits 0-8, G 9-17, B 18-26, the shared exponent 27-31
 };
 
 // An HDR lat-long texture (a dome light's) is packed with its irradiance: the light arriving at a surface facing each direction from the whole

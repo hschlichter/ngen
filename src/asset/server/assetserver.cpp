@@ -151,7 +151,9 @@ auto AssetServer::start(const Options& startOptions) -> std::expected<void, std:
             connections.insert(connection);
         } else {
             connections.erase(connection);
-            auto disconnected = [connection](const Outgoing& item) { return item.connection == connection; };
+            auto disconnected = [connection](const Outgoing& item) {
+                return item.connection == connection;
+            };
             std::erase_if(pendingSmall, disconnected);
             std::erase_if(pendingLarge, disconnected);
             if (auto it = streams.find(connection); it != streams.end()) {

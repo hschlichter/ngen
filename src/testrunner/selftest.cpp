@@ -45,7 +45,8 @@ auto checkReplies(std::vector<std::string>& failures) -> void {
         {"call": "echo", "known": "corrected value", "params": {"x": 2}, "expect": {"x": {"eq": 2}}},
         {"call": "echo", "params": {"texels": [{"value": [0.502, 0, 1, 0.04]}]},
          "expect": {"texels[0].value": {"approx": {"value": [0.5, 0, 1, 0.04], "tolerance": 0.004}}}}
-    ]})"), "replies/expect.json");
+    ]})"),
+                              "replies/expect.json");
     if (!test) {
         failures.push_back(test.error());
         return;

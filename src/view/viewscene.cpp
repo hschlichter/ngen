@@ -11,8 +11,8 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
-#include <chrono>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <utility>
@@ -1695,22 +1695,22 @@ auto ViewScene::mesh(const std::string& meshAsset) -> MeshHandle {
 
 auto previewSurfaceDefaults() -> const MaterialPack& {
     static const MaterialPack defaults{.inputs = {
-        {.source = {.name = "diffuseColor", .value = {.typeName = "color3f", .numbers = {0.18, 0.18, 0.18}}}},
-        {.source = {.name = "emissiveColor", .value = {.typeName = "color3f", .numbers = {0.0, 0.0, 0.0}}}},
-        {.source = {.name = "useSpecularWorkflow", .value = {.typeName = "int", .numbers = {0}}}},
-        {.source = {.name = "specularColor", .value = {.typeName = "color3f", .numbers = {0.0, 0.0, 0.0}}}},
-        {.source = {.name = "metallic", .value = {.typeName = "float", .numbers = {0.0}}}},
-        {.source = {.name = "roughness", .value = {.typeName = "float", .numbers = {0.5}}}},
-        {.source = {.name = "clearcoat", .value = {.typeName = "float", .numbers = {0.0}}}},
-        {.source = {.name = "clearcoatRoughness", .value = {.typeName = "float", .numbers = {0.01}}}},
-        {.source = {.name = "opacity", .value = {.typeName = "float", .numbers = {1.0}}}},
-        {.source = {.name = "opacityMode", .value = {.typeName = "token", .strings = {"transparent"}}}},
-        {.source = {.name = "opacityThreshold", .value = {.typeName = "float", .numbers = {0.0}}}},
-        {.source = {.name = "ior", .value = {.typeName = "float", .numbers = {1.5}}}},
-        {.source = {.name = "normal", .value = {.typeName = "normal3f", .numbers = {0.0, 0.0, 1.0}}}},
-        {.source = {.name = "displacement", .value = {.typeName = "float", .numbers = {0.0}}}},
-        {.source = {.name = "occlusion", .value = {.typeName = "float", .numbers = {1.0}}}},
-    }};
+                                           {.source = {.name = "diffuseColor", .value = {.typeName = "color3f", .numbers = {0.18, 0.18, 0.18}}}},
+                                           {.source = {.name = "emissiveColor", .value = {.typeName = "color3f", .numbers = {0.0, 0.0, 0.0}}}},
+                                           {.source = {.name = "useSpecularWorkflow", .value = {.typeName = "int", .numbers = {0}}}},
+                                           {.source = {.name = "specularColor", .value = {.typeName = "color3f", .numbers = {0.0, 0.0, 0.0}}}},
+                                           {.source = {.name = "metallic", .value = {.typeName = "float", .numbers = {0.0}}}},
+                                           {.source = {.name = "roughness", .value = {.typeName = "float", .numbers = {0.5}}}},
+                                           {.source = {.name = "clearcoat", .value = {.typeName = "float", .numbers = {0.0}}}},
+                                           {.source = {.name = "clearcoatRoughness", .value = {.typeName = "float", .numbers = {0.01}}}},
+                                           {.source = {.name = "opacity", .value = {.typeName = "float", .numbers = {1.0}}}},
+                                           {.source = {.name = "opacityMode", .value = {.typeName = "token", .strings = {"transparent"}}}},
+                                           {.source = {.name = "opacityThreshold", .value = {.typeName = "float", .numbers = {0.0}}}},
+                                           {.source = {.name = "ior", .value = {.typeName = "float", .numbers = {1.5}}}},
+                                           {.source = {.name = "normal", .value = {.typeName = "normal3f", .numbers = {0.0, 0.0, 1.0}}}},
+                                           {.source = {.name = "displacement", .value = {.typeName = "float", .numbers = {0.0}}}},
+                                           {.source = {.name = "occlusion", .value = {.typeName = "float", .numbers = {1.0}}}},
+                                       }};
     return defaults;
 }
 
@@ -1728,7 +1728,7 @@ auto materialInputState(const MaterialPack& pack, const PackMaterialInput& input
         return "default";
     }
     if (rendercvars::specular.get() && (name == "metallic" || name == "roughness" || name == "occlusion" || (name == "ior" && input.output.empty()) ||
-                                      (name == "normal" && rendercvars::normalMaps.get()))) {
+                                        (name == "normal" && rendercvars::normalMaps.get()))) {
         return "shaded";
     }
     if (name == "diffuseColor" || name == "opacityThreshold" || (name == "opacity" && pack.scalar("opacityThreshold", 0.0f) > 0.0f)) {

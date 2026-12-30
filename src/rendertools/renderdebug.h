@@ -31,7 +31,7 @@ struct RenderDebugBinding {
 };
 
 struct RenderDebugTexture {
-    uint32_t textureIndex = 0;       // TextureHandle::index
+    uint32_t textureIndex = 0; // TextureHandle::index
     std::vector<RenderDebugBinding> bindings;
     std::vector<uint32_t> materials; // the materials naming it, by MaterialHandle::index
     uint32_t width = 0;
