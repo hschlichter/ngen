@@ -3,6 +3,7 @@
 
 #include "cvarwindow.h"
 #include "debugview.h"
+#include "rendercvars.h"
 
 #include <imgui.h>
 
@@ -46,6 +47,10 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
         ImGui::MenuItem("Depth Prepass", nullptr, &state.depthPrepass);
         ImGui::MenuItem("Show Buffer Overlay", "Ctrl+1", &state.showBufferOverlay);
         ImGui::MenuItem("Show Shadow Overlay", "Ctrl+2", &state.showShadowOverlay);
+        bool preview = rendercvars::lightingMode.get() == (size_t) LightingMode::Preview;
+        if (ImGui::MenuItem("Preview Lighting", nullptr, preview)) {
+            (void) rendercvars::lightingMode.set((size_t) (preview ? LightingMode::Scene : LightingMode::Preview));
+        }
         ImGui::MenuItem("Anti-Aliasing (FXAA)", nullptr, &state.antiAliasing);
         ImGui::Separator();
         cvarMenuItem("Follow Ground", "G", "view.camera.follow");
@@ -104,6 +109,7 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
     if (ImGui::BeginMenu("Scene")) {
         ImGui::MenuItem("World", "Ctrl+H", &state.showWorld);
         ImGui::MenuItem("Camera", "Ctrl+C", &state.showCamera);
+        ImGui::MenuItem("Lights", nullptr, &state.showLights);
         ImGui::MenuItem("LOD", "Ctrl+L", &state.showLod);
         ImGui::MenuItem("Streaming", "Ctrl+S", &state.showStreaming);
         ImGui::MenuItem("Assets", "Ctrl+A", &state.showAssets);

@@ -60,6 +60,7 @@ def Xform "World"
     )
     {
         float inputs:angle = 0.53
+        bool inputs:normalize = 1
         bool inputs:shadow:enable = 1
         color3f inputs:shadow:color = (0.05, 0.06, 0.1)
         uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]

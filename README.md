@@ -28,9 +28,9 @@ out and changes level around the camera as it moves.*
   culling whole instances drew 13.98 M, and the frame takes 15.2 ms instead of 48.8 (AMD Radeon 890M, 2560×1440).
 - **GPU-driven only**: persistent GPU scene tables (instances, meshes, meshlets, materials), one geometry pool, bindless material textures,
   GPU culling with ordered compaction into meshlet work, one indirect call per bucket per view.
-- **Deferred shading**: a G-buffer, cascaded shadow maps in one atlas with hardware-compare PCF, a directional sun, the scene's dome light as
-  its sky and its diffuse light (spherical-harmonic irradiance from an HDR lat-long; a hemisphere ambient without one), FXAA, reversed-Z with an
-  infinite far plane.
+- **Deferred shading**: a G-buffer, cascaded shadow maps in one atlas with hardware-compare PCF, the scene's distant and
+  point lights with UsdLux's units, its dome light as its sky, diffuse light and reflections (from an HDR lat-long), a preview light to look at
+  unlit scenes by, FXAA, reversed-Z with an infinite far plane.
 - **A frame graph** orders the passes, derives every barrier, culls unused passes and pools transient textures.
 - **A render thread** fed by one snapshot a frame; a **scene thread** composes and places the world; the main thread never waits for either.
 - **Vulkan 1.3** behind a thin, backend-agnostic RHI, with dynamic rendering and synchronization2.
@@ -380,7 +380,7 @@ Every window is under **Windows**; the overlays, purposes and camera modes under
 
 | Scene | Where |
 |---|---|
-| `assets/tests/` | In the repository: 33 small scenes, one per engine feature or failure, each with a doc saying what a correct run shows and an `expect.json`, the test `./ngen-cli test` runs (`src/testrunner/README.md`) |
-| `assets/three_cubes.usda` | In the repository: three cubes on a fourth flattened into the ground; it authors no light, so the engine adds its default sun |
+| `assets/tests/` | In the repository: 48 small scenes, one per engine feature or failure, each with a doc saying what a correct run shows and an `expect.json`, the test `./ngen-cli test` runs (`src/testrunner/README.md`) |
+| `assets/three_cubes.usda` | In the repository: three cubes on a fourth flattened into the ground; it authors no light, so it is black until preview lighting is on |
 | Intel's New Sponza | Not in the repository: `assets/main_sponza/NewSponza_Main_USD_Zup_003.usda` |
 | Eldermark | Not in the repository: a generated 10 km × 10 km world (about 24 GB), every cell a UsdLod root with payloaded levels, eleven authored cameras and a flight path, made by [world-generator](https://github.com/hschlichter/world-generator); `assets/streamtest-world/world/root.usda` |

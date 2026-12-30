@@ -147,6 +147,35 @@ auto ShadowPass::addPass(
         });
 }
 
+auto ShadowPass::addEmptyPass(FrameGraph& fg, RhiFormat depthFormat) -> const ShadowPassData& {
+    FgTextureDesc desc = {
+        .width = 1,
+        .height = 1,
+        .format = depthFormat,
+        .usage = RhiTextureUsage::DepthAttachment | RhiTextureUsage::Sampled,
+    };
+    return fg.addPass<ShadowPassData>(
+        "ShadowEmpty",
+        profile::Group::Shadow,
+        [&](FrameGraphBuilder& builder, ShadowPassData& data) {
+            data.shadowMap = builder.write(builder.createTexture("shadowMap", desc), FgAccessFlags::DepthAttachment);
+        },
+        [](FrameGraphContext& ctx, const ShadowPassData& data) {
+            RhiRenderingAttachmentInfo depthAtt = {
+                .texture = ctx.texture(data.shadowMap),
+                .state = RhiTextureState::DepthStencilAttachment,
+                .clear = true,
+                .clearDepth = 1.0f,
+            };
+            RhiRenderingInfo info = {
+                .extent = {1, 1},
+                .depthAttachment = &depthAtt,
+            };
+            ctx.cmd()->beginRendering(info);
+            ctx.cmd()->endRendering();
+        });
+}
+
 auto ShadowPass::ready() -> bool {
     const auto& handles = pipelines;
     return registry->ready(handles);

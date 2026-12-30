@@ -42,6 +42,10 @@ public:
         RhiDescriptorSet* geometrySet,
         FgTextureHandle hzb) -> const ShadowPassData&;
 
+    // The atlas of a frame no light casts shadows in: one texel cleared to the far depth, so the lighting pass's bindings stay valid. No
+    // scene draws.
+    auto addEmptyPass(FrameGraph& fg, RhiFormat depthFormat) -> const ShadowPassData&;
+
     // Whether its pipelines have been created; until then the frame leaves the pass out.
     auto ready() -> bool;
 

@@ -5,6 +5,7 @@
 #include "imguibackendvulkan.h"
 #include "log.h"
 #include "profile.h"
+#include "rendercvars.h"
 #include "renderdoccapture.h"
 #include "renderthread.h"
 #include "rendertools.h"
@@ -17,6 +18,7 @@
 #include <SDL3/SDL_events.h>
 #include <imgui.h>
 
+#include <algorithm>
 #include <format>
 #include <string>
 #include <utility>
@@ -159,6 +161,22 @@ auto UiHooks::drawUi(ViewFrame& frame) -> void {
         }
         if (std::exchange(world.lodWindowRequest, false)) {
             ui.openLodWindow();
+        }
+    }
+    {
+        PROFILE_ZONE("LightsWindow", Ui);
+        auto [showLights, lights] = ui.lightsWindow();
+        auto mode = static_cast<LightingMode>(rendercvars::lightingMode.get());
+        const auto& placed = *scene.snapshot().placedScene->lights;
+        if (showLights) {
+            drawLightsWindow(showLights, lights, lightsReport(placed, scene.revision(), mode, rendercvars::skyOn.get(), scene.worldUp(), frame.renderThread.latestSceneGpuStats()));
+        }
+        auto lightsScene = [](const SceneLight& light) {
+            return light.state == SceneLightState::Direct || light.state == SceneLightState::Dome || light.state == SceneLightState::Pending;
+        };
+        drawLightingMarker(mode, frame.readiness.ready && !scene.sceneId().empty() && std::ranges::none_of(placed, lightsScene));
+        if (auto select = std::exchange(lights.selectPrim, std::nullopt)) {
+            frame.selectedPath = *select;
         }
     }
     {

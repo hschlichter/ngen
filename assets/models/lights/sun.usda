@@ -24,7 +24,8 @@ def Xform "World"
         # Warm-white sunlight tint.
         color3f inputs:color = (1.0, 0.95, 0.88)
 
-        # Radiance = color * intensity * 2^exposure.
+        # Normalized, the light arriving at a facing surface is color * intensity * 2^exposure, whatever the angle.
+        bool inputs:normalize = 1
         float inputs:exposure = 0
         float inputs:intensity = 3
 

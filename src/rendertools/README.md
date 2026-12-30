@@ -15,6 +15,8 @@ The Render Debug texture inspector shows the same data.
 The `slot` field gives the first binding or zero if none exists. The `materials` field counts each material once, even if it uses the image twice.
 
 The `render` record shows `exposure` in stops, `exposureSource` (`cvar`) and `tonemap` (`neutral` or `none`).
+`render.scene` holds the frame's lighting: `lightingMode`, `lights` (direct lights shaded), `shadowLight` (the one with the cascades, -1 for none), `cascades`,
+and the sun: `hasSun`, `sunDirection`, `sunRadiance` of the shadow owner, else of the first distant light, zero without one.
 Render Debug shows the grey response for the current settings. Use `cvar.set` or the console commands `cvar render.exposure 1` and `cvar render.tonemap neutral`.
 
 The Form column in Render Debug and `render.textures[].form` distinguish `colour`, `raw`, `raw-normal`, `sky`, `specular` and `generated`.

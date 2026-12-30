@@ -1,19 +1,38 @@
 {
     "camera": "/Cameras/Front",
     "steps": [
+        {"record": "scene", "expect": {"lights": {"eq": 1}}},
+        {"record": "render", "expect": {"scene.lights": {"eq": 1}, "scene.hasSun": {"eq": true}}},
         {
-            "record": "scene",
+            "record": "lights",
             "expect": {
-                "lights": {"eq": 1}
-            }
-        },
-        {
-            "record": "render",
-            "expect": {
-                "scene.lights": {"eq": 1},
-                "scene.hasSun": {"eq": true}
+                "direct": {"eq": 1},
+                "shadowOwner": {"eq": "/World/Sun"},
+                "rendered.direct": {"eq": 1},
+                "lights": {"count": {"eq": 6}},
+                "lights[path=/World/Sphere][0].state": {"eq": "unsupported"},
+                "lights[path=/World/Sphere][0].reason": {"contains": "treatAsPoint"},
+                "lights[path=/World/Sphere][0].strength": {"absent": true},
+                "lights[path=/World/Sphere][0].index": {"eq": null},
+                "lights[path=/World/Spot][0].state": {"eq": "unsupported"},
+                "lights[path=/World/Spot][0].reason": {"contains": "ShapingAPI"},
+                "lights[path=/World/Spot][0].strength": {"absent": true},
+                "lights[path=/World/Spot][0].index": {"eq": null},
+                "lights[path=/World/Rect][0].state": {"eq": "unsupported"},
+                "lights[path=/World/Rect][0].reason": {"contains": "RectLight"},
+                "lights[path=/World/Rect][0].strength": {"absent": true},
+                "lights[path=/World/Rect][0].index": {"eq": null},
+                "lights[path=/World/Disk][0].state": {"eq": "unsupported"},
+                "lights[path=/World/Disk][0].reason": {"contains": "DiskLight"},
+                "lights[path=/World/Disk][0].strength": {"absent": true},
+                "lights[path=/World/Disk][0].index": {"eq": null},
+                "lights[path=/World/Cylinder][0].state": {"eq": "unsupported"},
+                "lights[path=/World/Cylinder][0].reason": {"contains": "CylinderLight"},
+                "lights[path=/World/Cylinder][0].strength": {"absent": true},
+                "lights[path=/World/Cylinder][0].index": {"eq": null}
             }
         },
         {"screenshot": "front"}
-    ]
+    ],
+    "log": {"allow": [{"type": "LightUnsupported", "count": {"eq": 5}}]}
 }

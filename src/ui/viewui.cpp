@@ -167,6 +167,7 @@ auto ViewUI::draw(const PrimPathOf& primPath,
         .showCulling = showCullingWindow,
         .showAssets = showAssetsWindow,
         .showWorld = showWorldWindow,
+        .showLights = showLightsWindow,
         .showLod = showLodWindow,
         .showStreaming = showStreamingWindow,
         .introspection = introspectionFlags,
@@ -402,6 +403,8 @@ auto ViewUI::windowFlag(std::string_view name) -> bool* {
         return &showLodWindow;
     } else if (name == "streaming") {
         return &showStreamingWindow;
+    } else if (name == "lights") {
+        return &showLightsWindow;
     } else if (name == "camera") {
         return &showCameraWindow;
     } else if (name == "renderdebug") {

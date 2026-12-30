@@ -262,6 +262,7 @@ auto ViewControls::record() const -> nlohmann::json {
     nlohmann::json out = {
         {"pid", state.pid},
         {"tool", state.tool},
+        {"lightingMode", state.cvars.value("render.lightingMode", nlohmann::json())}, // null until the view's cvars are read
         {"windowsOpen", windows},
         {"windowsKnown", state.windows.size()},
         {"cameras", cameras},

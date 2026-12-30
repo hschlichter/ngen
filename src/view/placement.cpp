@@ -196,7 +196,7 @@ auto gatherRecords(const Placement& tree) -> PlacementRecords {
                 out.lodRoots.push_back(root.row);
             }
         }
-        uint64_t primsDrawn = node.prims.size() - node.lights.size() - node.domes.size();
+        uint64_t primsDrawn = node.prims.size() - node.lights.size();
         for (const auto& child : node.children) {
             primsDrawn += visit(*child);
         }
@@ -534,7 +534,7 @@ auto ViewScene::freePrim(uint32_t prim) -> void {
     if (assetsByPrim[prim - 1]) {
         assetsByPrim.edit(prim - 1).reset();
     }
-    if (lightsByPrim.erase(prim) > 0 || domesByPrim.erase(prim) > 0) {
+    if (lightsByPrim.erase(prim) > 0) {
         lightsChanged = true;
     }
     freePrims.insert(prim);
@@ -1065,7 +1065,6 @@ auto ViewScene::undrawPlacement(const std::shared_ptr<Placement>& node, bool min
     out->prims.clear();
     out->lodGroups.clear();
     out->lights.clear();
-    out->domes.clear();
     out->cameras.clear();
     out->payloads.clear();
     out->variantPrims.clear();
@@ -1153,7 +1152,6 @@ auto ViewScene::buildPlacement(const std::shared_ptr<Placement>& old, const Plac
     node->slots.clear();
     node->prims.clear();
     node->lights.clear();
-    node->domes.clear();
     node->waiting.clear();
     node->ownWait = {};
     node->heldMeshes.clear();
@@ -1185,7 +1183,7 @@ auto ViewScene::buildPlacement(const std::shared_ptr<Placement>& old, const Plac
             if (primPaths[prim - 1] != path) {
                 primPaths.edit(prim - 1) = path;
             }
-            if (lightsByPrim.erase(prim) > 0 || domesByPrim.erase(prim) > 0) {
+            if (lightsByPrim.erase(prim) > 0) {
                 lightsChanged = true;
             }
             return prim;
@@ -1424,38 +1422,19 @@ auto ViewScene::buildPlacement(const std::shared_ptr<Placement>& old, const Plac
                     node->roots.push_back(std::move(root));
                 }
                 if (item.light && spec.drawn) {
+                    // Every light takes a prim index, whatever the renderer makes of it (collectLights): one that doesn't light says why.
                     const auto& light = content.lights.at(item.id);
-                    if (light.shape == LightShape::Distant) {
-                        auto prim = takePrim(path);
-                        node->prims.push_back(prim);
-                        if (assetsByPrim[prim - 1]) {
-                            assetsByPrim.edit(prim - 1).reset();
-                        }
-                        RenderLight placed{
-                            .type = LightType::Directional,
-                            .color = light.color,
-                            .intensity = light.intensity,
-                            .exposure = light.exposure,
-                            .angle = light.angle,
-                            .shadowEnable = light.shadowEnable,
-                            .shadowColor = light.shadowColor,
-                            .worldTransform = unitScale * world,
-                            .primHandle = PrimHandle{prim},
-                        };
-                        node->lights.push_back(placed);
-                        lightsByPrim[prim] = placed;
-                        lightsChanged = true;
-                    } else if (light.shape == LightShape::Dome) {
+                    auto prim = takePrim(path);
+                    node->prims.push_back(prim);
+                    node->lights.push_back(prim);
+                    if (assetsByPrim[prim - 1]) {
+                        assetsByPrim.edit(prim - 1).reset();
+                    }
+                    lightsByPrim[prim] = PlacedLight{.light = light, .worldTransform = unitScale * world};
+                    lightsChanged = true;
+                    if (light.shape == LightShape::Dome) {
                         // A dome is the scene's sky: its image is asked for as a material's texture is, and the pass that holds it makes the
                         // environment (collectEnvironment).
-                        auto prim = takePrim(path);
-                        node->prims.push_back(prim);
-                        node->domes.push_back(prim);
-                        if (assetsByPrim[prim - 1]) {
-                            assetsByPrim.edit(prim - 1).reset();
-                        }
-                        domesByPrim[prim] = PlacedDome{.light = light, .worldTransform = unitScale * world};
-                        lightsChanged = true;
                         if (!light.texture.empty() && !texturePacks.contains(light.texture)) {
                             wantAsset(*node, light.texture, AssetKind::Texture);
                         }
@@ -1798,15 +1777,13 @@ auto ViewScene::place() -> void {
             return content == nullptr || content->version != entry.second->version;
         });
         profile::endZone();
-        // The default light follows the scene's up axis, known once the stage composed: the lights are gathered on every change.
         lightsChanged = false;
-        auto previousLights = drawn.lights;
-        collectLights();
-        if (drawn.lights != previousLights) {
-            changes.lightsChanged = true;
-            changes.lights = drawn.lights;
-        }
-        if (auto environment = collectEnvironment(); environment != drawn.environment) {
+        std::map<uint32_t, SceneLight> domes;
+        auto environment = collectEnvironment(domes);
+        auto previousLights = std::move(drawn.lights);
+        collectLights(std::move(domes));
+        changes.lightsChanged = drawn.lights != previousLights;
+        if (environment != drawn.environment) {
             drawn.environment = environment;
             changes.environmentChanged = true;
             changes.environment = environment;
@@ -1815,7 +1792,7 @@ auto ViewScene::place() -> void {
                     .text(std::format("the sky is {}'s image", primPaths[environment->primHandle.index - 1]))
                     .field("radiance", (double) glm::length(environment->radiance));
             } else {
-                LOG_EVENT("Scene", "EnvironmentChanged", "(none)").text("no sky: the clear colour and the configured ambient");
+                LOG_EVENT("Scene", "EnvironmentChanged", "(none)").text("no sky: the clear colour, and no light from a dome");
             }
         }
     }
@@ -1944,6 +1921,7 @@ auto ViewScene::place() -> void {
     // What the snapshots read: the lists are shared in chunks, so this copies only their chunk pointers.
     auto built = std::make_shared<PlacedScene>();
     built->drawn = drawn;
+    built->lights = sceneLights;
     built->placements = tree;
     built->primPaths = primPaths;
     built->assetsByPrim = assetsByPrim;
@@ -1993,41 +1971,59 @@ auto ViewScene::place() -> void {
         .field("ms", ms);
 }
 
-// The first dome light, in prim order, whose image is an HDR lat-long the asset server packed with its irradiance; a dome that can't be
-// one is logged once (DomeLightIgnored). The image's frame has its pole on +Z (packedtexture.h): a world direction goes into the dome's own
-// space, then its pole axis (Z, Y, or the stage's up axis for "scene") onto +Z.
-auto ViewScene::collectEnvironment() -> std::optional<RenderEnvironment> {
+// The scene's sky: the first dome light, in prim order, that can be one, its image an HDR lat-long the asset server packed with its
+// irradiance. While that image is on its way there is no sky, not the next dome's. `domes` gets what became of each. The image's frame has its
+// pole on +Z (packedtexture.h): a world direction goes into the dome's own space, then its pole axis (Z, Y, or the stage's up axis for "scene")
+// onto +Z.
+auto ViewScene::collectEnvironment(std::map<uint32_t, SceneLight>& domes) -> std::optional<RenderEnvironment> {
     PROFILE_ZONE_DETAIL("CollectEnvironment", Scene);
     const auto& w = composer->world();
     std::optional<RenderEnvironment> environment;
-    auto ignore = [this](uint32_t prim, const std::string& why) {
-        if (domesWarned.insert(prim).second) {
-            LOG_WARNING("Scene", "DomeLightIgnored", primPaths[prim - 1]).text(std::format("dome light {} ignored: {}", primPaths[prim - 1], why));
-        }
-    };
-    for (const auto& [prim, dome] : domesByPrim) {
+    bool chosen = false;
+    for (const auto& [prim, dome] : lightsByPrim) {
         const auto& light = dome.light;
-        if (environment) {
-            ignore(prim, "the scene has a dome light before it; one sky is drawn");
+        if (light.shape != LightShape::Dome) {
+            continue;
+        }
+        auto& entry = domes[prim];
+        entry = {.light = light, .worldTransform = dome.worldTransform};
+        auto leaveOut = [&entry](SceneLightState state, std::string why) {
+            entry.state = state;
+            entry.reason = std::move(why);
+        };
+        if (chosen) {
+            leaveOut(SceneLightState::Excluded, "the scene has a dome light before it; one sky is drawn");
             continue;
         }
         if (light.textureFormat != "latlong" && light.textureFormat != "automatic") {
-            ignore(prim, std::format("its texture format is {}; only latlong is read", light.textureFormat));
+            leaveOut(SceneLightState::Unsupported, std::format("its texture format is {}; only latlong is read", light.textureFormat));
             continue;
         }
         if (light.texture.empty()) {
-            ignore(prim, "it has no texture");
+            leaveOut(SceneLightState::Unsupported, "it has no texture");
+            continue;
+        }
+        if (failedAssets.contains(light.texture)) {
+            leaveOut(SceneLightState::Excluded, std::format("its image {} can't be had", light.texture));
             continue;
         }
         auto handle = texture(light.texture);
         const auto* desc = handle ? textureLibrary.get(handle) : nullptr;
         if (desc == nullptr) {
-            continue; // its image is on its way
-        }
-        if (desc->format != TextureFormat::Rgb9e5 || !desc->irradiance) {
-            ignore(prim, std::format("{} isn't an HDR image (OpenEXR)", light.texture));
+            chosen = true;
+            leaveOut(SceneLightState::Pending, "its image is on its way");
             continue;
         }
+        if (desc->format != TextureFormat::Rgb9e5 || !desc->irradiance) {
+            leaveOut(SceneLightState::Unsupported, std::format("{} isn't an HDR image (OpenEXR)", light.texture));
+            continue;
+        }
+        if (glm::determinant(glm::dmat3(dome.worldTransform)) == 0.0) {
+            leaveOut(SceneLightState::Excluded, "its transform leaves it no orientation (a scale of zero)");
+            continue;
+        }
+        chosen = true;
+        entry.state = SceneLightState::Dome;
         glm::mat3 rotation;
         for (int axis = 0; axis < 3; axis++) {
             rotation[axis] = glm::normalize(glm::vec3(dome.worldTransform[axis]));
@@ -2047,41 +2043,38 @@ auto ViewScene::collectEnvironment() -> std::optional<RenderEnvironment> {
     return environment;
 }
 
-// The distant lights in prim order, or the default light when the scene has none: upper-front-right in the scene's own frame, as it
-// always was.
-auto ViewScene::collectLights() -> void {
+// Every light placed, by its prim's full path, which a reload doesn't change as it does prim indices; the ones that light directly in that order
+// for the renderer. A light that doesn't light is logged once for each reason (LightUnsupported, for a dome DomeLightIgnored), and again
+// when it comes back.
+auto ViewScene::collectLights(std::map<uint32_t, SceneLight> domes) -> void {
     PROFILE_ZONE_DETAIL("CollectLights", Scene);
-    const auto& w = composer->world();
-    drawn.lights.clear();
+    std::vector<SceneLight> lights;
+    lights.reserve(lightsByPrim.size());
     for (const auto& [prim, light] : lightsByPrim) {
-        drawn.lights.push_back(light);
+        auto dome = domes.find(prim);
+        auto entry = dome != domes.end() ? std::move(dome->second) : interpretLight(light.light, light.worldTransform, PrimHandle{prim});
+        entry.path = primPaths[prim - 1];
+        lights.push_back(std::move(entry));
     }
-    if (!drawn.lights.empty()) {
-        if (defaultLightPrim != 0) {
-            freePrim(defaultLightPrim);
-            defaultLightPrim = 0;
+    std::ranges::stable_sort(lights, {}, &SceneLight::path);
+    drawn.lights.clear();
+    std::set<std::pair<std::string, std::string>> reported;
+    for (auto& light : lights) {
+        if (light.placed) {
+            light.index = (uint32_t) drawn.lights.size();
+            drawn.lights.push_back(*light.placed);
         }
-        return;
+        if (light.state != SceneLightState::Excluded && light.state != SceneLightState::Unsupported) {
+            continue;
+        }
+        if (!lightsReported.contains({light.path, light.reason})) {
+            bool dome = light.light.shape == LightShape::Dome;
+            LOG_WARNING("Scene", dome ? "DomeLightIgnored" : "LightUnsupported", light.path).text(std::format("{} {} ignored: {}", lightShapeName(light.light.shape), light.path, light.reason));
+        }
+        reported.emplace(light.path, light.reason);
     }
-    if (defaultLightPrim == 0) {
-        defaultLightPrim = allocPrim("/__DefaultLight");
+    lightsReported = std::move(reported);
+    if (lights != *sceneLights) {
+        sceneLights = std::make_shared<const std::vector<SceneLight>>(std::move(lights));
     }
-    bool zUp = w.upAxis == "Z";
-    auto dir = zUp ? glm::normalize(glm::vec3(1.0f, 1.0f, 2.0f)) : glm::normalize(glm::vec3(1.0f, 2.0f, 1.0f));
-    auto sceneUp = zUp ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
-    auto xAxis = glm::normalize(glm::cross(sceneUp, dir));
-    auto yAxis = glm::cross(dir, xAxis);
-    // Through double, as the light's transform op once held it.
-    glm::dmat4 basis(glm::dvec4(xAxis, 0.0), glm::dvec4(yAxis, 0.0), glm::dvec4(dir, 0.0), glm::dvec4(0.0, 0.0, 0.0, 1.0));
-    drawn.lights.push_back({
-        .type = LightType::Directional,
-        .color = glm::vec3(1.0f, 0.95f, 0.88f),
-        .intensity = 1.0f,
-        .exposure = 0.0f,
-        .angle = 0.53f,
-        .shadowEnable = true,
-        .shadowColor = glm::vec3(0.0f),
-        .worldTransform = unitScale * glm::mat4(basis),
-        .primHandle = PrimHandle{defaultLightPrim},
-    });
 }

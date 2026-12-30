@@ -6,6 +6,8 @@ Date: 2026-11-05
 
 Accepted
 
+Amended by [ADR 123](0123_light_a_view_with_the_scenes_lights_only.md): a scene without a dome has no hemisphere ambient, and preview lighting replaces the dome.
+
 ## Context
 
 The streaming test world authors its sky as UsdLux does: a `DomeLight_1` with a 4096×2048 half-float lat-long OpenEXR image, built so it can

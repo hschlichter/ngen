@@ -114,7 +114,8 @@ public:
     auto cull() -> void;
     // The LOD-group pops of a readback not counted yet; after the LOD-group records it answers are given.
     auto countLodPops() -> void;
-    // The shadow cascades, fitted to the shadow camera and the scene's bounds; the frozen frustum's corners.
+    // The frame's lights, and the shadow cascades fitted to the one that casts shadows, the shadow camera and the scene's bounds (none
+    // without such a light); the frozen frustum's corners.
     auto fitCascades() -> void;
     // The engine's own debug lines, after the hooks': the camera modes'.
     auto drawCameraModes() -> void;
@@ -178,6 +179,7 @@ public:
     uint64_t lodPops = 0;       // LOD-group pops (a drawn level changed without a fade) counted over the readbacks seen
     bool readLodStates = false; // read every LOD group's state back with the culling readback
 
+    FrameLights lights; // what lights the frame, resolved once: the cascades, the snapshot and the tools' drawing use it
     std::array<ShadowCascade, maxShadowCascades> cascades;
     uint32_t cascadeCount = 0;
     std::optional<std::array<glm::vec3, 8>> frozenCorners; // the frozen frustum, drawn out to the shadow distance

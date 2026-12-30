@@ -105,16 +105,17 @@ auto drawSceneTab(const RenderDebugSnapshot& s, const PrimPathOf& primPath, Rend
     char buf2[32];
     ImGui::Text("%u instances (%u culled), %zu meshes, %llu triangles, %llu vertices, %s", s.instanceCount, s.culledInstances, s.meshes.size(), (unsigned long long) triangles, (unsigned long long) vertices, formatBytes(meshBytes, buf, sizeof(buf)));
     ImGui::Text("%u materials, %u with a texture, %u cutout (%u instances), %zu textures, %s", s.materialCount, s.materialsWithTexture, s.cutoutMaterials, s.cutoutInstances, s.textures.size(), formatBytes(textureBytes, buf2, sizeof(buf2)));
+    ImGui::Text("Lighting: %s (the Lights window has every light)", s.lightingMode.c_str());
     if (s.hasSun) {
-        ImGui::Text("%u lights; sun direction (%.2f %.2f %.2f) radiance (%.2f %.2f %.2f) shadow colour (%.2f %.2f %.2f); shadow map %ux%u", s.lightCount, s.sunDirection.x, s.sunDirection.y, s.sunDirection.z, s.sunRadiance.x, s.sunRadiance.y, s.sunRadiance.z, s.sunShadowColor.x, s.sunShadowColor.y, s.sunShadowColor.z, s.shadowMapExtent.width, s.shadowMapExtent.height);
+        ImGui::Text("%u direct lights; sun direction (%.2f %.2f %.2f) radiance (%.2f %.2f %.2f) shadow colour (%.2f %.2f %.2f); shadow map %ux%u", s.lightCount, s.sunDirection.x, s.sunDirection.y, s.sunDirection.z, s.sunRadiance.x, s.sunRadiance.y, s.sunRadiance.z, s.sunShadowColor.x, s.sunShadowColor.y, s.sunShadowColor.z, s.shadowMapExtent.width, s.shadowMapExtent.height);
     } else {
-        ImGui::Text("%u lights; no directional light, sun defaults to world up", s.lightCount);
+        ImGui::Text("%u direct lights, none of them distant: no sun, no shadow cascades", s.lightCount);
     }
     if (s.hasSky) {
         ImGui::Text("Sky reflections: %s (%u x %u, %u levels)", s.skyReflections ? "on" : "off", s.reflectionWidth, s.reflectionHeight, s.reflectionLevels);
-        ImGui::Text("Sky: the dome light's image, %s; mean radiance (%.3f %.3f %.3f) (the environment record has its light up and down)", s.skyDrawn ? "drawn and lighting" : "not drawn (loading, or render.sky.on off)", s.skyMeanRadiance.x, s.skyMeanRadiance.y, s.skyMeanRadiance.z);
+        ImGui::Text("Sky: the dome light's image, %s; mean radiance (%.3f %.3f %.3f) (the environment record has its light up and down)", s.skyDrawn ? "drawn and lighting" : "not drawn (loading, render.sky.on off, or preview lighting)", s.skyMeanRadiance.x, s.skyMeanRadiance.y, s.skyMeanRadiance.z);
     } else {
-        ImGui::Text("Sky: none (no dome light); the clear colour and the hemisphere ambient (render.ambient.*)");
+        ImGui::Text("Sky: none (no dome light): the clear colour, and no light from a dome");
     }
     ImGui::Separator();
 
@@ -444,8 +445,8 @@ auto drawViewTab(RenderDebugViewFlags& view) -> void {
         view.exposure = 0.0f;
         view.toneMap = (int) ToneMap::Neutral;
     }
-    ImGui::SeparatorText("Ambient (hemisphere)");
-    ImGui::TextDisabled("Faces out of the sun: sky colour facing up, ground colour facing down, as fractions of the sun's radiance.");
+    ImGui::SeparatorText("Preview fill");
+    ImGui::TextDisabled("Preview lighting only: sky colour on faces turned up, ground colour on faces turned down, as fractions of the preview sun.");
     if (uistyle::beginProperties("##ambient")) {
         uistyle::property("Sky");
         ImGui::ColorEdit3("##sky", &view.ambient.sky.x, ImGuiColorEditFlags_Float);

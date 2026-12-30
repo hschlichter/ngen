@@ -99,14 +99,56 @@ its children: the instances and point instancers in it, and a placement per load
 
 - **Transforms** in float, scaled to metres by `metersPerUnit`; the camera's up is the scene's up axis. A prim's transform and bounds for the queries
   are found in the published tree (`findTransform`, `PlacementBounds`).
-- **Lights**: with no distant light, a default one is added. The first drawn dome light with an HDR lat-long image becomes the sky
-  (`RenderWorld::environment`); others are logged once (`DomeLightIgnored`).
+- **Lights**: a scene is lit by the lights it authors and by nothing else; without any, the lit view is black. `scenelights.*` turns each light as
+  composed into what the renderer takes, or into the reason it doesn't light: see "Lights" below. The first drawn dome light with an HDR lat-long
+  image becomes the sky (`RenderWorld::environment`); others are logged once (`DomeLightIgnored`).
   The view requests the dome image and its `#specular` form. The `environment` record shows `reflectionAsset`, `reflectionSize`, `reflectionLevels` and `reflections`.
   Use `cvar render.specular on` and `cvar render.sky.on on` to see reflections. The RPC method `cvar.set` controls both settings.
 - **Names**: instances and lights carry a prim index; `primPath` gives its path, for the debuggers and dumps.
 
 The `instancers`, `variants` and `payloads` records list the point instancers, the prims with variant sets and the prims with payloads reached while
 drawing.
+
+
+## Lights
+
+Every light of the World goes one way: the composer's `Light` (USD's inputs, `src/world/README.md`) → `interpretLight` (`scenelights.cpp`) in the
+placement pass → `RenderWorld::lights`, sorted by instance path → `resolveLights` (`src/renderer/framelights.*`), once a frame on the main thread →
+`RenderSnapshot::lights`, which the cascades, the lighting pass, the gizmos and the records all read.
+
+**What lights.** Each light has a state (`SceneLightState`), shown with its reason in the `lights` record and the Lights window:
+
+| State | Lights |
+|---|---|
+| direct | a `DistantLight`; a `SphereLight` with `treatAsPoint = 1` and no shaping, as a point |
+| dome | the one dome that is the sky |
+| pending | a dome whose image is on its way; the domes after it wait, so another doesn't stand in for it |
+| excluded | one that can't light as authored: a strength that isn't finite, no direction, a point without area or normalization, a dome that isn't the sky |
+| unsupported | a `SphereLight` with a size or shaping, a `RectLight`, a `DiskLight`, a `CylinderLight` |
+
+The last two are logged once per path and reason (`LightUnsupported`, `DomeLightIgnored`). A finite light never lights as a point by itself: the author says so.
+
+**Strength** is UsdLux's: `L = color × intensity × 2^exposure`, times a scale for the light's size (`RenderLight::strengthScale`). It is the light
+arriving at a surface that faces the source:
+
+| Light | `inputs:normalize` off (USD's fallback) | on |
+|---|---|---|
+| distant, half angle θ | `L × π sin²θ` to 90°, `L × π (2 − sin²θ)` above, `L` at 0 | `L` |
+| point, radius r, distance d, metres | `L × π r² / d²` | `L / (4 d²)` |
+
+A point's falloff stops at `max(d, r, 0.01 m)`, so nothing close to a lamp gets brighter than on its surface. The radius takes the largest axis of the
+light's scale; the record notes when the scale isn't uniform. Domes ignore `inputs:normalize`. What an author should set is in `src/world/README.md`.
+
+**Preview lighting** (`render.lightingMode preview`) replaces all of it, the sky and its reflections too, with a fixed sun and a hemisphere fill
+(`render.ambient.*`), to look at an object or an unlit scene. It is the view's setting: nothing in the stage changes, the scene's lights stay
+placed and follow edits, and they show as inactive. A marker says it is on, with a button back; a scene without lights offers the switch and never
+takes it by itself. Scene is the default in a window and in a hosted view.
+
+- **Look at it**: the Lights window (View menu, `window lights`), the `lights` record, `view.light.list`, the console's `lights`; `view.prims.get` for a
+  light's composed inputs, drawn or not. The gizmos (`tools.overlay.lightGizmos`) show suns' directions and points' positions, the preview's in blue.
+- **Set it**: `cvar render.lightingMode preview`, View > Preview Lighting, the marker, the Lights window, the light button on the editor's 3D View.
+- **The record** answers from a frame drawn after the request. `rendered` is what that frame's lighting pass was given; `current` is false while it is of
+  an earlier scene or mode. A light's `index` is its place in the GPU list (`capture.request` of `directLights`), `null` while it doesn't light.
 
 ## LOD and streaming
 
@@ -420,6 +462,7 @@ The `status` record's `host` has the shared frames' sizes, frames published and 
 | `framepacing.*` | `FramePacing` |
 | `camera.*`, `cameraflight.*`, `ground.*` | the camera, flights through the scene's cameras, the camera modes |
 | `viewpicking.*`, `viewnotices.*` | picking; the notices |
+| `scenelights.*` | what a light of the scene is to the renderer, and the report the `lights` record and the Lights window show |
 | `primquery.*`, `assetgoto.*` | reading the World for the World window; going to an asset |
 | `hostedview.*` | a hosted view's frames, size and input |
 | `*commands.cpp`, `viewcommands.h`, `viewdumps.*` | the `viewcommands` library: methods, console commands, records, dumps |

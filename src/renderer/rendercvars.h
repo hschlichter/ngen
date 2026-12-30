@@ -21,7 +21,8 @@ extern cvar::Float exposure;
 extern cvar::Enum toneMap;
 extern cvar::Bool specular;
 extern cvar::Bool normalMaps;
-extern cvar::Bool skyOn; // render.sky.on: the dome light as sky and ambient
+extern cvar::Bool skyOn;        // render.sky.on: the scene's dome light as sky and light
+extern cvar::Enum lightingMode; // LightingMode, by lightingModeNames
 // debugviewpass.cpp
 extern cvar::Enum debugView; // DebugView, by debugViewNames
 // renderer.cpp

@@ -352,21 +352,26 @@ auto RenderTools::buildRenderDebugSnapshot(const Renderer& renderer) const -> Re
     }
     std::ranges::sort(snap.textures, [](const RenderDebugTexture& a, const RenderDebugTexture& b) { return a.textureIndex < b.textureIndex; });
     snap.inspect = textureInspectResult;
-    snap.lightCount = state.lightCount;
-    snap.hasSun = state.hasSun;
-    snap.sunDirection = state.sun.direction;
-    snap.exposure = state.sun.exposure;
-    snap.toneMap = toneMapNames[(size_t) state.sun.toneMap];
-    snap.specular = state.sun.specular;
-    snap.normalMaps = state.sun.normalMaps;
-    snap.sunRadiance = state.sun.radiance;
-    snap.sunShadowColor = state.sun.shadowColor;
+    snap.lightCount = (uint32_t) state.lights.direct->size();
+    snap.lightingMode = lightingModeNames[(size_t) state.lights.mode];
+    snap.shadowLight = state.lights.shadowIndex ? (int32_t) *state.lights.shadowIndex : -1;
+    snap.cascadeCount = state.cascades;
+    if (const auto* sun = state.lights.sun()) {
+        snap.hasSun = true;
+        snap.sunDirection = lightDirection(*sun);
+        snap.sunRadiance = lightStrength(*sun);
+        snap.sunShadowColor = sun->shadowColor;
+    }
+    snap.exposure = state.lighting.exposure;
+    snap.toneMap = toneMapNames[(size_t) state.lighting.toneMap];
+    snap.specular = state.lighting.specular;
+    snap.normalMaps = state.lighting.normalMaps;
     snap.shadowMapExtent = state.shadowAtlasExtent;
     if (state.environment != nullptr) {
         // The constant term's basis value over π: E00 · 0.282095 / π is the image's mean radiance.
         snap.hasSky = true;
         snap.skyDrawn = state.skyDrawn;
-        snap.skyReflections = state.sun.sky && state.sun.sky->reflections;
+        snap.skyReflections = state.lighting.sky && state.lighting.sky->reflections;
         if (auto it = gpuScene.textures().find(state.environment->reflections.index); it != gpuScene.textures().end()) {
             snap.reflectionWidth = it->second.width;
             snap.reflectionHeight = it->second.height;

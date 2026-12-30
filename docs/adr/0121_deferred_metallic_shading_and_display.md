@@ -6,6 +6,8 @@ Date: 2026-12-30
 
 Accepted
 
+Amended by [ADR 125](0125_sum_direct_lights_from_a_storage_buffer.md): GGX is evaluated per direct light and summed; the lights' strength is [ADR 124](0124_take_light_strength_from_usdlux.md)'s.
+
 ## Context
 
 [Deferred shading](0007_deferred_shading.md) separated geometry from lighting.

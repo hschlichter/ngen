@@ -543,7 +543,7 @@ auto ViewScene::applyOpen(const std::string& sceneId) -> void {
     choices = std::make_shared<SceneLodChoices>();
     primCounts.clear();
     worldPrims = 0;
-    domesWarned.clear();
+    lightsReported.clear();
     stats.localOpinions = (uint32_t) localOverrides.size();
     id = sceneId;
     composer = std::make_unique<WorldComposer>(sceneId);
@@ -1402,10 +1402,24 @@ auto ViewScene::publish() -> void {
     snapshot->streaming = streamingPublished;
     snapshot->thread = stats;
     snapshot->environment.reset();
-    if (!domesByPrim.empty()) {
-        const auto& [prim, dome] = *domesByPrim.begin();
+    const SceneLight* sky = nullptr;
+    uint32_t domesIgnored = 0;
+    for (const auto& light : *placedScene->lights) {
+        if (light.light.shape != LightShape::Dome) {
+            continue;
+        }
+        bool chosen = light.state == SceneLightState::Dome || light.state == SceneLightState::Pending;
+        if (!chosen) {
+            domesIgnored++;
+        }
+        if (chosen || sky == nullptr) {
+            sky = &light;
+        }
+    }
+    if (sky != nullptr) {
+        const auto& dome = *sky;
         SceneEnvironment environment{
-            .prim = primPaths[prim - 1],
+            .prim = dome.path,
             .texture = dome.light.texture,
             .textureFormat = dome.light.textureFormat,
             .poleAxis = dome.light.poleAxis,
@@ -1413,7 +1427,7 @@ auto ViewScene::publish() -> void {
             .intensity = dome.light.intensity,
             .exposure = dome.light.exposure,
             .placed = drawn.environment,
-            .domesIgnored = (uint32_t) domesWarned.size(),
+            .domesIgnored = domesIgnored,
         };
         if (auto pack = texturePacks.find(dome.light.texture); pack != texturePacks.end()) {
             environment.imageHeld = pack->second->format == TextureFormat::Rgb9e5 && pack->second->irradiance.has_value();

@@ -124,7 +124,7 @@ mark, and a save button. Right-click sets the edit target.
 ### Attributes and variants
 
 `prim.setAttribute` edits only the attributes the engine reads (`isEngineAttribute`, `src/asset/pack/usd/engineattributes.h`): LOD and streaming
-thresholds, `purpose`, `extent`, a material's `inputs:*`. The value is JSON in the attribute's type; a value that doesn't fit is refused.
+thresholds, `purpose`, `extent`, a material's and a light's `inputs:*`, a SphereLight's `treatAsPoint`. The value is JSON in the attribute's type; a value that doesn't fit is refused.
 
 **An attribute is authored where its strongest opinion is.** For a referenced asset that is the asset's file, so every placement takes the value; it
 is not in the layer stack and doesn't go through the edits layer. In the scene's own stack it goes to the edits layer and Apply moves it. An
@@ -140,7 +140,8 @@ unauthored one goes to the edit target. `prim.get` gives each attribute's `layer
 ![The 3D View pane: its line with the Windows, Overlays and View Mode buttons, ngen-view and its pid, idle, GPU 0.50 ms, 951 of 1.0K triangles, 5.0 m/s, CPU 108 MB, GPU 242 MB, 29 assets, and Disconnect at the right; under it the view's frame in its teal border at the scene's Front camera: the Box moved and turned with the Move gizmo on it, the Lamp a sphere, the ground and the grid, the axes at the top right](../../screenshots/editor_pane_3dview.png)
 
 The **3D View** pane shows an ngen-view the editor started, the same program as a window's view. Its line has three popups (**Windows**: the view's
-debugging windows; **Overlays**: the cvars for what it draws over the picture; **View Mode**: shading and debug views), then the view's pid and
+debugging windows; **Overlays**: the cvars for what it draws over the picture; **View Mode**: shading and debug views; the light button: preview lighting in place of the scene's lights,
+`render.lightingMode` of this view only and no edit, `lightingMode` in the `hostedview` record), then the view's pid and
 status numbers (each opens the view's window for it) and *Disconnect* or *Reconnect*.
 
 The view renders offscreen into shared frames (`src/sharedframes/README.md`), a memfd passed as fd 3 (`ngen-view <scene> --host=3`); the pane

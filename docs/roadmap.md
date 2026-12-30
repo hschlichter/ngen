@@ -124,8 +124,8 @@ Load [Activision's Caldera](https://github.com/Activision/caldera) (Warzone's ma
 
 ## Rendering
 
-- **[UsdLux lighting](plan_usd_lights.md) (draft)** — separate authored lighting from preview, then shade multiple distant lights and point sources.
-  Keep one shadowed sun and the existing dome. Plan material emission separately. Defer spot and area lights and light culling.
+- **More of UsdLux** ([plan_usd_lights.md](plan_usd_lights.md), Deferred): material emission; cones (trigger: a scene needs one); lights with a size (trigger:
+  the size must affect highlights or falloff); light culling (trigger: a scene whose light count costs too much, measured from the plan's table).
 - **Shadows**: spot/point light shadows; cascade blending / softer techniques. Trigger: a seam PCF doesn't hide.
 - **Culling**: meshlets, mesh shaders and two-phase occlusion landed (vertical slice step 2, under Landed). Follow-ups, each with its trigger
   in its plan: per-meshlet history so the first phase's meshlets are tested too, occlusion for the shadow cascades, a single-pass pyramid
@@ -205,6 +205,8 @@ Known gaps, all trigger-gated ([src/rhi/README.md](../src/rhi/README.md)):
 
 ## Landed
 
+- **UsdLux lighting.** The scene's lights are the only light, with UsdLux's strength: any number of suns and points, one shadowed sun, the dome. Preview
+  lighting is a switch of the view ([UsdLux lights](plan_usd_lights.md)).
 - **HDR lighting and tone mapping.** The lighting pass applies manual exposure and Khronos PBR Neutral before FXAA.
   GGX uses direct sunlight and prefiltered dome reflections. Non-colour textures use `#raw` or `#raw-normal` ([PBR shading](plan_pbr_shading.md)).
 

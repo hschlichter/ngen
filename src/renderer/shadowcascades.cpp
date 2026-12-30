@@ -14,28 +14,6 @@ auto shadowAtlasExtent(const ShadowCascadeSettings& settings) -> RhiExtent2D {
     return {tile * 2, tile * 2};
 }
 
-auto pickShadowLightDirection(std::span<const RenderLight> lights, glm::vec3 worldUp) -> glm::vec3 {
-    const RenderLight* shadowLight = nullptr;
-    const RenderLight* fallback = nullptr;
-    for (const auto& l : lights) {
-        if (l.type != LightType::Directional) {
-            continue;
-        }
-        if (fallback == nullptr) {
-            fallback = &l;
-        }
-        if (l.shadowEnable && shadowLight == nullptr) {
-            shadowLight = &l;
-        }
-    }
-    const RenderLight* picked = shadowLight != nullptr ? shadowLight : fallback;
-    if (picked == nullptr) {
-        return worldUp;
-    }
-    auto raw = glm::vec3(picked->worldTransform[2]);
-    return glm::dot(raw, raw) > 1e-6f ? glm::normalize(raw) : worldUp;
-}
-
 auto sceneBoundsOf(std::span<const RenderMeshInstance> instances) -> AABB {
     AABB bounds = {.min = glm::vec3(1e30f), .max = glm::vec3(-1e30f)};
     for (const auto& inst : instances) {

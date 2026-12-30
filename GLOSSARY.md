@@ -320,8 +320,9 @@ sense of a map; that is a scene.
 `src/view/README.md`.
 
 - **Arrival** — an asset the server answered, taken by the scene thread.
-- **Default light** — the distant light the view adds when a scene authors none.
-- **Empty scene** — what a view shows with no scene open: no prims, the default light. A view started with no scene argument starts with it;
+- **Direct light** — a light that shines on surfaces from a direction or a point, summed in the lighting pass (a `DistantLight`, a point); not the sky,
+  whose light is *indirect*.
+- **Empty scene** — what a view shows with no scene open: no prims, no lights. A view started with no scene argument starts with it;
   `view.scene.close` opens it.
 - **Framing** — until the scene is first ready, the camera frames what has arrived, unless moved by hand.
 - **Handle** — a 1-based index into a library (`MeshHandle`, `MaterialHandle`, `TextureHandle`, `PrimHandle`); never reused.
@@ -333,12 +334,17 @@ sense of a map; that is a scene.
 - **Instance slot** — an instance's index in `RenderWorld` and the GPU instance buffer; an instance keeps its slot while it exists.
 - **Library** (`AssetLibrary`: `MeshLibrary`, `MaterialLibrary`, `TextureLibrary`) — one immutable entry per asset; new content is a new entry
   with a new handle.
+- **Light strength** — the light arriving at a surface that faces the source (for a point, at one metre): colour × intensity × 2^exposure × what the
+  light's size and `inputs:normalize` make of it (*strength scale*). USD's *intensity* is only one factor of it.
+- **Lighting mode** (`render.lightingMode`) — what lights a view: *scene*, the lights the scene authors, or *preview*.
 - **Main thread** — runs `ViewFrame`'s steps, the commands, the tools and the UI; never waits for the scene or render threads.
 - **Placement** — a content placed at a world transform with the state it inherits there (or a PointInstancer's points); owns its prims'
   instances.
 - **Placement pass** — after a compose, relink, level evaluation, arrivals or a gizmo move, placing the stage as the World is now; rebuilds only
   the placements whose inputs changed.
 - **Placement tree** — the placements as a tree: the stage, prototypes at instances, a placement per loaded level of each streaming root.
+- **Point** (light) — a `SphereLight` with `treatAsPoint = 1`: light from its center, whose falloff stops at its radius. Not a PointInstancer's point.
+- **Preview lighting** — a fixed sun and hemisphere fill in place of all of the scene's lighting, to look at a scene by. The view's, not the stage's.
 - **Ready** (the scene) — everything the scene wants is loaded, uploaded and drawn, on both the scene and render threads (`SceneReady`): every
   resident level is ready and on screen. It comes and goes as the camera moves. Script frames count only while nothing waits for it.
 - **Scene changes** (`SceneChanges`) — what a placement pass changed (instance slots added, removed and updated, meshes, materials, textures,
@@ -348,7 +354,8 @@ sense of a map; that is a scene.
 - **`SceneSnapshot`** — what the scene thread publishes; the main thread takes the latest once a frame and every query reads it.
 - **Script** — `--script=<file>`, lines of `<frame> <command> [args]`; frames count from the scene first being ready. The *script clock* holds while
   something waits (readiness, a flight).
-- **Sky / environment** — the scene's dome light as the lit view's background and ambient (`RenderWorld::environment`).
+- **Shadow owner** — the light the shadow cascades are fitted to: the first distant light with shadows on, by instance path. No other light casts shadows.
+- **Sky / environment** — the scene's dome light as the lit view's background, diffuse light and reflections (`RenderWorld::environment`).
 - **Step** — one call of `ViewFrame`'s fixed order: `updateScene`, `runFrameCommands`, `advanceTime`, …, `buildSnapshot`, `plotFrame`.
 - **`ViewContext`** — what the engine's methods, console commands and records are registered over: references into the `ViewFrame` and the main loop.
 - **`ViewFrame`** — one frame of the engine as a fixed order of steps, called by `src/apps/view.cpp`'s loop.

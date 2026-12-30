@@ -3,6 +3,7 @@
 #include "capture.h"
 #include "debugdraw.h"
 #include "debugview.h"
+#include "framelights.h"
 #include "lightingpass.h"
 #include "renderextension.h"
 #include "shadowcascades.h"
@@ -31,7 +32,7 @@ struct RenderSnapshot {
     glm::mat4 projMatrix;
     // Where LOD group selection measures from: the main camera's eye, which a debug camera rendered from (viewMatrix) leaves where it is.
     glm::vec3 lodEye = glm::vec3(0.0f);
-    glm::vec3 worldUp = glm::vec3(0.0f, 1.0f, 0.0f); // stage's up axis (from USDScene::worldUp())
+    glm::vec3 worldUp = glm::vec3(0.0f, 1.0f, 0.0f); // the stage's up axis
 
     int windowWidth = 0;
     int windowHeight = 0;
@@ -70,22 +71,21 @@ struct RenderSnapshot {
     bool lodColorByDepth = false; // the LOD Level view coloured by how many LOD roots deep a draw is, not by its drawn level
     uint32_t lodFlashFrames = 30; // half a second at the view's frame rate, at most 127
 
-    // Shadow cascades fitted on the main thread, culled on the GPU.
-    // cascadeCount 0 means the renderer fits a single cascade itself.
+    // What lights the frame: the cascades below are fitted to its shadow owner, and the lighting pass shades with it.
+    FrameLights lights;
+    // Shadow cascades fitted on the main thread, culled on the GPU; none without a shadow owner, and then nothing draws a shadow.
     ShadowCascadeSettings shadowSettings;
-    AmbientSettings ambient;
+    AmbientSettings ambient; // lights in preview only (FrameLights::useHemisphere)
     float exposure = 0.0f;
     ToneMap toneMap = ToneMap::Neutral;
     bool specular = false;
     bool normalMaps = false;
-    bool sky = true; // the scene's dome light, when it has one, drawn as the sky and lighting in place of `ambient`
     uint32_t cascadeCount = 0;
     std::array<ShadowCascade, maxShadowCascades> cascades;
     // The camera the cascades were fitted to, when it isn't the one rendered from (a debug camera watching the main camera): the lighting
     // pass picks a pixel's cascade by its depth from this camera instead.
     std::optional<std::pair<glm::vec3, glm::vec3>> cascadeCamera; // eye, forward
-    // Everything drawn, from the main thread (invalid when nothing is): the single-cascade fallback is fitted to it, and the depth preview
-    // reaches its far corner.
+    // Everything drawn, from the main thread (invalid when nothing is): the depth preview reaches its far corner.
     AABB sceneBounds = {.min = glm::vec3(1e30f), .max = glm::vec3(-1e30f)};
 
     DebugDrawData debugData;

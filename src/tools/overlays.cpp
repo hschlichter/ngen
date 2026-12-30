@@ -1,10 +1,12 @@
 #include "overlays.h"
 
 #include "debugdraw.h"
+#include "framelights.h"
 #include "renderworld.h"
 
 auto drawOverlays(DebugDraw& draw,
                   const RenderWorld& world,
+                  const FrameLights& lights,
                   const glm::vec3& eye,
                   const glm::vec3& up,
                   std::span<const uint8_t> visible,
@@ -60,24 +62,35 @@ auto drawOverlays(DebugDraw& draw,
             }
         }
     }
-    if (toolscvars::overlayLightGizmos.get() && !world.lights.empty()) {
-        // The sun floats a fixed distance in front of the camera along the toward-light direction: constant world size, so it reads the
-        // same at any scene scale and never meets scene geometry. A directional compass, not an object in the scene.
+    if (toolscvars::overlayLightGizmos.get()) {
+        // A sun floats a fixed distance in front of the camera along the toward-light direction: constant world size, so it reads the
+        // same at any scene scale and never meets scene geometry. A directional compass, not an object in the scene. A point is where it is:
+        // a cross of a constant size on screen, and a sphere of its radius.
         constexpr float sunDistance = 3.0f;
         constexpr float discRadius = 0.25f;
         constexpr float shaftLength = 0.75f;
-        for (const auto& l : world.lights) {
-            if (l.type != LightType::Directional) {
+        constexpr float crossPerMetre = 0.02f;
+        // The preview's sun is no light of the scene: blue where those are yellow.
+        glm::vec4 color = lights.mode == LightingMode::Preview ? glm::vec4{0.45f, 0.75f, 1.0f, 1.0f} : glm::vec4{1.0f, 0.85f, 0.2f, 1.0f};
+        for (const auto& l : *lights.direct) {
+            if (l.type == LightType::Point) {
+                auto position = glm::vec3(l.worldTransform[3]);
+                float arm = glm::length(position - eye) * crossPerMetre;
+                for (int axis = 0; axis < 3; axis++) {
+                    glm::vec3 reach(0.0f);
+                    reach[axis] = arm;
+                    draw.line(position - reach, position + reach, color);
+                }
+                if (l.radius > 0.0f) {
+                    draw.sphere(position, l.radius, color);
+                }
                 continue;
             }
-            // worldTransform[2] is the light's +Z axis: toward the light, by USD's convention.
-            auto toward = glm::vec3(l.worldTransform[2]);
-            if (glm::dot(toward, toward) < 1e-6f) {
+            auto toward = lightDirection(l);
+            if (toward == glm::vec3(0.0f)) {
                 continue;
             }
-            auto towardUnit = glm::normalize(toward);
-            auto sunPos = eye + towardUnit * sunDistance;
-            draw.sunLight(sunPos, -towardUnit, discRadius, shaftLength, {1.0f, 0.85f, 0.2f, 1.0f});
+            draw.sunLight(eye + (toward * sunDistance), -toward, discRadius, shaftLength, color);
         }
     }
     if (selectedBounds != nullptr && toolscvars::overlaySelectedAabb.get() && selectedBounds->valid()) {
@@ -92,7 +105,7 @@ cvar::Bool overlayOrigin{"tools.overlay.origin", true, "The world's axes at the 
 cvar::Bool overlayGizmos{"tools.overlay.gizmos", true, "The corner axis gizmo and the selection's transform gizmo."};
 cvar::Bool overlayAabbs{"tools.overlay.aabbs", false, "Every instance's world bounds."};
 cvar::Bool overlaySelectedAabb{"tools.overlay.selectedAabb", true, "The selection's world bounds."};
-cvar::Bool overlayLightGizmos{"tools.overlay.lightGizmos", true, "Each light's direction."};
+cvar::Bool overlayLightGizmos{"tools.overlay.lightGizmos", true, "The lights that light the view: a sun's direction, a point's position and radius. Yellow for the scene's, blue for the preview's."};
 cvar::Bool overlayCulled{"tools.overlay.culled", false, "Every instance's bounds by its GPU cull result: green drawn, red culled."};
 cvar::Int overlayCulledView{"tools.overlay.culledView", 0, "Whose cull result the culled overlay shows: 0 the camera, 1 and up a shadow cascade.", {.min = 0, .max = 4}};
 cvar::Bool overlayCascadeFrusta{"tools.overlay.cascadeFrusta", false, "Each shadow cascade's light frustum, in the cascades view's colours."};

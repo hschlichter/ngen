@@ -299,6 +299,7 @@ auto main(int argc, char** argv) -> int {
             .sources({
                 "src/view/viewscene.cpp",
                 "src/view/placement.cpp",
+                "src/view/scenelights.cpp",
                 "src/view/viewpicking.cpp",
                 "src/view/ground.cpp",
                 "src/view/camera.cpp",
@@ -336,6 +337,7 @@ auto main(int argc, char** argv) -> int {
                 "src/view/viewcommands.cpp",
                 "src/view/cameracommands.cpp",
                 "src/view/scenecommands.cpp",
+                "src/view/lightcommands.cpp",
                 "src/view/hierarchycommands.cpp",
                 "src/view/lodcommands.cpp",
                 "src/view/cvarcommands.cpp",

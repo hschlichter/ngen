@@ -200,13 +200,12 @@ struct Placement {
     std::vector<PlacementSegment> segments;
     std::vector<uint32_t> slots;     // its instances
     std::vector<uint32_t> prims;     // prim indices of its drawn prims and lights
+    std::vector<uint32_t> lights;    // of those, its lights'
     std::vector<uint32_t> lodGroups; // the LOD groups of the LOD-group roots in it, by group slot
     // Under a level of a LOD-group root of the placement above (an instance in an asset's level): that group slot + 1 and the level, which
     // its instances are tagged with; 0 for none.
     uint32_t lodGroup = 0;
     uint32_t lodGroupLevel = 0;
-    std::vector<RenderLight> lights;  // its distant lights
-    std::vector<uint32_t> domes;      // prim indices of its dome lights
     std::vector<std::string> waiting; // assets its prims want that aren't held: meshes, material packs, textures
     PlacementWait ownWait;            // `waiting` by kind
     PlacementWait wait;               // it and what is placed in it (PlacementWait): a level is ready to draw when this is 0

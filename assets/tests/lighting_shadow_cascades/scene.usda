@@ -186,6 +186,7 @@ def Xform "World"
     {
         float inputs:angle = 0.53
         float inputs:intensity = 3
+        bool inputs:normalize = 1
         color3f inputs:color = (1, 0.95, 0.88)
         bool inputs:shadow:enable = 1
         float3 xformOp:rotateXYZ = (-25, -70, 0)

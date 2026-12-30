@@ -123,7 +123,7 @@ auto registerUiCommands(RpcRegistry& registry, ConsoleCommands& console, RpcReco
             .name = "view.window",
             .summary = "Open or close a window.",
             .params = {
-                requiredField("name", RpcType::String, "a window: memory, capture, framedebugger, gpuscene, counters, shaders, culling, assets, lod, streaming, camera, renderdebug, framegraph, performance, cvars, world"),
+                requiredField("name", RpcType::String, "a window: memory, capture, framedebugger, gpuscene, counters, shaders, culling, assets, lod, streaming, camera, lights, renderdebug, framegraph, performance, cvars, world"),
                 optionalField("open", RpcType::Bool, "default true"),
                 optionalField("tab", RpcType::String, "a tab to show, by its label: streaming roots|map, framegraph list|graph"),
             },
