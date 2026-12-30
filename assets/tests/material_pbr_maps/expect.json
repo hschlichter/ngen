@@ -1,6 +1,7 @@
 {
     "camera": "/Cameras/Front",
     "steps": [
+        {"call": "cvar.set", "params": {"values": {"render.tonemap": "none", "render.exposure": 0}}},
         {
             "call": "cvar.set",
             "params": {"values": {"render.specular": true, "render.normalmaps": true, "render.ambient.sky": [0, 0, 0], "render.ambient.ground": [0, 0, 0]}}
@@ -105,6 +106,8 @@
         {"record": "render", "expect": {"normalMaps": {"eq": false}}},
         {"call": "cvar.reset", "params": {"name": "render.ambient"}},
         {"call": "cvar.reset", "params": {"name": "render.normalmaps"}},
+        {"call": "cvar.reset", "params": {"name": "render.tonemap"}},
+        {"call": "cvar.reset", "params": {"name": "render.exposure"}},
         {"call": "cvar.reset", "params": {"name": "render.specular"}}
     ]
 }

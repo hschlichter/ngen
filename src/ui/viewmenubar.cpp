@@ -69,6 +69,7 @@ auto drawViewMenuBar(ViewMenuBarState& state) -> void {
         uistyle::radioButton("Occlusion", &state.viewMode, 14);
         uistyle::radioButton("Direct diffuse", &state.viewMode, 15);
         uistyle::radioButton("Direct specular", &state.viewMode, 16);
+        uistyle::radioButton("Exposure", &state.viewMode, 17);
         uistyle::radioButton("Lit (Ctrl+5: everything off, again to restore)", &state.viewMode, 0);
         ImGui::Separator();
         ImGui::Text("Debug View");

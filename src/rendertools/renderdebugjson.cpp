@@ -31,6 +31,7 @@ auto writeRenderDebugJson(FILE* f, const RenderDebugSnapshot& s, const std::func
     std::fprintf(f, "{\n  \"frame\": %llu,\n", (unsigned long long) s.frameIndex);
     std::fprintf(f, "  \"device\": {\"name\": \"%s\", \"driver\": \"%s\", \"validation\": %s, \"timestamps\": %s, \"calibratedTimestamps\": %s, \"maxPushConstantSize\": %u, \"minUniformBufferOffsetAlignment\": %llu},\n", escape(l.deviceName).c_str(), escape(l.driverName).c_str(), s.validation ? "true" : "false", l.timestamps ? "true" : "false", l.calibratedTimestamps ? "true" : "false", l.maxPushConstantSize, (unsigned long long) l.minUniformBufferOffsetAlignment);
     std::fprintf(f, "  \"swapchain\": {\"width\": %u, \"height\": %u, \"format\": \"%s\", \"images\": %u, \"slot\": %u, \"recreateFailures\": %llu, \"vsync\": %s},\n", s.swapchainExtent.width, s.swapchainExtent.height, toString(s.swapchainFormat), s.swapchainImages, s.currentFrameContext, (unsigned long long) s.swapchainRecreateFailures, s.swapchainVsync ? "true" : "false");
+    std::fprintf(f, "  \"exposure\": %.9g, \"exposureSource\": \"cvar\", \"tonemap\": \"%s\",\n", s.exposure, s.toneMap.c_str());
     std::fprintf(f, "  \"specular\": %s,\n", s.specular ? "true" : "false");
     std::fprintf(f, "  \"normalMaps\": %s,\n", s.normalMaps ? "true" : "false");
     std::fprintf(f, "  \"skyReflections\": %s,\n", s.skyReflections ? "true" : "false");

@@ -21,7 +21,7 @@
             "expect": {
                 "materials[1].prims": {"eq": ["/World/WhiteBox"]},
                 "materials[1].inputs.roughness.value": {"eq": 0},
-                "materials[1].inputs.roughness.state": {"eq": "packed"},
+                "materials[1].inputs.roughness.state": {"eq": "shaded"},
                 "materials[1].defaults.roughness": {"absent": true},
                 "materials[1].defaults.diffuseColor": {"absent": true}
             }

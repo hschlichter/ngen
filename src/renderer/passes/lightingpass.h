@@ -19,6 +19,7 @@ struct RenderLight;
 struct GeometryPassData;
 
 struct LightingUBO {
+    glm::vec4 display;
     glm::vec4 renderEye;
     glm::vec4 lightDirection;                     // xyz = direction toward light, w = sine of the angular radius
     glm::vec4 lightColor;                         // xyz = radiance (color * intensity * 2^exposure), w = unused
@@ -54,7 +55,17 @@ struct AmbientSettings {
     auto operator==(const AmbientSettings&) const -> bool = default;
 };
 
+enum class ToneMap : uint32_t {
+    Neutral,
+    None,
+};
+
+inline constexpr std::array<const char*, 2> toneMapNames = {"neutral", "none"};
+inline constexpr std::array<const char*, 2> toneMapLabels = {"Khronos PBR Neutral", "None"};
+
 struct LightingInputs {
+    float exposure = 0.0f;
+    ToneMap toneMap = ToneMap::Neutral;
     glm::vec3 eye = glm::vec3(0.0f);
     float angularRadiusSin = 0.0f;
     bool specular = false;
@@ -78,9 +89,9 @@ struct LightingInputs {
 };
 
 // The view modes by name, in ViewMode's order: the `render.view.mode` cvar's choices.
-inline constexpr std::array<const char*, 17> viewModeNames = {"lit", "albedo", "normals", "depth", "shadowfactor", "shadowmap", "shadowuv", "worldpos", "miplevel", "cascades", "lodlevel", "hzb", "roughness", "metallic", "occlusion", "diffuse", "specular"};
+inline constexpr std::array<const char*, 18> viewModeNames = {"lit", "albedo", "normals", "depth", "shadowfactor", "shadowmap", "shadowuv", "worldpos", "miplevel", "cascades", "lodlevel", "hzb", "roughness", "metallic", "occlusion", "diffuse", "specular", "exposure"};
 // What a menu shows for each, in the same order.
-inline constexpr std::array<const char*, 17> viewModeLabels = {"Lit", "Albedo", "Normals", "Depth", "Shadow Factor", "Shadow Map", "Shadow UV", "World Pos", "Mip Level", "Cascades", "LOD Level", "Depth Pyramid (occlusion)", "Roughness", "Metallic", "Occlusion", "Direct diffuse", "Direct specular"};
+inline constexpr std::array<const char*, 18> viewModeLabels = {"Lit", "Albedo", "Normals", "Depth", "Shadow Factor", "Shadow Map", "Shadow UV", "World Pos", "Mip Level", "Cascades", "LOD Level", "Depth Pyramid (occlusion)", "Roughness", "Metallic", "Occlusion", "Direct diffuse", "Direct specular", "Exposure"};
 
 enum class ViewMode : int {
     Lit = 0,
@@ -102,6 +113,7 @@ enum class ViewMode : int {
     Occlusion,
     Diffuse,
     Specular,
+    Exposure,
 };
 
 struct LightingPassData {

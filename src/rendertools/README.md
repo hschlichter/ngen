@@ -14,6 +14,9 @@ The Render Debug texture inspector shows the same data.
 
 The `slot` field gives the first binding or zero if none exists. The `materials` field counts each material once, even if it uses the image twice.
 
+The `render` record shows `exposure` in stops, `exposureSource` (`cvar`) and `tonemap` (`neutral` or `none`).
+Render Debug shows the grey response for the current settings. Use `cvar.set` or the console commands `cvar render.exposure 1` and `cvar render.tonemap neutral`.
+
 ## What is here
 
 | What | Files | Serves |

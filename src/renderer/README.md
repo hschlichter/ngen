@@ -555,7 +555,7 @@ so early depth testing holds for everything else. The debug views discard in `de
 **Direct sunlight.** The geometry pass writes roughness, metallic, occlusion and dielectric F0 to `gbuffer.material` (RGBA8 UNORM).
 The material table stores these four values in `surface` at byte 80. The lighting pass reads the target at binding 8.
 
-Use `cvar render.specular on` for GGX sunlight. The default is off for comparison with the original Lambert calculation.
+GGX sunlight and normal maps are on by default. For the original Lambert output, set `render.specular` to `off`, `render.tonemap` to `none` and `render.exposure` to zero.
 The renderer uses the render camera for the view vector and the authored sun radiance without a scale factor.
 
 The direct diffuse term is the base colour times (1 − Fresnel) times (1 − metallic), divided by π.
@@ -567,6 +567,19 @@ The last two views isolate direct light even when the lit view uses the original
 The GPU Scene window shows the four material values before quantization.
 
 The `render` record shows the switch as `specular`. Use `cvar.set` or the console command `view specular` to select the specular view.
+
+**Display.** The lighting pass multiplies lit surfaces and sky radiance by `2^render.exposure` before FXAA.
+Manual exposure defaults to zero stops. Camera movement and `view.camera.use` do not change it.
+
+The default operator is [Khronos PBR Neutral](https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral).
+It compresses highlights above a peak of 0.76 after the black offset and reduces saturation as the peak increases.
+Use `cvar render.tonemap none` for exposure alone.
+
+The sRGB attachment encodes the output. FXAA reads linear samples and the final blit encodes its result for the sRGB backbuffer.
+On a UNORM display the lighting shader encodes the colour instead. The buffer previews and diagnostic views bypass exposure and tone mapping.
+
+Use `view exposure` to see luminance after exposure but before tone mapping.
+Green means 18 percent grey. Blue and red mark four or more stops below and above that reference.
 
 **Material maps.** The geometry pass samples roughness, metallic and occlusion from the selected channels before the cutout test.
 Each channel has its own scale and bias. A pending map uses the material constant or the vertex normal.

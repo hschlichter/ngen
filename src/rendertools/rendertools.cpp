@@ -354,6 +354,8 @@ auto RenderTools::buildRenderDebugSnapshot(const Renderer& renderer) const -> Re
     snap.lightCount = state.lightCount;
     snap.hasSun = state.hasSun;
     snap.sunDirection = state.sun.direction;
+    snap.exposure = state.sun.exposure;
+    snap.toneMap = toneMapNames[(size_t) state.sun.toneMap];
     snap.specular = state.sun.specular;
     snap.normalMaps = state.sun.normalMaps;
     snap.sunRadiance = state.sun.radiance;

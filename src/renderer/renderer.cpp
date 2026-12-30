@@ -1080,6 +1080,8 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         // straight up the scene's up axis with unit radiance.
         LightingInputs lighting;
         lighting.eye = glm::vec3(glm::inverse(snapshot.viewMatrix)[3]);
+        lighting.exposure = snapshot.exposure;
+        lighting.toneMap = snapshot.toneMap;
         lighting.specular = snapshot.specular;
         lighting.normalMaps = snapshot.normalMaps;
         lighting.up = snapshot.worldUp;

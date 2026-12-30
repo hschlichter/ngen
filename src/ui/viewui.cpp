@@ -135,6 +135,8 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     auto sampler = rendercvars::samplerSettings();
     auto shadow = rendercvars::shadowSettings();
     auto ambient = rendercvars::ambient();
+    float exposure = (float) rendercvars::exposure.get();
+    int toneMap = (int) rendercvars::toneMap.get();
     bool specular = rendercvars::specular.get();
     bool normalMaps = rendercvars::normalMaps.get();
     ViewMenuBarState menuState{
@@ -212,6 +214,8 @@ auto ViewUI::draw(const PrimPathOf& primPath,
             .sampler = sampler,
             .shadow = shadow,
             .ambient = ambient,
+            .exposure = exposure,
+            .toneMap = toneMap,
             .specular = specular,
             .normalMaps = normalMaps,
             .showBufferOverlay = bufferOverlay,
@@ -236,6 +240,8 @@ auto ViewUI::draw(const PrimPathOf& primPath,
     rendercvars::setSamplerSettings(sampler);
     rendercvars::setShadowSettings(shadow);
     rendercvars::setAmbient(ambient);
+    (void) rendercvars::exposure.set(exposure);
+    (void) rendercvars::toneMap.set((size_t) toneMap);
     rendercvars::specular.set(specular);
     rendercvars::normalMaps.set(normalMaps);
     // An instance's prim path, looked up when a window names one: a table of every instance's prim costs milliseconds a frame in a large

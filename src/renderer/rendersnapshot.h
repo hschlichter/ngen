@@ -74,6 +74,8 @@ struct RenderSnapshot {
     // cascadeCount 0 means the renderer fits a single cascade itself.
     ShadowCascadeSettings shadowSettings;
     AmbientSettings ambient;
+    float exposure = 0.0f;
+    ToneMap toneMap = ToneMap::Neutral;
     bool specular = false;
     bool normalMaps = false;
     bool sky = true; // the scene's dome light, when it has one, drawn as the sky and lighting in place of `ambient`

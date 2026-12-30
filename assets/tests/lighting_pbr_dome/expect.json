@@ -1,6 +1,7 @@
 {
     "camera": "/Cameras/Front",
     "steps": [
+        {"call": "cvar.set", "params": {"values": {"render.tonemap": "none", "render.exposure": 0}}},
         {"call": "cvar.set", "params": {"name": "render.specular", "value": false}},
         {"call": "view.waitReady"},
         {
@@ -149,6 +150,8 @@
                 "textures[format=E5B9G9R9_UFLOAT]": {"count": {"eq": 0}}
             }
         },
+        {"call": "cvar.reset", "params": {"name": "render.tonemap"}},
+        {"call": "cvar.reset", "params": {"name": "render.exposure"}},
         {"call": "cvar.reset", "params": {"name": "render.specular"}},
         {"call": "view.variant.reset"}
     ]

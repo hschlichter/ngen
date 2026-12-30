@@ -8,6 +8,7 @@
 #include "rhidevice.h"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstring>
 #include <format>
@@ -145,7 +146,9 @@ auto LightingPass::addPass(
             FrameGraphContext& ctx, const LightingPassData& data) {
             auto* cmd = ctx.cmd();
 
+            bool encode = sceneColorFormat == RhiFormat::B8G8R8A8_UNORM || sceneColorFormat == RhiFormat::R8G8B8A8_UNORM;
             LightingUBO lightUbo = {
+                .display = glm::vec4(std::exp2(lightInputs.exposure), lightInputs.toneMap == ToneMap::Neutral ? 1.0f : 0.0f, encode ? 1.0f : 0.0f, 0.0f),
                 .renderEye = glm::vec4(lightInputs.eye, 1.0f),
                 .lightDirection = glm::vec4(lightInputs.direction, lightInputs.angularRadiusSin),
                 .lightColor = glm::vec4(lightInputs.radiance, 0.0f),
@@ -311,7 +314,13 @@ cvar::Bool shadowOverlay{"render.overlay.shadow", false, "A strip of the shadow 
 cvar::Vec3 ambientSky{"render.ambient.sky", toArray(AmbientSettings{}.sky), "The hemisphere ambient on faces turned up, as a fraction of the sun's radiance."};
 cvar::Vec3 ambientGround{"render.ambient.ground", toArray(AmbientSettings{}.ground), "The hemisphere ambient on faces turned down, as a fraction of the sun's radiance."};
 cvar::Bool normalMaps{"render.normalmaps", true, "Use tangent space normal maps with GGX lighting."};
-cvar::Bool specular{"render.specular", false, "Use GGX and normalized diffuse for sunlight. Off keeps the original Lambert scale."};
+cvar::Float exposure{"render.exposure", 0.0, "Manual exposure in stops. One stop doubles the light before tone mapping.", {.min = -16.0, .max = 16.0}};
+cvar::Enum toneMap{"render.tonemap",
+                   std::vector<std::string>(toneMapNames.begin(), toneMapNames.end()),
+                   std::vector<std::string>(toneMapLabels.begin(), toneMapLabels.end()),
+                   0,
+                   "Select the tone mapping operator for the lit view and sky."};
+cvar::Bool specular{"render.specular", true, "Use GGX and normalized diffuse for sunlight. Off keeps the original Lambert scale."};
 cvar::Bool skyOn{"render.sky.on", true, "The scene's dome light drawn as the sky and lighting the scene in place of the configured ambient; off, the clear colour and render.ambient.*."};
 
 auto ambient() -> AmbientSettings {

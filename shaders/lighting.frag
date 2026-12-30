@@ -4,6 +4,7 @@
 layout(set = 0, binding = 0) uniform sampler2D gbufferAlbedo;
 layout(set = 0, binding = 1) uniform sampler2D gbufferNormal;
 layout(set = 0, binding = 2) uniform LightUBO {
+    vec4 display;
     vec4 renderEye;
     vec4 lightDirection;
     vec4 lightColor;
@@ -64,6 +65,7 @@ float linearizeDepth(float d) {
 const vec3 BACKGROUND_COLOR = vec3(0.12, 0.12, 0.15);
 const float PI = 3.14159265358979;
 #include "brdf.glsl"
+#include "tonemap.glsl"
 
 bool hasSky() {
     return light.skyRadiance.w > 0.5;
@@ -220,7 +222,7 @@ vec3 sampleHzb(vec2 uv) {
     return depthShade(texelFetch(hzb, texel, level).r);
 }
 
-vec3 sampleBuffer(int mode, vec2 uv) {
+vec3 sampleBuffer(int mode, vec2 uv, bool preview) {
     if (mode == 3) {
         return depthShade(texture(gbufferDepth, uv).r);
     }
@@ -233,8 +235,9 @@ vec3 sampleBuffer(int mode, vec2 uv) {
     }
     if (isBackground(uv)) {
         // The lit view shows the sky where nothing is drawn: the view ray through the pixel, from two depths (the far plane is at infinity).
-        if (mode == 0 && hasSky()) {
-            return skyRadianceToward(reconstructWorld(uv, 0.5) - reconstructWorld(uv, 1.0));
+        if ((mode == 0 || mode == 17) && hasSky()) {
+            vec3 sky = skyRadianceToward(reconstructWorld(uv, 0.5) - reconstructWorld(uv, 1.0));
+            return preview ? sky : displayColour(sky, mode);
         }
         return BACKGROUND_COLOR;
     }
@@ -329,10 +332,10 @@ vec3 sampleBuffer(int mode, vec2 uv) {
     if (mode == 10) {
         return mix(lit, lodLevelTint(int(normalSample.a + 0.5)), LAYER_OPACITY);
     }
-    return lit;
+    return preview ? lit : displayColour(lit, mode);
 }
 
-void main() {
+void drawView() {
     vec2 uv = fragTexCoord;
 
     // Bottom strip: gbuffer overlay (albedo / normals / depth / lit).
@@ -354,7 +357,7 @@ void main() {
 
             int modes[4] = int[4](1, 2, 3, 0); // albedo, normals, depth, lit
             vec2 sampleUV = vec2(localX, localY);
-            outColor = vec4(sampleBuffer(modes[previewIdx], sampleUV), 1.0);
+            outColor = vec4(sampleBuffer(modes[previewIdx], sampleUV, true), 1.0);
             return;
         }
     }
@@ -378,14 +381,21 @@ void main() {
 
             int modes[3] = int[3](5, 4, 6); // shadow map, shadow factor, shadow UV
             vec2 sampleUV = vec2(localX, localY);
-            outColor = vec4(sampleBuffer(modes[previewIdx], sampleUV), 1.0);
+            outColor = vec4(sampleBuffer(modes[previewIdx], sampleUV, true), 1.0);
             return;
         }
     }
 
-    outColor = vec4(sampleBuffer(push.viewMode, uv), 1.0);
+    outColor = vec4(sampleBuffer(push.viewMode, uv, false), 1.0);
     // The pop flash: a LOD group whose level changed without a fade, for half a second.
     if (push.lodFlash == 1 && !isBackground(uv) && (int(texture(gbufferNormal, uv).a + 0.5) & 64) != 0) {
         outColor.rgb = mix(outColor.rgb, vec3(1.0), 0.7);
+    }
+}
+
+void main() {
+    drawView();
+    if (light.display.z > 0.5) {
+        outColor.rgb = encodeDisplaySrgb(outColor.rgb);
     }
 }

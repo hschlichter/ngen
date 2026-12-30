@@ -4,6 +4,12 @@
 
 ## Current state
 
+**Display.** Manual exposure and Khronos PBR Neutral now run in the lighting pass. GGX and Neutral are on by default.
+The `lighting_pbr_exposure` test checks the sky, a white card, a tinted highlight, a buffer preview and the exposure view.
+
+With tone mapping off, linear 0.18 gives byte 118 in both `sceneColor` and the backbuffer.
+One stop gives byte 162. Neutral gives bytes 30, 105 and 252 at −2, 0 and +4 stops.
+
 **Sky reflections.** The EXR rule packs `#specular` independently of the source image.
 Seven levels preserve directional variation at roughness one. The last level measures 8 × 4 instead of 1 × 1.
 
@@ -167,7 +173,7 @@ The operator:
 - **B. AgX**: a filmic look, desaturating bright colours. It changes every screenshot more.
 - **C. ACES (fitted)**: well known, with strong contrast and hue shifts.
 
-All three are a few lines of shader. The cvar offers A, B and `none`, so a comparison with Storm can turn it off.
+The cvar offers Neutral and `none`. Use `none` for comparison with Storm.
 
 The place:
 - **A. At the end of the lit path in `lighting.frag`** (chosen). The debug views and overlays that the lighting pass draws are left
@@ -179,8 +185,7 @@ The place:
 
 ### 6. Exposure
 
-- **A. A manual exposure in stops**, `render.exposure`, 0 by default (chosen). It is the camera's authored `exposure`
-  (`UsdGeomCamera`) when the view renders through a scene camera that authors one.
+- **A. A manual exposure in stops**, `render.exposure`, 0 by default (chosen). Camera exposure is a separate follow-up.
 - **B. Automatic exposure** from a luminance histogram. Deferred: it needs an HDR buffer (decision 5, B) and decides nothing that a manual value
   can't while the scenes are lit by one sun.
 
@@ -297,14 +302,13 @@ The numbers below group the work by component. Use this delivery order:
 
 ## Visibility
 
-- **Cvars** (with the `cvar` console command and `cvar.set`): `render.exposure` (stops), `render.tonemap` (`neutral`, `agx`, `none`),
+- **Cvars** (with the `cvar` console command and `cvar.set`): `render.exposure` (stops), `render.tonemap` (`neutral`, `none`),
   `render.specular` (on, off: Lambert as before, for comparison), `render.normalmaps` (on, off).
 - **Debug views** (`view` console command, the Render Debug window): roughness, metallic, occlusion, mapped normal against vertex normal, diffuse
   only, specular only, and exposure in false colour (pre-tone-map luminance in stops, so over- and under-exposure show).
 - **Records.** `render` gains the operator, the exposure and its source (cvar or camera), and per texture its form (colour, raw, raw normal).
   `environment` gains the prefiltered sky's asset, size and levels. `cvars` holds the settings. `materials` shows the resolved values and the texture form for each input.
-- **Windows.** The Render Debug window gets a Tone mapping section: the operator's curve over the luminance range with the current exposure
-  marked, and the scene's pre-tone-map luminance range. The material view ([plan_preview_surface.md](plan_preview_surface.md)) flips the
+- **Windows.** Render Debug shows the grey response at the current exposure. The material view ([plan_preview_surface.md](plan_preview_surface.md)) flips the
   inputs this plan shades from "packed, not shaded" to shaded. The texture inspector shows a raw texture's values unconverted.
 - **Where it sits in the flow**, in the README and the Render Debug section: material inputs in the geometry pass, the BRDF and tone mapping in
   the lighting pass, the sRGB encode in the blit.
@@ -377,12 +381,12 @@ with the integration results.
    Compare `three_cubes` with the old Lambert path at zero exposure and no tone mapping. Sponza needs a new baseline because raw masks and
    normal maps change samples. Record timings and texture counts separately from the image checks.
 
-## Open questions
-
-- **Exposure source.** `view.camera.use` places the camera rather than retaining a live camera binding. Decide when a camera exposure stops
-  applying after movement. I recommend manual exposure first, then camera exposure with explicit ownership in `status`.
-
 ## Deferred / follow-ups
+
+- Defer AgX until a scene needs a filmic comparison. Measure the scene luminance range when automatic exposure needs a histogram.
+
+- **Camera exposure.** Manual exposure stays in effect after camera selection and movement.
+  Add camera exposure when `status` can identify the camera that controls it.
 
 - **Emission.** Keep emission separate from sky reflections. HDR emission needs another input to the deferred lighting pass.
 

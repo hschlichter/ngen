@@ -409,6 +409,8 @@ sense of a map; that is a scene.
 - **Frame graph** — a frame's passes and resources: orders passes, culls unused ones, pools transient textures and records every barrier.
 - **F0** — the fraction of light that a surface reflects at normal incidence. For a dielectric in air, F0 is ((IOR − 1) / (IOR + 1))².
 - **G-buffer** — the geometry pass writes albedo, normals, material values, instance id and depth.
+- **Exposure** — a scale factor for light. Each positive stop doubles the linear radiance before tone mapping.
+- **Tone mapping** — conversion of a range of scene radiance to display values. Khronos PBR Neutral compresses highlights towards white.
 - **Prefiltered sky** — a dome image with a different GGX roughness at each mip level. The lighting pass samples it along the reflection direction.
 - **GGX** — a distribution of microscopic surface normals. The renderer uses it to calculate the width and intensity of specular highlights.
 - **Geometry pool** — one vertex buffer, one position buffer and the meshlet buffers for every mesh; ranges per mesh, grows by doubling.
