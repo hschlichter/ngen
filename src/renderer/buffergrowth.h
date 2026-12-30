@@ -82,7 +82,7 @@ public:
 
     // A growable's first buffers, made on this thread (at init, or when it is first used): not a growth.
     static auto makeNow(RhiDevice* device, const std::vector<GrowthBufferDesc>& descs) -> std::vector<GrownBuffer>;
-    // Whether the device made every buffer asked for, and the way out when it didn't: what was made is destroyed, never having been used.
+    // Whether the device made every buffer asked for (and mapped those to be mapped), and the way out when it didn't: what was made is destroyed, never having been used.
     static auto complete(const std::vector<GrownBuffer>& made) -> bool;
     static auto destroyBuffers(RhiDevice* device, std::vector<GrownBuffer>& made) -> void;
 

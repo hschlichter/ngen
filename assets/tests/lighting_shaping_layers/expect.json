@@ -1,0 +1,25 @@
+{
+    "camera": "/Cameras/Front",
+    "steps": [
+        {
+            "record": "lights",
+            "expect": {
+                "direct": {"eq": 2},
+                "rendered.direct": {"eq": 2},
+                "lights": {"count": {"eq": 4}},
+                "lights[path=/World/Removed][0].state": {"eq": "active"},
+                "lights[path=/World/Removed][0].shaped": {"eq": false},
+                "lights[path=/World/Removed][0].inFrame": {"eq": true},
+                "lights[path=/World/Explicit][0].state": {"eq": "active"},
+                "lights[path=/World/Explicit][0].shaped": {"eq": false},
+                "lights[path=/World/Kept][0].state": {"eq": "unsupported"},
+                "lights[path=/World/Kept][0].reason": {"contains": "ShapingAPI"},
+                "lights[path=/World/Kept][0].inFrame": {"eq": false},
+                "lights[path=/World/Restored][0].state": {"eq": "unsupported"},
+                "lights[path=/World/Restored][0].shaped": {"eq": true}
+            }
+        },
+        {"screenshot": "front"}
+    ],
+    "log": {"allow": [{"type": "LightUnsupported", "count": {"eq": 2}}]}
+}

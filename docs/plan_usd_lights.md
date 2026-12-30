@@ -68,6 +68,7 @@ A fixed 1 cm clamp would keep inverse square closer in, but surfaces near a lamp
 
 **Locked: the shadow owner is the first eligible sun by instance path** (2026-12-30). The order of placement can change after a reload, because freed prim
 indices are taken again. The strongest sun would move the shadows during an intensity edit. An author opts a sun out with `inputs:shadow:enable = 0`.
+Added 2026-12-31: a sun with a strength of zero isn't eligible, so one turned off doesn't take the shadows from one that lights.
 
 **Locked: direct lights go to the shader in a growable storage buffer** (2026-12-30). Use `BufferGrowth` with `Behind::GrowNow`, as the LOD groups do, and a
 simple loop over the active lights. A fixed uniform array needs a maximum and a rule for the lights past it.

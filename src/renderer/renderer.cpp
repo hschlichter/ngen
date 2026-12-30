@@ -166,7 +166,9 @@ auto Renderer::init(RhiDevice* rhiDevice, AssetClient* shaders, RhiSwapchain* gi
     gpuScene.init(device, imgCount, &deletionQueue, fallbackTexture, pendingTexture);
     drawLists.init(device, imgCount, &deletionQueue);
     lodGroups.init(device, imgCount, &deletionQueue);
-    directLights.init(device, imgCount, &deletionQueue);
+    if (!directLights.init(device, imgCount, &deletionQueue)) {
+        return std::unexpected(1);
+    }
     boundInstanceGeneration = gpuScene.instanceGeneration();
 
     // Frame sync
@@ -633,7 +635,7 @@ auto Renderer::sceneGpuStats() const -> SceneGpuStats {
         .skyDrawn = debugSky,
         .lighting = {
             .mode = debugLights.mode,
-            .sceneRevision = debugLights.sceneRevision,
+            .lightsRevision = debugLights.lightsRevision,
             .direct = debugLighting.lightCount,
             .shadowIndex = debugLights.shadowIndex,
             .cascades = debugCascades,
@@ -1102,11 +1104,16 @@ auto Renderer::renderFrame(RenderSnapshot& snapshot) -> void {
         }
         auto directLightsHandle = directLights.import(frameGraph, currentFrame, snapshot.lights.direct, frame);
         lighting.lightCount = directLights.count();
+        debugLights = snapshot.lights;
+        if (lighting.shadows && *snapshot.lights.shadowIndex >= lighting.lightCount) {
+            // The buffer couldn't grow to hold the owner: the shader has no light to shadow, so nothing draws into the atlas.
+            lighting.shadows = false;
+            debugLights.shadowIndex.reset();
+        }
         if (const auto* owner = snapshot.lights.shadowOwner(); owner != nullptr && lighting.shadows) {
             lighting.shadowLight = (int32_t) *snapshot.lights.shadowIndex;
             lighting.shadowColor = owner->shadowColor;
         }
-        debugLights = snapshot.lights;
         debugLighting = lighting;
 
         // Cascades come fitted and culled from the main thread; none without a light that casts shadows.

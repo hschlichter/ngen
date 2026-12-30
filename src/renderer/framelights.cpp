@@ -46,8 +46,8 @@ auto previewSun(glm::vec3 worldUp) -> RenderLight {
     };
 }
 
-auto resolveLights(const RenderWorld& world, uint64_t sceneRevision, LightingMode mode, glm::vec3 worldUp, bool skyEnabled, const FrameLights& previous) -> FrameLights {
-    FrameLights out{.mode = mode, .sceneRevision = sceneRevision};
+auto resolveLights(const RenderWorld& world, uint64_t lightsRevision, LightingMode mode, glm::vec3 worldUp, bool skyEnabled, const FrameLights& previous) -> FrameLights {
+    FrameLights out{.mode = mode, .lightsRevision = lightsRevision};
     std::vector<RenderLight> preview;
     if (mode == LightingMode::Preview) {
         preview.push_back(previewSun(worldUp));
@@ -59,7 +59,9 @@ auto resolveLights(const RenderWorld& world, uint64_t sceneRevision, LightingMod
     out.direct = *previous.direct == lights ? previous.direct : std::make_shared<const std::vector<RenderLight>>(lights);
     for (uint32_t i = 0; i < out.direct->size(); i++) {
         const auto& light = (*out.direct)[i];
-        if (light.type == LightType::Directional && light.shadowEnable) {
+        // A sun without strength has no light to shadow, and would keep the cascades from one that does.
+        bool lit = glm::any(glm::notEqual(lightStrength(light), glm::vec3(0.0f)));
+        if (light.type == LightType::Directional && light.shadowEnable && lit) {
             out.shadowIndex = i;
             break;
         }

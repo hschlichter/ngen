@@ -24,7 +24,7 @@ inline constexpr std::array<const char*, 2> lightingModeLabels = {"Scene", "Prev
 // lighting pass shades with it, and the records show it. Immutable: the render thread holds the list for as long as it needs it.
 struct FrameLights {
     LightingMode mode = LightingMode::Scene;
-    uint64_t sceneRevision = 0; // the scene the lights are of (SceneSnapshot::revision): indices into `direct` mean nothing in another one
+    uint64_t lightsRevision = 0; // the scene's lights they are of (PlacedScene::lightsRevision): indices into `direct` mean nothing in others
     // The direct lights, in the order the shader gets them; never null.
     std::shared_ptr<const std::vector<RenderLight>> direct = std::make_shared<const std::vector<RenderLight>>();
     // The one light the shadow cascades are fitted to; none when no sun casts shadows, and then nothing draws into the shadow atlas.
@@ -38,8 +38,9 @@ struct FrameLights {
 };
 
 // The lights of a frame. `previous` is the last frame's: its list is kept when nothing in it changed. Scene mode takes the world's lights in
-// their order, which is by the path of the prim they come from; the first distant light with shadows enabled owns the cascades.
-auto resolveLights(const RenderWorld& world, uint64_t sceneRevision, LightingMode mode, glm::vec3 worldUp, bool skyEnabled, const FrameLights& previous) -> FrameLights;
+// their order, which is by the path of the prim they come from; the first distant light with shadows enabled
+// and a strength other than zero owns the cascades.
+auto resolveLights(const RenderWorld& world, uint64_t lightsRevision, LightingMode mode, glm::vec3 worldUp, bool skyEnabled, const FrameLights& previous) -> FrameLights;
 
 // The unit vector toward a distant light; its transform's +Z axis, as a UsdLux light shines along its -Z. Zero for a transform that has none.
 auto lightDirection(const RenderLight& light) -> glm::vec3;

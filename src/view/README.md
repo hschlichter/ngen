@@ -121,7 +121,7 @@ placement pass → `RenderWorld::lights`, sorted by instance path → `resolveLi
 | State | Lights |
 |---|---|
 | direct | a `DistantLight`; a `SphereLight` with `treatAsPoint = 1` and no shaping, as a point |
-| dome | the one dome that is the sky |
+| dome | the one dome that is the sky: the first by instance path that can be |
 | pending | a dome whose image is on its way; the domes after it wait, so another doesn't stand in for it |
 | excluded | one that can't light as authored: a strength that isn't finite, no direction, a point without area or normalization, a dome that isn't the sky |
 | unsupported | a `SphereLight` with a size or shaping, a `RectLight`, a `DiskLight`, a `CylinderLight` |
@@ -141,14 +141,15 @@ light's scale; the record notes when the scale isn't uniform. Domes ignore `inpu
 
 **Preview lighting** (`render.lightingMode preview`) replaces all of it, the sky and its reflections too, with a fixed sun and a hemisphere fill
 (`render.ambient.*`), to look at an object or an unlit scene. It is the view's setting: nothing in the stage changes, the scene's lights stay
-placed and follow edits, and they show as inactive. A marker says it is on, with a button back; a scene without lights offers the switch and never
-takes it by itself. Scene is the default in a window and in a hosted view.
+placed and follow edits, and they show as inactive. A marker says it is on, with a button back; a scene without a light to draw offers the switch and
+never takes it by itself. Scene is the default in a window and in a hosted view.
 
 - **Look at it**: the Lights window (View menu, `window lights`), the `lights` record, `view.light.list`, the console's `lights`; `view.prims.get` for a
   light's composed inputs, drawn or not. The gizmos (`tools.overlay.lightGizmos`) show suns' directions and points' positions, the preview's in blue.
 - **Set it**: `cvar render.lightingMode preview`, View > Preview Lighting, the marker, the Lights window, the light button on the editor's 3D View.
 - **The record** answers from a frame drawn after the request. `rendered` is what that frame's lighting pass was given; `current` is false while it is of
-  an earlier scene or mode. A light's `index` is its place in the GPU list (`capture.request` of `directLights`), `null` while it doesn't light.
+  earlier lights or another mode; `revision` counts changes of the lights, not of the rest of the scene. A light's `index` is its place in the GPU list
+  (`capture.request` of `directLights`), `null` while it doesn't light. `inFrame` says it lit that frame, the dome as the sky included.
 
 ## LOD and streaming
 

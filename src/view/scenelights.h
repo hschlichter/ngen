@@ -50,15 +50,16 @@ struct LightRow {
     const char* state = "";            // active, inactive, pending, excluded, unsupported
     std::string reason;                // why it isn't active
     std::optional<uint32_t> index;     // its place among the frame's direct lights
+    bool inFrame = false;              // it lit the frame: a direct light with a place there, or the dome drawn as the sky
     bool shadowOwner = false;          // the shadow cascades are fitted to it
 };
 
 struct LightsReport {
     LightingMode mode = LightingMode::Scene; // as set (render.lightingMode)
-    uint64_t revision = 0;                   // the scene's
+    uint64_t revision = 0;                   // of the scene's lights (PlacedScene::lightsRevision)
     uint64_t frame = 0;                      // the frame rendered last, and what it was lit by
     RenderLightingStats rendered;
-    // That frame was lit by this scene and mode: only then do the rows have places among its lights and a shadow owner.
+    // That frame was lit by these lights in this mode: only then do the rows have places among its lights and a shadow owner.
     bool current = false;
     uint32_t direct = 0;          // direct lights placed, whatever the mode
     const char* environment = ""; // the scene's sky: none, pending (its image is on its way), off (render.sky.on), inactive (preview), drawn

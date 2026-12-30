@@ -1,0 +1,19 @@
+#usda 1.0
+(
+    defaultPrim = "Root"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Root"
+{
+    def Xform "Sky"
+    {
+        def DomeLight "Dome"
+        {
+            color3f inputs:color = (1, 1, 1)
+            asset inputs:texture:file = @./textures/sky.exr@
+            token inputs:texture:format = "latlong"
+        }
+    }
+}

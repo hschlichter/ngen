@@ -354,7 +354,7 @@ sense of a map; that is a scene.
 - **`SceneSnapshot`** — what the scene thread publishes; the main thread takes the latest once a frame and every query reads it.
 - **Script** — `--script=<file>`, lines of `<frame> <command> [args]`; frames count from the scene first being ready. The *script clock* holds while
   something waits (readiness, a flight).
-- **Shadow owner** — the light the shadow cascades are fitted to: the first distant light with shadows on, by instance path. No other light casts shadows.
+- **Shadow owner** — the light the shadow cascades are fitted to: the first distant light with shadows on and a strength other than zero, by instance path. No other light casts shadows.
 - **Sky / environment** — the scene's dome light as the lit view's background, diffuse light and reflections (`RenderWorld::environment`).
 - **Step** — one call of `ViewFrame`'s fixed order: `updateScene`, `runFrameCommands`, `advanceTime`, …, `buildSnapshot`, `plotFrame`.
 - **`ViewContext`** — what the engine's methods, console commands and records are registered over: references into the `ViewFrame` and the main loop.

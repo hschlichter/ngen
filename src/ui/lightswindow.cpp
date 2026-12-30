@@ -40,7 +40,7 @@ auto textProperty(const char* label, const std::string& text, std::string_view t
     ImGui::TextUnformatted(text.c_str());
 }
 
-auto drawDetails(const LightRow& row) -> void {
+auto drawDetails(const LightRow& row, bool current) -> void {
     ImGui::TextUnformatted(row.light != nullptr ? row.light->path.c_str() : "Preview sun (the view's own; no prim)");
     if (!row.reason.empty()) {
         ImGui::TextWrapped("%s: %s", row.state, row.reason.c_str());
@@ -77,14 +77,26 @@ auto drawDetails(const LightRow& row) -> void {
         if (placed.type == LightType::Directional) {
             textProperty("Direction", vectorText(lightDirection(placed)), "Toward the light.");
             textProperty("Angle", std::format("{:g} degrees", placed.angle));
-            textProperty("Shadows", row.shadowOwner ? "on: the cascades are fitted to it" : (placed.shadowEnable ? "on, but another light has the cascades" : "off"));
+            const char* shadows = "off";
+            if (row.shadowOwner) {
+                shadows = "on: the cascades are fitted to it";
+            } else if (placed.shadowEnable) {
+                shadows = lightStrength(placed) == glm::vec3(0.0f) ? "on, but it gives no light" : "on, but another light has the cascades";
+            }
+            textProperty("Shadows", shadows);
         } else {
             textProperty("Position", vectorText(glm::vec3(placed.worldTransform[3])), "World metres.");
             textProperty("Falloff clamp", std::format("{:g} m", std::max(placed.radius, 0.01f)), "Closer than this the light gets no stronger.");
             textProperty("Shadows", "none: only distant lights cast them");
         }
     }
-    textProperty("In the frame", row.index ? std::format("light {}", *row.index) : std::string("no"));
+    std::string inFrame = "no";
+    if (!current) {
+        inFrame = "not known: the last frame was lit by earlier lights or another mode";
+    } else if (row.inFrame) {
+        inFrame = row.index ? std::format("light {}", *row.index) : std::string("the sky");
+    }
+    textProperty("In the frame", inFrame);
     uistyle::endProperties();
 }
 
@@ -117,7 +129,7 @@ void drawLightsWindow(bool& show, LightsWindowState& state, const LightsReport& 
         const char* owner = !rendered.shadowIndex ? "no light" : (report.shadowOwner.empty() ? "the preview sun" : report.shadowOwner.c_str());
         ImGui::Text("Frame %llu: %u direct lights, %u shadow cascades from %s", (unsigned long long) report.frame, rendered.direct, rendered.cascades, owner);
     } else {
-        ImGui::TextDisabled("Frame %llu: lit by an earlier scene or mode", (unsigned long long) report.frame);
+        ImGui::TextDisabled("Frame %llu: lit by earlier lights or another mode", (unsigned long long) report.frame);
     }
     uistyle::endPanel();
 
@@ -179,7 +191,7 @@ void drawLightsWindow(bool& show, LightsWindowState& state, const LightsReport& 
     }
     uistyle::beginPanel("##details");
     if (selected != nullptr) {
-        drawDetails(*selected);
+        drawDetails(*selected, report.current);
     } else {
         ImGui::TextDisabled("Select a light. A double click selects its prim in the view.");
     }
@@ -187,7 +199,7 @@ void drawLightsWindow(bool& show, LightsWindowState& state, const LightsReport& 
     ImGui::End();
 }
 
-void drawLightingMarker(LightingMode mode, bool sceneUnlit) {
+void drawLightingMarker(LightingMode mode, bool sceneUnlit, bool sceneHasLights) {
     bool preview = mode == LightingMode::Preview;
     if (!preview && !sceneUnlit) {
         return;
@@ -206,7 +218,7 @@ void drawLightingMarker(LightingMode mode, bool sceneUnlit) {
                 setMode(LightingMode::Scene);
             }
         } else {
-            ImGui::TextUnformatted("The scene has no lights");
+            ImGui::TextUnformatted(sceneHasLights ? "None of the scene's lights can be drawn" : "The scene has no lights");
             ImGui::SameLine();
             if (ImGui::Button("Preview lighting")) {
                 setMode(LightingMode::Preview);

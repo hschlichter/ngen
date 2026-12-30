@@ -33,10 +33,12 @@ auto gpuDirectLight(const RenderLight& light) -> GpuDirectLight;
 // render thread: a light is 32 bytes. Never empty: a frame without lights binds one zeroed element, which its count of 0 leaves unread.
 class DirectLights {
 public:
-    auto init(RhiDevice* device, uint32_t frameContexts, DeletionQueue* deletionQueue) -> void;
+    // False when the device couldn't make the buffers: there is nothing to import then.
+    auto init(RhiDevice* device, uint32_t frameContexts, DeletionQueue* deletionQueue) -> bool;
     auto destroy() -> void;
 
-    // Writes the lights into the context's buffer, grown to hold them, and imports it. `count` is how many it holds.
+    // Writes the lights into the context's buffer, grown to hold them, and imports it. `count` is how many it holds: fewer than given when
+    // the buffers couldn't grow, and then the list's first ones.
     auto import(FrameGraph& fg, uint32_t frameContext, const std::shared_ptr<const std::vector<RenderLight>>& lights, uint64_t frame) -> FgBufferHandle;
     auto count() const -> uint32_t { return used; }
     auto growthStatus() const -> GrowthStatus { return growth.statusOf(capacity, used); }

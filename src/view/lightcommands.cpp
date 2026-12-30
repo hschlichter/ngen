@@ -71,13 +71,14 @@ auto rowJson(const LightRow& row) -> Json {
         }
     }
     out["index"] = row.index ? Json(*row.index) : Json(nullptr);
+    out["inFrame"] = row.inFrame;
     return out;
 }
 
 auto lightsRecord(const ViewContext& view) -> Json {
     const auto& scene = view.scene;
     auto mode = static_cast<LightingMode>(rendercvars::lightingMode.get());
-    auto report = lightsReport(*scene.snapshot().placedScene->lights, scene.revision(), mode, rendercvars::skyOn.get(), scene.worldUp(), view.renderThread.latestSceneGpuStats());
+    auto report = lightsReport(*scene.snapshot().placedScene->lights, scene.snapshot().placedScene->lightsRevision, mode, rendercvars::skyOn.get(), scene.worldUp(), view.renderThread.latestSceneGpuStats());
     auto lights = Json::array();
     for (const auto& row : report.rows) {
         lights.push_back(rowJson(row));
@@ -93,7 +94,7 @@ auto lightsRecord(const ViewContext& view) -> Json {
          {{"frame", report.frame},
           {"current", report.current},
           {"mode", lightingModeNames[(size_t) rendered.mode]},
-          {"revision", rendered.sceneRevision},
+          {"revision", rendered.lightsRevision},
           {"direct", rendered.direct},
           {"shadowIndex", rendered.shadowIndex ? Json(*rendered.shadowIndex) : Json(nullptr)},
           {"cascades", rendered.cascades},

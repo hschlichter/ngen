@@ -640,10 +640,11 @@ or picks another. Where the lights come from, their strength and the preview are
   strength, and a sun's angular radius or a point's least distance. One mapped storage buffer per frame context, written on the CPU after the slot's fence and
   only when the list changed, imported as `directLights` and read by `LightingPass` at binding 10. The buffers grow together on the render thread
   (`BufferGrowth`, `Behind::GrowNow`); the old ones retire through the `DeletionQueue`. An empty list binds one zeroed element that the count of 0 leaves unread.
+  If a growth fails, the list's first lights that fit light the frame, and a shadow owner past them casts no shadow.
 - **In `lighting.frag`** a loop over all of them, for every pixel: no limit on their number and no culling. The cost at 2560×1440 on an AMD Radeon 890M is
   0.25 ms for one sun, 0.45 ms with 16 points more and 1.0 ms with 64.
-- **The shadow owner** is the first distant light with shadows on, by instance path: the order is the author's names, not when things loaded or how
-  bright they are. The other lights cast no shadow. `inputs:shadow:enable = 0` takes a sun out. Without an owner there are no cascades and no shadow draws,
+- **The shadow owner** is the first distant light with shadows on and any strength, by instance path: the order is the author's names, not when things loaded or how
+  bright they are. The other lights cast no shadow. `inputs:shadow:enable = 0` takes a sun out, as does a strength of zero. Without an owner there are no cascades and no shadow draws,
   and the shadow views show lit, black (UV) and grey (cascades).
 - **Seen**: `render.scene` (`lightingMode`, `lights`, `shadowLight`, `cascades`, `hasSun` and the primary sun), the `lights` record, `gpuscene`'s growth row
   `directlights`, and the `directLights` buffer in the Frame Graph and Capture windows as typed rows.

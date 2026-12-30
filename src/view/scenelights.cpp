@@ -94,13 +94,14 @@ auto interpretLight(const Light& light, const glm::mat4& worldTransform, PrimHan
 
 auto lightsReport(const std::vector<SceneLight>& lights, uint64_t revision, LightingMode mode, bool skyEnabled, glm::vec3 worldUp, const SceneGpuStats& gpu) -> LightsReport {
     LightsReport out{.mode = mode, .revision = revision, .frame = gpu.frame, .rendered = gpu.lighting, .environment = "none"};
-    out.current = gpu.lighting.sceneRevision == revision && gpu.lighting.mode == mode;
+    out.current = gpu.lighting.lightsRevision == revision && gpu.lighting.mode == mode;
     bool preview = mode == LightingMode::Preview;
     auto place = [&out](LightRow& row, uint32_t index) {
         if (!out.current) {
             return;
         }
         row.index = index;
+        row.inFrame = index < out.rendered.direct;
         row.shadowOwner = out.rendered.shadowIndex == index;
     };
     if (preview) {
@@ -150,6 +151,7 @@ auto lightsReport(const std::vector<SceneLight>& lights, uint64_t revision, Ligh
                 out.environment = "off";
             } else {
                 out.environment = gpu.skyDrawn ? "drawn" : "pending";
+                row.inFrame = out.current && gpu.skyDrawn;
             }
         }
         out.rows.push_back(std::move(row));

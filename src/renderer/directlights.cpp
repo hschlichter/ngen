@@ -21,11 +21,12 @@ auto gpuDirectLight(const RenderLight& light) -> GpuDirectLight {
     };
 }
 
-auto DirectLights::init(RhiDevice* rhiDevice, uint32_t frameContexts, DeletionQueue* queue) -> void {
+auto DirectLights::init(RhiDevice* rhiDevice, uint32_t frameContexts, DeletionQueue* queue) -> bool {
     device = rhiDevice;
     deletionQueue = queue;
     slots.assign(frameContexts, {});
     ensureCapacity(0, 0);
+    return capacity > 0;
 }
 
 auto DirectLights::destroy() -> void {
@@ -63,6 +64,10 @@ auto DirectLights::ensureCapacity(uint32_t needed, uint64_t frame) -> void {
     if (capacity == 0) {
         auto first = grownCapacity(needed);
         auto made = BufferGrowth::makeNow(device, describe(first));
+        if (!BufferGrowth::complete(made)) {
+            BufferGrowth::destroyBuffers(device, made);
+            return;
+        }
         install(first, made);
         return;
     }

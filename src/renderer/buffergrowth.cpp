@@ -24,6 +24,12 @@ auto BufferGrowth::make(RhiDevice* device, State& state) -> void {
         state.made[i].buffer = buffer;
         if (buffer != nullptr && state.descs[i].mapped) {
             state.made[i].mapped = device->mapBuffer(buffer);
+            if (state.made[i].mapped == nullptr) {
+                // Of no use to its table: as one the device couldn't make.
+                LOG_ERROR("Render", "BufferMapFailed", state.names[i]).text(std::format("{}: the buffer couldn't be mapped", state.names[i]));
+                device->destroyBuffer(buffer);
+                state.made[i].buffer = nullptr;
+            }
         }
     }
 }

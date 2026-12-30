@@ -67,6 +67,12 @@ auto layerJson(const LayerPack& pack) -> Json {
         if (!prim.apiSchemas.empty()) {
             p["apiSchemas"] = prim.apiSchemas;
         }
+        if (!prim.deletedApiSchemas.empty()) {
+            p["deletedApiSchemas"] = prim.deletedApiSchemas;
+        }
+        if (prim.explicitApiSchemas) {
+            p["explicitApiSchemas"] = true;
+        }
         if (prim.active >= 0) {
             p["active"] = prim.active == 1;
         }

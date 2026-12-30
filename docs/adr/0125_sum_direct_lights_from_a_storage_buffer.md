@@ -17,7 +17,7 @@ Henrik locked these on 2026-12-30:
 
 - The frame's direct lights go to `lighting.frag` in a storage buffer that grows (`BufferGrowth`, `Behind::GrowNow`), 32 bytes a light. The shader loops over all
   of them for every pixel and sums diffuse and specular apart.
-- The shadow owner is the first distant light with shadows on, by instance path. The shadow factor applies to its term alone.
+- The shadow owner is the first distant light with shadows on, by instance path; one with a strength of zero is passed over. The shadow factor applies to its term alone.
 - Indirect light is evaluated once, after the sum. Material occlusion applies to it only.
 
 Rejected:
@@ -36,7 +36,7 @@ Rejected:
 ## Verification
 
 - Sources: [plan_usd_lights.md](../plan_usd_lights.md), `src/renderer/README.md` ("Lights").
-- Code: `src/renderer/directlights.cpp` (`DirectLights`, `gpuDirectLight`), `src/renderer/framelights.cpp` (`resolveLights`), `src/view/viewscene.cpp` (`collectLights`),
+- Code: `src/renderer/directlights.cpp` (`DirectLights`, `gpuDirectLight`), `src/renderer/framelights.cpp` (`resolveLights`), `src/view/placement.cpp` (`collectLights`),
   `shaders/lighting.frag`.
 - Tests: `lighting_multiple_suns`, `lighting_point`.
 - Differs from plan: the LOD groups' table uploads through a staging buffer; the lights are written straight into a mapped buffer per frame context, being few.

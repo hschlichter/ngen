@@ -204,6 +204,11 @@
                 "lights[path=/World/Suns/Red][0].shadowOwner": {"eq": false}
             }
         },
+        {"call": "view.variant.set", "params": {"path": "/World/Suns", "set": "lit", "variant": "red"}},
+        {"call": "view.waitReady"},
+        {"record": "lights", "expect": {"direct": {"eq": 2}, "shadowOwner": {"eq": "/World/Suns/Red"}, "rendered.shadowIndex": {"eq": 1}, "rendered.cascades": {"eq": 3}}},
+        {"call": "view.variant.reset"},
+        {"call": "view.waitReady"},
         {"call": "view.scene.open", "params": {"scene": "assets/tests/lighting_multiple_suns/scene.usda", "camera": "/Cameras/Front"}},
         {"call": "view.waitReady"},
         {

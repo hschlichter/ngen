@@ -332,6 +332,8 @@ auto writeLayerPack(const LayerPack& pack) -> std::vector<std::byte> {
         prims.u32((uint32_t) prim.specifier);
         prims.str(prim.typeName);
         prims.strings(prim.apiSchemas);
+        prims.strings(prim.deletedApiSchemas);
+        prims.u32(prim.explicitApiSchemas ? 1 : 0);
         prims.i32(prim.active);
         prims.i32(prim.instanceable);
         prims.str(prim.kind);
@@ -486,6 +488,8 @@ auto readLayerPack(std::span<const std::byte> bytes) -> std::expected<LayerPack,
         prim.specifier = (PrimSpecifier) prims.u32();
         prim.typeName = prims.str();
         prim.apiSchemas = prims.strings();
+        prim.deletedApiSchemas = prims.strings();
+        prim.explicitApiSchemas = prims.u32() != 0;
         prim.active = prims.i32();
         prim.instanceable = prims.i32();
         prim.kind = prims.str();

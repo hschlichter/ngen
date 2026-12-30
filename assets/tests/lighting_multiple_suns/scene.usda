@@ -1,14 +1,14 @@
 #usda 1.0
 (
     doc = """Two suns, one shadow. A red and a green DistantLight shine on a card from the upper left and the upper right, past a small blocker; a dim white
-    dome lights everything. The shadow cascades have one owner: the first DistantLight, by path, with shadows enabled. The variant set lit on
+    dome lights everything. The shadow cascades have one owner: the first DistantLight, by path, with shadows enabled and any strength. The variant set lit on
     /World/Suns has both (the default), red or green alone; the variant set shadows has both cast shadows (the default), only the red one (second), or
     neither (none).
 
     A correct run, from /Cameras/Front: the direct light of both suns is the sum of each alone, diffuse and specular; the card above, turned from
     both suns, shows the dome's light only and is the same in each. /World/Suns/Green owns the cascades and the blocker takes green light from the
     card at the lower left only; with second, /World/Suns/Red owns them and red light is missing at the lower right; with none, nothing is shadowed,
-    no shadow pass runs and no light owns the cascades."""
+    no shadow pass runs and no light owns the cascades. With red alone, Green has intensity 0 and Red owns them."""
     defaultPrim = "World"
     metersPerUnit = 1
     upAxis = "Y"

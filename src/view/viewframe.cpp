@@ -431,7 +431,7 @@ auto ViewFrame::fitCascades() -> void {
         PROFILE_ZONE_DETAIL("UpdateSceneBounds", Frame);
         sceneWorldBounds = sceneBounds.update(scene.renderWorld().meshInstances);
     }
-    lights = resolveLights(scene.renderWorld(), scene.revision(), static_cast<LightingMode>(rendercvars::lightingMode.get()), cam.worldUp, rendercvars::skyOn.get(), lights);
+    lights = resolveLights(scene.renderWorld(), scene.snapshot().placedScene->lightsRevision, static_cast<LightingMode>(rendercvars::lightingMode.get()), cam.worldUp, rendercvars::skyOn.get(), lights);
     cascadeCount = 0;
     if (const auto* owner = lights.shadowOwner()) {
         PROFILE_ZONE_DETAIL("FitShadowCascades", Frame);

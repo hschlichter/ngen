@@ -16,4 +16,4 @@ void drawLightsWindow(bool& show, LightsWindowState& state, const LightsReport& 
 
 // A marker over the view: "Preview lighting" while it is on, with a button back; and over a scene that has nothing to light it, a button that
 // turns it on. Nothing otherwise.
-void drawLightingMarker(LightingMode mode, bool sceneUnlit);
+void drawLightingMarker(LightingMode mode, bool sceneUnlit, bool sceneHasLights);

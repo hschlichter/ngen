@@ -1229,7 +1229,10 @@ struct WorldComposer::Impl {
         Prim prim;
         prim.name = name;
         prim.parent = parent;
+        // Strongest opinion first: the first one to add or delete a schema decides, and an explicit list ends it. One that does both adds.
         std::vector<std::string> apiSchemas;
+        std::vector<std::string> deletedApiSchemas;
+        bool apiSchemasDecided = false;
         int32_t active = -1;
         int32_t instanceable = -1;
         for (const auto& opinion : specs) {
@@ -1256,10 +1259,18 @@ struct WorldComposer::Impl {
             if (instanceable < 0) {
                 instanceable = spec.instanceable;
             }
-            for (const auto& schema : spec.apiSchemas) {
-                if (std::ranges::find(apiSchemas, schema) == apiSchemas.end()) {
-                    apiSchemas.push_back(schema);
+            if (!apiSchemasDecided) {
+                for (const auto& schema : spec.apiSchemas) {
+                    if (!std::ranges::contains(apiSchemas, schema) && !std::ranges::contains(deletedApiSchemas, schema)) {
+                        apiSchemas.push_back(schema);
+                    }
                 }
+                for (const auto& schema : spec.deletedApiSchemas) {
+                    if (!std::ranges::contains(apiSchemas, schema)) {
+                        deletedApiSchemas.push_back(schema);
+                    }
+                }
+                apiSchemasDecided = spec.explicitApiSchemas;
             }
             if (prim.pointCount < 0 && spec.pointCount >= 0) {
                 prim.pointCount = spec.pointCount;

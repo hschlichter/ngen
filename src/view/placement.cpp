@@ -1922,6 +1922,7 @@ auto ViewScene::place() -> void {
     auto built = std::make_shared<PlacedScene>();
     built->drawn = drawn;
     built->lights = sceneLights;
+    built->lightsRevision = lightsRevision;
     built->placements = tree;
     built->primPaths = primPaths;
     built->assetsByPrim = assetsByPrim;
@@ -1971,7 +1972,7 @@ auto ViewScene::place() -> void {
         .field("ms", ms);
 }
 
-// The scene's sky: the first dome light, in prim order, that can be one, its image an HDR lat-long the asset server packed with its
+// The scene's sky: the first dome light, by its prim's full path as the direct lights are ordered, that can be one, its image an HDR lat-long the asset server packed with its
 // irradiance. While that image is on its way there is no sky, not the next dome's. `domes` gets what became of each. The image's frame has its
 // pole on +Z (packedtexture.h): a world direction goes into the dome's own space, then its pole axis (Z, Y, or the stage's up axis for "scene")
 // onto +Z.
@@ -1980,11 +1981,17 @@ auto ViewScene::collectEnvironment(std::map<uint32_t, SceneLight>& domes) -> std
     const auto& w = composer->world();
     std::optional<RenderEnvironment> environment;
     bool chosen = false;
-    for (const auto& [prim, dome] : lightsByPrim) {
-        const auto& light = dome.light;
-        if (light.shape != LightShape::Dome) {
-            continue;
+    // Not by prim index: those are taken again as payloads come and go, so their order is that of loading.
+    std::vector<uint32_t> domePrims;
+    for (const auto& [prim, placed] : lightsByPrim) {
+        if (placed.light.shape == LightShape::Dome) {
+            domePrims.push_back(prim);
         }
+    }
+    std::ranges::sort(domePrims, {}, [this](uint32_t prim) -> const std::string& { return primPaths[prim - 1]; });
+    for (auto prim : domePrims) {
+        const auto& dome = lightsByPrim.at(prim);
+        const auto& light = dome.light;
         auto& entry = domes[prim];
         entry = {.light = light, .worldTransform = dome.worldTransform};
         auto leaveOut = [&entry](SceneLightState state, std::string why) {
@@ -2076,5 +2083,6 @@ auto ViewScene::collectLights(std::map<uint32_t, SceneLight> domes) -> void {
     lightsReported = std::move(reported);
     if (lights != *sceneLights) {
         sceneLights = std::make_shared<const std::vector<SceneLight>>(std::move(lights));
+        lightsRevision++;
     }
 }

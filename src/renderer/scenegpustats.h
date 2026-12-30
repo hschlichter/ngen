@@ -79,7 +79,7 @@ struct RenderGrowthStats {
 // The lighting of the frame rendered last: what resolveLights gave it, and whether the dome was there to draw.
 struct RenderLightingStats {
     LightingMode mode = LightingMode::Scene;
-    uint64_t sceneRevision = 0; // of the scene its lights are of; the indices name nothing in another
+    uint64_t lightsRevision = 0; // of the light list its indices are in; they name nothing in another
     uint32_t direct = 0;
     std::optional<uint32_t> shadowIndex;
     uint32_t cascades = 0;

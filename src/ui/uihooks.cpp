@@ -169,12 +169,12 @@ auto UiHooks::drawUi(ViewFrame& frame) -> void {
         auto mode = static_cast<LightingMode>(rendercvars::lightingMode.get());
         const auto& placed = *scene.snapshot().placedScene->lights;
         if (showLights) {
-            drawLightsWindow(showLights, lights, lightsReport(placed, scene.revision(), mode, rendercvars::skyOn.get(), scene.worldUp(), frame.renderThread.latestSceneGpuStats()));
+            drawLightsWindow(showLights, lights, lightsReport(placed, scene.snapshot().placedScene->lightsRevision, mode, rendercvars::skyOn.get(), scene.worldUp(), frame.renderThread.latestSceneGpuStats()));
         }
         auto lightsScene = [](const SceneLight& light) {
             return light.state == SceneLightState::Direct || light.state == SceneLightState::Dome || light.state == SceneLightState::Pending;
         };
-        drawLightingMarker(mode, frame.readiness.ready && !scene.sceneId().empty() && std::ranges::none_of(placed, lightsScene));
+        drawLightingMarker(mode, frame.readiness.ready && !scene.sceneId().empty() && std::ranges::none_of(placed, lightsScene), !placed.empty());
         if (auto select = std::exchange(lights.selectPrim, std::nullopt)) {
             frame.selectedPath = *select;
         }

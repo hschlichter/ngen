@@ -227,6 +227,7 @@ struct PlacedScene {
     RenderWorld drawn;
     // Every light prim placed, by path: what each authors and what the renderer took of it.
     std::shared_ptr<const std::vector<SceneLight>> lights = std::make_shared<const std::vector<SceneLight>>();
+    uint64_t lightsRevision = 0;                                        // moves on when `lights` changes, not with every pass as SceneSnapshot::revision does
     std::shared_ptr<const Placement> placements;                        // the tree; queries walk it
     ChunkedList<std::string> primPaths;                                 // by prim index - 1; an index not in use keeps its last path
     ChunkedList<std::shared_ptr<const PrimAssets>> assetsByPrim;        // by prim index - 1: the assets a drawn prim's instances use
@@ -676,7 +677,8 @@ private:
     };
     std::map<uint32_t, PlacedLight> lightsByPrim;
     std::shared_ptr<const std::vector<SceneLight>> sceneLights = std::make_shared<const std::vector<SceneLight>>(); // of the last pass
-    std::set<std::pair<std::string, std::string>> lightsReported;                                                   // the lights ignored, by path and reason, logged already
+    uint64_t lightsRevision = 0;
+    std::set<std::pair<std::string, std::string>> lightsReported; // the lights ignored, by path and reason, logged already
     bool lightsChanged = false;
     std::vector<uint32_t> meshUses; // by handle index: slots drawing it and undrawn placements holding it
     std::vector<uint32_t> materialUses;
