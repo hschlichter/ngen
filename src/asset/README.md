@@ -54,6 +54,20 @@ The `rules` record lists the allowed fragments in `forms`. Rules with forms do n
   chunk goes as the queue drains, so a slow client is never dropped.
 - **Nothing packs without a request**, not at start-up and not on a change. To fill the cache for a whole scene, run `ngen-pack` ("Scene packs").
 
+### Transfer memory
+
+After a cache check or pack job, the server queues the file path, size and hash, not the file contents.
+The transfer thread alternates between two queues. All connections share 8 MiB for packs up to 1 MiB and 256 MiB for larger packs.
+A pack larger than 256 MiB can use the large queue alone.
+
+The worker reserves the full size before the read and checks the content hash before the first chunk.
+If a repack changes the file, the pending request gets `asset.failed` instead of bytes with the wrong hash.
+An active transfer keeps its own copy until the last chunk enters the RPC queue or the client disconnects.
+
+The `clients` record separates pending file sizes (`pendingBytes`) from reserved memory (`activeBytes`, `peakActiveBytes`) and socket queues (`queuedBytes`, `peakQueuedBytes`).
+Each row repeats the server totals (`serverActiveBytes`, `serverPeakActiveBytes`) and limits (`smallBudgetBytes`, `largeBudgetBytes`).
+These limits exclude packer processes, completed files in the client and GPU uploads.
+
 ### Change notices
 
 For every asset a connection was answered for, the server watches the files it was packed from: the packer, the source and its depfile's files

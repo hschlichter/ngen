@@ -1120,7 +1120,22 @@ auto uptimeText(double seconds) -> std::string {
 // The processes the editor works with, one row each: its kind in its colour (the view teal, the asset server violet), pid, label, state,
 // uptime, CPU % and GPU % with a minute's graph each (one core is 100%), resident memory and GPU memory. The editor, its view and the asset
 // server are listed whether they run or not; the asset server's packers sit under it while they run. Above, the machine's line.
-auto EditorPanes::drawProcesses(const EditorProcesses& processes, bool editorIdle, bool viewIdle) -> void {
+auto EditorPanes::drawProcesses(const EditorProcesses& processes, const EditorAssets& assets, bool editorIdle, bool viewIdle) -> void {
+    auto server = assets.snapshot();
+    if (server.clients.is_array() && !server.clients.empty()) {
+        const auto& totals = server.clients.front();
+        uint64_t pending = 0;
+        for (const auto& client : server.clients) {
+            pending += client.value("pendingBytes", uint64_t{});
+        }
+        ImGui::Text("Asset transfers: %s active, %s peak, %s pending",
+                    shortBytes(totals.value("serverActiveBytes", uint64_t{})).c_str(),
+                    shortBytes(totals.value("serverPeakActiveBytes", uint64_t{})).c_str(),
+                    shortBytes(pending).c_str());
+        ImGui::TextDisabled("Shared limits: %s for large packs and %s for small packs.",
+                            shortBytes(totals.value("largeBudgetBytes", uint64_t{})).c_str(),
+                            shortBytes(totals.value("smallBudgetBytes", uint64_t{})).c_str());
+    }
     const auto& watch = processes.watch();
     const auto& machine = watch.machine();
     auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();

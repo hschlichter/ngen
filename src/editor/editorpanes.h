@@ -71,7 +71,7 @@ private:
     auto drawAssets(EditorAssets& assets) -> void;
     auto drawConsole(appshell::Shell& shell, EditorConsole& console) -> void;
     // `editorIdle` and `viewIdle`: the editor's shell and its view idle, marked on their rows.
-    auto drawProcesses(const EditorProcesses& processes, bool editorIdle, bool viewIdle) -> void;
+    auto drawProcesses(const EditorProcesses& processes, const EditorAssets& assets, bool editorIdle, bool viewIdle) -> void;
     // The 3D View pane's buttons: the view's windows, its overlays and its view mode, each a popup.
     auto drawViewToolbar(ViewControls& controls) -> void;
     auto drawViewStatus(ViewControls& controls, float end) -> void;

@@ -115,13 +115,19 @@ private:
         std::optional<std::string> held; // the hash the client already has
     };
 
+    static constexpr size_t largeBudget = 256 * packChunk;
+    static constexpr size_t smallBudget = packWindow;
+
     struct Outgoing {
+        RpcServer::ConnectionId connection = 0;
+        std::string path;
+        size_t size = 0;
         int64_t request = 0;
         std::string id;
         std::string hash;
         bool packed = false;
         double ms = 0.0;
-        std::shared_ptr<const std::vector<std::byte>> bytes;
+        std::vector<std::byte> bytes;
         size_t offset = 0;
     };
 
@@ -140,6 +146,10 @@ private:
     struct Stream {
         std::deque<Outgoing> queue;
         size_t peakQueued = 0;
+        size_t pendingBytes = 0;
+        size_t pendingCount = 0;
+        size_t activeBytes = 0;
+        size_t peakActiveBytes = 0;
     };
 
     // One step of an asset on its way through the server: queued, waiting (on the same id packing for another request), checking (a
@@ -215,6 +225,8 @@ private:
     // also called with its pid.
     auto runListed(const std::vector<std::string>& argv, const std::string& asset, const std::string& program, const std::function<void(int pid)>& started = {}) -> ProcessResult;
     auto deliver(const std::string& id, const Outcome& outcome) -> void;
+    auto transferLoop() -> void;
+    auto releaseTransfer(Stream& stream, size_t size) -> void;
     auto pump(RpcServer::ConnectionId connection) -> void;
     // One of a request's assets was answered: sent with its bytes, held (the client had it), or failed.
     enum class Answer {
@@ -318,6 +330,14 @@ private:
     std::unique_ptr<RpcTopics> topics;
 
     std::mutex streamMutex;
+    std::condition_variable streamWake;
+    std::thread transferThread;
+    bool transfersStopping = false;
+    std::deque<Outgoing> pendingSmall;
+    std::deque<Outgoing> pendingLarge;
+    size_t largeBytes = 0;
+    size_t smallBytes = 0;
+    size_t peakTransferBytes = 0;
     // The test aid's delays: options.delays at start, changed by asset.delay.set while running.
     std::mutex delayMutex;
     std::vector<Options::Delay> delays;
