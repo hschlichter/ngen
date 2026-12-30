@@ -53,6 +53,6 @@ public:
 
 private:
     PipelineRegistry* registry = nullptr;
-    // By bucket (DrawLists::bucket): single-sided, double-sided, then the same two cutout.
-    std::array<PipelineHandle, DrawLists::bucketCount> pipelines = {};
+    // By bucket (DrawLists::bucket): single-sided, double-sided, then the same two cutout. The decal pass draws the decals.
+    std::array<PipelineHandle, DrawLists::solidBucketCount> pipelines = {};
 };

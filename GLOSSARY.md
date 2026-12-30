@@ -394,20 +394,23 @@ sense of a map; that is a scene.
 `src/renderer/README.md`, `src/rendertools/README.md`.
 
 - **At-start / first-use pipeline** — a pipeline whose shaders are requested at start-up, or the first time it is asked for (the debug views).
-- **Bucket** — one of four pipeline groups per view: single-sided, double-sided, and the same two for cutout materials.
+- **Bucket** — one of six pipeline groups per view: single-sided, double-sided, the same two for cutout materials, and the same two for decals. The
+  first four are the *solid* buckets.
 - **Capture / capture watch** (`CaptureService`, `CaptureWatch`) — a copy of any frame-graph resource after a pass, read back after the fence;
   picking, the GPU Scene window and dumps use it.
 - **Cascades / shadow atlas** — cascaded shadow maps (three by default) as tiles of one atlas, fitted on the main thread.
-- **Cull code** — per instance and view, the frustum plane that rejected it, or `D` (LOD-group level not drawn), `E` (visible), `F` (not tested).
+- **Cull code** — per instance and view, the frustum plane that rejected it, or `B` (a decal in a cascade), `C` (occluded), `D` (LOD-group level not drawn), `E` (visible), `F` (not tested).
 - **`CullResult`** — culling's readback handed to the main thread: counts per view, meshlet counts, triangles.
 - **Culling** — per instance (frustum, then occlusion), then per meshlet in the task shader (frustum, normal cone, occlusion).
 - **Cutout material** — a material with `opacityThreshold > 0`: drawn where its opacity reaches the threshold, through `discard`, no blending.
 - **Debug view** — what `DebugViewPass` draws (`debugview` console command): wireframe, triangle size, overdraw, instance, mesh, material and primitive ids,
   UV, streaming, meshlet, meshlet culling.
+- **Decal** — a mesh whose material is in UsdPreviewSurface's `presence` opacity mode with no threshold: `DecalPass` blends it into the surface behind it, in
+  the G-buffer. It casts no shadow and isn't picked.
 - **Deferred shading** — the geometry pass writes the G-buffer; a fullscreen lighting pass shades it.
 - **Deletion queue** — the renderer's deferred destroys, each held until the frame that last used the resource has passed its fence.
 - **Depth pyramid / HZB** — occlusion's hierarchical depth: each level the farthest depth of the 2×2 below.
-- **Draw list** — the instances one (view, bucket) pair draws: 6 views × 4 buckets = 24 draw lists, each drawn with one
+- **Draw list** — the instances one (view, bucket) pair draws: 6 views × 6 buckets = 36 draw lists, each drawn with one
   `drawMeshTasksIndirect`.
 - **Draw log** — per-draw records read back while the render debugger asks; lags a frame-context cycle.
 - **Draw record** (`DrawRecord`) — one per drawn instance per draw list: instance, meshlets, first work item.
@@ -415,7 +418,7 @@ sense of a map; that is a scene.
   everything the CPU shows about the GPU arrives one cycle of frame contexts late.
 - **Frame graph** — a frame's passes and resources: orders passes, culls unused ones, pools transient textures and records every barrier.
 - **F0** — the fraction of light that a surface reflects at normal incidence. For a dielectric in air, F0 is ((IOR − 1) / (IOR + 1))².
-- **G-buffer** — the geometry pass writes albedo, normals, material values, instance id and depth.
+- **G-buffer** — the geometry pass writes albedo, normals, material values, instance id and depth; the decal pass blends into the first and the third.
 - **Exposure** — a scale factor for light. Each positive stop doubles the linear radiance before tone mapping.
 - **Tone mapping** — conversion of a range of scene radiance to display values. Khronos PBR Neutral compresses highlights towards white.
 - **Prefiltered sky** — a dome image with a different GGX roughness at each mip level. The lighting pass samples it along the reflection direction.
@@ -548,7 +551,7 @@ sense of a map; that is a scene.
 |---|---|
 | base | a class's base (an *inherits* edge); the base a change is compared with in `ngen-code` |
 | batch | an upload batch (`UploadBatch`); a batch of events on the log stream. The scene thread's round is a *scene update* |
-| bucket | a culling bucket (single/double-sided × opaque/cutout); nothing else |
+| bucket | a culling bucket (single/double-sided × opaque/cutout/decal); nothing else |
 | cell, region, tile | test-world streaming areas; *region* is also a copy region of the RHI (a range of a buffer or a texture), *tile* a shadow-atlas cascade tile |
 | component | a future gameplay component; a UI or software component in prose. The World's data beside its prims is its *tables* |
 | Changes pane | `ngen-code`'s pane of changes against a base (lines and structure); `ngen-editor`'s pane of the opinions in the edits layer, not yet applied to the scene's layers |

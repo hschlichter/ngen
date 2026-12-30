@@ -93,6 +93,9 @@ struct MaterialDesc {
     float opacity = 1.0f;
     uint32_t opacityChannel = 0; // 0 r, 1 g, 2 b, 3 a
     TextureHandle opacityTexture;
+    // The surface is blended into the one behind it by its opacity, before lighting (UsdPreviewSurface's opacityMode "presence" without a
+    // threshold). Never with cutout().
+    bool decal = false;
 
     struct Binding {
         TextureHandle texture;

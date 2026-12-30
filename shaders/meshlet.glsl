@@ -143,7 +143,7 @@ layout(std430, set = 0, binding = 15) readonly buffer LodStates {
 
 #include "lodfade.glsl"
 
-const uint bucketCount = 4;
+const uint bucketCount = 6;
 const uint meshletsPerTask = 32;
 
 const uint flagDoubleSided = 1u << 1;

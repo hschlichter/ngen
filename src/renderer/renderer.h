@@ -4,6 +4,7 @@
 #include "capture.h"
 #include "debugrenderer.h"
 #include "debugviewpass.h"
+#include "decalpass.h"
 #include "deletionqueue.h"
 #include "depthprepass.h"
 #include "depthpyramid.h"
@@ -172,6 +173,7 @@ private:
     auto growTables() -> void;
     auto rebuildGeometryDescriptorSets() -> void;
     std::optional<RenderEnvironment> environment; // the scene's dome light (RenderWorld::environment)
+    bool debugDecals = false;                     // the last frame had a decal pass
     bool debugSky = false;                        // the last frame drew the sky
     RhiDescriptorPool* geometryDescriptorPool = nullptr;
     std::vector<RhiDescriptorSet*> geometryDescriptorSets;
@@ -195,6 +197,7 @@ private:
     ShadowPass shadowPass;
     DepthPrepass depthPrepass;
     GeometryPass geometryPass;
+    DecalPass decalPass;
     DebugViewPass debugViewPass;
     DirectLights directLights; // the frame's direct lights, read by the lighting pass
     LightingPass lightingPass;

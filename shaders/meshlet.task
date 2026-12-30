@@ -2,7 +2,7 @@
 #extension GL_EXT_mesh_shader : require
 #extension GL_GOOGLE_include_directive : require
 
-// Meshlet culling, for every mesh pass. One draw is one draw list (view * 4 + bucket); each task workgroup takes 32 of its work items
+// Meshlet culling, for every mesh pass. One draw is one draw list (view * bucketCount + bucket); each task workgroup takes 32 of its work items
 // (meshlets with their instance, in instance order: instancecull.comp), tests them, and launches a mesh workgroup per meshlet that
 // survives, in order:
 //   - every view: the meshlet's bounding sphere against the view's frustum planes;

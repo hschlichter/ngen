@@ -712,6 +712,16 @@ auto GpuScene::cutoutMaterialCount() const -> uint32_t {
     return count;
 }
 
+auto GpuScene::decalMaterialCount() const -> uint32_t {
+    uint32_t count = 0;
+    for (const auto& [index, material] : materialEntries) {
+        if (material.decal) {
+            count++;
+        }
+    }
+    return count;
+}
+
 auto GpuScene::materialEntry(MaterialHandle handle) const -> uint32_t {
     auto it = entryOf.find(handle.index);
     if (it == entryOf.end()) {
@@ -721,7 +731,7 @@ auto GpuScene::materialEntry(MaterialHandle handle) const -> uint32_t {
 }
 
 // The table entry for a material from what is on the GPU now: a texture still uploading samples the white pending texture, and an
-// opacity texture still uploading draws the material opaque.
+// opacity texture still uploading draws a cutout opaque and a decal not at all.
 auto GpuScene::materialRecord(MaterialHandle handle) const -> GpuMaterial {
     auto it = materialEntries.find(handle.index);
     if (it == materialEntries.end()) {
@@ -772,6 +782,23 @@ auto GpuScene::materialRecord(MaterialHandle handle) const -> GpuMaterial {
     } else if (material.tangentNormal != glm::vec3(0.0f, 0.0f, 1.0f)) {
         record.hasNormal = 1;
         record.normalBias = glm::vec4(material.tangentNormal, 0.0f);
+    }
+    if (material.decal) {
+        // decal.frag reads sample * scale + bias: a constant opacity is the bias alone. 0, so the decal doesn't show, while any of its textures
+        // is uploading or its opacity's waits for a slot: it would cover the surface with constants, or whole.
+        record.opacityInfo = material.opacityChannel & 3u;
+        auto slot = slotOf(material.opacityTexture, material.opacityAddress);
+        bool hidden = record.baseColorTexture == pendingSlot || slot == pendingSlot || (material.opacityTexture && !slot);
+        for (const auto& map : material.scalarMaps) {
+            hidden = hidden || slotOf(map.texture, map.address) == pendingSlot;
+        }
+        if (slot && !hidden) {
+            record.opacityTexture = *slot;
+            return record;
+        }
+        record.opacityScale = 0.0f;
+        record.opacityBias = hidden ? 0.0f : material.opacity;
+        return record;
     }
     if (!material.cutout()) {
         return record;
@@ -1417,6 +1444,9 @@ auto GpuScene::addInstanceUploadPasses(FrameGraph& fg, const ChunkedList<GpuInst
                     }
                     if (inst.cutout) {
                         flags |= gpuInstanceCutout;
+                    }
+                    if (inst.decal) {
+                        flags |= gpuInstanceDecal;
                     }
                     // Built here and written once: the staging buffer is CpuToGpu memory, not CPU-cached, so reading it back is slow.
                     GpuInstanceRecord record;

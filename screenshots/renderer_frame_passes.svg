@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1214" viewBox="0 0 1440 1214" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1236" viewBox="0 0 1440 1236" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
   <style>
     .title { font-size: 20px; font-weight: 700; fill: #1f2733; }
     .pass { font-size: 12.5px; font-weight: 700; fill: #1f2733; font-family: JetBrains Mono, Consolas, Menlo, monospace; }
@@ -7,7 +7,7 @@
     .s { font-size: 11px; fill: #5a6575; }
     .t { font-size: 12.5px; fill: #3a4452; }
   </style>
-  <rect x="0" y="0" width="1440" height="1214" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <rect x="0" y="0" width="1440" height="1236" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
   <text x="28" y="40" class="title">Renderer: the passes of a lit frame</text>
   <text x="28" y="62" class="s" style="font-size:12px">Rows in the order compile() ran them (one frame with every optional pass, occlusion culling on, render.prepass off); columns are what each pass writes and reads.</text>
 
@@ -56,36 +56,36 @@
   <text x="40" y="560" class="band" fill="#16a34a">mesh-shader draws, first phase</text>
   <rect x="28" y="622" width="1368" height="158" rx="8" fill="#fffbeb" stroke="#d97706" stroke-opacity="0.45"/>
   <text x="40" y="638" class="band" fill="#d97706">occlusion, second phase: what the pyramid newly shows</text>
-  <rect x="28" y="788" width="1368" height="158" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-opacity="0.45"/>
-  <text x="40" y="804" class="band" fill="#16a34a">readback, shading, debug view and post</text>
-  <rect x="28" y="954" width="1368" height="114" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-opacity="0.45"/>
-  <text x="40" y="970" class="band" fill="#7c3aed">on the backbuffer: debug lines, then the extensions' overlays</text>
+  <rect x="28" y="788" width="1368" height="180" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-opacity="0.45"/>
+  <text x="40" y="804" class="band" fill="#16a34a">decals, readback, shading, debug view and post</text>
+  <rect x="28" y="976" width="1368" height="114" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-opacity="0.45"/>
+  <text x="40" y="992" class="band" fill="#7c3aed">on the backbuffer: debug lines, then the extensions' overlays</text>
 
   <!-- Lifetimes: first use to last use -->
-  <line x1="470" y1="288" x2="470" y2="886" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="470" y1="288" x2="470" y2="908" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
   <line x1="506" y1="310" x2="506" y2="388" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="542" y1="388" x2="542" y2="886" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="542" y1="388" x2="542" y2="908" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
   <line x1="578" y1="366" x2="578" y2="676" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="614" y1="366" x2="614" y2="886" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="614" y1="366" x2="614" y2="908" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
   <line x1="650" y1="432" x2="650" y2="476" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
   <line x1="722" y1="410" x2="722" y2="742" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
   <line x1="758" y1="410" x2="758" y2="698" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
   <line x1="794" y1="454" x2="794" y2="742" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="830" y1="498" x2="830" y2="886" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="866" y1="520" x2="866" y2="886" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="830" y1="498" x2="830" y2="908" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="866" y1="520" x2="866" y2="908" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
   <line x1="902" y1="520" x2="902" y2="742" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="938" y1="454" x2="938" y2="820" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="974" y1="498" x2="974" y2="820" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="1046" y1="576" x2="1046" y2="842" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="1082" y1="598" x2="1082" y2="842" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="1118" y1="598" x2="1118" y2="842" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="938" y1="454" x2="938" y2="842" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="974" y1="498" x2="974" y2="842" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="1046" y1="576" x2="1046" y2="864" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="1082" y1="598" x2="1082" y2="864" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="1118" y1="598" x2="1118" y2="864" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
   <line x1="1154" y1="598" x2="1154" y2="764" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="1190" y1="842" x2="1190" y2="908" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="1226" y1="864" x2="1226" y2="930" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="1262" y1="886" x2="1262" y2="908" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="1298" y1="908" x2="1298" y2="930" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="1334" y1="598" x2="1334" y2="986" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <line x1="1370" y1="930" x2="1370" y2="1052" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="1190" y1="864" x2="1190" y2="930" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="1226" y1="886" x2="1226" y2="952" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="1262" y1="908" x2="1262" y2="930" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="1298" y1="930" x2="1298" y2="952" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="1334" y1="598" x2="1334" y2="1008" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <line x1="1370" y1="952" x2="1370" y2="1074" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
 
   <!-- Passes: filled dot writes, ring reads; amber is occlusion's second phase -->
   <text x="44" y="270" class="pass">SceneUpload</text>
@@ -207,63 +207,73 @@
   <circle cx="614" cy="764" r="4.5" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
   <circle cx="830" cy="764" r="4.5" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
   <circle cx="866" cy="764" r="4.5" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
-  <text x="44" y="824" class="pass">CullReadback</text>
-  <text x="432" y="824" class="s" text-anchor="end">counts to the CPU</text>
-  <circle cx="1010" cy="820" r="5" fill="#16a34a"/>
-  <circle cx="938" cy="820" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <circle cx="974" cy="820" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <text x="44" y="846" class="pass">LightingPass</text>
-  <circle cx="1190" cy="842" r="5" fill="#16a34a"/>
-  <circle cx="1082" cy="842" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <circle cx="1118" cy="842" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <circle cx="1334" cy="842" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <circle cx="1046" cy="842" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <text x="44" y="868" class="pass">AAPass</text>
-  <text x="432" y="868" class="s" text-anchor="end">culled in a debug view</text>
-  <circle cx="1226" cy="864" r="5" fill="#16a34a"/>
-  <circle cx="1190" cy="864" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <text x="44" y="890" class="pass">DebugViewPass</text>
-  <text x="432" y="890" class="s" text-anchor="end">if a debug view</text>
-  <circle cx="1262" cy="886" r="5" fill="#16a34a"/>
-  <circle cx="1334" cy="886" r="5" fill="#16a34a"/>
-  <circle cx="470" cy="886" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <circle cx="542" cy="886" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <circle cx="614" cy="886" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <circle cx="830" cy="886" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <circle cx="866" cy="886" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <text x="44" y="912" class="pass">DebugViewResolve</text>
+  <text x="44" y="824" class="pass">DecalPass</text>
+  <text x="432" y="824" class="s" text-anchor="end">if the scene has decals; blends</text>
+  <circle cx="1082" cy="820" r="5" fill="#16a34a"/>
+  <circle cx="974" cy="820" r="5" fill="#16a34a"/>
+  <circle cx="470" cy="820" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="542" cy="820" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="614" cy="820" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="830" cy="820" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="866" cy="820" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="1334" cy="820" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="44" y="846" class="pass">CullReadback</text>
+  <text x="432" y="846" class="s" text-anchor="end">counts to the CPU</text>
+  <circle cx="1010" cy="842" r="5" fill="#16a34a"/>
+  <circle cx="938" cy="842" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="974" cy="842" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="44" y="868" class="pass">LightingPass</text>
+  <circle cx="1190" cy="864" r="5" fill="#16a34a"/>
+  <circle cx="1082" cy="864" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="1118" cy="864" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="1334" cy="864" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="1046" cy="864" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="44" y="890" class="pass">AAPass</text>
+  <text x="432" y="890" class="s" text-anchor="end">culled in a debug view</text>
+  <circle cx="1226" cy="886" r="5" fill="#16a34a"/>
+  <circle cx="1190" cy="886" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="44" y="912" class="pass">DebugViewPass</text>
   <text x="432" y="912" class="s" text-anchor="end">if a debug view</text>
-  <circle cx="1298" cy="908" r="5" fill="#16a34a"/>
-  <circle cx="1262" cy="908" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <circle cx="1190" cy="908" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <text x="44" y="934" class="pass">BlitToBackbuffer</text>
-  <circle cx="1370" cy="930" r="5" fill="#16a34a"/>
-  <circle cx="1226" cy="930" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <circle cx="1298" cy="930" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <text x="44" y="990" class="pass">DebugLinePass</text>
-  <circle cx="1370" cy="986" r="5" fill="#16a34a"/>
-  <circle cx="1334" cy="986" r="5" fill="#16a34a"/>
-  <text x="44" y="1012" class="pass">GizmoPass</text>
-  <text x="432" y="1012" class="s" text-anchor="end">extension, src/tools</text>
+  <circle cx="1262" cy="908" r="5" fill="#16a34a"/>
+  <circle cx="1334" cy="908" r="5" fill="#16a34a"/>
+  <circle cx="470" cy="908" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="542" cy="908" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="614" cy="908" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="830" cy="908" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="866" cy="908" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="44" y="934" class="pass">DebugViewResolve</text>
+  <text x="432" y="934" class="s" text-anchor="end">if a debug view</text>
+  <circle cx="1298" cy="930" r="5" fill="#16a34a"/>
+  <circle cx="1262" cy="930" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="1190" cy="930" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="44" y="956" class="pass">BlitToBackbuffer</text>
+  <circle cx="1370" cy="952" r="5" fill="#16a34a"/>
+  <circle cx="1226" cy="952" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <circle cx="1298" cy="952" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="44" y="1012" class="pass">DebugLinePass</text>
   <circle cx="1370" cy="1008" r="5" fill="#16a34a"/>
-  <text x="44" y="1034" class="pass">EditorUIPass</text>
-  <text x="432" y="1034" class="s" text-anchor="end">extension, src/ui</text>
+  <circle cx="1334" cy="1008" r="5" fill="#16a34a"/>
+  <text x="44" y="1034" class="pass">GizmoPass</text>
+  <text x="432" y="1034" class="s" text-anchor="end">extension, src/tools</text>
   <circle cx="1370" cy="1030" r="5" fill="#16a34a"/>
-  <text x="44" y="1056" class="pass">PresentPass</text>
-  <circle cx="1370" cy="1052" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="44" y="1056" class="pass">EditorUIPass</text>
+  <text x="432" y="1056" class="s" text-anchor="end">extension, src/ui</text>
+  <circle cx="1370" cy="1052" r="5" fill="#16a34a"/>
+  <text x="44" y="1078" class="pass">PresentPass</text>
+  <circle cx="1370" cy="1074" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
 
   <!-- Legend -->
-  <circle cx="34" cy="1090" r="5" fill="#16a34a"/>
-  <text x="46" y="1094" class="t">writes</text>
-  <circle cx="104" cy="1090" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
-  <text x="116" y="1094" class="t">reads</text>
-  <line x1="170" y1="1090" x2="196" y2="1090" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
-  <text x="204" y="1094" class="t">first use to last use</text>
-  <circle cx="352" cy="1090" r="5" fill="#d97706"/>
-  <circle cx="366" cy="1090" r="4.5" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
-  <text x="380" y="1094" class="t">occlusion's second phase: left out while occlusion or culling is off, and GeometryPass draws everything once</text>
-  <text x="28" y="1118" class="s">The graph orders passes by these accesses (Kahn sort) and inserts every barrier. Blit reads sceneColorAA, or debugview.color in a debug view; DebugViewResolve reads sceneColor in the streaming view only.</text>
-  <text x="28" y="1136" class="s">With render.prepass on, the phases run depth-only before shading: DepthPrepass, HzbBuild, the late culling passes, DepthPrepassLate and HzbBuildFinal, then one GeometryPass draws both phases behind an Equal test.</text>
-  <text x="28" y="1154" class="s">With a culling camera apart from the rendered one, DepthPrepassCull and DepthPrepassCullLate draw both phases from it into depth.cull, which HzbBuild and HzbBuildFinal read; GeometryPass then draws both phases with its own depth test.</text>
-  <text x="28" y="1172" class="s">Not drawn: cullParams and cullGroupBounds (written by the CPU, read by every culling pass), cullPlanes, lodResidency, lodGroupCounters and the staging buffers. Picking copies a texel of gbuffer.instance after the pass that writes it last (GeometryPassLate here).</text>
+  <circle cx="34" cy="1112" r="5" fill="#16a34a"/>
+  <text x="46" y="1116" class="t">writes</text>
+  <circle cx="104" cy="1112" r="4.5" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <text x="116" y="1116" class="t">reads</text>
+  <line x1="170" y1="1112" x2="196" y2="1112" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+  <text x="204" y="1116" class="t">first use to last use</text>
+  <circle cx="352" cy="1112" r="5" fill="#d97706"/>
+  <circle cx="366" cy="1112" r="4.5" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
+  <text x="380" y="1116" class="t">occlusion's second phase: left out while occlusion or culling is off, and GeometryPass draws everything once</text>
+  <text x="28" y="1140" class="s">The graph orders passes by these accesses (Kahn sort) and inserts every barrier. Blit reads sceneColorAA, or debugview.color in a debug view; DebugViewResolve reads sceneColor in the streaming view only.</text>
+  <text x="28" y="1158" class="s">With render.prepass on, the phases run depth-only before shading: DepthPrepass, HzbBuild, the late culling passes, DepthPrepassLate and HzbBuildFinal, then one GeometryPass draws both phases behind an Equal test.</text>
+  <text x="28" y="1176" class="s">With a culling camera apart from the rendered one, DepthPrepassCull and DepthPrepassCullLate draw both phases from it into depth.cull, which HzbBuild and HzbBuildFinal read; GeometryPass then draws both phases with its own depth test.</text>
+  <text x="28" y="1194" class="s">Not drawn: gbuffer.material (written and read with gbuffer.albedo), cullParams and cullGroupBounds (written by the CPU, read by every culling pass), cullPlanes, lodResidency, lodGroupCounters and the staging buffers. Picking copies a texel of gbuffer.instance after the pass that writes it last (GeometryPassLate here).</text>
 </svg>

@@ -135,13 +135,13 @@
   <text x="532" y="621" class="s">items, in instance order</text>
 
   <text x="44" y="654" class="f">cull.workitems</text>
-  <text x="160" y="654" class="s">a draw list per (view, bucket); buckets: single- or double-sided, opaque or cutout</text>
+  <text x="160" y="654" class="s">a draw list per (view, bucket); buckets: single- or double-sided; opaque, cutout or decal</text>
   <rect x="42" y="662" width="54" height="24" rx="3" fill="#ffedd5" stroke="#ea580c" stroke-opacity="0.7"/>
   <rect x="98" y="662" width="30" height="24" rx="3" fill="#ffedd5" stroke="#ea580c" stroke-opacity="0.7"/>
   <rect x="130" y="662" width="40" height="24" rx="3" fill="#ffedd5" stroke="#ea580c" stroke-opacity="0.7"/>
   <rect x="172" y="662" width="20" height="24" rx="3" fill="#ffedd5" stroke="#ea580c" stroke-opacity="0.7"/>
   <rect x="196" y="662" width="380" height="24" rx="3" fill="#ffffff" stroke="#ea580c" stroke-opacity="0.7"/>
-  <text x="386" y="678" class="c">views 1 to 4: the shadow cascades, 4 draw lists each</text>
+  <text x="386" y="678" class="c">views 1 to 4: the shadow cascades, 4 draw lists each (no decals)</text>
   <rect x="580" y="662" width="40" height="24" rx="3" fill="#fed7aa" stroke="#ea580c" stroke-opacity="0.7"/>
   <rect x="622" y="662" width="20" height="24" rx="3" fill="#fed7aa" stroke="#ea580c" stroke-opacity="0.7"/>
   <rect x="644" y="662" width="30" height="24" rx="3" fill="#fed7aa" stroke="#ea580c" stroke-opacity="0.7"/>
@@ -226,7 +226,7 @@
   <text x="790" y="891" class="f" font-weight="700">DepthPrepass(Late)</text>
   <text x="790" y="907" class="s">only with render.prepass</text>
   <text x="790" y="938" class="f" font-weight="700">GeometryPass(Late)</text>
-  <text x="790" y="954" class="s">camera: views 0, then 5</text>
+  <text x="790" y="954" class="s">views 0, 5; then DecalPass</text>
   <text x="790" y="978" class="f" font-weight="700">DebugViewPass</text>
   <text x="790" y="994" class="s">half a meshlet a workgroup,</text>
   <text x="790" y="1008" class="s">no packs</text>

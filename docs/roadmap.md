@@ -141,7 +141,9 @@ Load [Activision's Caldera](https://github.com/Activision/caldera) (Warzone's ma
 - **Frame graph**: transient buffers; cross-frame history resources (TAA); multi-queue/async compute; parallel recording.
 - **Cutout follow-ups** (from [plan_cutout_materials.md](plan_cutout_materials.md)): translucency (blended surfaces, sorting; trigger: glass or
   smoke — Sponza's `glass` and `lamp_glass_01_usd` draw opaque, with a packer warning); coverage-preserving opacity mips (trigger: foliage vanishing
-  at a distance); a per-material "casts no shadow" for decals, which today cast mask-shaped shadows onto the wall they lie on (trigger: it bothers).
+  at a distance).
+- **Decal follow-ups** ([plan_decal_pass.md](plan_decal_pass.md), Deferred): blended normals (trigger: a raised or cracked decal); a depth bias (trigger: decals
+  that flicker on their wall); an order for overlapping decals; projected decals (trigger: bullet holes or footprints).
 - **Material model**: factors and more texture maps; per-material sampler state from USD.
 - **Incremental GPU updates** for non-transform changes (part of the editor split).
 - **Lighting at kilometre scale** — one sun and a hemisphere ambient (an engine sky and ground colour blended by how much a face turns up,
@@ -205,6 +207,8 @@ Known gaps, all trigger-gated ([src/rhi/README.md](../src/rhi/README.md)):
 
 ## Landed
 
+- **Decals.** Surfaces in UsdPreviewSurface's `presence` mode blend into the surface behind them before lighting and cast no shadow, which makes Sponza's
+  dirt soft ([decal pass](plan_decal_pass.md)).
 - **UsdLux lighting.** The scene's lights are the only light, with UsdLux's strength: any number of suns and points, one shadowed sun, the dome. Preview
   lighting is a switch of the view ([UsdLux lights](plan_usd_lights.md)).
 - **HDR lighting and tone mapping.** The lighting pass applies manual exposure and Khronos PBR Neutral before FXAA.

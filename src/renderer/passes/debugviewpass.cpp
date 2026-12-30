@@ -248,20 +248,20 @@ auto DebugViewPass::addPass(
                 .mode = mode,
             };
             auto* drawListWork = ctx.buffer(drawHandles.drawListWork);
-            // Every camera bucket; debugview.frag discards cut-away texels itself, so the cutout
-            // buckets draw with the same pipelines.
+            // Every solid camera bucket (no decals: they are part of the surface behind them); debugview.frag discards cut-away texels
+            // itself, so the cutout buckets draw with the same pipelines.
             // Both of occlusion's phases, their meshlets tested as the geometry pass tests them. The meshlet culling view classifies
             // instead of culling, then draws its x-ray: a second sweep keeping only the meshlets the depth pyramid hides.
             uint32_t sweeps = meshletCull && occlusion ? 2u : 1u;
             uint32_t phases = occlusion ? 2u : 1u;
             for (uint32_t sweep = 0; sweep < sweeps; sweep++) {
                 bool xray = sweep == 1;
-                for (uint32_t index = 0; index < DrawLists::bucketCount * phases; index++) {
+                for (uint32_t index = 0; index < DrawLists::solidBucketCount * phases; index++) {
                     if (!scene.poolReady() || geometrySet == nullptr) {
                         continue;
                     }
-                    uint32_t bucket = index % DrawLists::bucketCount;
-                    bool late = index >= DrawLists::bucketCount;
+                    uint32_t bucket = index % DrawLists::solidBucketCount;
+                    bool late = index >= DrawLists::solidBucketCount;
                     bool doubleSided = bucket % 2 != 0;
                     auto drawList = late ? DrawLists::cameraLateDrawList(doubleSided, bucket >= 2) : DrawLists::cameraDrawList(doubleSided, bucket >= 2);
                     push.meshlet.flags = meshletFlagSplit | (occlusion ? meshletFlagOcclusion : 0u);

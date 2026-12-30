@@ -125,7 +125,7 @@ auto GeometryPass::addPass(
     };
 
     // By bucket (DrawLists::bucket): single-sided, double-sided, then the same two cutout.
-    std::array<RhiPipeline*, DrawLists::bucketCount> bucketPipelines = {};
+    std::array<RhiPipeline*, DrawLists::solidBucketCount> bucketPipelines = {};
     for (int cutout = 0; cutout < 2; cutout++) {
         for (int doubleSided = 0; doubleSided < 2; doubleSided++) {
             bucketPipelines[DrawLists::bucket(doubleSided != 0, cutout != 0)] = registry->get(pipelines[cutout][doubleSided][depthPrepassed ? 1 : 0]);
@@ -222,7 +222,7 @@ auto GeometryPass::addPass(
             bool testPyramid = occlusion && phase != GeometryPhase::First;
             for (uint32_t drawPhase = firstPhase; drawPhase < endPhase; drawPhase++) {
                 bool late = drawPhase == 1;
-                for (uint32_t bucket = 0; bucket < DrawLists::bucketCount; bucket++) {
+                for (uint32_t bucket = 0; bucket < DrawLists::solidBucketCount; bucket++) {
                     auto drawList = late ? DrawLists::cameraLateDrawList(bucket % 2 != 0, bucket >= 2) : DrawLists::cameraDrawList(bucket % 2 != 0, bucket >= 2);
                     // The GPU-written count decides how many commands draw; an empty draw list costs one call.
                     if (!scene.poolReady() || descriptorSet == nullptr) {

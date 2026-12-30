@@ -306,9 +306,13 @@ auto RenderTools::buildRenderDebugSnapshot(const Renderer& renderer) const -> Re
         if (inst.cutout) {
             snap.cutoutInstances++;
         }
+        if (inst.decal) {
+            snap.decalInstances++;
+        }
     }
     snap.instanceCount = live;
     snap.cutoutMaterials = gpuScene.cutoutMaterialCount();
+    snap.decalMaterials = gpuScene.decalMaterialCount();
     snap.meshes.reserve(gpuScene.meshRanges().size());
     for (const auto& [index, cached] : gpuScene.meshRanges()) {
         snap.meshes.push_back({

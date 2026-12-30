@@ -25,6 +25,12 @@ auto gpuInstanceFlagText(uint32_t flags) -> std::string {
     if ((flags & gpuInstanceDoubleSided) != 0) {
         text += "doubleSided ";
     }
+    if ((flags & gpuInstanceCutout) != 0) {
+        text += "cutout ";
+    }
+    if ((flags & gpuInstanceDecal) != 0) {
+        text += "decal ";
+    }
     if ((flags & gpuInstanceBoundsValid) == 0) {
         text += "noBounds";
     }

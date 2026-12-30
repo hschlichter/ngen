@@ -18,7 +18,7 @@ enum class GpuFieldType : uint8_t {
     Vec3,
     Vec4,
     Mat4,
-    CullPlane, // 4-bit cull reason `nibble` of a u32: plane name, "occluded", "LOD level not drawn", "visible" or "-"
+    CullPlane, // 4-bit cull reason `nibble` of a u32: plane name, "casts no shadow", "occluded", "LOD level not drawn", "visible" or "-"
     Byte,      // unsigned byte `byte` of a u32
     Cone,      // a u32 of four signed bytes, each value * 127: the normal cone's axis xyz and cutoff (127: no cone)
 };
@@ -31,7 +31,7 @@ struct GpuField {
     uint32_t byte = 0;   // Byte: which byte, 0 the lowest
 };
 
-// Name of a cull reason code written by instancecull.comp (0..5 planes, 0xE visible, 0xF not tested).
+// Name of a cull reason code written by instancecull.comp (0..5 planes, 0xB a decal in a cascade, 0xC occluded, 0xD a LOD level not drawn, 0xE visible, 0xF not tested).
 auto cullPlaneName(uint32_t code) -> const char*;
 
 struct GpuSchema {

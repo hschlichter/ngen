@@ -436,6 +436,8 @@ auto cullPlaneName(uint32_t code) -> const char* {
             return "near";
         case 5:
             return "far";
+        case 0xB:
+            return "casts no shadow";
         case 0xC:
             return "occluded";
         case 0xD:

@@ -44,11 +44,32 @@
             }
         },
         {"call": "view.variant.reset", "params": {"path": "/World/Extra", "set": "show"}},
+        {"call": "view.waitReady"},
+        {"call": "view.variant.reset", "params": {"path": "/World/First", "set": "show"}},
+        {"call": "view.variant.set", "params": {"path": "/World/Extra", "set": "show", "variant": "stain"}},
+        {
+            "record": "render",
+            "expect": {"scene.decalInstances": {"eq": 1}, "textures": {"count": {"eq": 1023}}, "textures[slot=0]": {"count": {"eq": 1}}}
+        },
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 1280, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.032, 0, 0.5, 0], "tolerance": 0.006}}}
+        },
+        {"call": "view.variant.set", "params": {"path": "/World/First", "set": "show", "variant": "off"}},
+        {"record": "render", "expect": {"textures": {"count": {"eq": 1022}}, "textures[slot=0]": {"count": {"eq": 0}}}},
+        {
+            "call": "capture.request",
+            "params": {"pass": "+", "resource": "gbuffer.albedo", "region": {"x": 1280, "y": 720, "width": 1, "height": 1}},
+            "expect": {"error": {"eq": ""}, "texels[0].value": {"approx": {"value": [0.518, 0, 0.249, 0], "tolerance": 0.006}}}
+        },
+        {"call": "view.variant.reset", "params": {"path": "/World/Extra", "set": "show"}},
+        {"call": "view.waitReady"},
         {"call": "view.variant.reset", "params": {"path": "/World/First", "set": "show"}}
     ],
     "log": {
         "allow": [
-            {"type": "TextureSlotsFull", "count": {"eq": 1}},
+            {"type": "TextureSlotsFull", "count": {"gt": 1}},
             {"type": "GrowthBehind"}
         ]
     }

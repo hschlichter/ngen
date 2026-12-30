@@ -67,8 +67,8 @@ auto ShadowPass::addPass(
         .usage = RhiTextureUsage::DepthAttachment | RhiTextureUsage::Sampled,
     };
 
-    std::array<RhiPipeline*, DrawLists::bucketCount> bucketPipelines = {};
-    for (uint32_t bucket = 0; bucket < DrawLists::bucketCount; bucket++) {
+    std::array<RhiPipeline*, DrawLists::solidBucketCount> bucketPipelines = {};
+    for (uint32_t bucket = 0; bucket < DrawLists::solidBucketCount; bucket++) {
         bucketPipelines[bucket] = registry->get(pipelines[bucket]);
     }
     // Copies: the execute lambda runs later in the frame, after the snapshot may be gone.
@@ -125,7 +125,7 @@ auto ShadowPass::addPass(
                 // culling first, then double-sided ones without it, then the same two cutout.
                 // Commands draw whole meshes on each prim's first submesh instance, except for
                 // prims with a cutout submesh, which draw submesh by submesh.
-                for (uint32_t bucket = 0; bucket < DrawLists::bucketCount; bucket++) {
+                for (uint32_t bucket = 0; bucket < DrawLists::solidBucketCount; bucket++) {
                     bool cutout = bucket >= 2;
                     auto drawList = DrawLists::cascadeDrawList(c, bucket % 2 != 0, cutout);
                     // The GPU-written count decides how many commands draw; an empty draw list costs one call.

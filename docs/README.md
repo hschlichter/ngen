@@ -70,6 +70,7 @@ Current truth for the build framework is [`../src/build/README.md`](../src/build
 - [plan_usd_scene_system_implementation.md](plan_usd_scene_system_implementation.md) — implementation phases (phases 0–4 landed — see status doc)
 - [usd_scene_system_status.md](usd_scene_system_status.md) — what is actually built; phase completion table
 - [plan_usd_lights.md](plan_usd_lights.md) — UsdLux scene lighting, an explicit preview switch, multiple distant lights and point sources (landed)
+- [plan_decal_pass.md](plan_decal_pass.md) — UsdPreviewSurface's `presence` opacity mode blended into the G-buffer before lighting; fixes the hard patches of Sponza's dirt (landed)
 - [usd_payloads_and_variants.md](usd_payloads_and_variants.md) — reference notes on payloads and variants
 - [plan_terrain.md](plan_terrain.md) — terrain: Caldera's ground looking good near and far at full map scale, the stress test the same work; measured first, then what the look needs (UVs fixed in the fork, the baked map, a layered material from MaterialX's standard nodes, PBR, clutter at scale); leans to terrain as meshes, no heightfield system (draft)
 - [plan_preview_surface.md](plan_preview_surface.md) — PBR materials, part 1: pack `UsdPreviewSurface` inputs and inspect resolved instances (landed).

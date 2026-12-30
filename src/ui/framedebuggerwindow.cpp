@@ -176,13 +176,15 @@ auto drawDraws(const FrameDebugPass& pass, FrameDebuggerState& state, const std:
         return;
     }
     ImGui::TextDisabled("Draw records and counts captured on frame %llu, after their last write.", (unsigned long long) commands->second.frame);
-    // The camera's passes draw its draw lists and, with occlusion, the late phase's; the shadow pass the cascades'.
+    // The camera's passes draw its draw lists and, with occlusion, the late phase's; the shadow pass the cascades'. The decal lists are the
+    // decal pass's.
     bool camera = pass.name != "ShadowPass";
+    bool decalPass = pass.name == "DecalPass";
     std::vector<uint32_t> passDrawLists;
     for (uint32_t drawList = 0; drawList < DrawLists::drawListCount; drawList++) {
         auto view = drawList / DrawLists::bucketCount;
         bool cameraDrawList = view == 0 || view == DrawLists::lateView;
-        if (cameraDrawList == camera) {
+        if (cameraDrawList == camera && DrawLists::holdsDecals(drawList) == decalPass) {
             passDrawLists.push_back(drawList);
         }
     }

@@ -863,6 +863,7 @@ auto ViewScene::resolveBinding(const std::string& meshAsset, const std::string& 
         const auto* materialData = materialLibrary.get(handle);
         bool cuts = materialData != nullptr && materialData->cutout();
         out->cutout.push_back(cuts);
+        out->decal.push_back(materialData != nullptr && materialData->decal);
     }
     std::ranges::sort(uses->ids);
     auto [last, end] = std::ranges::unique(uses->ids);
@@ -1497,6 +1498,7 @@ auto ViewScene::buildPlacement(const std::shared_ptr<Placement>& old, const Plac
                         .meshletCount = submesh.meshletCount,
                         .doubleSided = meshData->doubleSided,
                         .cutout = resolved->cutout[sub],
+                        .decal = resolved->decal[sub],
                         .lodLevel = tagGroup != 0 ? tagLevel + 1 : spec.lodTag,
                         .lodDepth = tagGroup != 0 || spec.lodTag != 0 ? tagDepth : 0,
                         .lodGroup = tagGroup,

@@ -21,6 +21,7 @@ struct RenderDebugViewFlags {
     int& toneMap;
     bool& specular;
     bool& normalMaps;
+    bool& decals; // render.decals
     bool& showBufferOverlay;
     bool& showShadowOverlay;
     bool& antiAliasing;

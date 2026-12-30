@@ -1,7 +1,8 @@
 #usda 1.0
 (
     doc = """Intel's New Sponza with lights, which it authors none of: the sun into the courtyard, a sky, and a lamp in each of its 22 lanterns.
-    Sponza itself is a sublayer and stays as it is; it isn't in the repository (assets/main_sponza).
+    Its dirt is rebound to /root/mtl/DirtDecal, which blends it into the walls and floors. Sponza itself is a sublayer and stays as it is; it
+    isn't in the repository (assets/main_sponza).
 
     The variant set time on /root/Lights picks the light: day (the default) or night. By day the sun stands where Intel's reference renders have it, high
     from +x and -y; by night a dim blue moon stands across the courtyard and the lamps carry the scene. The sun or the moon is the only light with shadows. The
@@ -27,6 +28,81 @@ class SphereLight "LanternBulb"
 
 over "root"
 {
+    over "_st_floor"
+    {
+        over "decals_1st_floor"
+        {
+            rel material:binding = </root/mtl/DirtDecal>
+        }
+    }
+
+    over "_nd_floor"
+    {
+        over "decals_2nd_floor"
+        {
+            rel material:binding = </root/mtl/DirtDecal>
+        }
+    }
+
+    over "_rd_floor"
+    {
+        over "decals_3rd_floor"
+        {
+            rel material:binding = </root/mtl/DirtDecal>
+        }
+    }
+
+    over "mtl"
+    {
+        # Sponza's dirt, blended into the walls and floors: its USD cuts the soft mask out at 0.1, hard-edged and at full strength, where its
+        # glTF blends the same mask at 0.35, as here. In the presence mode with no threshold ngen blends the surface into the one behind it.
+        def Material "DirtDecal"
+        {
+            token outputs:surface.connect = </root/mtl/DirtDecal/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </root/mtl/DirtDecal/BaseColor.outputs:rgb>
+                float inputs:ior = 1.1
+                float inputs:opacity.connect = </root/mtl/DirtDecal/Mask.outputs:r>
+                token inputs:opacityMode = "presence"
+                float inputs:opacityThreshold = 0
+                float inputs:roughness = 0.5
+                token outputs:surface
+            }
+
+            def Shader "BaseColor"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../main_sponza/textures/dirt_decal_01.png@
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float2 inputs:st.connect = </root/mtl/DirtDecal/StReader.outputs:result>
+                color3f outputs:rgb
+            }
+
+            def Shader "Mask"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @../main_sponza/textures/dirt_decal_01_mask_usd.png@
+                token inputs:sourceColorSpace = "raw"
+                float4 inputs:scale = (0.35, 0.35, 0.35, 0.35)
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float2 inputs:st.connect = </root/mtl/DirtDecal/StReader.outputs:result>
+                float outputs:r
+            }
+
+            def Shader "StReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+                float2 outputs:result
+            }
+        }
+    }
+
     def Scope "Lights" (
         variants = {
             string time = "day"
