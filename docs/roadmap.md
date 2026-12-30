@@ -34,7 +34,7 @@ the sections below.
 5. **Physics, minimal.** Jolt vendored; the packer reads UsdPhysics colliders and rigid bodies; bodies simulate in the game loop and drive their
    draws' transforms. New plan, on step 4's components.
 6. **Animation and skinning, minimal.** UsdSkel skeletons and skinned meshes, time-sampled playback, GPU skinning. New plan.
-7. **Rendering, minimal gaps.** Point and spot lights.
+7. **Rendering, minimal gaps.** UsdLux scene lights, an explicit preview switch and point sources. Spot lights follow.
 8. **A first game**, the integration test: a small game (walk Sponza, push physics boxes) built only through the engine's APIs and tools,
    ideally by an AI session over RPC and `ngen-cli` with a human steering in the editor. What it exposes is what the iterations after it work on.
 
@@ -124,8 +124,8 @@ Load [Activision's Caldera](https://github.com/Activision/caldera) (Warzone's ma
 
 ## Rendering
 
-- **Multiple lights** — [plan_usd_lights.md](plan_usd_lights.md) not implemented: point/sphere lights, then spot, area; clustered or tiled
-  light culling. The dome supplies diffuse light and specular reflections.
+- **[UsdLux lighting](plan_usd_lights.md) (draft)** — separate authored lighting from preview, then shade multiple distant lights and point sources.
+  Keep one shadowed sun and the existing dome. Plan material emission separately. Defer spot and area lights and light culling.
 - **Shadows**: spot/point light shadows; cascade blending / softer techniques. Trigger: a seam PCF doesn't hide.
 - **Culling**: meshlets, mesh shaders and two-phase occlusion landed (vertical slice step 2, under Landed). Follow-ups, each with its trigger
   in its plan: per-meshlet history so the first phase's meshlets are tested too, occlusion for the shadow cascades, a single-pass pyramid
@@ -198,8 +198,8 @@ Known gaps, all trigger-gated ([src/rhi/README.md](../src/rhi/README.md)):
 ## Housekeeping
 
 - Early-exit hang: a failed `Renderer::init` leaves the process stuck and ignoring SIGTERM ([notes.md](../notes.md)).
-- Stale docs: [usd_scene_system_status.md](usd_scene_system_status.md) says Phase 5 hasn't started (it has); the docs index calls
-  [plan_usd_lights.md](plan_usd_lights.md) in progress (it isn't started); [plan_editor_split.md](plan_editor_split.md) says "build server".
+- Stale docs: [usd_scene_system_status.md](usd_scene_system_status.md) still lists Phase 5 as future work.
+  [plan_editor_split.md](plan_editor_split.md) says "build server".
 - Plans referenced but never written: `plan_gpu_driven_debugging.md`, `plan_rhi_queues.md`, `plan_shader_introspection.md`.
 - Headless runs started in the repo root write window layout to the developer's `imgui.ini`.
 
