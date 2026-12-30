@@ -1,0 +1,277 @@
+#usda 1.0
+(
+    doc = """Intel's New Sponza with lights, which it authors none of: the sun into the courtyard, a sky, and a lamp in each of its 22 lanterns.
+    Sponza itself is a sublayer and stays as it is; it isn't in the repository (assets/main_sponza).
+
+    The variant set time on /root/Lights picks the light: day (the default) or night. By day the sun stands where Intel's reference renders have it, high
+    from +x and -y; by night a dim blue moon stands across the courtyard and the lamps carry the scene. The sun or the moon is the only light with shadows. The
+    sky fills the shade; it isn't shadowed, so the arcades get as much of it as the courtyard. The lamps sit at the lanterns' modelled bulbs, burn day and
+    night, and all take their colour, intensity and size from /LanternBulb. Every light is under /root/Lights."""
+    defaultPrim = "root"
+    metersPerUnit = 0.01
+    subLayers = [
+        @../main_sponza/NewSponza_Main_USD_Zup_003.usda@
+    ]
+    upAxis = "Z"
+)
+
+class SphereLight "LanternBulb"
+{
+    # Normalized: the light at one metre is color * intensity / 4, and the radius (in centimetres here, the bulb's) doesn't change it.
+    color3f inputs:color = (1, 0.68, 0.36)
+    float inputs:intensity = 20
+    bool inputs:normalize = 1
+    float inputs:radius = 3.5
+    bool treatAsPoint = 1
+}
+
+over "root"
+{
+    def Scope "Lights" (
+        variants = {
+            string time = "day"
+        }
+        prepend variantSets = "time"
+    )
+    {
+        variantSet "time" = {
+            "day" {
+                def DistantLight "Sun" (
+                    prepend apiSchemas = ["ShadowAPI"]
+                )
+                {
+                    float inputs:angle = 0.53
+                    color3f inputs:color = (1, 0.95, 0.87)
+                    float inputs:intensity = 10
+                    bool inputs:normalize = 1
+                    bool inputs:shadow:enable = 1
+
+                    # The light's +Z, toward the sun, tilted to -y and then to +x.
+                    float3 xformOp:rotateXYZ = (10, 20, 0)
+                    uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+                }
+
+                def DomeLight_1 "Sky"
+                {
+                    float inputs:intensity = 1
+                    asset inputs:texture:file = @./textures/sky.exr@
+                    token inputs:texture:format = "latlong"
+                    uniform token poleAxis = "scene"
+                }
+            }
+            "night" {
+                def DistantLight "Moon" (
+                    prepend apiSchemas = ["ShadowAPI"]
+                )
+                {
+                    float inputs:angle = 0.53
+                    color3f inputs:color = (0.55, 0.7, 1)
+                    float inputs:intensity = 2.5
+                    bool inputs:normalize = 1
+                    bool inputs:shadow:enable = 1
+
+                    # Toward the moon: across the courtyard from the sun, to +y and -x.
+                    float3 xformOp:rotateXYZ = (-12, -20, 0)
+                    uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+                }
+
+                def DomeLight_1 "Sky"
+                {
+                    color3f inputs:color = (0.55, 0.7, 1)
+                    float inputs:intensity = 0.12
+                    asset inputs:texture:file = @./textures/sky.exr@
+                    token inputs:texture:format = "latlong"
+                    uniform token poleAxis = "scene"
+                }
+            }
+        }
+
+        def Scope "Lanterns"
+        {
+            def Scope "Entrance"
+            {
+                def SphereLight "Lantern_Entrance" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (1561, 92, 327.8)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
+
+            def Scope "FirstFloor"
+            {
+                def SphereLight "Lantern_00" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-1359.9, -6.4, 397.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_01" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-982.6, 479.4, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_02" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-592.3, 479.5, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_03" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-185.3, 479.6, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_04" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (218.2, 479.7, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_05" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (614.5, 479.6, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_06" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (1002.6, 479.6, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_07" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-982.6, -474.1, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_08" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-592.3, -474, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_09" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-185.3, -473.9, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_10" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (218.2, -473.8, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_11" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (614.5, -473.9, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_12" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (1015.7, -474.3, 423.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
+
+            def Scope "SecondFloor"
+            {
+                def SphereLight "Lantern_01" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-975.5, 472.7, 939.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_02" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-585.4, 466.2, 939.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_03" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (216.4, 469.4, 939.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_04" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (1006.6, 472.4, 939.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_05" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (1006.5, -472.1, 939.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_06" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (216.3, -466.5, 939.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_07" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-584.9, -467, 939.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+
+                def SphereLight "Lantern_08" (
+                    prepend references = </LanternBulb>
+                )
+                {
+                    double3 xformOp:translate = (-977.4, -474, 939.7)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+            }
+        }
+    }
+}
