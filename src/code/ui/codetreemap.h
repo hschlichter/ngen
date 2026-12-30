@@ -24,22 +24,24 @@ public:
     auto draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, const std::shared_ptr<const ChangeSet>& changes) -> void;
 
 private:
+    struct TileGrid;
+
     // Moves the camera as asked: to the whole map, a node, a line, or a selection made elsewhere.
     auto applyRequests(const CodeModel& model, const TreemapLayout& layout, CanvasState& canvas, ImVec2 size) -> void;
     // Flies to rows of a tile, at the size the code pane has: to the first change in them when they are taller than the pane.
     auto flyToRows(const TreemapLayout& layout, TreemapState& state, const TreemapRows& rows, ImVec2 size) -> void;
     auto drawTile(const CodeModel& model, const TreemapLayout& layout, TreemapState& state, const TreemapTile& tile) -> void;
-    auto drawRows(const CodeModel& model, const TreemapLayout& layout, TreemapState& state, const TreemapTile& tile, TreemapDetail detail) -> void;
+    auto drawRows(const CodeModel& model, TreemapState& state, const TileGrid& grid, TreemapDetail detail) -> void;
     // The files' and groups' names over the map, then the breadcrumb of what is at the middle of the view and the detail.
     auto drawLabels(const CodeModel& model, const TreemapLayout& layout, const CanvasState& canvas) -> void;
     auto drawSelection(const CodeModel& model, const TreemapLayout& layout, NodeId selected) -> void;
 
-    auto drawHunks(const TreemapLayout& layout, TreemapState& state, const TreemapTile& tile, const std::vector<TreemapHunk>& hunks) -> void;
+    auto drawHunks(TreemapState& state, const TileGrid& grid, const std::vector<TreemapHunk>& hunks) -> void;
     // Makes `hunks` for the changes and the layout shown, once for each.
     auto updateHunks(const TreemapLayout& layout, const std::shared_ptr<const ChangeSet>& changes) -> void;
 
     // The symbols in the overlay's colours; a tile whole when the overlay is about files. The rest is dim.
-    auto drawOverlay(const CodeModel& model, const TreemapLayout& layout, TreemapState& state, const TreemapTile& tile) -> void;
+    auto drawOverlay(TreemapState& state, const TileGrid& grid) -> void;
 
     uiwidgets::Canvas surface;
     // This frame's overlay, or null, and whether it colours little of the map, so that each part of it is to be seen at any zoom.

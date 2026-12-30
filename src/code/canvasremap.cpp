@@ -12,7 +12,7 @@
 auto keepTreemapPlace(const TreemapLayout& from, const TreemapLayout& to, TreemapState& state) -> void {
     auto& camera = state.camera;
     camera.flyFrames = 0;
-    bool wholeMap = state.viewportWidth >= from.worldWidth * camera.zoom && state.viewportHeight >= from.worldHeight * camera.zoom;
+    bool wholeMap = state.seesAll(from.worldWidth, from.worldHeight);
     auto point = pointAt(from, camera.centreX, camera.centreY);
     if (wholeMap || point.tile == nullptr || !point.row) {
         state.fitRequested = state.fitRequested || wholeMap;

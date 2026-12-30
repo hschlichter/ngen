@@ -11,7 +11,6 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <map>
 #include <optional>
 #include <set>
@@ -44,18 +43,6 @@ auto folderOf(const std::string& path) -> std::string {
 auto baseName(const std::string& path) -> std::string {
     auto slash = path.rfind('/');
     return slash == std::string::npos ? path : path.substr(slash + 1);
-}
-
-auto readText(const std::string& root, const std::string& path) -> std::string {
-    std::ifstream in(root + "/" + path, std::ios::binary | std::ios::ate);
-    if (!in) {
-        return {};
-    }
-    std::string text((size_t) in.tellg(), '\0');
-    in.seekg(0);
-    in.read(text.data(), (std::streamsize) text.size());
-    text.resize((size_t) in.gcount());
-    return text;
 }
 
 struct Unit {
@@ -175,8 +162,8 @@ auto mergeModel(BuildModel build, std::vector<UnitResult>& results, IndexStats& 
         });
         node.paths = ordered;
         for (const auto& path : ordered) {
-            auto text = readText(root, path);
-            node.lines += (uint32_t) std::ranges::count(text, '\n');
+            auto text = readFileText(root + "/" + path).value_or(std::string());
+            node.lines += countLines(text);
             if (keepSources) {
                 stats.sourceBytes += text.size();
                 model->sources.emplace(path, makeSourceText(std::move(text)));

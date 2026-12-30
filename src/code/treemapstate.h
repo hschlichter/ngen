@@ -109,13 +109,30 @@ struct TreemapState {
         overlayTo.reset();
     }
 
-    // Asks for a node, or for everything with the root, and brings the pane up.
-    auto show(NodeId node) -> void {
+    // Opens the pane and brings it to the front of its tabs.
+    auto raise() -> void {
         open = true;
         raiseRequested = true;
+    }
+
+    // Asks for a node, whatever pane is in front.
+    auto flyTo(NodeId node) -> void {
+        showRequested = true;
+        showNode = node;
         showPath.clear();
+    }
+
+    // Brings the pane up on a node, or on everything with the root. The selection is what it is about now, so the pane does not fly to that.
+    auto show(NodeId node, NodeId selected) -> void {
+        raise();
+        flyTo(node);
         fitRequested = node == rootNode;
         showRequested = node != rootNode;
-        showNode = node;
+        followed = selected;
+    }
+
+    // Whether all of a world this large is in the pane.
+    auto seesAll(float worldWidth, float worldHeight) const -> bool {
+        return viewportWidth >= worldWidth * camera.zoom && viewportHeight >= worldHeight * camera.zoom;
     }
 };

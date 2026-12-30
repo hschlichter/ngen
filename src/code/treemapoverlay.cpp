@@ -1,19 +1,12 @@
 #include "treemapoverlay.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <format>
 #include <set>
-#include <span>
 
 namespace {
-
-// Relations follows the users of the users this far: past it, most of the code is reached.
-constexpr uint32_t relationSteps = 3;
-
-auto isFunction(NodeKind kind) -> bool {
-    return kind == NodeKind::Function || kind == NodeKind::Method;
-}
 
 auto plural(uint32_t count, std::string_view one, std::string_view many) -> std::string {
     return std::format("{} {}", count, count == 1 ? one : many);
@@ -158,9 +151,10 @@ auto addRelations(const CodeModel& model, OverlayData& data) -> void {
                         continue;
                     }
                     next.push_back(edge->from);
+                    // The steps are its own to the selection, also when the selection uses it directly.
                     auto& item = data.items[edge->from];
                     item.relation |= relationUsedBy;
-                    item.value = item.value == 0 ? distance : std::min(item.value, distance);
+                    item.value = distance;
                 }
             }
         }
@@ -245,7 +239,7 @@ auto overlayInfos() -> const std::vector<OverlayInfo>& {
          .title = "Churn",
          .unit = "commits",
          .items = "files",
-         .description = "Files by the commits that changed them in the last 90 days: where the work is",
+         .description = std::format("Files by the commits that changed them in the last {} days: where the work is", churnDays),
          .low = 0,
          .high = 60},
         {.overlay = TreemapOverlay::Relations,
@@ -253,7 +247,7 @@ auto overlayInfos() -> const std::vector<OverlayInfo>& {
          .title = "Relations",
          .unit = "steps",
          .items = "symbols",
-         .description = "What the selection uses, and what uses it up to three steps away: how far a change reaches",
+         .description = std::format("What the selection uses, and what uses it up to {} steps away: how far a change reaches", relationSteps),
          .low = 1,
          .high = relationSteps},
     };
@@ -261,7 +255,9 @@ auto overlayInfos() -> const std::vector<OverlayInfo>& {
 }
 
 auto overlayInfo(TreemapOverlay overlay) -> const OverlayInfo& {
-    return overlayInfos()[(size_t) overlay];
+    const auto& info = overlayInfos()[(size_t) overlay];
+    assert(info.overlay == overlay && "overlayInfos has the enum's order");
+    return info;
 }
 
 auto parseOverlay(std::string_view name, TreemapOverlay& out) -> bool {
@@ -359,6 +355,44 @@ auto overlayShows(const TreemapState& state, uint32_t value) -> bool {
     return (!state.overlayFrom || value >= *state.overlayFrom) && (!state.overlayTo || value <= *state.overlayTo);
 }
 
+auto overlayShownCount(const OverlayData& data, const TreemapState& state) -> uint32_t {
+    return (uint32_t) std::ranges::count_if(data.items, [&state](const auto& each) {
+        return overlayShows(state, each.second.value);
+    });
+}
+
+auto overlayNodeFor(const OverlayData& data, NodeId node, NodeId file) -> NodeId {
+    if (data.items.contains(node)) {
+        return node;
+    }
+    return data.items.contains(file) ? file : rootNode;
+}
+
+auto overlayRangeText(uint32_t from, uint32_t to) -> std::string {
+    return from == to ? std::format("{}", from) : std::format("{}–{}", from, to);
+}
+
+auto overlayFullestBin(const OverlayData& data) -> uint32_t {
+    uint32_t most = 1;
+    for (const auto& bin : data.bins) {
+        most = std::max(most, bin.count);
+    }
+    return most;
+}
+
+auto overlayRelationName(uint8_t relation) -> std::string_view {
+    switch (relation) {
+        case relationUses:
+            return "used by it";
+        case relationUsedBy:
+            return "uses it";
+        case relationUses | relationUsedBy:
+            return "both";
+        default:
+            return "";
+    }
+}
+
 auto overlayText(const CodeModel& model, const OverlayData& data, NodeId node) -> std::string {
     auto found = data.items.find(node);
     if (found == data.items.end()) {
@@ -380,13 +414,11 @@ auto overlayText(const CodeModel& model, const OverlayData& data, NodeId node) -
             return std::format("{} in {} days", plural(item.value, "commit", "commits"), model.history.days);
         case TreemapOverlay::Relations: {
             auto name = model.graph.node(data.subject).name;
-            if (item.relation == (relationUses | relationUsedBy)) {
-                return std::format("uses {} and is used by it", name);
-            }
             if (item.relation == relationUses) {
                 return std::format("used by {}", name);
             }
-            return item.value == 1 ? std::format("uses {}", name) : std::format("reaches {} in {} steps", name, item.value);
+            auto text = item.value == 1 ? std::format("uses {}", name) : std::format("reaches {} in {} steps", name, item.value);
+            return (item.relation & relationUses) != 0 ? text + " and is used by it" : text;
         }
     }
     return {};

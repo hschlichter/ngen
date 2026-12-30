@@ -179,6 +179,9 @@ Focusing an existing column keeps the columns stepped into. The code pane also f
 section that lists the open panes. A run with `--script` or `--frames` keeps no layout unless `--layout=PATH` names a file, so a scripted
 run always starts from the same layout.
 
+The canvas and the treemap share what is around their worlds: the header's panels, the keys and the minimap's colours are in `panechrome.*`. The
+colours more than one pane uses are in `codecolors.h`, the changes' marks in `changemarks.*`. A pane keeps only the colours that are its own.
+
 ## The treemap
 
 The treemap shows the source itself as a map: each target and header group is a rectangle, each file a tile in it, and the file's text fills its
@@ -254,7 +257,7 @@ An overlay colours the map by one measure of the code, in place of the symbols' 
 | Types (`types`) | classes, structs, enums, in their kind's colour | their fields |
 | Usage (`usage`) | functions and types | the files that refer to them; blue-green when none does |
 | Churn (`churn`) | files | the commits that changed them in the last 90 days (`githistory.*`), renames followed |
-| Relations (`relations`) | symbols | the selection: what it uses (blue), what uses it (yellow, fainter at two and three steps), both (violet) |
+| Relations (`relations`) | symbols | the selection: what it uses (blue), what uses it (yellow, fainter at two and three steps), both (violet, as faint as its steps to the selection) |
 
 - **The scale is logarithmic and fixed** (`OverlayInfo::low`, `high`). A few functions are a hundred times the median, and a colour means the same
   after every index.

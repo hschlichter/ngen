@@ -2,6 +2,7 @@
 
 #include "spawner.h"
 
+#include <algorithm>
 #include <format>
 #include <string_view>
 

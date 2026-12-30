@@ -18,9 +18,6 @@
 // on screen. With changes against a base, it marks them: a stripe and line counts on each changed chip, the changed symbols' rows, the
 // unchanged dimmed, a class's removed members struck out where they were, and the selection's edges the change added or removed dashed.
 
-auto kindColor(NodeKind kind) -> ImU32;
-auto kindColorVec(NodeKind kind) -> ImVec4;
-
 class CodeCanvas {
 public:
     // Draws into the current window's remaining area `size` and handles its input. `model` may be null while the first index runs;

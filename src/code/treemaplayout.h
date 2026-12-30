@@ -85,6 +85,14 @@ struct TreemapTile {
     std::vector<TreemapPath> paths;
     // By first row, an outer one before those inside it.
     std::vector<TreemapBand> bands;
+
+    // A row's height and a text column's width in the tile, in world units.
+    auto rowHeight(const TreemapRules& rules) const -> float {
+        return rules.lineHeight * textScale;
+    }
+    auto columnWidth(const TreemapRules& rules) const -> float {
+        return rules.columnWidth() * textScale;
+    }
 };
 
 // A target or a header group: its heading strip, then its tiles.
@@ -108,6 +116,11 @@ struct TreemapLayout {
     uint32_t bands = 0;
     // The text scale half of the rows are at or above.
     float medianTextScale = 1.0f;
+
+    // A row's height at that scale, in world units: what the detail of the whole map goes by.
+    auto medianRowHeight() const -> float {
+        return rules.lineHeight * medianTextScale;
+    }
 };
 
 auto layoutTreemap(const CodeGraph& graph, const SourceTexts& sources, const TreemapRules& rules) -> TreemapLayout;

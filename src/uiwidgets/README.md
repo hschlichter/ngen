@@ -36,7 +36,7 @@ One frame, in order:
 |---|---|
 | `begin(id, size, background)` | an invisible button over the area, clipped to it and filled |
 | the tool's requests | the tool moves the camera: `fitRect`, `frameRect`, `flyTo`, then `stepFlight`, and `takePan` when nothing else moves it |
-| `input(camera, MinimapDesc)` | the mouse moves the camera; returns the view, a click (or the line clicked), a double click, the mouse in world units, and whether the keys are the canvas's |
+| `input(camera, MinimapDesc)` | the mouse moves the camera; returns the view, a click (or the line clicked), a double click, the mouse in world units, and whether the keys are the canvas's (not while a popup is open, nor in the frame its Escape closes it) |
 | `clearLines`, then the tool draws | the tool draws its world into `drawList()` and calls `addLine` for each line it wants hoverable |
 | `hoverLines(tolerance, held)` | finds and highlights the hovered line |
 | the tool's overlays and `placeLineLabels(placer)` | the lines' labels, among the tool's own labels |
@@ -76,7 +76,7 @@ toolbar, and its Scene and Properties panes for the prims' kinds, visibility, pa
 | File | What it holds |
 |---|---|
 | `canvascamera.h` | `CanvasCamera`, `flyFrameCount`; no ImGui |
-| `canvasview.h` | `CanvasView`: world to screen and back |
+| `canvasview.h` | `CanvasView`: a world point or rectangle to screen, and a point back |
 | `canvasline.*` | `CanvasLine`, the curve's hit test (`distanceToLine`), where it leaves its box (`exitPoint`), `verticalCurve`, `brighter` |
 | `labelplacer.*` | `LabelPlacer` |
 | `canvas.*` | `Canvas`, `CanvasInput`, `MinimapDesc`, `MinimapItem` |

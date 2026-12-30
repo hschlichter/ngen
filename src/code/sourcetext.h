@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -26,3 +27,7 @@ using SourceTexts = std::unordered_map<std::string, SourceText>;
 
 // A text split into lines. A line break at the end starts no line of its own.
 auto makeSourceText(std::string text) -> SourceText;
+// The same count without the split: a last line without a line break is a line.
+auto countLines(std::string_view text) -> uint32_t;
+// A whole file as it is, or nothing when it cannot be read.
+auto readFileText(const std::string& path) -> std::optional<std::string>;

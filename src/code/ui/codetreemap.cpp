@@ -2,9 +2,10 @@
 #include "codetreemap.h"
 
 #include "changemarks.h"
-#include "codecanvas.h"
+#include "codecolors.h"
 #include "codeline.h"
 #include "labelplacer.h"
+#include "panechrome.h"
 #include "uistyle.h"
 
 #include <imgui_internal.h>
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,21 +23,12 @@ using uiwidgets::CanvasView;
 
 namespace {
 
-constexpr ImU32 backgroundColor = IM_COL32(0x16, 0x18, 0x1e, 0xff);
-constexpr ImU32 groupColor = IM_COL32(0x22, 0x26, 0x2e, 0xff);
 constexpr ImU32 headingColor = IM_COL32(0x2e, 0x35, 0x42, 0xff);
 constexpr ImU32 tileColor = IM_COL32(0x1b, 0x1e, 0x25, 0xff);
-constexpr ImU32 tileBorderColor = IM_COL32(0x3a, 0x41, 0x50, 0xff);
 constexpr ImU32 pathRowColor = IM_COL32(0x3a, 0x44, 0x56, 0xff);
 constexpr ImU32 groupLabelColor = IM_COL32(0x36, 0x4a, 0x66, 0xf4);
 constexpr ImU32 groupBorderColor = IM_COL32(0x5a, 0x68, 0x80, 0xff);
-constexpr ImU32 labelColor = IM_COL32(0x17, 0x1a, 0x21, 0xd8);
-constexpr ImU32 panelColor = IM_COL32(0x1e, 0x22, 0x29, 0xe8);
-constexpr ImU32 textColor = IM_COL32(0xcd, 0xcf, 0xd2, 0xff);
-constexpr ImU32 dimTextColor = IM_COL32(0x8a, 0x91, 0x9d, 0xff);
 constexpr ImU32 lineNumberColor = IM_COL32(0x5c, 0x64, 0x72, 0xff);
-constexpr ImU32 titleColor = IM_COL32(0xff, 0xff, 0xff, 0xff);
-constexpr ImU32 accentColor = IM_COL32(0x70, 0xba, 0xfa, 0xff);
 
 // The bands' strength from the overview to the text, and the row heights in pixels between which it falls: the text is read over them.
 constexpr float bandStrong = 0.78f;
@@ -46,8 +39,7 @@ constexpr float bandFadeTo = 3.0f;
 constexpr float wordBarsFrom = 2.0f;
 constexpr float labelSize = 13.0f;
 constexpr float groupLabelSize = 14.0f;
-// The dimming over what a change did not touch, and the strength left to the bands of a file it did, so its lines stand out.
-constexpr ImU32 unchangedVeil = IM_COL32(0x16, 0x18, 0x1e, 0xb0);
+// With changes, the strength left to the bands of a file they touch, so its lines stand out.
 constexpr float bandsUnderChanges = 0.35f;
 // An overlay's colours from the overview to the text, and what it does not colour. Where the text is read, a strip between the line numbers
 // and the code keeps the colour whole.
@@ -59,13 +51,8 @@ constexpr float overlayRestFaint = 0.04f;
 // A pane at least this wide keeps the legend's place free of what the camera goes to.
 constexpr float widthBesideLegend = 1100.0f;
 
-auto withAlpha(ImU32 color, float alpha) -> ImU32 {
-    auto value = (ImU32) std::clamp(alpha * 255.0f, 0.0f, 255.0f);
-    return (color & ~IM_COL32_A_MASK) | (value << IM_COL32_A_SHIFT);
-}
-
 auto toScreen(const CanvasView& view, const TreemapRect& rect) -> ImRect {
-    return ImRect(view.toScreen(rect.x, rect.y), view.toScreen(rect.x + rect.width, rect.y + rect.height));
+    return ImRect(view.rectToScreen(rect.x, rect.y, rect.width, rect.height));
 }
 
 // A field, a variable or a declaration is a line or two in what holds it: found by a click, not coloured.
@@ -128,6 +115,56 @@ struct GridText {
 
 } // namespace
 
+// A tile's text grid on screen: its measures in pixels, and where its rows are. Everything in a tile is drawn on it.
+struct CodeTreemap::TileGrid {
+    const CanvasView& view;
+    const TreemapLayout& layout;
+    const TreemapTile& tile;
+    // Of the rules' text.
+    float scale = 1.0f;
+    float rowHeight = 1.0f;
+    float charWidth = 1.0f;
+    float columnWidth = 1.0f;
+    // From 0 in the overview, where the colours are all there is, to 1 where the lines are seen over them.
+    float fade = 0.0f;
+
+    TileGrid(const CanvasView& view, const TreemapLayout& layout, const TreemapTile& tile) : view(view), layout(layout), tile(tile) {
+        scale = tile.textScale * view.zoom;
+        rowHeight = tile.rowHeight(layout.rules) * view.zoom;
+        charWidth = layout.rules.charWidth * scale;
+        columnWidth = tile.columnWidth(layout.rules) * view.zoom;
+        fade = std::clamp((rowHeight - bandFadeFrom) / (bandFadeTo - bandFadeFrom), 0.0f, 1.0f);
+    }
+
+    // Calls `draw` with the box of the rows in each text column they are in, without the space before the next column. A box off the screen is
+    // left out, unless it is so near that a line of it drawn a little larger shows.
+    template <typename Draw>
+    auto eachBox(uint32_t firstRow, uint32_t lastRow, Draw&& draw) const -> void {
+        ImRect screen(view.origin, view.origin + view.size);
+        screen.Expand(2.0f);
+        for (const auto& part : rowRects(layout, tile, firstRow, lastRow)) {
+            auto box = toScreen(view, part);
+            box.Max.x -= (float) layout.rules.gapChars * charWidth;
+            if (box.Overlaps(screen)) {
+                draw(box);
+            }
+        }
+    }
+
+    // The same for a band: a line stays between it and the next once there is room for one, and it is at least `leastHeight` tall.
+    template <typename Draw>
+    auto eachBandBox(const TreemapBand& band, float leastHeight, Draw&& draw) const -> void {
+        eachBox(band.firstRow, band.lastRow, [&](ImRect box) {
+            box.Max.y = box.GetHeight() > 3.0f ? box.Max.y - 1.0f : std::max(box.Max.y, box.Min.y + leastHeight);
+            draw(box);
+        });
+    }
+
+    auto bandHeight(const TreemapBand& band) const -> float {
+        return (float) (band.lastRow - band.firstRow + 1) * rowHeight;
+    }
+};
+
 auto CodeTreemap::flyToRows(const TreemapLayout& layout, TreemapState& state, const TreemapRows& rows, ImVec2 size) -> void {
     const auto& tile = layout.tiles[rows.tile];
     // The rows in the first column they are in, at the code pane's text size.
@@ -159,9 +196,7 @@ auto CodeTreemap::applyRequests(const CodeModel& model, const TreemapLayout& lay
     if (canvas.selected != state.followed) {
         state.followed = canvas.selected;
         if (canvas.selected != rootNode && !state.showRequested) {
-            state.showRequested = true;
-            state.showNode = canvas.selected;
-            state.showPath.clear();
+            state.flyTo(canvas.selected);
         }
     }
     if (state.fitRequested) {
@@ -192,15 +227,15 @@ auto CodeTreemap::applyRequests(const CodeModel& model, const TreemapLayout& lay
     camera.stepFlight();
 }
 
-auto CodeTreemap::drawRows(const CodeModel& model, const TreemapLayout& layout, TreemapState& state, const TreemapTile& tile, TreemapDetail detail) -> void {
+auto CodeTreemap::drawRows(const CodeModel& model, TreemapState& state, const TileGrid& tileGrid, TreemapDetail detail) -> void {
     const auto& view = surface.view();
-    const auto& rules = layout.rules;
+    const auto& rules = tileGrid.layout.rules;
+    const auto& tile = tileGrid.tile;
     auto* list = surface.drawList();
-    float scale = tile.textScale * view.zoom;
-    float rowHeight = rules.lineHeight * scale;
-    float charWidth = rules.charWidth * scale;
-    float columnWidth = rules.columnWidth() * scale;
-    float fontSize = rules.fontSize * scale;
+    float rowHeight = tileGrid.rowHeight;
+    float charWidth = tileGrid.charWidth;
+    float columnWidth = tileGrid.columnWidth;
+    float fontSize = rules.fontSize * tileGrid.scale;
     float rowOffset = (rowHeight - fontSize) * 0.5f;
     auto origin = view.toScreen(tile.rect.x, tile.rect.y);
     GridText grid(list, uistyle::monoFont(), fontSize, charWidth);
@@ -317,66 +352,47 @@ auto CodeTreemap::drawTile(const CodeModel& model, const TreemapLayout& layout, 
     const auto& view = surface.view();
     auto* list = surface.drawList();
     auto rect = toScreen(view, tile.rect);
-    float rowHeight = layout.rules.lineHeight * tile.textScale * view.zoom;
-    auto detail = treemapDetailFor(rowHeight);
+    TileGrid grid(view, layout, tile);
+    auto detail = treemapDetailFor(grid.rowHeight);
     list->AddRectFilled(rect.Min, rect.Max, tileColor);
     state.tilesDrawn++;
     state.tilesByDetail[(size_t) detail]++;
 
-    // The symbols, each a band over its rows. The bands keep a line between them once there is room for it.
-    float fade = std::clamp((rowHeight - bandFadeFrom) / (bandFadeTo - bandFadeFrom), 0.0f, 1.0f);
-    float alpha = bandStrong + (bandFaint - bandStrong) * fade;
     // A file can be changed with no line of its own changed: a method of its class did, in another file.
     auto change = marked != nullptr ? changeOf(*marked, tile.file) : Change::None;
     auto tileHunks = marked != nullptr ? hunks.find(layout.tileOf.at(tile.file)) : hunks.end();
     if (overlay != nullptr) {
-        drawOverlay(model, layout, state, tile);
-    }
-    if (change != Change::None) {
-        alpha *= bandsUnderChanges + (1.0f - bandsUnderChanges) * fade;
-    }
-    float columnGap = (float) layout.rules.gapChars * layout.rules.charWidth * tile.textScale * view.zoom;
-    ImRect screen(view.origin, view.origin + view.size);
-    for (const auto& band : tile.bands) {
-        if (overlay != nullptr || !drawsBand(band) || (float) (band.lastRow - band.firstRow + 1) * rowHeight < 1.0f) {
-            continue;
-        }
-        for (const auto& part : rowRects(layout, tile, band.firstRow, band.lastRow)) {
-            auto box = toScreen(view, part);
-            box.Max.x -= columnGap;
-            if (box.GetHeight() > 3.0f) {
-                box.Max.y -= 1.0f;
-            }
-            if (!box.Overlaps(screen)) {
+        drawOverlay(state, grid);
+    } else {
+        // The symbols, each a band over its rows.
+        float alpha = ImLerp(bandStrong, bandFaint, grid.fade) * (change != Change::None ? ImLerp(bandsUnderChanges, 1.0f, grid.fade) : 1.0f);
+        for (const auto& band : tile.bands) {
+            if (!drawsBand(band) || grid.bandHeight(band) < 1.0f) {
                 continue;
             }
-            list->AddRectFilled(box.Min, box.Max, withAlpha(kindColor(band.kind), alpha));
-            state.bandsDrawn++;
+            grid.eachBandBox(band, 0.0f, [&](const ImRect& box) {
+                list->AddRectFilled(box.Min, box.Max, withAlpha(kindColor(band.kind), alpha));
+                state.bandsDrawn++;
+            });
         }
     }
     if (tileHunks != hunks.end()) {
-        drawHunks(layout, state, tile, tileHunks->second);
+        drawHunks(state, grid, tileHunks->second);
     }
     if (detail != TreemapDetail::Tiles) {
-        drawRows(model, layout, state, tile, detail);
+        drawRows(model, state, grid, detail);
     }
     if (marked != nullptr && change == Change::None) {
         list->AddRectFilled(rect.Min, rect.Max, unchangedVeil);
     }
     if (rect.GetWidth() > 6.0f && rect.GetHeight() > 6.0f) {
-        list->AddRect(rect.Min, rect.Max, change != Change::None ? changeColor(change, 0.8f) : tileBorderColor);
+        list->AddRect(rect.Min, rect.Max, change != Change::None ? changeColor(change, 0.8f) : boxBorderColor);
     }
 }
 
-auto CodeTreemap::drawOverlay(const CodeModel& model, const TreemapLayout& layout, TreemapState& state, const TreemapTile& tile) -> void {
-    const auto& view = surface.view();
+auto CodeTreemap::drawOverlay(TreemapState& state, const TileGrid& grid) -> void {
+    const auto& tile = grid.tile;
     auto* list = surface.drawList();
-    float scale = tile.textScale * view.zoom;
-    float rowHeight = layout.rules.lineHeight * scale;
-    float charWidth = layout.rules.charWidth * scale;
-    float columnGap = (float) layout.rules.gapChars * charWidth;
-    float fade = std::clamp((rowHeight - bandFadeFrom) / (bandFadeTo - bandFadeFrom), 0.0f, 1.0f);
-    ImRect screen(view.origin, view.origin + view.size);
     auto colorOf = [&](const OverlayItem& item, NodeKind kind, float strength) {
         auto color = overlayColor(overlay->overlay, kind, item);
         color.w *= strength;
@@ -386,9 +402,9 @@ auto CodeTreemap::drawOverlay(const CodeModel& model, const TreemapLayout& layou
         auto found = overlay->items.find(id);
         return found != overlay->items.end() && overlayShows(state, found->second.value) ? &found->second : nullptr;
     };
-    float strength = overlayStrong + (overlayFaint - overlayStrong) * fade;
+    float strength = ImLerp(overlayStrong, overlayFaint, grid.fade);
     if (const auto* file = itemOf(tile.file)) {
-        auto rect = toScreen(view, tile.rect);
+        auto rect = toScreen(grid.view, tile.rect);
         list->AddRectFilled(rect.Min, rect.Max, colorOf(*file, NodeKind::File, strength));
         state.overlayDrawn++;
         return;
@@ -402,8 +418,8 @@ auto CodeTreemap::drawOverlay(const CodeModel& model, const TreemapLayout& layou
         if (item == nullptr && (inColored || !drawsBand(band))) {
             continue;
         }
-        float height = (float) (band.lastRow - band.firstRow + 1) * rowHeight;
-        if (height < (item == nullptr ? 1.0f : 0.5f) && !(item != nullptr && sparse)) {
+        if (grid.bandHeight(band) < (item == nullptr ? 1.0f : sparse ? 0.0f
+                                                                     : 0.5f)) {
             continue;
         }
         if (item != nullptr) {
@@ -411,28 +427,18 @@ auto CodeTreemap::drawOverlay(const CodeModel& model, const TreemapLayout& layou
             colored = true;
         }
         bool drawn = false;
-        for (const auto& part : rowRects(layout, tile, band.firstRow, band.lastRow)) {
-            auto box = toScreen(view, part);
-            box.Max.x -= columnGap;
-            if (box.GetHeight() > 3.0f) {
-                box.Max.y -= 1.0f;
-            } else if (item != nullptr && sparse) {
-                box.Max.y = std::max(box.Max.y, box.Min.y + 2.0f);
-            }
-            if (!box.Overlaps(screen)) {
-                continue;
-            }
+        grid.eachBandBox(band, item != nullptr && sparse ? 2.0f : 0.0f, [&](const ImRect& box) {
             if (item == nullptr) {
-                list->AddRectFilled(box.Min, box.Max, withAlpha(overlayRestColor, overlayRestStrong + (overlayRestFaint - overlayRestStrong) * fade));
-                continue;
+                list->AddRectFilled(box.Min, box.Max, withAlpha(overlayRestColor, ImLerp(overlayRestStrong, overlayRestFaint, grid.fade)));
+                return;
             }
             drawn = true;
             list->AddRectFilled(box.Min, box.Max, colorOf(*item, band.kind, strength));
-            if (fade > 0.0f) {
-                float left = box.Min.x + ((float) layout.rules.gutterChars - 0.75f) * charWidth;
-                list->AddRectFilled(ImVec2(left, box.Min.y), ImVec2(left + std::max(1.0f, charWidth * 0.5f), box.Max.y), colorOf(*item, band.kind, fade));
+            if (grid.fade > 0.0f) {
+                float left = box.Min.x + ((float) grid.layout.rules.gutterChars - 0.75f) * grid.charWidth;
+                list->AddRectFilled(ImVec2(left, box.Min.y), ImVec2(left + std::max(1.0f, grid.charWidth * 0.5f), box.Max.y), colorOf(*item, band.kind, grid.fade));
             }
-        }
+        });
         state.overlayDrawn += drawn ? 1 : 0;
     }
 }
@@ -449,22 +455,14 @@ auto CodeTreemap::updateHunks(const TreemapLayout& layout, const std::shared_ptr
     }
 }
 
-auto CodeTreemap::drawHunks(const TreemapLayout& layout, TreemapState& state, const TreemapTile& tile, const std::vector<TreemapHunk>& tileHunks) -> void {
-    const auto& view = surface.view();
+auto CodeTreemap::drawHunks(TreemapState& state, const TileGrid& grid, const std::vector<TreemapHunk>& tileHunks) -> void {
     auto* list = surface.drawList();
-    float scale = tile.textScale * view.zoom;
-    float rowHeight = layout.rules.lineHeight * scale;
-    float columnGap = (float) layout.rules.gapChars * layout.rules.charWidth * scale;
-    bool text = treemapDetailFor(rowHeight) == TreemapDetail::Text;
+    bool text = treemapDetailFor(grid.rowHeight) == TreemapDetail::Text;
     // Solid in the overview, where a change is a pixel or two; a tint once the text is read over it.
-    float fade = std::clamp((rowHeight - bandFadeFrom) / (bandFadeTo - bandFadeFrom), 0.0f, 1.0f);
-    float alpha = 0.95f + (0.2f - 0.95f) * fade;
-    ImRect screen(view.origin, view.origin + view.size);
+    float alpha = ImLerp(0.95f, 0.2f, grid.fade);
     for (const auto& hunk : tileHunks) {
         bool drawn = false;
-        for (const auto& part : rowRects(layout, tile, hunk.firstRow, hunk.lastRow)) {
-            auto box = toScreen(view, part);
-            box.Max.x -= columnGap;
+        grid.eachBox(hunk.firstRow, hunk.lastRow, [&](ImRect box) {
             if (hunk.change == Change::Removed) {
                 // Between two rows: where the lines were, and how many once there is room to say it.
                 box.Min.y = box.Max.y - 1.0f;
@@ -472,29 +470,26 @@ auto CodeTreemap::drawHunks(const TreemapLayout& layout, TreemapState& state, co
             } else if (box.GetHeight() < 2.0f) {
                 box.Max.y = box.Min.y + 2.0f;
             }
-            if (!box.Overlaps(screen)) {
-                continue;
-            }
             drawn = true;
             if (hunk.change == Change::Removed) {
                 list->AddRectFilled(box.Min, box.Max, changeColor(Change::Removed, 0.95f));
                 if (text) {
                     auto count = std::format("−{}", hunk.removed);
-                    float size = std::min(layout.rules.fontSize * scale, 14.0f);
+                    float size = std::min(grid.layout.rules.fontSize * grid.scale, 14.0f);
                     float width = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, count.c_str()).x;
                     ImVec2 at(box.Max.x - width - 6.0f, box.Min.y - size - 1.0f);
                     list->AddRectFilled(at - ImVec2(3.0f, 0.0f), at + ImVec2(width + 3.0f, size + 1.0f), labelColor, 2.0f);
                     list->AddText(ImGui::GetFont(), size, at, changeColor(Change::Removed), count.c_str());
                 }
-                continue;
+                return;
             }
             // Under an overlay the colour is the overlay's: the change keeps its bar at the edge.
-            float bar = std::clamp(rowHeight * 0.3f, overlay != nullptr ? 2.0f : 1.0f, 4.0f);
+            float bar = std::clamp(grid.rowHeight * 0.3f, overlay != nullptr ? 2.0f : 1.0f, 4.0f);
             if (overlay == nullptr) {
                 list->AddRectFilled(box.Min, box.Max, changeColor(hunk.change, alpha));
             }
             list->AddRectFilled(box.Min, ImVec2(box.Min.x + bar, box.Max.y), changeColor(hunk.change));
-        }
+        });
         state.hunksDrawn += drawn ? 1 : 0;
     }
 }
@@ -551,13 +546,7 @@ auto CodeTreemap::drawLabels(const CodeModel& model, const TreemapLayout& layout
     auto size = view.size;
     uiwidgets::LabelPlacer placer;
 
-    // Top left, what is at the middle of the view; top right, the detail.
-    auto panel = [&](ImVec2 at, const std::string& text) {
-        auto extent = ImGui::CalcTextSize(text.c_str());
-        list->AddRectFilled(at, at + extent + ImVec2(16.0f, 8.0f), panelColor, 4.0f);
-        list->AddText(at + ImVec2(8.0f, 4.0f), textColor, text.c_str());
-        placer.cover(ImVec4(at.x, at.y, at.x + extent.x + 16.0f, at.y + extent.y + 8.0f));
-    };
+    // What is at the middle of the view, and the detail.
     std::string crumbs = "ngen";
     auto middle = pointAt(layout, view.centreX, view.centreY);
     std::vector<NodeId> trail;
@@ -579,20 +568,32 @@ auto CodeTreemap::drawLabels(const CodeModel& model, const TreemapLayout& layout
     for (auto it = trail.rbegin(); it != trail.rend(); ++it) {
         crumbs += "  ›  " + graph.node(*it).name;
     }
-    auto detail = treemapDetailFor(layout.rules.lineHeight * layout.medianTextScale * view.zoom);
+    auto detail = treemapDetailFor(layout.medianRowHeight() * view.zoom);
     // The zoom as the text's size against the code pane's.
     auto detailText = std::format("{} · {:.0f} %", treemapDetailName(detail), layout.medianTextScale * view.zoom * 100.0f);
-    if (detail != TreemapDetail::Tiles) {
-        panel(origin + ImVec2(8.0f, 8.0f), crumbs);
-    }
-    panel(ImVec2(origin.x + size.x - ImGui::CalcTextSize(detailText.c_str()).x - 28.0f, origin.y + 8.0f), detailText);
+    drawPaneHeader(surface, placer, detail != TreemapDetail::Tiles ? crumbs : std::string(), detailText);
     // The overlay's picker and legend are drawn over the map, and their corner has no names.
     placer.cover(legend.place(overlay, origin, size));
 
     // A name's change: its glyph and counts, in the change's colour.
     auto countsOf = [&](NodeId node) -> std::string {
         const auto* change = marked != nullptr ? nodeChangeOf(*marked, node) : nullptr;
-        return change != nullptr ? std::format("  {} +{} −{}", changeGlyph(change->change), change->linesAdded, change->linesRemoved) : std::string();
+        return change != nullptr ? std::format("  {} {}", changeGlyph(change->change), lineCountsText(change->linesAdded, change->linesRemoved)) : std::string();
+    };
+    // The name with its counts, or alone where there is no room for them; nothing where it has none either.
+    struct FittedName {
+        std::string text;
+        ImVec2 extent;
+    };
+    auto fitName = [&](NodeId node, float fontSize, float width) -> std::optional<FittedName> {
+        const auto& name = graph.node(node).name;
+        for (const auto& text : {name + countsOf(node), name}) {
+            auto extent = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text.c_str());
+            if (width >= extent.x + 10.0f) {
+                return FittedName{text, extent};
+            }
+        }
+        return std::nullopt;
     };
     auto nameColor = [&](NodeId node) -> ImU32 {
         if (node == canvas.selected) {
@@ -620,19 +621,14 @@ auto CodeTreemap::drawLabels(const CodeModel& model, const TreemapLayout& layout
         const auto& group = layout.groups[index];
         auto rect = toScreen(view, group.rect);
         float strip = group.heading * view.zoom;
-        const auto& name = graph.node(group.node).name;
-        auto counts = countsOf(group.node);
         bool inStrip = strip >= groupLabelSize + 2.0f;
         float fontSize = inStrip ? std::clamp(strip * 0.7f, groupLabelSize, 22.0f) : groupLabelSize;
-        auto extent = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, (name + counts).c_str());
-        if (rect.GetWidth() < extent.x + 10.0f && !counts.empty()) {
-            counts.clear();
-            extent = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, name.c_str());
-        }
         // A group too small for its name goes without: its files' names and the hover tell it.
-        if (rect.GetWidth() < extent.x + 10.0f || rect.GetHeight() < extent.y * 2.0f) {
+        auto name = fitName(group.node, fontSize, rect.GetWidth());
+        if (!name || rect.GetHeight() < name->extent.y * 2.0f) {
             continue;
         }
+        auto extent = name->extent;
         float left = std::clamp(origin.x + 2.0f, rect.Min.x, rect.Max.x - extent.x - 10.0f);
         ImVec4 box(left, rect.Min.y, left + extent.x + 10.0f, rect.Min.y + (inStrip ? strip : extent.y + 2.0f));
         if (!inStrip) {
@@ -647,14 +643,14 @@ auto CodeTreemap::drawLabels(const CodeModel& model, const TreemapLayout& layout
             list->AddRectFilled(ImVec2(box.x, box.y), ImVec2(box.z, box.w), groupLabelColor, 2.0f);
         }
         ImVec2 at(box.x + 5.0f, box.y + (box.w - box.y - extent.y) * 0.5f);
-        list->AddText(font, fontSize, at, nameColor(group.node), (name + counts).c_str());
+        list->AddText(font, fontSize, at, nameColor(group.node), name->text.c_str());
     }
 
     // The files' names, the larger tiles first, until their text is read: the path rows and the breadcrumb name them then.
     std::vector<uint32_t> order;
     for (uint32_t i = 0; i < layout.tiles.size(); i++) {
         const auto& tile = layout.tiles[i];
-        bool text = treemapDetailFor(layout.rules.lineHeight * tile.textScale * view.zoom) == TreemapDetail::Text;
+        bool text = treemapDetailFor(tile.rowHeight(layout.rules) * view.zoom) == TreemapDetail::Text;
         if (!text && toScreen(view, tile.rect).Overlaps(screen)) {
             order.push_back(i);
         }
@@ -665,17 +661,11 @@ auto CodeTreemap::drawLabels(const CodeModel& model, const TreemapLayout& layout
     for (auto index : order) {
         const auto& tile = layout.tiles[index];
         auto rect = toScreen(view, tile.rect);
-        auto label = graph.node(tile.file).name;
-        auto counts = countsOf(tile.file);
-        auto extent = font->CalcTextSizeA(labelSize, FLT_MAX, 0.0f, (label + counts).c_str());
-        if (rect.GetWidth() < extent.x + 10.0f) {
-            extent = font->CalcTextSizeA(labelSize, FLT_MAX, 0.0f, label.c_str());
-        } else {
-            label += counts;
-        }
-        if (rect.GetWidth() < extent.x + 10.0f || rect.GetHeight() < extent.y + 6.0f) {
+        auto name = fitName(tile.file, labelSize, rect.GetWidth());
+        if (!name || rect.GetHeight() < name->extent.y + 6.0f) {
             continue;
         }
+        auto extent = name->extent;
         float left = std::clamp(origin.x + 4.0f, rect.Min.x + 2.0f, rect.Max.x - extent.x - 8.0f);
         float top = std::clamp(origin.y + 4.0f, rect.Min.y + 2.0f, rect.Max.y - extent.y - 4.0f);
         ImVec4 box(left, top, left + extent.x + 6.0f, top + extent.y + 2.0f);
@@ -689,15 +679,14 @@ auto CodeTreemap::drawLabels(const CodeModel& model, const TreemapLayout& layout
             }
         }
         list->AddRectFilled(ImVec2(box.x, box.y), ImVec2(box.z, box.w), labelColor, 3.0f);
-        list->AddText(font, labelSize, ImVec2(box.x + 3.0f, box.y + 1.0f), nameColor(tile.file), label.c_str());
+        list->AddText(font, labelSize, ImVec2(box.x + 3.0f, box.y + 1.0f), nameColor(tile.file), name->text.c_str());
     }
 }
 
 auto CodeTreemap::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, const std::shared_ptr<const ChangeSet>& changes) -> void {
     auto start = std::chrono::steady_clock::now();
     auto& state = canvas.treemap;
-    size.x = std::max(size.x, 64.0f);
-    size.y = std::max(size.y, 64.0f);
+    size = paneSize(size);
     surface.begin("##treemap", size, backgroundColor);
     auto* list = surface.drawList();
     state.viewportWidth = size.x;
@@ -711,8 +700,7 @@ auto CodeTreemap::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size,
     state.hunksDrawn = 0;
     state.overlayDrawn = 0;
     if (model == nullptr) {
-        const char* text = "Indexing the code...";
-        list->AddText(surface.origin() + (size - ImGui::CalcTextSize(text)) * 0.5f, dimTextColor, text);
+        drawIndexing(surface);
         surface.end();
         return;
     }
@@ -736,12 +724,11 @@ auto CodeTreemap::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size,
     float beside = overlay != nullptr && size.x >= widthBesideLegend ? OverlayLegend::extent : 0.0f;
     if (beside != aside) {
         aside = beside;
-        bool whole = size.x >= layout.worldWidth * state.camera.zoom && size.y >= layout.worldHeight * state.camera.zoom;
-        state.fitRequested = state.fitRequested || (whole && !state.showRequested && state.camera.flyFrames == 0);
+        state.fitRequested = state.fitRequested || (state.seesAll(layout.worldWidth, layout.worldHeight) && !state.showRequested && state.camera.flyFrames == 0);
     }
     applyRequests(*model, layout, canvas, size);
     // The whole map in view needs no minimap.
-    bool minimap = size.x < layout.worldWidth * state.camera.zoom || size.y < layout.worldHeight * state.camera.zoom;
+    bool minimap = !state.seesAll(layout.worldWidth, layout.worldHeight);
     auto input = surface.input(state.camera, uiwidgets::MinimapDesc{.worldWidth = layout.worldWidth, .worldHeight = layout.worldHeight, .shown = minimap});
     const auto& view = surface.view();
     surface.clearLines();
@@ -751,29 +738,17 @@ auto CodeTreemap::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size,
         canvas.selected = pointAt(layout, input.mouseWorld.x, input.mouseWorld.y).node;
         state.followed = canvas.selected;
         if (input.doubleClicked && canvas.selected != rootNode) {
-            state.showRequested = true;
-            state.showNode = canvas.selected;
-            state.showPath.clear();
+            state.flyTo(canvas.selected);
         }
     }
-    if (input.keys) {
-        if (ImGui::IsKeyPressed(ImGuiKey_F)) {
-            state.fitRequested = true;
-        }
-        if (ImGui::IsKeyPressed(ImGuiKey_C) && canvas.selected != rootNode && isSymbol(graph.node(canvas.selected).kind)) {
-            canvas.showCode(canvas.selected);
-        }
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            canvas.selected = rootNode;
-        }
-    }
+    applyPaneKeys(input, graph, canvas, state.fitRequested);
 
     for (const auto& group : layout.groups) {
         if (!view.visible(group.rect.x, group.rect.y, group.rect.width, group.rect.height)) {
             continue;
         }
         auto rect = toScreen(view, group.rect);
-        list->AddRectFilled(rect.Min, rect.Max, groupColor);
+        list->AddRectFilled(rect.Min, rect.Max, boxColor);
         list->AddRectFilled(rect.Min, ImVec2(rect.Max.x, rect.Min.y + group.heading * view.zoom), headingColor);
         for (auto index : group.tiles) {
             const auto& tile = layout.tiles[index];
@@ -797,14 +772,11 @@ auto CodeTreemap::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size,
                 text += "\nin " + graph.node(point.tile->file).fullName;
             }
             if (const auto* change = marked != nullptr ? nodeChangeOf(*marked, point.node) : nullptr) {
-                text += std::format("\n{} against {}: +{} −{}", changeName(change->change), marked->tree.label, change->linesAdded, change->linesRemoved);
+                text += std::format("\n{} against {}: {}", changeName(change->change), marked->tree.label, lineCountsText(change->linesAdded, change->linesRemoved));
             }
             if (overlay != nullptr) {
                 // A symbol's own measure, else its file's.
-                auto measure = overlayText(*model, *overlay, point.node);
-                if (measure.empty() && point.tile != nullptr) {
-                    measure = overlayText(*model, *overlay, point.tile->file);
-                }
+                auto measure = overlayText(*model, *overlay, overlayNodeFor(*overlay, point.node, point.tile != nullptr ? point.tile->file : rootNode));
                 text += measure.empty() ? "" : "\n" + measure;
             }
             ImGui::SetTooltip("%s", text.c_str());
@@ -817,10 +789,7 @@ auto CodeTreemap::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size,
     float inset = layout.worldWidth * 0.0025f;
     auto selectedOwner = canvas.selected != rootNode ? graph.ownerOf(canvas.selected) : rootNode;
     for (const auto& group : layout.groups) {
-        auto color = group.node == selectedOwner ? withAlpha(accentColor, 0.6f) : IM_COL32(0x46, 0x4e, 0x5f, 0xff);
-        if (group.node != selectedOwner && marked != nullptr && changeOf(*marked, group.node) != Change::None) {
-            color = changeColor(changeOf(*marked, group.node));
-        }
+        auto color = minimapColor(group.node, selectedOwner, withAlpha(accentColor, 0.6f), marked.get());
         items.push_back(uiwidgets::MinimapItem{.x = group.rect.x + inset, .y = group.rect.y + inset, .width = group.rect.width - 2.0f * inset, .height = group.rect.height - 2.0f * inset, .color = color});
     }
     surface.drawMinimap(items, accentColor);

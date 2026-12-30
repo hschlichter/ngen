@@ -208,6 +208,8 @@ In `src/code/codecommands.*`: the record, methods and console commands under Vis
   frame; tiles drawn at each detail; the node at the middle of the view, its path and line; the vendored switch; the layout's groups, tiles and
   rows, and its median text scale; draw time.
 - **Record** `code.index` gets the treemap's layout time and the bytes of source kept.
+- **Overlays**, added after the plan landed: the picker and legend in the pane, record `code.overlay`, method `code.treemap.overlay`, console command
+  `treemap-overlay`, and `ngen-code overlay`. `src/code/README.md` ("Overlays") has them.
 
 | Method | Console command | Does |
 |---|---|---|

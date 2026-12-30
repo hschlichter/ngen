@@ -575,6 +575,10 @@ auto printThreads(const CodeModel& model, const ProgramThreads& program) -> void
     }
 }
 
+auto round3(float value) -> double {
+    return std::round((double) value * 1000.0) / 1000.0;
+}
+
 auto round1(float value) -> double {
     return std::round((double) value * 10.0) / 10.0;
 }
@@ -632,10 +636,6 @@ auto rectJson(const TreemapRect& rect) -> Json {
     return Json{{"x", round1(rect.x)}, {"y", round1(rect.y)}, {"w", round1(rect.width)}, {"h", round1(rect.height)}};
 }
 
-auto round3(float value) -> double {
-    return std::round((double) value * 1000.0) / 1000.0;
-}
-
 auto treemapLayoutJson(const CodeModel& model, bool vendored) -> Json {
     const auto& graph = model.graph;
     const auto& layout = treemapOf(model, vendored);
@@ -691,11 +691,8 @@ auto treemapPointJson(const CodeModel& model, const TreemapLayout& layout, float
         }
     }
     if (overlay != nullptr && point.tile != nullptr) {
-        auto found = overlay->items.find(point.node);
-        if (found == overlay->items.end()) {
-            found = overlay->items.find(point.tile->file);
-        }
-        out["overlay"] = found != overlay->items.end() ? Json{{"value", found->second.value}, {"text", overlayText(model, *overlay, found->first)}} : Json(nullptr);
+        auto measured = overlayNodeFor(*overlay, point.node, point.tile->file);
+        out["overlay"] = measured != rootNode ? Json{{"value", overlay->items.at(measured).value}, {"text", overlayText(model, *overlay, measured)}} : Json(nullptr);
     }
     return out;
 }
@@ -722,8 +719,7 @@ auto overlayJson(const CodeModel& model, const OverlayData& data, size_t most) -
             row["line"] = node.definition.beginLine;
         }
         if (data.overlay == TreemapOverlay::Relations) {
-            row["relation"] = item.relation == relationUses ? "used by it" : item.relation == relationUsedBy ? "uses it"
-                                                                                                             : "both";
+            row["relation"] = overlayRelationName(item.relation);
         }
         top.push_back(row);
     }
@@ -760,13 +756,9 @@ auto overlayStateJson(const CodeProject& project, CanvasState& canvas) -> Json {
         return Json{{"name", overlayInfo(state.overlay).name}};
     }
     auto out = overlayJson(*model, *data, 10);
-    uint32_t shown = 0;
-    for (const auto& [id, item] : data->items) {
-        shown += overlayShows(state, item.value) ? 1 : 0;
-    }
     out["from"] = state.overlayFrom ? Json(*state.overlayFrom) : Json(nullptr);
     out["to"] = state.overlayTo ? Json(*state.overlayTo) : Json(nullptr);
-    out["shown"] = shown;
+    out["shown"] = overlayShownCount(*data, state);
     out["drawn"] = state.overlayDrawn;
     return out;
 }
@@ -791,7 +783,7 @@ auto treemapJson(const CodeProject& project, CanvasState& canvas) -> Json {
     };
     if (model != nullptr) {
         const auto& layout = treemapOf(*model, state.vendored);
-        float rowPixels = layout.rules.lineHeight * layout.medianTextScale * camera.zoom;
+        float rowPixels = layout.medianRowHeight() * camera.zoom;
         out["detail"] = treemapDetailName(treemapDetailFor(rowPixels));
         out["row_pixels"] = round3(rowPixels);
         out["middle"] = treemapPointJson(*model, layout, camera.centreX, camera.centreY, changes.get(), overlayOf(*model, state, canvas.selected));
@@ -803,7 +795,7 @@ auto treemapJson(const CodeProject& project, CanvasState& canvas) -> Json {
 auto canvasJson(const CodeModel* model, const CanvasState& canvas) -> Json {
     Json out{
         {"centre", Json::array({round1(canvas.camera.centreX), round1(canvas.camera.centreY)})},
-        {"zoom", std::round((double) canvas.camera.zoom * 1000.0) / 1000.0},
+        {"zoom", round3(canvas.camera.zoom)},
         {"detail", detailName(detailFor(canvas.camera.zoom))},
         {"viewport", Json::array({canvas.viewportWidth, canvas.viewportHeight})},
         {"visible", Json{{"boxes", canvas.visibleBoxes}, {"chips", canvas.visibleChips}, {"edges", canvas.visibleEdges}}},
@@ -1093,9 +1085,11 @@ auto requireNode(const CodeModel& model, const Json& params, RpcResponder& respo
     return id;
 }
 
-auto parseFloat(std::string_view text, float& out) -> bool {
-    auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
-    return ec == std::errc() && ptr == text.data() + text.size();
+// The whole of `text` as a number; false when it is none, or there is more.
+template <typename Number>
+auto parseNumber(std::string_view text, Number& out) -> bool {
+    auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), out);
+    return error == std::errc() && end == text.data() + text.size();
 }
 
 auto trim(const std::string& text) -> std::string {
@@ -1133,15 +1127,13 @@ auto selectLinesParser(const std::string& args) -> std::expected<rpc::Json, std:
     uint32_t first = 0;
     uint32_t last = 0;
     auto firstText = text.substr(0, dash);
-    auto [ptr, ec] = std::from_chars(firstText.data(), firstText.data() + firstText.size(), first);
-    if (ec != std::errc() || ptr != firstText.data() + firstText.size() || first == 0) {
+    if (!parseNumber(firstText, first) || first == 0) {
         return std::unexpected("drawer-select <first>[-<last>]");
     }
     last = first;
     if (dash != std::string::npos) {
         auto lastText = text.substr(dash + 1);
-        auto [end, error] = std::from_chars(lastText.data(), lastText.data() + lastText.size(), last);
-        if (error != std::errc() || end != lastText.data() + lastText.size() || last < first) {
+        if (!parseNumber(lastText, last) || last < first) {
             return std::unexpected("drawer-select <first>[-<last>]");
         }
     }
@@ -1185,7 +1177,7 @@ auto zoomParser(const std::string& args) -> std::expected<rpc::Json, std::string
         }
     }
     float zoom = 0.0f;
-    if (!parseFloat(text, zoom) || zoom <= 0.0f) {
+    if (!parseNumber(text, zoom) || zoom <= 0.0f) {
         return std::unexpected("needs targets, files, symbols or a zoom above 0");
     }
     return rpc::Json{{"zoom", zoom}};
@@ -1199,7 +1191,7 @@ auto viewParser(const std::string& args) -> std::expected<rpc::Json, std::string
     for (int i = 0; i < 3; i++) {
         auto comma = text.find(',', start);
         auto part = text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
-        if (!parseFloat(part, values[i])) {
+        if (!parseNumber(part, values[i])) {
             return std::unexpected("needs x,y,zoom");
         }
         if (comma == std::string::npos && i < 2) {
@@ -1219,8 +1211,7 @@ auto treemapShowParser(const std::string& args) -> std::expected<rpc::Json, std:
     auto colon = name.rfind(':');
     if (colon != std::string::npos && colon + 1 < name.size()) {
         uint32_t line = 0;
-        auto [ptr, ec] = std::from_chars(name.data() + colon + 1, name.data() + name.size(), line);
-        if (ec == std::errc() && ptr == name.data() + name.size()) {
+        if (parseNumber(std::string_view(name).substr(colon + 1), line)) {
             return rpc::Json{{"name", name.substr(0, colon)}, {"line", line}};
         }
     }
@@ -1236,7 +1227,7 @@ auto panParser(const std::string& args) -> std::expected<rpc::Json, std::string>
     }
     float dx = 0.0f;
     float dy = 0.0f;
-    if (!parseFloat(text.substr(0, comma), dx) || !parseFloat(text.substr(comma + 1), dy)) {
+    if (!parseNumber(text.substr(0, comma), dx) || !parseNumber(text.substr(comma + 1), dy)) {
         return std::unexpected("needs dx,dy in pixels");
     }
     return rpc::Json{{"dx", dx}, {"dy", dy}};
@@ -1259,8 +1250,7 @@ auto stepParser(const std::string& args) -> std::expected<rpc::Json, std::string
     bool byIndex = text.starts_with("#");
     auto digits = byIndex ? std::string_view(text).substr(1) : std::string_view(text);
     uint32_t value = 0;
-    auto [ptr, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
-    if (ec != std::errc() || ptr != digits.data() + digits.size()) {
+    if (!parseNumber(digits, value)) {
         return std::unexpected("step <n> | #<index> | in | <n> in");
     }
     out[byIndex ? "index" : "number"] = value;
@@ -1271,8 +1261,7 @@ auto stepParser(const std::string& args) -> std::expected<rpc::Json, std::string
 auto columnParser(const std::string& args) -> std::expected<rpc::Json, std::string> {
     auto text = trim(args);
     uint32_t value = 0;
-    auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (text.empty() || ec != std::errc() || ptr != text.data() + text.size()) {
+    if (!parseNumber(text, value)) {
         return std::unexpected("column <n>");
     }
     return rpc::Json{{"column", value}};
@@ -1285,8 +1274,7 @@ auto edgeParser(const std::string& args, bool optional) -> std::expected<rpc::Js
         return rpc::Json::object();
     }
     uint32_t value = 0;
-    auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (text.empty() || ec != std::errc() || ptr != text.data() + text.size()) {
+    if (!parseNumber(text, value)) {
         return std::unexpected(optional ? "edge-hover [n]" : "edge-open <n>");
     }
     return rpc::Json{{"index", value}};
@@ -1311,8 +1299,7 @@ auto groupParser(const std::string& args) -> std::expected<rpc::Json, std::strin
         }
     }
     uint32_t value = 0;
-    auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (text.empty() || ec != std::errc() || ptr != text.data() + text.size()) {
+    if (!parseNumber(text, value)) {
         return std::unexpected("group <row> [open|close]");
     }
     out["row"] = value;
@@ -1382,8 +1369,7 @@ auto treemapOverlayParser(const std::string& args) -> std::expected<rpc::Json, s
             continue;
         }
         uint32_t value = 0;
-        auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), value);
-        if (error != std::errc() || end != part.data() + part.size()) {
+        if (!parseNumber(part, value)) {
             return std::unexpected(usage);
         }
         out[key] = value;
@@ -1428,8 +1414,7 @@ auto hunkParser(const std::string& args) -> std::expected<rpc::Json, std::string
         return rpc::Json{{"step", -1}};
     }
     uint32_t value = 0;
-    auto [ptr, ec] = std::from_chars(word.data(), word.data() + word.size(), value);
-    if (word.empty() || ec != std::errc() || ptr != word.data() + word.size() || value == 0) {
+    if (!parseNumber(word, value) || value == 0) {
         return std::unexpected("hunk next|prev|<n>");
     }
     return rpc::Json{{"index", value}};
@@ -1440,9 +1425,7 @@ auto hunkParser(const std::string& args) -> std::expected<rpc::Json, std::string
 auto resolveNode(const CodeGraph& graph, std::string_view name) -> std::optional<NodeId> {
     if (name.starts_with("#")) {
         uint32_t id = 0;
-        auto digits = name.substr(1);
-        auto [ptr, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), id);
-        if (ec == std::errc() && ptr == digits.data() + digits.size() && id < graph.nodeCount()) {
+        if (parseNumber(name.substr(1), id) && id < graph.nodeCount()) {
             return id;
         }
         return std::nullopt;
@@ -1645,7 +1628,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             canvas.frameRequested = false;
             canvas.camera.centreX = params.value("x", canvas.camera.centreX);
             canvas.camera.centreY = params.value("y", canvas.camera.centreY);
-            canvas.camera.zoom = std::clamp(params.value("zoom", canvas.camera.zoom), 0.01f, 8.0f);
+            canvas.camera.zoom = std::clamp(params.value("zoom", canvas.camera.zoom), canvas.camera.minZoom, canvas.camera.maxZoom);
             responder.respond(canvasJson(context->project->model().get(), canvas));
         });
     registry.add(
@@ -1698,8 +1681,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         },
         [context](const rpc::Json& params, RpcResponder responder) {
             auto& state = context->canvas->treemap;
-            state.open = true;
-            state.raiseRequested = true;
+            state.raise();
             state.fitRequested = false;
             state.showRequested = false;
             state.followed = context->canvas->selected;
@@ -1721,8 +1703,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
             auto& state = context->canvas->treemap;
             auto name = params.value("name", "");
             if (name.empty()) {
-                state.show(rootNode);
-                state.followed = context->canvas->selected;
+                state.show(rootNode, context->canvas->selected);
                 responder.respond(Json{{"fit", true}});
                 return;
             }
@@ -1738,10 +1719,9 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                     responder.fail(rpc::appError, std::format("no line {} of '{}' on the treemap", line, name));
                     return;
                 }
-                state.show(layout.tiles[rows->tile].file);
+                state.show(layout.tiles[rows->tile].file, context->canvas->selected);
                 state.showPath = name;
                 state.showLine = (uint32_t) line;
-                state.followed = context->canvas->selected;
                 responder.respond(Json{{"path", name}, {"line", line}});
                 return;
             }
@@ -1753,8 +1733,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 responder.fail(rpc::appError, std::format("'{}' is not on the treemap{}", name, model->graph.node(*id).vendored && !state.vendored ? ": it is vendored (code.treemap.vendored shows it)" : ""));
                 return;
             }
-            state.show(*id);
-            state.followed = context->canvas->selected;
+            state.show(*id, context->canvas->selected);
             responder.respond(briefJson(model->graph, *id));
         });
     registry.add(
@@ -1775,7 +1754,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
         {
             .name = "code.treemap.overlay",
             .summary = "Colour the treemap by a measure of the code, kept to a range of its values or not; opens the pane",
-            .params = {requiredField("name", RpcType::String, "none, length, branching, types, usage, churn or relations (of the selection)"),
+            .params = {requiredField("name", RpcType::String, overlayNames() + "; relations are the selection's"),
                        optionalField("from", RpcType::Int, "dim the values below"),
                        optionalField("to", RpcType::Int, "dim the values above")},
             .result = "the code.overlay record",
@@ -1800,8 +1779,7 @@ auto registerCodeCommands(RpcRegistry& registry, ConsoleCommands& console, RpcRe
                 return;
             }
             auto& state = context->canvas->treemap;
-            state.open = true;
-            state.raiseRequested = true;
+            state.raise();
             state.setOverlay(overlay);
             state.overlayFrom = from;
             state.overlayTo = to;
@@ -2488,14 +2466,10 @@ auto runCodeQuery(const CodeModel& model, const std::vector<std::string>& args, 
             std::println("{}", data.note);
             return 0;
         }
-        uint32_t most = 1;
+        auto most = overlayFullestBin(data);
         for (const auto& bin : data.bins) {
-            most = std::max(most, bin.count);
-        }
-        for (const auto& bin : data.bins) {
-            auto range = bin.from == bin.to ? std::format("{}", bin.from) : std::format("{}-{}", bin.from, bin.to);
             auto width = bin.count > 0 ? std::max<size_t>(1, 40 * (size_t) bin.count / most) : 0;
-            std::println("{:>11} {:>6}  {}", range, bin.count, std::string(width, '#'));
+            std::println("{:>11} {:>6}  {}", overlayRangeText(bin.from, bin.to), bin.count, std::string(width, '#'));
         }
         for (size_t i = 0; i < data.ranked.size() && i < 20; i++) {
             std::println("{:>7}  {}  ({})", data.items.at(data.ranked[i]).value, graph.node(data.ranked[i]).fullName, overlayText(model, data, data.ranked[i]));

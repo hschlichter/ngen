@@ -2,6 +2,7 @@
 #include "flowpane.h"
 
 #include "changemarks.h"
+#include "codecolors.h"
 #include "diffjson.h"
 #include "flowlayer.h"
 #include "flownav.h"
@@ -16,11 +17,9 @@
 
 namespace {
 
-const ImVec4 dimText(0.54f, 0.57f, 0.62f, 1.0f);
-const ImVec4 accent(0.44f, 0.73f, 0.98f, 1.0f);
 const ImVec4 structureText(0.77f, 0.65f, 0.96f, 1.0f);
-constexpr ImU32 connectorColor = IM_COL32(0x70, 0xba, 0xfa, 0xd0);
-constexpr ImU32 focusBorder = IM_COL32(0x70, 0xba, 0xfa, 0xff);
+constexpr ImU32 connectorColor = withAlpha(accentColor, 0.816f);
+constexpr ImU32 focusBorder = accentColor;
 
 // Whether the mouse press just taken went to a scrollbar, of the window it was in.
 auto pressedScrollbar() -> bool {
@@ -330,7 +329,7 @@ auto FlowPane::drawCall(const CodeModel& model, const CanvasState& canvas, uint3
         ImGui::TextColored(changeColorVec(change), "%s", change == Change::None ? " " : changeGlyph(change));
         ImGui::SameLine();
     }
-    ImGui::TextColored(selected ? accent : dimText, "%3u", row.number);
+    ImGui::TextColored(selected ? accentText : dimText, "%3u", row.number);
     ImGui::SameLine();
     // The callee by name; its class or namespace and its library dimmed after it.
     NodeId target = !step.targets.empty() ? step.targets.front() : step.callee;
@@ -531,7 +530,7 @@ auto FlowPane::handleKeys(const CodeModel& model, CanvasState& canvas) -> bool {
 
 // The pane with no flow: what opens one, and the selection's flow when it has one.
 auto FlowPane::drawEmpty(const CodeModel& model, CanvasState& canvas) -> void {
-    ImGui::TextColored(accent, "FLOW");
+    ImGui::TextColored(accentText, "FLOW");
     ImGui::SameLine();
     ImGui::TextColored(dimText, "No flow open. Double-click a function on the canvas, or select one and open its flow here.");
     if (canvas.selected == rootNode || model.flow.flowOf(canvas.selected) == nullptr) {
@@ -564,7 +563,7 @@ auto FlowPane::draw(const CodeModel& model, CanvasState& canvas, const ChangeSet
     const auto& graph = model.graph;
 
     // The trail: every column's function, the focused one lit; a click focuses it.
-    ImGui::TextColored(accent, "FLOW");
+    ImGui::TextColored(accentText, "FLOW");
     for (uint32_t c = 0; c < canvas.flowColumns.size(); c++) {
         ImGui::SameLine();
         if (c > 0) {

@@ -85,7 +85,6 @@ auto isKeyword(std::string_view word) -> bool {
         "int32_t",
         "int64_t",
         "size_t",
-        "float",
         "override",
         "final",
     };

@@ -1,6 +1,7 @@
 #include "clangindex.h"
 
 #include "assethash.h"
+#include "sourcetext.h"
 
 #include <clang-c/Index.h>
 #include <unistd.h>
@@ -9,8 +10,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -89,9 +88,7 @@ struct Walk {
         if (it != texts.end()) {
             return it->second;
         }
-        std::ifstream in(root + "/" + path, std::ios::binary);
-        std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        return texts.emplace(path, std::move(contents)).first->second;
+        return texts.emplace(path, readFileText(root + "/" + path).value_or(std::string())).first->second;
     }
 
     auto span(CXCursor cursor) -> Span {
@@ -208,10 +205,6 @@ auto symbolKind(CXCursor cursor, NodeKind& out) -> bool {
         default:
             return false;
     }
-}
-
-auto isFunctionKind(NodeKind kind) -> bool {
-    return kind == NodeKind::Function || kind == NodeKind::Method;
 }
 
 auto qualifiedName(CXCursor cursor) -> std::string {
@@ -1278,7 +1271,7 @@ auto visit(CXCursor cursor, CXCursor parent, CXClientData data) -> CXChildVisitR
                 inner.current = usr;
             }
         }
-        if (isFunctionKind(symbolKindValue)) {
+        if (isFunction(symbolKindValue)) {
             if (clang_isCursorDefinition(cursor) == 0) {
                 // A declaration's parameter and return types still reference what they name.
                 walkChildren(cursor, inner);

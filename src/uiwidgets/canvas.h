@@ -43,7 +43,8 @@ struct CanvasInput {
     // A double click off the minimap and off the lines.
     bool doubleClicked = false;
     ImVec2 mouseWorld;
-    // The canvas's window has the keys: it is focused and no text input is.
+    // The canvas's window has the keys: it is focused, no text input is, and no popup is open. Nor was one last frame: the Escape that closes a
+    // popup is the popup's.
     bool keys = false;
 };
 
@@ -115,6 +116,8 @@ private:
     // The line under the mouse last frame (a click on it opens it), and the one highlighted this frame; -1 for none.
     int32_t mouseLine = -1;
     int32_t highlighted = -1;
+    // At the end of last frame.
+    bool popupWasOpen = false;
 };
 
 } // namespace uiwidgets

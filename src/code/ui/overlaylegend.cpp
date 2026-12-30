@@ -1,8 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "overlaylegend.h"
 
-#include "codecanvas.h"
-#include "uistyle.h"
+#include "codecolors.h"
 
 #include <imgui_internal.h>
 
@@ -14,7 +13,7 @@
 
 namespace {
 
-constexpr ImVec4 legendColor(0x1e / 255.0f, 0x22 / 255.0f, 0x29 / 255.0f, 0.96f);
+constexpr ImU32 legendColor = withAlpha(panelColor, 0.96f);
 constexpr float legendMargin = 12.0f;
 constexpr float legendWidth = OverlayLegend::extent - 2.0f * legendMargin;
 constexpr float legendPadding = 8.0f;
@@ -35,10 +34,9 @@ constexpr std::array<ImVec4, 5> ramp{
 // Usage's zero is no small value but another thing: nothing refers to it.
 constexpr ImVec4 unusedColor(0x63 / 255.0f, 0xc7 / 255.0f, 0xd6 / 255.0f, 1.0f);
 // The canvas's colours for the selection's edges, out and in, and for both.
-constexpr ImVec4 usesColor(0x70 / 255.0f, 0xba / 255.0f, 0xfa / 255.0f, 1.0f);
-constexpr ImVec4 usedByColor(0xe8 / 255.0f, 0xc4 / 255.0f, 0x68 / 255.0f, 1.0f);
+constexpr ImVec4 usesColor = colorVec(accentColor);
+constexpr ImVec4 usedByColor = colorVec(incomingColor);
 constexpr ImVec4 bothColor(0xd4 / 255.0f, 0x8a / 255.0f, 0xe0 / 255.0f, 1.0f);
-constexpr ImVec4 barColor(0x9a / 255.0f, 0xa1 / 255.0f, 0xad / 255.0f, 1.0f);
 
 auto rampColor(float at) -> ImVec4 {
     float position = std::clamp(at, 0.0f, 1.0f) * (float) (ramp.size() - 1);
@@ -48,13 +46,15 @@ auto rampColor(float at) -> ImVec4 {
 
 auto binColor(TreemapOverlay overlay, uint32_t value) -> ImVec4 {
     if (overlay == TreemapOverlay::Types) {
-        return barColor;
+        return colorVec(neutralColor);
     }
     return overlayColor(overlay, NodeKind::Function, OverlayItem{.value = value, .relation = relationUsedBy});
 }
 
-auto binName(const OverlayBin& bin) -> std::string {
-    return bin.from == bin.to ? std::format("{}", bin.from) : std::format("{}–{}", bin.from, bin.to);
+// A colour of the scale at the start of a line of text.
+auto swatch(ImVec2 at, const ImVec4& color) -> void {
+    float height = ImGui::GetTextLineHeight();
+    ImGui::GetWindowDrawList()->AddRectFilled(at + ImVec2(0.0f, 3.0f), at + ImVec2(height - 6.0f, height - 3.0f), ImGui::ColorConvertFloat4ToU32(color), 2.0f);
 }
 
 // `text` cut at its start to fit: a qualified name's end tells it apart.
@@ -74,6 +74,13 @@ auto fitEnd(const std::string& text, float width) -> std::string {
     return cut;
 }
 
+auto relationColor(uint8_t relation) -> ImVec4 {
+    if (relation == relationUses) {
+        return usesColor;
+    }
+    return relation == relationUsedBy ? usedByColor : bothColor;
+}
+
 } // namespace
 
 auto overlayColor(TreemapOverlay overlay, NodeKind kind, const OverlayItem& item) -> ImVec4 {
@@ -84,8 +91,7 @@ auto overlayColor(TreemapOverlay overlay, NodeKind kind, const OverlayItem& item
         return color;
     }
     if (overlay == TreemapOverlay::Relations) {
-        auto color = item.relation == relationUses ? usesColor : (item.relation & relationUses) != 0 ? bothColor
-                                                                                                     : usedByColor;
+        auto color = relationColor(item.relation);
         color.w = 0.3f + 0.7f * strength;
         return color;
     }
@@ -132,7 +138,7 @@ auto OverlayLegend::drawKey(const CodeModel& model, const OverlayData& data) -> 
     auto entry = [](const ImVec4& color, const std::string& text) {
         auto at = ImGui::GetCursorScreenPos();
         float height = ImGui::GetTextLineHeight();
-        ImGui::GetWindowDrawList()->AddRectFilled(at + ImVec2(0.0f, 3.0f), at + ImVec2(height - 6.0f, height - 3.0f), ImGui::ColorConvertFloat4ToU32(color), 2.0f);
+        swatch(at, color);
         ImGui::Dummy(ImVec2(height - 6.0f, height));
         ImGui::SameLine(0.0f, 5.0f);
         ImGui::TextUnformatted(text.c_str());
@@ -146,17 +152,12 @@ auto OverlayLegend::drawKey(const CodeModel& model, const OverlayData& data) -> 
             entry(kindColorVec(kind), std::format("{} {}", count, nodeKindName(kind)));
         }
     } else if (data.overlay == TreemapOverlay::Relations) {
-        uint32_t uses = 0;
-        uint32_t usedBy = 0;
-        uint32_t both = 0;
-        for (const auto& [id, item] : data.items) {
-            uses += item.relation == relationUses ? 1 : 0;
-            usedBy += item.relation == relationUsedBy ? 1 : 0;
-            both += item.relation == (relationUses | relationUsedBy) ? 1 : 0;
+        for (uint8_t relation : {relationUsedBy, relationUses, (OverlayRelation) (relationUses | relationUsedBy)}) {
+            auto count = std::ranges::count_if(data.items, [relation](const auto& each) {
+                return each.second.relation == relation;
+            });
+            entry(relationColor(relation), std::format("{}: {}", overlayRelationName(relation), count));
         }
-        entry(usedByColor, std::format("{} use it", usedBy));
-        entry(usesColor, std::format("{} it uses", uses));
-        entry(bothColor, std::format("{} both", both));
     } else if (data.overlay == TreemapOverlay::Usage) {
         entry(unusedColor, "no reference");
         entry(rampColor(0.2f), "few");
@@ -178,10 +179,7 @@ auto OverlayLegend::drawHistogram(CanvasState& canvas, const OverlayData& data, 
     auto count = (int32_t) data.bins.size();
     // A short histogram's bars stay bars.
     float step = std::min(width / (float) count, 28.0f);
-    uint32_t most = 1;
-    for (const auto& bin : data.bins) {
-        most = std::max(most, bin.count);
-    }
+    auto most = overlayFullestBin(data);
     auto barAt = [&](float x) {
         return std::clamp((int32_t) std::floor((x - origin.x) / step), 0, count - 1);
     };
@@ -231,7 +229,7 @@ auto OverlayLegend::drawHistogram(CanvasState& canvas, const OverlayData& data, 
     if (over && !ImGui::IsItemActive()) {
         const auto& bin = data.bins[(size_t) barAt(mouse)];
         ImGui::SetTooltip("%s %s\n%u %s, %llu lines of code\nClick or drag to show only these",
-                          binName(bin).c_str(),
+                          overlayRangeText(bin.from, bin.to).c_str(),
                           std::string(info.unit).c_str(),
                           bin.count,
                           std::string(info.items).c_str(),
@@ -248,7 +246,7 @@ auto OverlayLegend::drawPicker(TreemapState& state) -> void {
                 state.setOverlay(info.overlay);
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", std::string(info.description).c_str());
+                ImGui::SetTooltip("%s", info.description.c_str());
             }
         }
         ImGui::EndCombo();
@@ -284,12 +282,9 @@ auto OverlayLegend::drawLegend(const CodeModel& model, CanvasState& canvas, cons
     // What is kept, at the picker's right.
     std::string kept;
     if (state.overlayFrom || state.overlayTo) {
-        uint32_t shown = 0;
-        for (const auto& [id, item] : data.items) {
-            shown += overlayShows(state, item.value) ? 1 : 0;
-        }
+        auto shown = overlayShownCount(data, state);
         auto from = state.overlayFrom.value_or(0);
-        kept = state.overlayTo ? std::format("{}–{}: {} of {}", from, *state.overlayTo, shown, data.items.size()) : std::format("from {}: {} of {}", from, shown, data.items.size());
+        kept = state.overlayTo ? std::format("{}: {} of {}", overlayRangeText(from, *state.overlayTo), shown, data.items.size()) : std::format("from {}: {} of {}", from, shown, data.items.size());
     } else if (data.note.empty()) {
         kept = std::format("{} {}", data.items.size(), info.items);
     }
@@ -298,7 +293,7 @@ auto OverlayLegend::drawLegend(const CodeModel& model, CanvasState& canvas, cons
     ImGui::TextDisabled("%s", kept.c_str());
     // Two lines, whatever its length, so the rest stays in its place.
     float top = ImGui::GetCursorPosY();
-    auto description = data.overlay == TreemapOverlay::Relations && data.subject != rootNode ? "What " + model.graph.node(data.subject).name + " uses, and what uses it, up to three steps away" : std::string(info.description);
+    auto description = data.overlay == TreemapOverlay::Relations && data.subject != rootNode ? std::format("What {} uses, and what uses it up to {} steps away", model.graph.node(data.subject).name, relationSteps) : info.description;
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled("%s", description.c_str());
     ImGui::SetCursorPosY(top + 2.0f * ImGui::GetTextLineHeightWithSpacing());
@@ -330,14 +325,13 @@ auto OverlayLegend::drawLegend(const CodeModel& model, CanvasState& canvas, cons
                 if (data.overlay != TreemapOverlay::Relations) {
                     canvas.selected = id;
                 }
-                state.show(id);
-                state.followed = canvas.selected;
+                state.show(id, canvas.selected);
             }
             bool hovered = ImGui::IsItemHovered();
             auto color = overlayColor(data.overlay, model.graph.node(id).kind, item);
             auto* list = ImGui::GetWindowDrawList();
             float height = ImGui::GetTextLineHeight();
-            list->AddRectFilled(at + ImVec2(0.0f, 3.0f), at + ImVec2(height - 6.0f, height - 3.0f), ImGui::ColorConvertFloat4ToU32(color), 2.0f);
+            swatch(at, color);
             auto value = std::format("{}", item.value);
             float valueWidth = ImGui::CalcTextSize(value.c_str()).x;
             const auto& name = model.graph.node(id).fullName;

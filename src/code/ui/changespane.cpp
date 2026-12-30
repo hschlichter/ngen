@@ -2,7 +2,7 @@
 #include "changespane.h"
 
 #include "changemarks.h"
-#include "codecanvas.h"
+#include "codecolors.h"
 #include "diffjson.h"
 #include "flownav.h"
 #include "uistyle.h"
@@ -18,8 +18,6 @@
 
 namespace {
 
-constexpr ImVec4 dimText(0.54f, 0.57f, 0.62f, 1.0f);
-constexpr ImVec4 accent(0.44f, 0.73f, 0.98f, 1.0f);
 constexpr ImVec4 errorText(1.0f, 0.45f, 0.4f, 1.0f);
 constexpr size_t listLimit = 300;
 
@@ -51,7 +49,7 @@ auto kindSwatch(NodeKind kind) -> void {
 }
 
 auto header(const char* title, size_t count, bool open = true) -> bool {
-    ImGui::PushStyleColor(ImGuiCol_Text, accent);
+    ImGui::PushStyleColor(ImGuiCol_Text, accentText);
     bool shown = ImGui::CollapsingHeader(std::format("{} · {}###{}", title, count, title).c_str(), open ? ImGuiTreeNodeFlags_DefaultOpen : 0);
     ImGui::PopStyleColor();
     return shown;
@@ -180,9 +178,9 @@ auto ChangesPane::nodeRow(const ChangeSet& changes, CanvasState& canvas, NodeId 
         auto min = ImGui::GetCursorScreenPos() - ImVec2(4.0f, 1.0f);
         auto max = ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x, min.y + ImGui::GetTextLineHeight() + 2.0f);
         auto* list = ImGui::GetWindowDrawList();
-        list->AddRectFilled(min, max, owner ? IM_COL32(0x22, 0x26, 0x2e, 0xff) : IM_COL32(0x45, 0x4e, 0x5e, 0xff), 3.0f);
+        list->AddRectFilled(min, max, owner ? boxColor : IM_COL32(0x45, 0x4e, 0x5e, 0xff), 3.0f);
         if (owner) {
-            list->AddRect(min, max, IM_COL32(0x3a, 0x41, 0x50, 0xff), 3.0f);
+            list->AddRect(min, max, boxBorderColor, 3.0f);
         }
     }
     changeMark(change != nullptr ? change->change : Change::None);
@@ -190,7 +188,7 @@ auto ChangesPane::nodeRow(const ChangeSet& changes, CanvasState& canvas, NodeId 
         kindSwatch(kind);
     }
     if (owner || file) {
-        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0xff, 0xff, 0xff, 0xff));
+        ImGui::PushStyleColor(ImGuiCol_Text, titleColor);
     }
     auto size = ImGui::CalcTextSize(label);
     if (ImGui::Selectable(label, canvas.selected == id, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap, ImVec2(size.x, 0.0f))) {
@@ -216,7 +214,7 @@ auto ChangesPane::nodeRow(const ChangeSet& changes, CanvasState& canvas, NodeId 
 }
 
 auto ChangesPane::drawCompare(CodeProject& project, CanvasState& canvas) -> void {
-    ImGui::TextColored(accent, "COMPARE WITH");
+    ImGui::TextColored(accentText, "COMPARE WITH");
     // The choices on the lines under the heading, wrapped to the pane's width.
     float rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     bool first = true;
@@ -381,7 +379,7 @@ auto ChangesPane::drawLines(const ChangeSet& changes, CanvasState& canvas) -> vo
     }
     if (!removedFiles.empty()) {
         ImGui::Spacing();
-        ImGui::TextColored(accent, "ONLY IN THE BASE");
+        ImGui::TextColored(accentText, "ONLY IN THE BASE");
         for (auto id : removedFiles) {
             changeMark(Change::Removed);
             struckText(uistyle::removedColor, std::format("{}  {}", base.node(id).fullName, nodeKindName(base.node(id).kind)));
@@ -389,7 +387,7 @@ auto ChangesPane::drawLines(const ChangeSet& changes, CanvasState& canvas) -> vo
     }
     if (!changes.outside.empty()) {
         ImGui::Spacing();
-        ImGui::TextColored(accent, "OUTSIDE THE GRAPH");
+        ImGui::TextColored(accentText, "OUTSIDE THE GRAPH");
         ImGui::SameLine();
         ImGui::TextColored(dimText, "documents, submodules, files no unit reads");
         for (auto index : changes.outside) {

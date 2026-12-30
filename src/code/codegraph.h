@@ -138,6 +138,7 @@ auto edgeKindName(EdgeKind kind) -> std::string_view;
 auto parseEdgeKind(std::string_view text, EdgeKind& out) -> bool;
 // A class, struct, union or enum: what draws as a coloured bar and owns members.
 auto isType(NodeKind kind) -> bool;
+auto isFunction(NodeKind kind) -> bool;
 // Anything clang declares: a type, a function, a method, a field, a variable or an alias.
 auto isSymbol(NodeKind kind) -> bool;
 

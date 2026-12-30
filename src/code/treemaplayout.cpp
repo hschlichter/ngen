@@ -278,8 +278,8 @@ auto pointAt(const TreemapLayout& layout, float x, float y) -> TreemapPoint {
             }
             out.node = tile.file;
             out.tile = &tile;
-            auto column = (uint32_t) ((x - tile.rect.x) / (layout.rules.columnWidth() * tile.textScale));
-            auto inColumn = (uint32_t) ((y - tile.rect.y) / (layout.rules.lineHeight * tile.textScale));
+            auto column = (uint32_t) ((x - tile.rect.x) / tile.columnWidth(layout.rules));
+            auto inColumn = (uint32_t) ((y - tile.rect.y) / tile.rowHeight(layout.rules));
             uint32_t row = column * tile.rowsPerColumn + inColumn;
             if (inColumn >= tile.rowsPerColumn || row >= tile.rows) {
                 return out;
@@ -331,8 +331,8 @@ auto rowOfLine(const TreemapLayout& layout, const std::string& path, uint32_t li
 
 auto rowRects(const TreemapLayout& layout, const TreemapTile& tile, uint32_t firstRow, uint32_t lastRow) -> std::vector<TreemapRect> {
     std::vector<TreemapRect> out;
-    float columnWidth = layout.rules.columnWidth() * tile.textScale;
-    float rowHeight = layout.rules.lineHeight * tile.textScale;
+    float columnWidth = tile.columnWidth(layout.rules);
+    float rowHeight = tile.rowHeight(layout.rules);
     for (uint32_t column = firstRow / tile.rowsPerColumn; column <= lastRow / tile.rowsPerColumn; column++) {
         uint32_t columnFirst = column * tile.rowsPerColumn;
         uint32_t first = std::max(firstRow, columnFirst) - columnFirst;

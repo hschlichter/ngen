@@ -4,6 +4,7 @@
 
 #include <imgui.h>
 
+#include <string>
 #include <string_view>
 
 // How the panes mark a change against a base: its colour (uistyle's added, changed and removed) and its glyph, drawn together so a change is
@@ -21,5 +22,7 @@ auto changeMark(Change change) -> void;
 auto struckText(const ImVec4& color, std::string_view text) -> void;
 // The change's line counts as "+N −M" in their colours, on the same line as the item before.
 auto lineCounts(uint32_t added, uint32_t removed) -> void;
+// The same as one text, for a label or a tip in one colour.
+auto lineCountsText(uint32_t added, uint32_t removed) -> std::string;
 // The changes the canvas, the treemap, the flow pane and the inspector mark: the project's when the marks are shown, else null.
 auto shownChanges(const ChangeSet* changes, bool show) -> const ChangeSet*;

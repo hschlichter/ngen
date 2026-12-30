@@ -2,7 +2,9 @@
 #include "codecanvas.h"
 
 #include "changemarks.h"
+#include "codecolors.h"
 #include "flownav.h"
+#include "panechrome.h"
 
 #include "uistyle.h"
 
@@ -22,23 +24,15 @@ using uiwidgets::CanvasView;
 
 namespace {
 
-constexpr ImU32 backgroundColor = IM_COL32(0x16, 0x18, 0x1e, 0xff);
-constexpr ImU32 boxColor = IM_COL32(0x22, 0x26, 0x2e, 0xff);
-constexpr ImU32 boxBorderColor = IM_COL32(0x3a, 0x41, 0x50, 0xff);
 constexpr ImU32 groupBorderColor = IM_COL32(0x6f, 0x63, 0x96, 0xff);
 constexpr ImU32 chipColor = IM_COL32(0x36, 0x3d, 0x4a, 0xff);
 constexpr ImU32 chipVendoredColor = IM_COL32(0x2c, 0x31, 0x3b, 0xff);
 constexpr ImU32 nameBarColor = IM_COL32(0xaa, 0xb1, 0xbd, 0xff);
-constexpr ImU32 textColor = IM_COL32(0xcd, 0xcf, 0xd2, 0xff);
-constexpr ImU32 dimTextColor = IM_COL32(0x8a, 0x91, 0x9d, 0xff);
-constexpr ImU32 titleColor = IM_COL32(0xff, 0xff, 0xff, 0xff);
-constexpr ImU32 accentColor = IM_COL32(0x70, 0xba, 0xfa, 0xff);
-constexpr ImU32 inColor = IM_COL32(0xe8, 0xc4, 0x68, 0xff);
 constexpr ImU32 inheritColor = IM_COL32(0xc5, 0xa5, 0xf5, 0xff);
 constexpr ImU32 linkColor = IM_COL32(0x96, 0xa0, 0xb4, 0x60);
 constexpr ImU32 headerLinkColor = IM_COL32(0xc5, 0xa5, 0xf5, 0x50);
-constexpr ImU32 fanInColor = IM_COL32(0x70, 0xba, 0xfa, 0xc0);
-constexpr ImU32 selectionFill = IM_COL32(0x70, 0xba, 0xfa, 0x40);
+constexpr ImU32 fanInColor = withAlpha(accentColor, 0.753f);
+constexpr ImU32 selectionFill = withAlpha(accentColor, 0.251f);
 constexpr ImU32 memberPanelColor = IM_COL32(0x2a, 0x30, 0x3b, 0xf8);
 
 auto font() -> ImFont* {
@@ -64,12 +58,6 @@ auto drawCurve(ImDrawList* list, const CanvasView& view, ImVec2 from, ImVec2 to,
     return points;
 }
 
-auto rectOf(const CanvasView& view, float x, float y, float width, float height) -> ImVec4 {
-    auto min = view.toScreen(x, y);
-    auto max = view.toScreen(x + width, y + height);
-    return ImVec4(min.x, min.y, max.x, max.y);
-}
-
 // A curve as drawCurve draws it, dashed: an edge a change added or removed.
 auto drawDashedCurve(ImDrawList* list, const CanvasView& view, ImVec2 from, ImVec2 to, ImU32 color, float thickness) -> void {
     auto a = view.toScreen(from.x, from.y);
@@ -90,38 +78,7 @@ auto drawDashedCurve(ImDrawList* list, const CanvasView& view, ImVec2 from, ImVe
     }
 }
 
-// The dimming over what a change did not touch.
-constexpr ImU32 unchangedVeil = IM_COL32(0x16, 0x18, 0x1e, 0xa8);
-
 } // namespace
-
-auto kindColorVec(NodeKind kind) -> ImVec4 {
-    return ImGui::ColorConvertU32ToFloat4(kindColor(kind));
-}
-
-auto kindColor(NodeKind kind) -> ImU32 {
-    switch (kind) {
-        case NodeKind::Class:
-            return IM_COL32(0x70, 0xba, 0xfa, 0xff);
-        case NodeKind::Struct:
-            return IM_COL32(0x7f, 0xd1, 0xb9, 0xff);
-        case NodeKind::Union:
-            return IM_COL32(0x9f, 0xd6, 0xe8, 0xff);
-        case NodeKind::Enum:
-            return IM_COL32(0xc5, 0xa5, 0xf5, 0xff);
-        case NodeKind::Function:
-            return IM_COL32(0xf0, 0xa3, 0x5e, 0xff);
-        case NodeKind::Method:
-            return IM_COL32(0xe0, 0xb8, 0x8a, 0xff);
-        case NodeKind::Field:
-        case NodeKind::Variable:
-            return IM_COL32(0x9a, 0xa1, 0xad, 0xff);
-        case NodeKind::TypeAlias:
-            return IM_COL32(0xb8, 0xc2, 0x7a, 0xff);
-        default:
-            return textColor;
-    }
-}
 
 auto CodeCanvas::applyRequests(const CodeModel& model, CanvasState& canvas, ImVec2 size) -> void {
     const auto& layout = model.layout;
@@ -297,8 +254,7 @@ auto CodeCanvas::memberAt(float worldX, float worldY) const -> NodeId {
 auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, const ChangeSet* changes) -> void {
     auto start = std::chrono::steady_clock::now();
     marked = changes;
-    size.x = std::max(size.x, 64.0f);
-    size.y = std::max(size.y, 64.0f);
+    size = paneSize(size);
     surface.begin("##canvas", size, backgroundColor);
     auto origin = surface.origin();
     auto* list = surface.drawList();
@@ -308,9 +264,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
     canvas.frameMs = ImGui::GetIO().DeltaTime * 1000.0;
 
     if (model == nullptr) {
-        const char* text = "Indexing the code...";
-        auto textSize = ImGui::CalcTextSize(text);
-        list->AddText(origin + (size - textSize) * 0.5f, dimTextColor, text);
+        drawIndexing(surface);
         surface.end();
         return;
     }
@@ -340,18 +294,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             openNode(*model, canvas, hit);
         }
     }
-    // Keys while the canvas is focused: F fits, C opens the selection's code, Escape clears the selection.
-    if (input.keys) {
-        if (ImGui::IsKeyPressed(ImGuiKey_F)) {
-            canvas.fitRequested = true;
-        }
-        if (ImGui::IsKeyPressed(ImGuiKey_C) && canvas.selected != rootNode && isSymbol(graph.node(canvas.selected).kind)) {
-            canvas.showCode(canvas.selected);
-        }
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            canvas.selected = rootNode;
-        }
-    }
+    applyPaneKeys(input, graph, canvas, canvas.fitRequested);
 
     auto detail = detailFor(canvas.camera.zoom);
     float zoom = canvas.camera.zoom;
@@ -379,7 +322,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
     // The box a node is in, on screen.
     auto boxRectOf = [&](NodeId id) {
         const auto* box = layout.findBox(graph.ownerOf(id));
-        return box != nullptr ? rectOf(view, box->x, box->y, box->width, box->height) : ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+        return box != nullptr ? view.rectToScreen(box->x, box->y, box->width, box->height) : ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
     };
 
     // Links between boxes, under everything. Those another path covers wait for a selection.
@@ -430,7 +373,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         if (box.node == selected) {
             list->AddRect(min, max, accentColor, 6.0f * zoom, 0, 3.0f);
         } else if (box.node == selectedOwner) {
-            list->AddRect(min, max, IM_COL32(0x70, 0xba, 0xfa, 0x80), 6.0f * zoom, 0, 1.5f);
+            list->AddRect(min, max, withAlpha(accentColor, 0.502f), 6.0f * zoom, 0, 1.5f);
         }
         ImVec4 clip(min.x, min.y, max.x, max.y);
         float titleSize = std::clamp(26.0f * zoom, 12.0f, 40.0f);
@@ -561,7 +504,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             if (edge.from != selected && edge.to != selected) {
                 continue;
             }
-            auto color = edge.from == selected ? accentColor : inColor;
+            auto color = edge.from == selected ? accentColor : incomingColor;
             std::array<ImVec2, 4> points = {view.toScreen(edge.p0.x, edge.p0.y), view.toScreen(edge.p1.x, edge.p1.y), view.toScreen(edge.p2.x, edge.p2.y), view.toScreen(edge.p3.x, edge.p3.y)};
             list->AddBezierCubic(points[0], points[1], points[2], points[3], color, 2.5f);
             visibleEdges++;
@@ -578,7 +521,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         if (fromChip == nullptr) {
             return;
         }
-        auto fromRect = rectOf(view, fromChip->x, fromChip->y, fromChip->width, fromChip->height);
+        auto fromRect = view.rectToScreen(fromChip->x, fromChip->y, fromChip->width, fromChip->height);
         for (auto file : files) {
             const auto* chip = layout.findChip(file);
             if (chip == nullptr || file == from) {
@@ -612,7 +555,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             };
         };
         drawChipEdges(outs, selected, accentColor, true, include(true));
-        drawChipEdges(ins, selected, inColor, false, include(false));
+        drawChipEdges(ins, selected, incomingColor, false, include(false));
     }
     // A followed function draws its calls; its references would draw the same chips again.
     bool following = selected != rootNode && (selected == canvas.flowFunction() || selected == canvas.follow);
@@ -662,7 +605,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         };
         auto home = graph.fileOf(selected);
         drawChipEdges(outs, home, accentColor, true, reference(true));
-        drawChipEdges(ins, home, inColor, false, reference(false));
+        drawChipEdges(ins, home, incomingColor, false, reference(false));
         drawChipEdges(bases, home, inheritColor, true, base);
     }
 
@@ -850,16 +793,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             crumbs += "  ›  ";
             crumbs += graph.node(*it).name;
         }
-        auto textSize = ImGui::CalcTextSize(crumbs.c_str());
-        list->AddRectFilled(origin + ImVec2(8.0f, 8.0f), origin + ImVec2(24.0f, 16.0f) + textSize, IM_COL32(0x1e, 0x22, 0x29, 0xe0), 4.0f);
-        placer.cover(ImVec4(origin.x + 8.0f, origin.y + 8.0f, origin.x + 24.0f + textSize.x, origin.y + 16.0f + textSize.y));
-        list->AddText(origin + ImVec2(16.0f, 12.0f), textColor, crumbs.c_str());
-        auto detailText = std::format("{} · {:.0f} %", detailName(detail), zoom * 100.0f);
-        auto detailSize = ImGui::CalcTextSize(detailText.c_str());
-        ImVec2 detailPos(origin.x + size.x - detailSize.x - 20.0f, origin.y + 12.0f);
-        list->AddRectFilled(detailPos - ImVec2(8.0f, 4.0f), detailPos + detailSize + ImVec2(8.0f, 4.0f), IM_COL32(0x1e, 0x22, 0x29, 0xe0), 4.0f);
-        placer.cover(ImVec4(detailPos.x - 8.0f, detailPos.y - 4.0f, detailPos.x + detailSize.x + 8.0f, detailPos.y + detailSize.y + 4.0f));
-        list->AddText(detailPos, textColor, detailText.c_str());
+        drawPaneHeader(surface, placer, crumbs, std::format("{} · {:.0f} %", detailName(detail), zoom * 100.0f));
     }
 
     // Box labels, above their boxes: the selected box's first, then the larger boxes; one that would cover a drawn label, the breadcrumb, the
@@ -895,7 +829,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
             if (!placer.place(rect)) {
                 continue;
             }
-            list->AddRectFilled(ImVec2(rect.x, rect.y), ImVec2(rect.z, rect.w), IM_COL32(0x17, 0x1a, 0x21, 0xd0), 3.0f);
+            list->AddRectFilled(ImVec2(rect.x, rect.y), ImVec2(rect.z, rect.w), labelColor, 3.0f);
             ImU32 color = box.node == selected ? accentColor : titleColor;
             list->AddText(font(), labelSize, ImVec2(rect.x + 3.0f, rect.y + 2.0f), color, node.name.c_str());
         }
@@ -931,10 +865,7 @@ auto CodeCanvas::draw(const CodeModel* model, CanvasState& canvas, ImVec2 size, 
         std::vector<uiwidgets::MinimapItem> items;
         items.reserve(layout.boxes.size());
         for (const auto& box : layout.boxes) {
-            auto color = box.node == selectedOwner ? accentColor : IM_COL32(0x46, 0x4e, 0x5f, 0xff);
-            if (box.node != selectedOwner && changes != nullptr && changeOf(*changes, box.node) != Change::None) {
-                color = changeColor(changeOf(*changes, box.node));
-            }
+            auto color = minimapColor(box.node, selectedOwner, accentColor, changes);
             items.push_back(uiwidgets::MinimapItem{.x = box.x, .y = box.y, .width = box.width, .height = box.height, .color = color});
         }
         surface.drawMinimap(items, accentColor);
